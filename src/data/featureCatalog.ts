@@ -4468,6 +4468,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
                 tests: [
                     "src/__tests__/repairGuide.test.ts",
+                    "test-uiautomator/scenarios/hardware.py",
                 ],
             },
             {
@@ -4523,6 +4524,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
                 tests: [
                     "src/__tests__/freeOsGuide.test.ts",
+                    "test-uiautomator/scenarios/hardware.py",
                 ],
             },
             {

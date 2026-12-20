@@ -1,29 +1,45 @@
-"""Options › Ressources système › Matériel and Options › Lampe, read-only.
+"""Options › Ressources système › Matériel, its two guides and Options › Lampe, read-only.
 
 The scenario opens the pages and reads them; it never touches the torch
-switch, the strength slider, « Aperçu » nor « Tester »: switching the
-torch would leave the flash on, or off, as the owner did not set it, and
-a preview asks for the camera. Each check may fail alone:
+switch, the strength slider, « Aperçu », « Tester », « Relire », a link,
+« Copier » nor the developer options button: switching the torch would
+leave the flash on, or off, as the owner did not set it, a preview asks
+for the camera, and a link or a copy leaves the app or the clipboard
+changed. Each check may fail alone:
 
 - ``materiel``: Options › « Ressources système », the « Matériel »
   section opened when it is folded, shows at least one camera card
   (« Caméra <id> · <facing> ») and says whether a depth sensor is open
   to apps: the « Capteur de profondeur (ToF / lidar) » row of a camera,
   or the line saying none is; the camera ids are logged;
+- ``fiche``: the same section shows its cards « Puce », « Mémoire
+  vive », « Écran » and « Batterie », in that order, each answered with
+  its first row (waited for while it reads « … »); a card missing, still
+  reading or reading « Non disponible » fails; the RAM types the chip
+  supports are logged when the card names them;
+- ``guide_reparation``: « Guide de réparation » of the « Guides » card
+  opens the guide: its title, « Votre téléphone » and « Diagnostiquer
+  avant d'ouvrir »; whether the iFixit button searches the model or opens
+  iFixit's home page is logged;
+- ``guide_systeme_libre``: « Installer un système libre » opens the
+  guide, whose « État du chargeur d'amorçage » line reads one of the six
+  states; the state and the « Déverrouillage OEM » line are logged;
 - ``lampe``: the Options row « Lampe » opens the torch page, whose state
   reads one of « Allumée », « Éteinte », « Indisponible : … » or « Pas de
   lampe sur ce téléphone »; the state is logged.
 
 Left to a person (MANUAL): everything that switches the torch, opens a
-preview, vibrates or needs earphones plugged.
+preview, vibrates, needs earphones plugged, opens a link or the
+settings, and the comparison of the device sheet with the maker's specs.
 """
 
 from __future__ import annotations
 
 import re
+import time
 
 from uia import app, options
-from uia.errors import UiError
+from uia.errors import UiError, UiTimeout
 from uia.lang import tr
 from uia.nodes import Node, find_all
 
@@ -31,8 +47,8 @@ from . import resources
 
 NAME = "hardware"
 TITLE = (
-    "Matériel du téléphone : caméras, profondeur et lampe",
-    "Phone hardware: cameras, depth and flashlight",
+    "Matériel du téléphone : fiche, caméras, guides et lampe",
+    "Phone hardware: device sheet, cameras, guides and flashlight",
 )
 
 SECTION_TITLE = "Matériel"  # resources.section.hardware
@@ -42,6 +58,44 @@ CAMERA_TITLE_RE = re.compile(r"^Caméra (\S+) · ")
 DEPTH_SENSOR = "Capteur de profondeur (ToF / lidar)"  # resources.hw.depth_sensor
 NO_DEPTH = "Aucun capteur de profondeur (lidar, ToF) n'est ouvert aux applis sur ce téléphone."  # resources.hw.no_depth
 DEPTH_RE = re.compile(f"^({re.escape(DEPTH_SENSOR)}|{re.escape(NO_DEPTH)})$")
+#: The device sheet's cards, in the section's order: (check key, card title, first row label).
+#: The title is resources.hw.chip / memory / display / battery_hw, the label
+#: resources.hw.chip.name, memory.installed, display.resolution, battery_hw.technology.
+CARDS = (
+    ("puce", "Puce", "Puce"),
+    ("memoire", "Mémoire vive", "Installée"),
+    ("ecran", "Écran", "Résolution"),
+    ("batterie", "Batterie", "Technologie"),
+)
+READING = "…"  # a card's line while its read has not answered
+UNAVAILABLE = resources.UNAVAILABLE  # a card whose read failed
+#: How long the cards and the guides' phone card may read before the check fails.
+READ_WAIT = 15
+#: resources.hw.memory.chip_supports; group 1 is the chip, group 2 the types.
+MEMORY_NOTE_RE = re.compile(r"^La puce (.+) prend en charge la (.+) ; le type exact dépend du téléphone\.$")
+#: The « Guides » card's buttons (resources.hw.guides.*); the « › » after the label is aria-hidden.
+REPAIR_BUTTON_RE = re.compile(r"^\s*Guide de réparation\s*$")
+FREE_OS_BUTTON_RE = re.compile(r"^\s*Installer un système libre\s*$")
+REPAIR_TITLE = "Guide de réparation"  # guide.repair.title
+FREE_OS_TITLE = "Installer un système libre"  # guide.free_os.title
+PHONE_TITLE = "Votre téléphone"  # guide.repair.phone.title, guide.free_os.phone.title
+REPAIR_DIAG = "Diagnostiquer avant d'ouvrir"  # guide.repair.diag.title
+#: The iFixit button (guide.repair.links.ifixit / ifixit_generic), as text or as its aria-label.
+IFIXIT_MODEL_RE = re.compile(r"^Chercher « .+ » sur iFixit")
+IFIXIT_HOME_RE = re.compile(r"^Ouvrir iFixit")
+LOCK_LABEL = "État du chargeur d'amorçage"  # guide.free_os.boot.title
+OEM_LABEL = "Déverrouillage OEM"  # guide.free_os.unlock.allowed
+#: The lock line's value (guide.free_os.boot.*), mapped to the state boot_state.ts names; the
+#: first pattern that matches wins, and « Verrouillé » followed by a comma is none of the three. The
+#: value may run on with « (d'après <propriété>) » when the dump joins the hint to it.
+LOCK_STATES = (
+    (re.compile(r"^Verrouillé, système vérifié avec la clé du fabricant"), "locked_maker"),
+    (re.compile(r"^Verrouillé, système vérifié avec une clé installée par l'utilisateur"), "locked_user"),
+    (re.compile(r"^Verrouillé(?!,)"), "locked"),
+    (re.compile(r"^Déverrouillé"), "unlocked"),
+    (re.compile(r"^État inconnu \("), "unknown"),
+    (re.compile(r"^Non lisible par l'appli"), "unreadable"),
+)
 TORCH_ROW = "Lampe"  # options.torch: the Options row's content-desc
 #: The torch page's state line (torch.state.*), mapped to the plugin's state.
 TORCH_STATES = {
@@ -120,6 +174,50 @@ MANUAL = (
         "Lampe épinglée en favori : elle s'ouvre depuis Favoris",
         "Flashlight pinned as a favourite: it opens from Favourites",
     ),
+    (
+        "Matériel › Puce : la puce, les groupes de cœurs et leurs fréquences correspondent à la fiche "
+        "de la puce ; Mémoire vive : la mémoire installée à celle du téléphone",
+        "Hardware › Chip: the chip, the core groups and their frequencies match the chip's sheet; "
+        "Memory: the installed memory matches the phone's",
+    ),
+    (
+        "Matériel › Écran : la résolution et les fréquences correspondent à la fiche du téléphone, la "
+        "diagonale calculée est proche de celle annoncée",
+        "Hardware › Display: the resolution and the refresh rates match the phone's sheet, the computed "
+        "diagonal is close to the advertised one",
+    ),
+    (
+        "Matériel › Batterie : la capacité nominale correspond à la fiche du fabricant ou se lit « Non "
+        "renseignée par le fabricant » ; « Relire » après une charge met à jour la capacité estimée",
+        "Hardware › Battery: the design capacity matches the maker's sheet or reads « Non renseignée par "
+        "le fabricant »; « Relire » after charging updates the estimated capacity",
+    ),
+    (
+        "Installer un système libre : l'état du chargeur d'amorçage correspond à l'écran du chargeur ou "
+        "à « fastboot getvar unlocked »",
+        "Install a free system: the bootloader state matches the bootloader screen or « fastboot getvar unlocked »",
+    ),
+    (
+        "Installer un système libre : « Ouvrir les options pour les développeurs » ouvre les réglages ; "
+        "« Déverrouillage OEM » basculé puis remis comme avant : au retour, la ligne suit chaque fois",
+        "Install a free system: « Ouvrir les options pour les développeurs » opens the settings; "
+        "« Déverrouillage OEM » toggled then set back: on return, the line follows each time",
+    ),
+    (
+        "les deux guides : chaque lien ouvre le navigateur du système, pas l'appli ; « Copier » met la "
+        "commande dans le presse-papiers et la ligne d'état l'annonce",
+        "both guides: each link opens the system browser, not the app; « Copier » puts the command on "
+        "the clipboard and the status line says so",
+    ),
+    (
+        "Guide de réparation : chaque « Vérifier › » ouvre la page qu'il nomme",
+        "Repair guide: each « Vérifier › » opens the page it names",
+    ),
+    (
+        "les deux guides avec TalkBack : les avertissements se lisent « Attention : … », les liens disent "
+        "qu'ils ouvrent le navigateur",
+        "both guides with TalkBack: the warnings read « Attention : … », the links say they open the browser",
+    ),
 )
 
 
@@ -131,6 +229,98 @@ def camera_ids(nodes: list[Node]) -> list[str]:
         if m:
             ids.append(m.group(1))
     return ids
+
+
+def _texts(nodes: list[Node]) -> list[str]:
+    """The non-empty texts of the dump, stripped, in its order."""
+    return [n.text.strip() for n in nodes if n.text.strip()]
+
+
+def card_states(nodes: list[Node]) -> dict[str, str]:
+    """The state of each card of CARDS, by its check key.
+
+    Each title is looked for after the « Matériel » section title and
+    after the previous card's title, so a text of the sections above
+    (« Batterie ») is never taken for a card. The text right after
+    the title gives the state: the card's first row label "read",
+    « … » "reading", « Non disponible » "unavailable", anything else
+    "unexpected"; a title not found is "absent", every card when the
+    section title is.
+    """
+    texts = _texts(nodes)
+    if SECTION_TITLE not in texts:
+        return {key: "absent" for key, _, _ in CARDS}
+    pos = texts.index(SECTION_TITLE) + 1
+    states = {}
+    for key, title, first in CARDS:
+        try:
+            at = texts.index(title, pos)
+        except ValueError:
+            states[key] = "absent"
+            continue
+        after = texts[at + 1] if at + 1 < len(texts) else ""
+        states[key] = {first: "read", READING: "reading", UNAVAILABLE: "unavailable"}.get(after, "unexpected")
+        pos = at + 1
+    return states
+
+
+def memory_note(nodes: list[Node]) -> tuple[str, str] | None:
+    """(chip, RAM types) of the memory card's note (MEMORY_NOTE_RE), None when the card shows none."""
+    for text in _texts(nodes):
+        m = MEMORY_NOTE_RE.match(text)
+        if m:
+            return m.group(1), m.group(2)
+    return None
+
+
+def value_after(nodes: list[Node], label: str) -> str | None:
+    """The first non-empty text after the first node reading label, None when there is no such node or text."""
+    texts = _texts(nodes)
+    if label not in texts:
+        return None
+    at = texts.index(label)
+    return texts[at + 1] if at + 1 < len(texts) else None
+
+
+def ifixit_kind(nodes: list[Node]) -> str:
+    """ "model" when the iFixit button searches the phone's model, "home" when it opens iFixit's home page.
+
+    The button is read by its text or its aria-label. Raises UiError when
+    the dump shows neither.
+    """
+    if find_all(nodes, regex=IFIXIT_MODEL_RE):
+        return "model"
+    if find_all(nodes, regex=IFIXIT_HOME_RE):
+        return "home"
+    raise UiError(tr("bouton iFixit introuvable", "iFixit button not found"))
+
+
+def boot_lock(nodes: list[Node]) -> str:
+    """The bootloader state the free system guide shows, as LOCK_STATES names it.
+
+    The value is the first text after the « État du chargeur d'amorçage »
+    label. Raises UiError when the label is absent or its value matches
+    none of LOCK_STATES.
+    """
+    value = value_after(nodes, LOCK_LABEL)
+    if value is None:
+        raise UiError(tr(f"ligne « {LOCK_LABEL} » introuvable", f"the « {LOCK_LABEL} » line not found"))
+    for pattern, state in LOCK_STATES:
+        if pattern.match(value):
+            return state
+    raise UiError(tr(f"état du chargeur illisible : {value!r}", f"unreadable bootloader state: {value!r}"))
+
+
+def _dump_until(d, ready, what: tuple[str, str], timeout: float = READ_WAIT) -> list[Node]:
+    """Dumps until ready(nodes) holds and returns that dump; UiTimeout naming what after timeout seconds."""
+    deadline = time.monotonic() + timeout
+    while True:
+        nodes = d.dump()
+        if ready(nodes):
+            return nodes
+        if time.monotonic() > deadline:
+            raise UiTimeout(tr(f"{what[0]} après {timeout:.0f}s", f"{what[1]} after {timeout:.0f}s"))
+        time.sleep(0.5)
 
 
 def depth_reported(nodes: list[Node]) -> bool:
@@ -165,18 +355,29 @@ def _merged(first: list[str], second: list[str]) -> list[str]:
     return first + [i for i in second if i not in first]
 
 
-def check_hardware(ctx) -> None:
-    """Opens « Matériel » when folded; asserts a camera card and the depth line, logs the ids.
+def open_hardware(d) -> list[Node]:
+    """Opens Options › Ressources système with « Matériel » unfolded; returns the page's dump.
 
-    The section is folded when its « Caméras » card is absent from the
-    dump. The cameras and the depth line are scrolled to, which also
-    waits for the section's first read; the ids are those of both dumps,
-    as the first camera may leave the screen on the way to the depth line.
+    The section is folded when its « Caméras » card title is absent from
+    the dump: the title shows as soon as the section is open, before any
+    read answers.
+    """
+    nodes = resources.open_resources(d)
+    if find_all(nodes, text=CAMERAS_TITLE):
+        return nodes
+    app.tap_in_view(d, nodes=nodes, text=SECTION_TITLE)
+    return d.wait_dump(timeout=10, text=CAMERAS_TITLE)
+
+
+def check_hardware(ctx) -> None:
+    """Asserts a camera card and the depth line of « Matériel », logs the camera ids.
+
+    The cameras and the depth line are scrolled to, which also waits for
+    the section's first read; the ids are those of both dumps, as the
+    first camera may leave the screen on the way to the depth line.
     """
     d = ctx.device
-    nodes = resources.open_resources(d)
-    if not find_all(nodes, text=CAMERAS_TITLE):
-        app.tap_in_view(d, nodes=nodes, text=SECTION_TITLE)
+    open_hardware(d)
     d.scroll_to(regex=CAMERA_TITLE_RE)
     ids = camera_ids(d.dump())
     d.scroll_to(regex=DEPTH_RE)
@@ -194,6 +395,76 @@ def check_hardware(ctx) -> None:
     )
 
 
+def check_sheet(ctx) -> None:
+    """Asserts the four cards of CARDS answered; logs the RAM types of the memory note, if any.
+
+    Cards still reading « … » are read again for READ_WAIT seconds; the
+    states are then judged on the last dump, so a card still reading
+    fails as "reading" rather than as a timeout.
+    """
+    d = ctx.device
+    nodes = open_hardware(d)
+    deadline = time.monotonic() + READ_WAIT
+    states = card_states(nodes)
+    while "reading" in states.values() and time.monotonic() < deadline:
+        time.sleep(0.5)
+        nodes = d.dump()
+        states = card_states(nodes)
+    wrong = {key: state for key, state in states.items() if state != "read"}
+    if wrong:
+        raise UiError(tr(f"cartes de la fiche : {wrong}", f"device sheet cards: {wrong}"))
+    note = memory_note(nodes)
+    if note is None:
+        ctx.log(tr("aucun type de mémoire nommé pour cette puce", "no memory type named for this chip"))
+    else:
+        ctx.log(tr(f"puce {note[0]} : {note[1]}", f"chip {note[0]}: {note[1]}"))
+
+
+def check_repair_guide(ctx) -> None:
+    """Opens « Guide de réparation » from « Guides »; asserts its sections, logs the iFixit button's kind.
+
+    The page is read once its phone card no longer reads « … », as the
+    iFixit button names the model only once the chip is read.
+    """
+    d = ctx.device
+    open_hardware(d)
+    app.tap_in_view(d, regex=REPAIR_BUTTON_RE)
+    nodes = _dump_until(
+        d,
+        lambda n: bool(find_all(n, text=REPAIR_DIAG)) and not find_all(n, text=READING),
+        ("le guide de réparation ne s'affiche pas", "the repair guide does not show"),
+    )
+    missing = [text for text in (REPAIR_TITLE, PHONE_TITLE) if not find_all(nodes, text=text)]
+    if missing:
+        raise UiError(tr(f"absents du guide : {missing}", f"missing from the guide: {missing}"))
+    kind = ifixit_kind(nodes)
+    ctx.log(
+        tr(
+            "iFixit : recherche du modèle" if kind == "model" else "iFixit : page d'accueil (modèle inconnu)",
+            "iFixit: model search" if kind == "model" else "iFixit: home page (model unknown)",
+        )
+    )
+
+
+def check_free_os_guide(ctx) -> None:
+    """Opens « Installer un système libre » from « Guides »; logs the bootloader state and OEM unlock line."""
+    d = ctx.device
+    open_hardware(d)
+    app.tap_in_view(d, regex=FREE_OS_BUTTON_RE)
+    nodes = _dump_until(
+        d,
+        lambda n: bool(find_all(n, text=LOCK_LABEL)),
+        (f"« {LOCK_LABEL} » ne s'affiche pas", f"« {LOCK_LABEL} » does not show"),
+    )
+    if not find_all(nodes, text=FREE_OS_TITLE):
+        raise UiError(tr(f"titre « {FREE_OS_TITLE} » absent", f"title « {FREE_OS_TITLE} » missing"))
+    state = boot_lock(nodes)
+    ctx.log(tr(f"chargeur d'amorçage : {state}", f"bootloader: {state}"))
+    oem = value_after(nodes, OEM_LABEL)
+    if oem is not None:
+        ctx.log(tr(f"déverrouillage OEM : {oem}", f"OEM unlock: {oem}"))
+
+
 def check_torch(ctx) -> None:
     """Opens Options › « Lampe » and logs the state its page reads; the switch is never touched."""
     d = ctx.device
@@ -205,6 +476,9 @@ def check_torch(ctx) -> None:
 
 def run(ctx) -> None:
     ctx.check("materiel", lambda: check_hardware(ctx))
+    ctx.check("fiche", lambda: check_sheet(ctx))
+    ctx.check("guide_reparation", lambda: check_repair_guide(ctx))
+    ctx.check("guide_systeme_libre", lambda: check_free_os_guide(ctx))
     ctx.check("lampe", lambda: check_torch(ctx))
     for item in MANUAL:
         ctx.manual(tr(*item))

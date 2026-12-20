@@ -202,6 +202,25 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   à jour en direct, le matériel présent et les capteurs propres au
   fabricant. Rien n'interroge à intervalle, les rappels ne tournent que
   tant que la section est affichée
+- **Fiche de l'appareil et guides du matériel** — Options › Ressources
+  système › Matériel s'ouvre sur quatre cartes : Puce (nom, groupes de
+  cœurs et leurs fréquences, processeur graphique, OpenGL ES et Vulkan,
+  ABI, téléphone, Android, noyau, version du chargeur d'amorçage),
+  Mémoire vive (installée et utilisable ; Android ne donne pas le type de
+  mémoire, une note nomme donc les types que la puce prend en charge
+  quand c'est une puce Qualcomm connue), Écran (résolution, diagonale
+  calculée d'après la densité, fréquences, HDR, encoche, points de
+  toucher) et Batterie comme pièce (capacité nominale tirée du profil
+  d'énergie du fabricant, capacité pleine et santé estimées, cycles sur
+  Android 14+). Une carte Guides ouvre un guide de réparation hors ligne
+  (vérifications dans l'appli avant d'ouvrir le téléphone, sécurité,
+  réparations courantes, recherche iFixit du modèle, droit à la
+  réparation) et un guide de système libre : l'état du chargeur
+  d'amorçage lu dans Android, ce qui peut changer dans la chaîne
+  d'amorçage, LineageOS, /e/OS, Nura (anciennement postmarketOS), Ubuntu
+  Touch et Replicant, les avertissements, les étapes du déverrouillage
+  avec des commandes à copier et des liens pour le nom de code du
+  téléphone. Rien n'est déverrouillé ni installé depuis l'appli
 - **QR codes** (Options › QR code) — Lire scanne un QR code par l'écran
   caméra propre à l'app, ou en lit un dans une image avec « Depuis une
   image… », et le montre avec les mêmes vues et actions qu'une carte NFC :

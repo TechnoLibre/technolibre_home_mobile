@@ -684,18 +684,24 @@ toutes deux (à supprimer à la main si voulu), et la description de cette
 tâche, remplacée une fois. Ni « Voir », ni « Annuler », ni ✕ n'est
 touché ; rien n'est supprimé.
 
-### `hardware` — Matériel et Lampe, lecture seule
+### `hardware` — Matériel, ses guides et Lampe, lecture seule
 
 | Vérification | Ce qui est prouvé |
 |--------------|-------------------|
 | `materiel` | Options › 📊 Ressources système, section Matériel ouverte si elle est repliée : au moins une carte « Caméra <id> · <orientation> », et soit la ligne « Capteur de profondeur (ToF / lidar) » d'une caméra, soit la ligne qui dit qu'aucun capteur de profondeur n'est ouvert aux applis ; les ids des caméras sont consignés |
+| `fiche` | la même section montre ses cartes Puce, Mémoire vive, Écran et Batterie, dans cet ordre, chacune répondue par sa première ligne (attendue 15 s tant qu'elle lit « … ») ; une carte absente, encore en lecture ou à « Non disponible » fait échouer ; les types de mémoire vive que la puce prend en charge sont consignés quand la carte les nomme |
+| `guide_reparation` | le bouton « Guide de réparation » de la carte Guides ouvre le guide : son titre, « Votre téléphone » et « Diagnostiquer avant d'ouvrir » ; le bouton iFixit, recherche du modèle ou page d'accueil, est consigné |
+| `guide_systeme_libre` | le bouton « Installer un système libre » ouvre le guide, dont la ligne « État du chargeur d'amorçage » se lit dans l'un des six états ; l'état et la ligne « Déverrouillage OEM » sont consignés |
 | `lampe` | la ligne Lampe des Options ouvre sa page, dont l'état se lit « Allumée », « Éteinte », « Indisponible : … » ou « Pas de lampe sur ce téléphone » ; l'état est consigné |
 
 Le scénario ne touche jamais l'interrupteur de la lampe, son curseur,
-« Aperçu » ni « Tester » : il laisserait le flash dans un état que le
-propriétaire n'a pas choisi, et un aperçu demande la caméra. Tout ce qui
-allume la lampe, ouvre un aperçu, fait vibrer ou demande des écouteurs
-branchés sort en lignes `À LA MAIN :`.
+« Aperçu », « Tester », « Relire », un lien, « Copier » ni le bouton des
+options pour les développeurs : il laisserait le flash dans un état que
+le propriétaire n'a pas choisi, un aperçu demande la caméra, un lien
+quitte l'appli et une copie remplace le presse-papiers. Tout ce qui
+allume la lampe, ouvre un aperçu, fait vibrer, demande des écouteurs
+branchés, ouvre un lien ou les réglages, et la comparaison de la fiche
+avec celle du fabricant sortent en lignes `À LA MAIN :`.
 
 ### Ce que les tests ne touchent jamais
 
@@ -1110,14 +1116,22 @@ Python standard library only, nothing installed on the phone.
   rather than SKIPs.
   Writes a note and a task, both kept, and the task's description once;
   neither « Voir », « Annuler » nor ✕ is tapped, nothing is deleted.
-- `hardware`: Options › System resources › Hardware and Options ›
-  Flashlight, read-only: the Hardware section, opened when folded, shows
-  at least one camera card (« Caméra <id> · <facing> », ids logged) and
-  either a camera's depth sensor row or the line saying no depth sensor
-  is open to apps; the Flashlight page reads one of its four states
-  (logged). The torch switch, its slider, « Aperçu » and « Tester » are
-  never touched; switching the torch, previews, the vibrator and plugged
-  earphones are MANUAL lines.
+- `hardware`: Options › System resources › Hardware, its two guides and
+  Options › Flashlight, read-only: the Hardware section, opened when
+  folded, shows at least one camera card (« Caméra <id> · <facing> », ids
+  logged) and either a camera's depth sensor row or the line saying no
+  depth sensor is open to apps; its Chip, Memory, Display and Battery
+  cards, in that order, each answer with their first row (waited for
+  15 s while « … »), the RAM types the chip supports logged when named;
+  « Guide de réparation » opens the repair guide (title, phone card,
+  diagnosis section; the iFixit button's kind logged); « Installer un
+  système libre » opens the free system guide, whose bootloader line
+  reads one of six states (logged, with the OEM unlock line); the
+  Flashlight page reads one of its four states (logged). The torch
+  switch, its slider, « Aperçu », « Tester », « Relire », links, « Copier »
+  and the developer options button are never touched; switching the
+  torch, previews, the vibrator, plugged earphones, links, the settings
+  and the comparison with the maker's sheets are MANUAL lines.
 - `nfc_read_actions` (semi-automatic, `UIA_NFC_CARD`, nfc_card's prompts
   and waits): writes a Wi-Fi network `UIA-NFC-<stamp>` with an invented
   password on a test card (the secret warning accepted only when it names

@@ -184,6 +184,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   stays on the button, Pulse gives one vibration, Pattern three), audio
   devices updated live, hardware presences and the maker's own sensors.
   Nothing polls, callbacks run only while shown
+- **Device sheet and hardware guides** — Options › System resources ›
+  Hardware opens on four cards: Chip (name, core groups and their
+  frequencies, GPU, OpenGL ES and Vulkan, ABIs, phone, Android, kernel,
+  bootloader version), Memory (installed and usable RAM; Android does not
+  give the RAM type, so a note names the types the chip supports when it
+  is a known Qualcomm one), Display (resolution, diagonal computed from
+  the density, refresh rates, HDR, cutout, touch points) and Battery as a
+  part (design capacity from the maker's power profile, estimated full
+  capacity and health, cycles on Android 14+). A Guides card opens an
+  offline repair guide (checks in the app before opening the phone,
+  safety, common repairs, iFixit search for the model, right to repair)
+  and a free system guide: the bootloader state read from Android, what
+  can change in the boot chain, LineageOS, /e/OS, Nura (formerly
+  postmarketOS), Ubuntu Touch and Replicant, the warnings, the unlock
+  steps with copyable commands and links for the phone's code name.
+  Nothing is unlocked or installed from the app
 - **QR codes** (Options › QR codes) — Read scans a QR code with the app's
   own camera screen, or reads one from a picture with « From an image… »,
   and shows it with the same views and actions as an NFC card: new note,
@@ -1755,6 +1771,25 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   à jour en direct, le matériel présent et les capteurs propres au
   fabricant. Rien n'interroge à intervalle, les rappels ne tournent que
   tant que la section est affichée
+- **Fiche de l'appareil et guides du matériel** — Options › Ressources
+  système › Matériel s'ouvre sur quatre cartes : Puce (nom, groupes de
+  cœurs et leurs fréquences, processeur graphique, OpenGL ES et Vulkan,
+  ABI, téléphone, Android, noyau, version du chargeur d'amorçage),
+  Mémoire vive (installée et utilisable ; Android ne donne pas le type de
+  mémoire, une note nomme donc les types que la puce prend en charge
+  quand c'est une puce Qualcomm connue), Écran (résolution, diagonale
+  calculée d'après la densité, fréquences, HDR, encoche, points de
+  toucher) et Batterie comme pièce (capacité nominale tirée du profil
+  d'énergie du fabricant, capacité pleine et santé estimées, cycles sur
+  Android 14+). Une carte Guides ouvre un guide de réparation hors ligne
+  (vérifications dans l'appli avant d'ouvrir le téléphone, sécurité,
+  réparations courantes, recherche iFixit du modèle, droit à la
+  réparation) et un guide de système libre : l'état du chargeur
+  d'amorçage lu dans Android, ce qui peut changer dans la chaîne
+  d'amorçage, LineageOS, /e/OS, Nura (anciennement postmarketOS), Ubuntu
+  Touch et Replicant, les avertissements, les étapes du déverrouillage
+  avec des commandes à copier et des liens pour le nom de code du
+  téléphone. Rien n'est déverrouillé ni installé depuis l'appli
 - **QR codes** (Options › QR code) — Lire scanne un QR code par l'écran
   caméra propre à l'app, ou en lit un dans une image avec « Depuis une
   image… », et le montre avec les mêmes vues et actions qu'une carte NFC :
