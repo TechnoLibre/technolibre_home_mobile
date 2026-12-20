@@ -1,17 +1,11 @@
 import { onMounted, onPatched, onWillDestroy, useEffect, useRef, useState, xml } from "@odoo/owl";
 import { Sortable } from "sortablejs";
-import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
 import { EnhancedComponent } from "../../js/enhancedComponent";
 import { Events } from "../../constants/events";
-import { StorageConstants } from "../../constants/storage";
-
-// @ts-ignore
-const IS_DEBUG_BUILD = import.meta.env.VITE_DEBUG_DEV === "true";
-
 import { HeadingComponent } from "../heading/heading_component";
-import { OptionsDevUnlockComponent } from "./dev_unlock/options_dev_unlock_component";
+import { DEV_UNLOCK_ROW_ID, OptionsDevUnlockComponent } from "./dev_unlock/options_dev_unlock_component";
 import { OptionsRowAsideComponent } from "./row_aside/options_row_aside_component";
-import { OPTIONS_ROWS, OPTIONS_SECTIONS, OptionsRow, OptionsSection } from "./optionsRegistry";
+import { DEVELOPER_ROW_ID, OPTIONS_ROWS, OPTIONS_SECTIONS, OptionsRow, OptionsSection } from "./optionsRegistry";
 import { OptionsIconComponent } from "./optionsIcons";
 import { isSearching, matchingRowIds } from "../../services/options/optionsSearch";
 import {
@@ -25,6 +19,7 @@ import {
 } from "../../services/options/optionsFavorites";
 import { getCurrentLocale } from "../../i18n";
 import { readRecents, recordUse, shownRecents } from "../../services/options/optionsRecents";
+import { isDevBuild, knownDevMode, readDevMode } from "../../services/options/devMode";
 
 /** Ids of every registry row: what favourites and recents may hold. */
 const ROW_IDS = OPTIONS_ROWS.map((r) => r.id);
@@ -59,6 +54,13 @@ interface SectionView extends OptionsSection {
  * Above the sections, outside a search: the favourites as a grid of
  * shortcuts (or, in the order by hand, a list to arrange by drag), then
  * the recents.
+ *
+ * Developer mode (devMode.ts) shows the debugOnly rows, the developer row
+ * first. The unlock row is the exception to the `hidden` rule: it is
+ * mounted by `t-if` only once the mode is read and off, since it holds no
+ * state worth keeping, and it never shows in a development build. The
+ * mode known from earlier in the session is the initial state, so a return
+ * to the page draws the right rows at once.
  */
 export class OptionsComponent extends EnhancedComponent {
 	static template = xml`
@@ -199,7 +201,7 @@ export class OptionsComponent extends EnhancedComponent {
                 </t>
               </t>
             </t>
-            <OptionsDevUnlockComponent t-if="section.id === 'about'" hidden="searching"/>
+            <OptionsDevUnlockComponent t-if="section.id === 'about' and state.devModeRead and !state.isDebug" hidden="searching"/>
           </ul>
         </section>
       </t>
@@ -218,9 +220,15 @@ export class OptionsComponent extends EnhancedComponent {
 	/** The favourite and the control of it that take the focus after the next render. */
 	focusAfterMove: { id: string; control: string } | null = null;
 
+	/** True from an unlock to the next render: the developer row takes the focus of the gone unlock button. */
+	focusDeveloper = false;
+
 	setup() {
+		const known = knownDevMode();
 		this.state = useState({
-			isDebug: IS_DEBUG_BUILD,
+			isDebug: known ?? isDevBuild(),
+			// False until the mode is known: the unlock row waits for it.
+			devModeRead: known !== null,
 			// The answer of each row that has an `available` reader; such a
 			// row stays hidden until its answer is true.
 			available: {} as Record<string, boolean>,
@@ -234,10 +242,17 @@ export class OptionsComponent extends EnhancedComponent {
 			recents: readRecents(ROW_IDS),
 		});
 
-		onMounted(async () => {
+		onMounted(() => {
 			this.eventBus.addEventListener(Events.DEV_MODE_UNLOCKED, this._onDevModeUnlocked);
+			this.eventBus.addEventListener(Events.DEV_MODE_LOCKED, this._onDevModeLocked);
 			this.eventBus.addEventListener(Events.OPTIONS_STATUS_CHANGED, this._onStatusChanged);
-			this.resolveAvailability().then(() => this.scrollToHashRow());
+			// The row a deep link names may depend on developer mode: the
+			// scroll waits for the mode as well as for the rows' availability.
+			const devModeRead = readDevMode().then((on) => {
+				this.state.isDebug = on;
+				this.state.devModeRead = true;
+			});
+			Promise.all([this.resolveAvailability(), devModeRead]).then(() => this.scrollToHashRow());
 			this.resolveStatuses();
 			// A relative time ages and the app may come back from the background
 			// changed: the states are read again each minute while shown, and on
@@ -246,14 +261,6 @@ export class OptionsComponent extends EnhancedComponent {
 			this.statusTimer = setInterval(() => {
 				if (document.visibilityState === "visible") this.resolveStatuses();
 			}, STATUS_REFRESH_MS);
-			if (!IS_DEBUG_BUILD) {
-				try {
-					const stored = await SecureStoragePlugin.get({ key: StorageConstants.DEV_MODE_UNLOCKED_KEY });
-					if (stored.value === "true") this.state.isDebug = true;
-				} catch {
-					// not unlocked yet
-				}
-			}
 		});
 
 		// SortableJS lives on the list to arrange, which exists only while
@@ -275,8 +282,13 @@ export class OptionsComponent extends EnhancedComponent {
 		);
 
 		// After a move by a move button, the focus returns to the same
-		// button of the moved favourite.
+		// button of the moved favourite. After an unlock, it goes to the
+		// developer row, where the unlock row was.
 		onPatched(() => {
+			if (this.focusDeveloper) {
+				this.focusDeveloper = false;
+				document.querySelector<HTMLElement>(`#options-component #${DEVELOPER_ROW_ID} > a`)?.focus();
+			}
 			if (!this.focusAfterMove) return;
 			const { id, control } = this.focusAfterMove;
 			this.focusAfterMove = null;
@@ -285,6 +297,7 @@ export class OptionsComponent extends EnhancedComponent {
 
 		onWillDestroy(() => {
 			this.eventBus.removeEventListener(Events.DEV_MODE_UNLOCKED, this._onDevModeUnlocked);
+			this.eventBus.removeEventListener(Events.DEV_MODE_LOCKED, this._onDevModeLocked);
 			this.eventBus.removeEventListener(Events.OPTIONS_STATUS_CHANGED, this._onStatusChanged);
 			document.removeEventListener("visibilitychange", this._onVisibilityChange);
 			if (this.statusTimer !== undefined) clearInterval(this.statusTimer);
@@ -293,6 +306,13 @@ export class OptionsComponent extends EnhancedComponent {
 
 	_onDevModeUnlocked = () => {
 		this.state.isDebug = true;
+		this.state.devModeRead = true;
+		this.focusDeveloper = true;
+	};
+
+	_onDevModeLocked = () => {
+		this.state.isDebug = false;
+		this.state.devModeRead = true;
 	};
 
 	_onStatusChanged = () => {
@@ -340,14 +360,17 @@ export class OptionsComponent extends EnhancedComponent {
 	/**
 	 * A deep link `/options#<id>` to a row of the page that is not a panel
 	 * (a route, an action, the developer unlock row) scrolls that row into
-	 * view. It runs once the rows' availability is known, two frames later,
-	 * so that a row shown by its answer is drawn. A panel row does it
+	 * view. It runs once the rows' availability and developer mode are
+	 * known, two frames later, so that a row shown by its answer is drawn. A panel row does it
 	 * itself, unfolded, through useFeatureSection; an id that names no row
-	 * of the page leaves it at its top.
+	 * of the page leaves it at its top. The developer row and the unlock
+	 * row hold one place, one mounted at a time: a link naming either goes
+	 * to the one the mode shows.
 	 */
 	scrollToHashRow(): void {
 		if (typeof window === "undefined") return;
-		const id = window.location.hash.replace(/^#/, "");
+		let id = window.location.hash.replace(/^#/, "");
+		if (id === DEVELOPER_ROW_ID || id === DEV_UNLOCK_ROW_ID) id = this.state.isDebug ? DEVELOPER_ROW_ID : DEV_UNLOCK_ROW_ID;
 		if (!id || OPTIONS_ROWS.some((r) => r.id === id && r.kind === "panel")) return;
 		requestAnimationFrame(() => requestAnimationFrame(() => {
 			const el = document.getElementById(id);

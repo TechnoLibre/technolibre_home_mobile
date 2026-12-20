@@ -2,12 +2,14 @@
 export const CALL_PROBE_TRANSLATIONS: Record<string, string> = {
   "options.call_probe": "Sonde d'appel (banc)",
   "options.keywords.call-probe": "sonde appel banc mesure telecom webrtc débogage",
+  "options.purpose.call-probe": "Mesurer un appel du banc d'essai (Telecom, WebRTC) ; son interrupteur prend effet au prochain démarrage.",
   "call_probe.enable": "Activer la sonde d'appel",
   "call_probe.hint": "Prend effet au prochain démarrage de l'application. Éteinte, l'application ne lance pas la sonde, n'ouvre pas sa page et ignore les lancements « spike_join » du banc.",
   "call_probe.session_on": "Cette session : sonde en marche.",
   "call_probe.session_off": "Cette session : sonde arrêtée.",
   "call_probe.open": "Ouvrir /debug/call-spike",
   "call_probe.open_hint": "Activer la sonde, puis redémarrer l'application pour ouvrir sa page.",
+  "call_probe.dev_mode_off": "Sauf la sonde d'appel : son interrupteur est éteint aussi, ce qui prend effet au prochain démarrage.",
 };
 
 export const translations: Record<string, string> = {
@@ -34,6 +36,7 @@ export const translations: Record<string, string> = {
   // Options menu items
   "options.title": "Options",
   "options.database": "Base de données",
+  "options.developer": "Mode développeur",
   "options.transcription": "Transcription audio",
   "options.translation": "Traduction",
   "options.processes": "Processus",
@@ -84,6 +87,7 @@ export const translations: Record<string, string> = {
   "options.status.servers_none": "Aucun serveur",
   "options.status.servers_one": "1 serveur",
   "options.status.servers_other": "{count} serveurs",
+  "options.status.dev_mode_on": "Actif",
   "options.favorites": "Favoris",
   "options.recents": "Récents",
   "options.favorites_empty": "Touchez l'étoile d'une ligne pour l'épingler ici.",
@@ -128,6 +132,23 @@ export const translations: Record<string, string> = {
   "options.keywords.migration-history": "historique migrations base données versions",
   "options.keywords.clear-cache": "cache vider réinitialiser navigateur webview",
   "options.keywords.database": "base données sqlite tables débogage",
+  "options.keywords.developer": "développeur dev débogage outils diagnostic test désactiver",
+
+  // Developer page: one line per developer tool, then the page's own texts
+  "options.purpose.database": "Lire la base locale : ses tables SQLite et leurs colonnes, sa taille, et le contenu du stockage sécurisé, valeurs secrètes comprises.",
+  "developer.intro": "Le mode développeur montre des outils pour diagnostiquer et tester l'application. Il ne change aucune donnée tant qu'aucun outil n'est utilisé. Il s'adresse aux personnes qui maintiennent ou testent l'application.",
+  "developer.tools_title": "Outils offerts",
+  "developer.tools_empty": "Cette version n'a aucun outil de développeur.",
+  "developer.open": "Ouvrir",
+  "developer.open_label": "Ouvrir : {title}",
+  "developer.turn_off": "Désactiver le mode développeur",
+  "developer.turn_off_hint": "Ses outils disparaissent des Options. Dix touchers sur « Activer mode dev » les ramènent.",
+  "developer.confirm_turn_off": "Désactiver le mode développeur ? Ses outils disparaissent des Options ; leurs propres réglages restent tels quels.",
+  "developer.turn_off_ok": "Désactiver",
+  "developer.turn_off_failed": "Le mode développeur n'a pas pu être désactivé : {error}",
+  "developer.tool_off_failed": "Le mode développeur est désactivé, mais l'arrêt de « {title} » a échoué : {error}",
+  "developer.build_always_on": "Cette version est construite pour le développement : le mode développeur y est toujours actif et ne peut pas être désactivé.",
+  "developer.inactive": "Le mode développeur est désactivé. Pour l'activer, touchez dix fois « Activer mode dev » dans Options › À propos & maintenance.",
 
   // Language picker
   "language.title": "Langue / Language",
@@ -248,6 +269,7 @@ export const translations: Record<string, string> = {
   "button.device_info": "Infos appareil",
   "button.system_resources": "Ressources système",
   "button.unlock_dev_mode": "Activer mode dev",
+  "button.unlock_dev_mode_left": "Touchers restants : {count}",
   "button.odoo_sync": "Synchronisation Odoo",
   "button.go_to_applications": "Aller aux Applications ›",
   "button.open_website": "Ouvrir le site web",
@@ -432,6 +454,7 @@ export const translations: Record<string, string> = {
   "heading.language": "Langue / Language",
   "heading.sms_gateway": "Passerelle SMS",
   "heading.sync_data": "Où sont mes données ?",
+  "heading.developer": "Mode développeur",
   "heading.nfc": "Cartes NFC",
   "heading.qr": "QR code",
   "heading.nfc_settings": "Réglages NFC",

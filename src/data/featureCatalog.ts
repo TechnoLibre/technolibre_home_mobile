@@ -3805,28 +3805,63 @@ export const FEATURE_TREE: FeatureNode[] = [
             },
             {
                 id: "security.dev-mode",
-                label: { en: "Dev mode unlock", fr: "Déverrouillage dev mode" },
+                label: { en: "Developer mode", fr: "Mode développeur" },
                 description: {
-                    en: "Its own Options row, tapped ten times, reveals the debug screens.",
-                    fr: "Sa propre ligne d'Options, touchée dix fois, révèle les écrans de débogage.",
+                    en: "Ten taps turn it on; its page explains the tools it reveals and turns it off.",
+                    fr: "Dix touchers l'activent ; sa page explique les outils qu'il révèle et le désactive.",
                 },
                 status: "stable",
                 howItWorks: {
-                    en: "The « Enable dev mode » row of Options counts down "
-                        + "from ten taps; a pause of 2 s starts the count over. The tenth "
-                        + "tap stores dev_mode_unlocked in secure storage and fires "
-                        + "DEV_MODE_UNLOCKED, which shows the developer rows (database) at once "
-                        + "and hides the unlock row. No restart required.",
-                    fr: "La ligne « Activer mode dev » des Options "
-                        + "décompte dix touchers ; une pause de 2 s remet le compte à zéro. Le "
-                        + "dixième toucher écrit dev_mode_unlocked dans le stockage sécurisé et "
-                        + "émet DEV_MODE_UNLOCKED, qui montre aussitôt les lignes de développeur "
-                        + "(base de données) et cache la ligne de déblocage. Pas de redémarrage.",
+                    en: "devMode.ts holds the state: always on in a development build "
+                        + "(VITE_DEBUG_DEV=true), otherwise the dev_mode_unlocked key of secure "
+                        + "storage, read once and kept for the session. While it is off, the "
+                        + "« Enable dev mode » row of Options counts down from ten taps; a pause "
+                        + "of 2 s starts the count over. The tenth tap turns the mode on, fires "
+                        + "DEV_MODE_UNLOCKED and stores the key: the unlock row gives way to the "
+                        + "« Developer mode » row, state « On », and the debugOnly rows show, with "
+                        + "no restart. That row opens /options/developer, which lists every "
+                        + "debugOnly row of the registry with its purpose and a button to open it. "
+                        + "« Turn off developer mode », once confirmed, removes the key, fires "
+                        + "DEV_MODE_LOCKED and returns to Options, where the unlock row is back; "
+                        + "a removal that fails keeps the mode on and says so. A tool's own route "
+                        + "(gateDeveloperRoutes) shows that page, mode off, while the mode is off, "
+                        + "so that a back navigation after turning it off finds no tool. A "
+                        + "development build has no such button: the page says the mode is always "
+                        + "on there.",
+                    fr: "devMode.ts porte l'état : toujours actif dans un build de développement "
+                        + "(VITE_DEBUG_DEV=true), sinon la clé dev_mode_unlocked du stockage "
+                        + "sécurisé, lue une fois et gardée pour la session. Tant qu'il est éteint, "
+                        + "la ligne « Activer mode dev » des Options décompte dix touchers ; une "
+                        + "pause de 2 s remet le compte à zéro. Le dixième toucher l'active, émet "
+                        + "DEV_MODE_UNLOCKED et écrit la clé : la ligne de déblocage laisse place à "
+                        + "la ligne « Mode développeur », état « Actif », et les lignes debugOnly "
+                        + "apparaissent, sans redémarrage. Cette ligne ouvre /options/developer, "
+                        + "qui liste chaque ligne debugOnly du registre avec son utilité et un "
+                        + "bouton pour l'ouvrir. « Désactiver le mode développeur », une fois "
+                        + "confirmé, retire la clé, émet DEV_MODE_LOCKED et revient aux Options, où "
+                        + "la ligne de déblocage est de retour ; un retrait en échec garde le mode "
+                        + "actif et le dit. La route propre d'un outil (gateDeveloperRoutes) montre "
+                        + "cette page, mode éteint, tant que le mode est éteint : un retour arrière "
+                        + "après la désactivation ne retrouve aucun outil. Un build de "
+                        + "développement n'a pas ce bouton : la page dit que le mode y est "
+                        + "toujours actif.",
                 },
                 dependsOn: ["system.device-info"],
                 demo: { kind: "options", sectionId: "dev-unlock" },
-                files: ["src/components/options/dev_unlock/options_dev_unlock_component.ts"],
-                tests: ["src/__tests__/optionsDevUnlockMount.test.ts"],
+                files: [
+                    "src/services/options/devMode.ts",
+                    "src/components/options/dev_unlock/options_dev_unlock_component.ts",
+                    "src/components/options/developer/options_developer_component.ts",
+                    "src/components/options/developer/options_developer_component.scss",
+                    "src/components/options/developer/useDevMode.ts",
+                    "src/components/options/developer/developer_gate_component.ts",
+                ],
+                tests: [
+                    "src/__tests__/devMode.test.ts",
+                    "src/__tests__/optionsDevUnlockMount.test.ts",
+                    "src/__tests__/optionsDeveloperMount.test.ts",
+                    "src/__tests__/developerPageTheme.test.ts",
+                ],
             },
         ],
     },

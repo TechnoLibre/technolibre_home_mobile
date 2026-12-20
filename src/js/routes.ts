@@ -29,6 +29,8 @@ import { OptionsCodeComponent } from "../components/options/code/options_code_co
 import { OptionsLanguageComponent } from "../components/options/language/options_language_component";
 import { OptionsFeaturesComponent } from "../components/options/features/options_features_component";
 import { OptionsSyncDataComponent } from "../components/options/sync_data/options_sync_data_component";
+import { OptionsDeveloperComponent } from "../components/options/developer/options_developer_component";
+import { gateDeveloperRoutes } from "../components/options/developer/developer_gate_component";
 import { ApplicationsGalleryComponent } from "../components/applications/gallery/applications_gallery_component";
 import { OptionsSmsGatewayComponent } from "../components/options/sms_gateway/options_sms_gateway_component";
 import { OptionsNfcComponent } from "../components/options/nfc/options_nfc_component";
@@ -51,7 +53,8 @@ export interface Route {
 	component: any;
 }
 
-export const routes: Route[] = [
+/** The app's routes; a developer tool's route shows its page only in developer mode (gateDeveloperRoutes). */
+export const routes: Route[] = gateDeveloperRoutes([
 	{ pathname: "/", component: HomeComponent },
 	{ pathname: "/applications/edit/:url/:username", component: ApplicationsEditComponent },
 	{ pathname: "/applications/pair/:mode/:url/:username", component: ApplicationsPairComponent },
@@ -103,6 +106,7 @@ export const routes: Route[] = [
 	{ pathname: "/options/code", component: OptionsCodeComponent },
 	{ pathname: "/options/features", component: OptionsFeaturesComponent },
 	{ pathname: "/options/sync_data", component: OptionsSyncDataComponent },
+	{ pathname: "/options/developer", component: OptionsDeveloperComponent },
 	{ pathname: "/options", component: OptionsComponent },
 	{ pathname: "*", component: HomeComponent }
-];
+]);

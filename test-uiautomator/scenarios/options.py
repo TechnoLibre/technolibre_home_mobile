@@ -1,4 +1,4 @@
-"""The Options page grouped in sections: its search, its favourites and their order, its recents.
+"""The Options page grouped in sections: its search, its favourites and their order, its recents, developer mode.
 
 Each check starts from the home screen (Options) and may fail alone:
 
@@ -26,13 +26,22 @@ Each check starts from the home screen (Options) and may fail alone:
   fragile through ``input``);
 - ``recents_deux_outils``: two route rows that are not favourites are
   opened one after the other, then Options again: Récents shows them, the
-  last opened first.
+  last opened first;
+- ``mode_developpeur``: read only, on the phone as found. Developer mode
+  off: « Activer mode dev » shows and the row « Mode développeur » does
+  not. On: no « Activer mode dev »; « Mode développeur » shows « Actif »
+  and opens its page, which lists « Base de données » with its « Ouvrir »
+  button and offers « Désactiver le mode développeur » (or says a
+  development build keeps the mode on); the back key returns to Options.
+  It never unlocks nor turns off the mode: the confirmation is a native
+  dialog, and either change would alter the phone.
 
 A check that pins a row unpins it, and one that moves the sort mode
 moves it back (which also leaves the list to arrange), in a ``finally``. Writes: on the phone, two uses in the
 Options recents (options.recents), which the interface cannot remove;
 the favourites and their sort mode are left as found. No row's own
 setting is touched: only stars, the sort button and the search field.
+Developer mode is left as found.
 """
 
 from __future__ import annotations
@@ -42,13 +51,17 @@ from uia.errors import ScenarioSkipped, UiError
 from uia.lang import tr
 
 NAME = "options"
-TITLE = ("Page Options : recherche, favoris et récents", "Options page: search, favourites and recents")
+TITLE = (
+    "Page Options : recherche, favoris, récents et mode développeur",
+    "Options page: search, favourites, recents and developer mode",
+)
 
 CHECKS = (
     "recherche_filtre",
     "epingler_desepingler",
     "mode_de_tri",
     "recents_deux_outils",
+    "mode_developpeur",
 )
 
 
@@ -168,9 +181,51 @@ class OptionsRun:
             raise UiError(tr(f"Récents : {shown}", f"Recents: {shown}"))
         ctx.log(tr(f"Récents : {', '.join(shown)}", f"Recents: {', '.join(shown)}"))
 
+    def developer_mode(self) -> None:
+        """The developer mode row as found; when on, its page, its tools and the way back."""
+        ctx, d = self.ctx, self.ctx.device
+        nodes = options.open_page(d, app.reset_to_home(d))
+        state = options.dev_mode_row(nodes)
+        if state is None:
+            raise UiError(
+                tr(
+                    "ni « Activer mode dev » seul ni « Mode développeur » seul",
+                    "neither « Activer mode dev » alone nor « Mode développeur » alone",
+                )
+            )
+        if state == "locked":
+            if options.DEV_UNLOCK_LABEL not in options.row_texts(nodes, options.DEV_UNLOCK_ID):
+                raise UiError(tr("« Activer mode dev » sans son libellé", "« Activer mode dev » without its label"))
+            ctx.log(
+                tr(
+                    "mode développeur éteint : « Activer mode dev » présent, « Mode développeur » absent",
+                    "developer mode off: « Activer mode dev » shown, « Mode développeur » absent",
+                )
+            )
+            return
+        texts = options.row_texts(nodes, options.DEVELOPER_ID)
+        if options.DEV_MODE_ON not in texts:
+            raise UiError(
+                tr(f"« Mode développeur » sans « Actif » : {texts}", f"« Mode développeur » without « Actif »: {texts}")
+            )
+        ctx.log(tr("« Mode développeur » : « Actif »", "« Mode développeur »: « Actif »"))
+        page = options.open_developer_page(d)
+        tools = options.developer_tools(page)
+        if options.DATABASE_TITLE not in tools:
+            raise UiError(tr(f"outils listés : {tools}", f"tools listed: {tools}"))
+        offer = options.turn_off_offer(page)
+        if offer is None:
+            raise UiError(
+                tr("ni bouton de désactivation ni phrase du build", "neither turn-off button nor build sentence")
+            )
+        listed = ", ".join(tools)
+        ctx.log(tr(f"outils : {listed} ; désactivation : {offer}", f"tools: {listed}; turn off: {offer}"))
+        options.back_to_page(d)
+        ctx.log(tr("retour aux Options", "back to Options"))
+
 
 def run(ctx) -> None:
     state = OptionsRun(ctx)
-    steps = (state.search_filters, state.pin_unpin, state.sort_mode, state.recents_two_tools)
+    steps = (state.search_filters, state.pin_unpin, state.sort_mode, state.recents_two_tools, state.developer_mode)
     for name, step in zip(CHECKS, steps, strict=True):
         ctx.check(name, step)

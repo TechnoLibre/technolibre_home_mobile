@@ -3,6 +3,7 @@ import type { DatabaseService } from "../../services/databaseService";
 import { BiometryUtils } from "../../utils/biometryUtils";
 import {
 	biometryStatus,
+	devModeStatus,
 	keepAwakeStatus,
 	languageStatus,
 	lastSyncStatus,
@@ -65,6 +66,21 @@ export interface OptionsRow {
 	component?: any;
 	/** True when the row shows in developer mode only. */
 	debugOnly?: boolean;
+	/** debugOnly rows: the one-line purpose the developer page shows under the title. */
+	purposeKey?: string;
+	/**
+	 * debugOnly rows: what turning developer mode off does to the tool, run
+	 * once the mode is off (OptionsDeveloperComponent.onTurnOff). A rejection
+	 * is shown on the developer page; the mode stays off all the same.
+	 */
+	onDevModeOff?: () => Promise<void>;
+	/** Rows with onDevModeOff: the line the turn-off confirmation adds, saying what it changes. */
+	devModeOffKey?: string;
+	/**
+	 * debugOnly panel and action rows: the paths of the tool's own pages, put
+	 * behind developer mode like a route row's url (gateDeveloperRoutes).
+	 */
+	pages?: string[];
 	/** Whether the row applies to this device; absent means always. */
 	available?: (ctx: OptionsContext) => boolean | Promise<boolean>;
 	/** Short state shown on the row (a language, « Activée »…); null for none. */
@@ -82,6 +98,9 @@ export const OPTIONS_SECTIONS: OptionsSection[] = [
 ];
 
 const kw = (id: string): string => `options.keywords.${id}`;
+
+/** Id of the row that opens the developer page; it lists every other debugOnly row. */
+export const DEVELOPER_ROW_ID = "developer";
 
 /**
  * Every row of the Options page, grouped by section in section order; the
@@ -127,6 +146,10 @@ export const OPTIONS_ROWS: OptionsRow[] = [
 	{ id: "licenses", section: "about", titleKey: "options.licenses", keywordsKey: kw("licenses"), icon: "license", kind: "panel", component: OptionsLicensesComponent },
 	{ id: "migration-history", section: "about", titleKey: "options.migration_history", keywordsKey: kw("migration-history"), icon: "history", kind: "action", component: OptionsMigrationHistoryComponent },
 	{ id: "clear-cache", section: "about", titleKey: "button.reset_browser", keywordsKey: kw("clear-cache"), icon: "trash", kind: "action", component: OptionsClearCacheComponent },
-	{ id: "database", section: "about", titleKey: "options.database", keywordsKey: kw("database"), icon: "database", kind: "route", url: "/options/database", debugOnly: true },
+	{ id: DEVELOPER_ROW_ID, section: "about", titleKey: "options.developer", keywordsKey: kw("developer"), icon: "wrench", kind: "route", url: "/options/developer", debugOnly: true, status: devModeStatus },
+	{
+		id: "database", section: "about", titleKey: "options.database", keywordsKey: kw("database"), icon: "database", kind: "route", url: "/options/database", debugOnly: true,
+		purposeKey: "options.purpose.database",
+	},
 	...CALL_PROBE_OPTIONS_ROWS,
 ];

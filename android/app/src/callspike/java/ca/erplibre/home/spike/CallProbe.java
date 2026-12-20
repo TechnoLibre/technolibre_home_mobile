@@ -21,6 +21,11 @@ import ca.erplibre.home.CallProbeHook;
  * switch on (CallProbeIntents); otherwise it is dropped with one
  * `join_ignored` line. Off, nothing else is logged and the page starts no
  * probe either.
+ *
+ * Developer mode, which hides the switch's row, is not read here: the page
+ * keeps it in its secure storage, or a development build sets it. The page
+ * turns this switch off instead, when the mode is turned off and at each
+ * boot that finds it off, so a launch intent that follows is refused here.
  */
 public class CallProbe implements CallProbeHook {
 

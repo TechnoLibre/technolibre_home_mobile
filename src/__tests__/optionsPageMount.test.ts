@@ -12,6 +12,7 @@ vi.mock("sortablejs", () => ({ Sortable: { create: sortableCreate } }));
 vi.mock("../components/options/optionsRegistry", async () => {
     const { Component, useState, xml } = await import("@odoo/owl");
     const { useFeatureSection } = await import("../utils/featureSection");
+    const { devModeStatus } = await import("../services/options/optionsStatus");
     const real = await vi.importActual<typeof import("../components/options/optionsRegistry")>(
         "../components/options/optionsRegistry",
     );
@@ -52,6 +53,7 @@ vi.mock("../components/options/optionsRegistry", async () => {
             { id: "qr", section: "tools", titleKey: "options.qr", keywordsKey: "options.keywords.qr", icon: "qr", kind: "route", url: "/options/qr", status: () => { throw new Error("unreadable"); } },
             { id: "stub-action", section: "about", titleKey: "button.reset_browser", keywordsKey: "options.keywords.clear-cache", icon: "trash", kind: "action", component: StubAction },
             { id: "gone", section: "about", titleKey: "options.biometry", keywordsKey: "options.keywords.biometry", icon: "fingerprint", kind: "route", url: "/options/x", available: () => false },
+            { id: "developer", section: "about", titleKey: "options.developer", keywordsKey: "options.keywords.developer", icon: "wrench", kind: "route", url: "/options/developer", debugOnly: true, status: devModeStatus },
             { id: "database", section: "about", titleKey: "options.database", keywordsKey: "options.keywords.database", icon: "database", kind: "route", url: "/options/database", debugOnly: true },
         ],
     };
@@ -62,6 +64,8 @@ import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
 import { OptionsComponent } from "../components/options/options_component";
 import { Events } from "../constants/events";
 import { OPTIONS_ICONS } from "../components/options/optionsIcons";
+import { StorageConstants } from "../constants/storage";
+import { lockDevMode, resetDevModeSession } from "../services/options/devMode";
 
 let host: HTMLElement;
 let app: { destroy(): void } | null;
@@ -96,6 +100,7 @@ beforeEach(() => {
         removeItem: (k: string) => { store.delete(k); },
     });
     (SecureStoragePlugin as any)._store.clear();
+    resetDevModeSession();
     bus = new EventBus();
     navigated = [];
     bus.addEventListener(Events.ROUTER_NAVIGATION, (ev: any) => navigated.push(ev.detail.url));
@@ -114,6 +119,7 @@ afterEach(() => {
     app?.destroy();
     host.remove();
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
 });
 
 describe("Options page sections", () => {
@@ -131,7 +137,7 @@ describe("Options page sections", () => {
         await mountPage();
         const [tools, about] = host.querySelectorAll("section.options-section");
         expect(rowIds(tools)).toEqual(["nfc", "stub-panel", "qr"]);
-        expect(rowIds(about)).toEqual(["stub-action", "gone", "database", "dev-unlock"]);
+        expect(rowIds(about)).toEqual(["stub-action", "gone", "developer", "database", "dev-unlock"]);
     });
 
     it("titles a route row with its icon and translation, and navigates on touch", async () => {
@@ -175,6 +181,92 @@ describe("Options page sections", () => {
         expect(host.querySelector<HTMLElement>("#database")!.hidden).toBe(true);
         bus.trigger(Events.DEV_MODE_UNLOCKED, {});
         await flush();
+        expect(host.querySelector<HTMLElement>("#database")!.hidden).toBe(false);
+    });
+
+    it("shows « Activer mode dev » while developer mode is off, and no developer row", async () => {
+        await mountPage();
+        const unlock = host.querySelector<HTMLElement>("#dev-unlock")!;
+        expect(unlock.hidden).toBe(false);
+        expect(unlock.querySelector("button")!.textContent!.trim()).toBe("Activer mode dev");
+        expect(host.querySelector<HTMLElement>("#developer")!.hidden).toBe(true);
+    });
+
+    it("shows « Mode développeur », state « Actif », in place of the unlock row once the key is stored", async () => {
+        (SecureStoragePlugin as any)._store.set(StorageConstants.DEV_MODE_UNLOCKED_KEY, "true");
+        await mountPage();
+        const developer = host.querySelector<HTMLElement>("#developer")!;
+        expect(developer.hidden).toBe(false);
+        expect(developer.querySelector("a")!.getAttribute("aria-label")).toBe("Mode développeur");
+        expect(statusOf("developer")).toBe("Actif");
+        expect(host.querySelector("#dev-unlock")).toBeNull();
+        expect(shownRowIds(host).slice(-2)).toEqual(["developer", "database"]);
+        developer.querySelector<HTMLElement>("a")!.click();
+        expect(navigated).toEqual(["/options/developer"]);
+    });
+
+    it("swaps the unlock row for the developer row on unlock, and gives the latter the focus", async () => {
+        await mountPage();
+        bus.trigger(Events.DEV_MODE_UNLOCKED, {});
+        await flush();
+        expect(host.querySelector("#dev-unlock")).toBeNull();
+        expect(host.querySelector<HTMLElement>("#developer")!.hidden).toBe(false);
+        expect(document.activeElement).toBe(host.querySelector("#developer > a"));
+    });
+
+    it("hides the developer row and its tools at once when developer mode is turned off", async () => {
+        (SecureStoragePlugin as any)._store.set(StorageConstants.DEV_MODE_UNLOCKED_KEY, "true");
+        await mountPage();
+        bus.trigger(Events.DEV_MODE_LOCKED, {});
+        await flush();
+        expect(host.querySelector<HTMLElement>("#developer")!.hidden).toBe(true);
+        expect(host.querySelector<HTMLElement>("#database")!.hidden).toBe(true);
+        expect(host.querySelector<HTMLElement>("#dev-unlock")!.hidden).toBe(false);
+    });
+
+    it("drops the developer rows from the favourites, the recents and the search once turned off", async () => {
+        (SecureStoragePlugin as any)._store.set(StorageConstants.DEV_MODE_UNLOCKED_KEY, "true");
+        store.set("options.favorites", JSON.stringify({ pinned: ["developer", "qr"], mode: "pinned", manual: [] }));
+        store.set("options.recents", JSON.stringify(["database", "nfc"]));
+        await mountPage();
+        const shortcutIds = (id: string) =>
+            [...host.querySelectorAll<HTMLElement>(`#${id} [data-options-row]`)].map((e) => e.dataset.optionsRow);
+        expect(shortcutIds("options-favorites")).toEqual(["developer", "qr"]);
+        expect(shortcutIds("options-recents")).toEqual(["database", "nfc"]);
+        await type("base");
+        expect(shownRowIds(host)).toEqual(["database"]);
+        await type("développeur");
+        expect(shownRowIds(host)).toEqual(["developer"]);
+        await type("");
+        bus.trigger(Events.DEV_MODE_LOCKED, {});
+        await flush();
+        expect(shortcutIds("options-favorites")).toEqual(["qr"]);
+        expect(shortcutIds("options-recents")).toEqual(["nfc"]);
+        // Kept, as a hidden favourite is: unlocking again brings them back.
+        expect(JSON.parse(store.get("options.favorites")!).pinned).toEqual(["developer", "qr"]);
+        await type("base");
+        expect(shownRowIds(host)).toEqual([]);
+        await type("développeur");
+        expect(shownRowIds(host)).toEqual([]);
+    });
+
+    it("opens straight on the unlock row, focused, on the return from turning the mode off", async () => {
+        (SecureStoragePlugin as any)._store.set(StorageConstants.DEV_MODE_UNLOCKED_KEY, "true");
+        await lockDevMode({ trigger: () => {} } as any);
+        window.location.hash = "#dev-unlock";
+        const read = vi.spyOn(SecureStoragePlugin, "get");
+        await mountPage();
+        expect(read).not.toHaveBeenCalled();
+        expect(host.querySelector<HTMLElement>("#developer")!.hidden).toBe(true);
+        expect(document.activeElement).toBe(host.querySelector("#dev-unlock button"));
+        read.mockRestore();
+    });
+
+    it("never shows the unlock row in a development build, where developer mode is always on", async () => {
+        vi.stubEnv("VITE_DEBUG_DEV", "true");
+        await mountPage();
+        expect(host.querySelector("#dev-unlock")).toBeNull();
+        expect(host.querySelector<HTMLElement>("#developer")!.hidden).toBe(false);
         expect(host.querySelector<HTMLElement>("#database")!.hidden).toBe(false);
     });
 
@@ -372,6 +464,27 @@ describe("Options page reveal", () => {
         await flush();
         expect(scrolled).toEqual(["stub-panel"]);
         expect(host.querySelector(".stub-panel__body")).not.toBeNull();
+    });
+
+    it("takes a link to the unlock row or to the developer row to the one the mode shows", async () => {
+        const scrolled: string[] = [];
+        Element.prototype.scrollIntoView = vi.fn(function (this: Element) { scrolled.push(this.id); });
+        for (const [on, hash, row] of [
+            [false, "#developer", "dev-unlock"],
+            [true, "#dev-unlock", "developer"],
+            [true, "#developer", "developer"],
+        ] as const) {
+            resetDevModeSession();
+            (SecureStoragePlugin as any)._store.clear();
+            if (on) (SecureStoragePlugin as any)._store.set(StorageConstants.DEV_MODE_UNLOCKED_KEY, "true");
+            window.location.hash = hash;
+            scrolled.length = 0;
+            await mountPage();
+            await flush();
+            expect(scrolled, hash).toEqual([row]);
+            app!.destroy();
+            app = null;
+        }
     });
 
     it("stays at the top for a deep link that names no row", async () => {

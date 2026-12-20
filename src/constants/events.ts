@@ -22,6 +22,8 @@ export const Events: Record<string, string> = {
 	/** A sync run (background flush, network restore, the sync banner's pull) changed notes — detail { count }, the notes counted once. */
 	NOTES_PULLED_RUN: "notes_pulled_run",
 	DEV_MODE_UNLOCKED: "dev_mode_unlocked",
+	/** Developer mode was turned off (lockDevMode): the developer rows and page hide their tools. */
+	DEV_MODE_LOCKED: "dev_mode_locked",
 	ADD_TRANSCRIPTION_TEXT: "add_transcription_text",
 	SET_ENTRY_TRANSCRIPTION: "set_entry_transcription",
 	SET_ENTRY_TRANSLATION: "set_entry_translation",
