@@ -233,6 +233,13 @@ describe("a developer tool's own route", () => {
         expect(gate.page).toBe(ToolPage);
     });
 
+    it("is behind developer mode for each page a panel tool declares, and only for a developer row's", () => {
+        const panel = { id: "probe", section: "about", titleKey: "t", keywordsKey: "k", icon: "wrench", kind: "panel", debugOnly: true, pages: ["/tool/page"] } as const;
+        const routes = [{ pathname: "/tool/page", component: ToolPage }];
+        expect(gateDeveloperRoutes(routes, [panel]).map((r) => r.component.page)).toEqual([ToolPage]);
+        expect(gateDeveloperRoutes(routes, [{ ...panel, debugOnly: false }])).toEqual(routes);
+    });
+
     it("shows the tool's page while the mode is on", async () => {
         await mountPage(developerGated(ToolPage));
         expect(host.querySelector(".tool-page")).not.toBeNull();

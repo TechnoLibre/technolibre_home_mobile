@@ -43,14 +43,14 @@ export function developerGated(page: any): typeof DeveloperGateComponent {
 
 /**
  * The routes with each developer tool's own route behind developer mode:
- * the url of every route row developerTools lists, the developer page
- * excluded, gets its component wrapped by developerGated. Other routes are
- * returned as they are, in their order.
+ * the url of every route row developerTools lists, and the pages any of
+ * them declares, the developer page excluded, get their component wrapped
+ * by developerGated. Other routes are returned as they are, in their order.
  */
 export function gateDeveloperRoutes<R extends { pathname: string; component: any }>(
 	routes: R[],
 	rows: OptionsRow[] = OPTIONS_ROWS,
 ): R[] {
-	const gated = new Set(developerTools(rows).filter((r) => r.kind === "route").map((r) => r.url));
+	const gated = new Set(developerTools(rows).flatMap((r) => [...(r.kind === "route" ? [r.url] : []), ...(r.pages ?? [])]));
 	return routes.map((route) => (gated.has(route.pathname) ? { ...route, component: developerGated(route.component) } : route));
 }

@@ -9,6 +9,7 @@ export const CALL_PROBE_TRANSLATIONS: Record<string, string> = {
   "call_probe.session_off": "Cette session : sonde arrêtée.",
   "call_probe.open": "Ouvrir /debug/call-spike",
   "call_probe.open_hint": "Activer la sonde, puis redémarrer l'application pour ouvrir sa page.",
+  "call_probe.dev_mode_off": "Sauf la sonde d'appel : son interrupteur est éteint aussi, ce qui prend effet au prochain démarrage.",
 };
 
 export const translations: Record<string, string> = {
@@ -145,6 +146,7 @@ export const translations: Record<string, string> = {
   "developer.confirm_turn_off": "Désactiver le mode développeur ? Ses outils disparaissent des Options ; leurs propres réglages restent tels quels.",
   "developer.turn_off_ok": "Désactiver",
   "developer.turn_off_failed": "Le mode développeur n'a pas pu être désactivé : {error}",
+  "developer.tool_off_failed": "Le mode développeur est désactivé, mais l'arrêt de « {title} » a échoué : {error}",
   "developer.build_always_on": "Cette version est construite pour le développement : le mode développeur y est toujours actif et ne peut pas être désactivé.",
   "developer.inactive": "Le mode développeur est désactivé. Pour l'activer, touchez dix fois « Activer mode dev » dans Options › À propos & maintenance.",
 

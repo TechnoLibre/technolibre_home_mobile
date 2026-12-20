@@ -17,6 +17,25 @@ export function developerTools(rows: OptionsRow[] = OPTIONS_ROWS): OptionsRow[] 
 }
 
 /**
+ * Runs, in order, the onDevModeOff of each tool that has one, once developer
+ * mode is off. Resolves to the tools whose hook rejected, each with the
+ * reason, logged; an empty list when all went through.
+ */
+export async function turnOffTools(rows: OptionsRow[]): Promise<{ row: OptionsRow; reason: string }[]> {
+	const failed: { row: OptionsRow; reason: string }[] = [];
+	for (const row of rows) {
+		if (!row.onDevModeOff) continue;
+		try {
+			await row.onDevModeOff();
+		} catch (error) {
+			console.warn(`[developer] ${row.id} not turned off with developer mode:`, error);
+			failed.push({ row, reason: error instanceof Error ? error.message : String(error) });
+		}
+	}
+	return failed;
+}
+
+/**
  * Where « Ouvrir » goes for a tool: a route row's url; for a panel or an
  * action row, its place in Options, `/options#<id>`, which unfolds a panel
  * (useFeatureSection) or scrolls to the row (OptionsComponent.scrollToHashRow).
@@ -38,6 +57,11 @@ export function toolUrl(row: OptionsRow): string {
  * where the unlock row is back and focused; a removal that fails leaves the
  * mode on and says why in an alert. A development build has no such button:
  * a sentence says the mode is always on there.
+ *
+ * A tool that changes when the mode goes off declares it on its row: the
+ * confirmation adds its devModeOffKey line, and its onDevModeOff runs once
+ * the mode is off (turnOffTools). A tool that fails is logged and named in
+ * the alert, and the page stays shown, mode off, so the alert is read.
  *
  * Mounted while the mode is off (a back navigation after turning it off, a
  * direct link), the page shows its introduction and how to turn the mode on,
@@ -81,8 +105,8 @@ export class OptionsDeveloperComponent extends EnhancedComponent {
                   t-att-aria-disabled="state.busy ? 'true' : undefined"
                   t-on-click="onTurnOff"
                   t-esc="t('developer.turn_off')" />
-          <p role="alert" class="developer__error"><t t-if="state.error" t-esc="state.error" /></p>
         </section>
+        <p t-if="!devBuild" role="alert" class="developer__error"><t t-if="state.error" t-esc="state.error" /></p>
       </div>
     </div>
   `;
@@ -116,7 +140,7 @@ export class OptionsDeveloperComponent extends EnhancedComponent {
 		this.state.busy = true;
 		try {
 			const answer = await Dialog.confirm({
-				message: this.t("developer.confirm_turn_off"),
+				message: this.confirmMessage(),
 				okButtonTitle: this.t("developer.turn_off_ok"),
 				cancelButtonTitle: this.t("button.cancel"),
 			});
@@ -129,10 +153,23 @@ export class OptionsDeveloperComponent extends EnhancedComponent {
 				this.state.error = this.t("developer.turn_off_failed", { error: reason });
 				return;
 			}
+			const failed = await turnOffTools(this.tools);
+			if (failed.length) {
+				this.state.error = failed
+					.map(({ row, reason }) => this.t("developer.tool_off_failed", { title: this.t(row.titleKey), error: reason }))
+					.join(" ");
+				return;
+			}
 			this.navigate("/options#dev-unlock");
 		} finally {
 			this.state.busy = false;
 		}
+	}
+
+	/** The confirmation's text: the page's own, then the line of each tool that changes with the mode. */
+	confirmMessage(): string {
+		const lines = this.tools.filter((r) => r.onDevModeOff && r.devModeOffKey).map((r) => this.t(r.devModeOffKey!));
+		return [this.t("developer.confirm_turn_off"), ...lines].join("\n\n");
 	}
 
 	openTool(row: OptionsRow): void {

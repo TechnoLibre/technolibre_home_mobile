@@ -68,6 +68,19 @@ export interface OptionsRow {
 	debugOnly?: boolean;
 	/** debugOnly rows: the one-line purpose the developer page shows under the title. */
 	purposeKey?: string;
+	/**
+	 * debugOnly rows: what turning developer mode off does to the tool, run
+	 * once the mode is off (OptionsDeveloperComponent.onTurnOff). A rejection
+	 * is shown on the developer page; the mode stays off all the same.
+	 */
+	onDevModeOff?: () => Promise<void>;
+	/** Rows with onDevModeOff: the line the turn-off confirmation adds, saying what it changes. */
+	devModeOffKey?: string;
+	/**
+	 * debugOnly panel and action rows: the paths of the tool's own pages, put
+	 * behind developer mode like a route row's url (gateDeveloperRoutes).
+	 */
+	pages?: string[];
 	/** Whether the row applies to this device; absent means always. */
 	available?: (ctx: OptionsContext) => boolean | Promise<boolean>;
 	/** Short state shown on the row (a language, « Activée »…); null for none. */

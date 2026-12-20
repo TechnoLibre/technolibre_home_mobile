@@ -9,6 +9,7 @@ export const CALL_PROBE_TRANSLATIONS: Record<string, string> = {
   "call_probe.session_off": "This session: probe stopped.",
   "call_probe.open": "Open /debug/call-spike",
   "call_probe.open_hint": "Turn on the probe, then restart the app to open its page.",
+  "call_probe.dev_mode_off": "Except for the call probe: its switch is turned off too, which takes effect at the next start.",
 };
 
 export const translations: Record<string, string> = {
@@ -145,6 +146,7 @@ export const translations: Record<string, string> = {
   "developer.confirm_turn_off": "Turn off developer mode? Its tools leave Options; their own settings stay as they are.",
   "developer.turn_off_ok": "Turn off",
   "developer.turn_off_failed": "Developer mode could not be turned off: {error}",
+  "developer.tool_off_failed": "Developer mode is off, but turning off « {title} » failed: {error}",
   "developer.build_always_on": "This build is made for development: developer mode is always on in it and cannot be turned off.",
   "developer.inactive": "Developer mode is off. To turn it on, tap « Enable dev mode » ten times in Options › About & maintenance.",
 

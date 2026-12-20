@@ -44,6 +44,7 @@ import { CALL_PROBE_OPTIONS_ROWS } from "../call_probe/options";
 import { probeActive, setProbeActive } from "../call_probe/state";
 import { CallSpikeComponent } from "../call_probe/call_spike_component";
 import { OptionsCallProbeComponent } from "../call_probe/options_call_probe_component";
+import { DeveloperGateComponent, gateDeveloperRoutes } from "../components/options/developer/developer_gate_component";
 
 function ids(nodes: FeatureNode[]): string[] {
   return nodes.flatMap((n) => [n.id, ...ids(n.children ?? [])]);
@@ -64,6 +65,7 @@ beforeEach(() => {
   setProbeActive(false);
   started.calls = [];
   plugin.enabled.mockClear();
+  plugin.setEnabled.mockClear();
   plugin.pendingJoin.mockClear();
 });
 
@@ -93,11 +95,22 @@ describe("call probe, build without CALL_SPIKE=1", () => {
     expect(plugin.enabled).not.toHaveBeenCalled();
     expect(c.rtcSink).toBeNull();
   });
+
+  it("has no tool that changes when developer mode goes off", () => {
+    expect(OPTIONS_ROWS.filter((r) => r.onDevModeOff || r.devModeOffKey).map((r) => r.id)).toEqual([]);
+  });
 });
 
 describe("call probe, build with CALL_SPIKE=1", () => {
   it("adds the probe page's route", () => {
     expect(CALL_PROBE_ROUTES).toEqual([{ pathname: "/debug/call-spike", component: CallSpikeComponent }]);
+  });
+
+  it("puts the probe page's route behind developer mode, as its row's page", () => {
+    expect(CALL_PROBE_OPTIONS_ROWS[0].pages).toEqual([CALL_PROBE_ROUTE]);
+    const [gated] = gateDeveloperRoutes(CALL_PROBE_ROUTES, [...OPTIONS_ROWS, ...CALL_PROBE_OPTIONS_ROWS]);
+    expect(gated.component.prototype).toBeInstanceOf(DeveloperGateComponent);
+    expect(gated.component.page).toBe(CallSpikeComponent);
   });
 
   it("adds one developer row, with its titles and an icon of its own", () => {
@@ -162,14 +175,45 @@ describe("call probe, switch read at boot", () => {
     expect(probeActive()).toBe(true);
   });
 
-  it("developer mode off: the probe stays off, its switch not read", async () => {
+  it("developer mode off: the probe stays off, its switch not read but turned off", async () => {
     store().delete(StorageConstants.DEV_MODE_UNLOCKED_KEY);
     const c = chat();
     await bootCallProbe({} as any, c, () => {});
     expect(plugin.enabled).not.toHaveBeenCalled();
+    expect(plugin.setEnabled.mock.calls).toEqual([[{ enabled: false }]]);
     expect(started.calls).toEqual([]);
     expect(c.rtcSink).toBeNull();
     expect(probeActive()).toBe(false);
+  });
+
+  it("developer mode off, switch refused: logged, the probe off all the same", async () => {
+    store().delete(StorageConstants.DEV_MODE_UNLOCKED_KEY);
+    plugin.setEnabled.mockRejectedValueOnce(new Error("not implemented"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const c = chat();
+      await bootCallProbe({} as any, c, () => {});
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(started.calls).toEqual([]);
+      expect(probeActive()).toBe(false);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("developer mode on: the switch is read, never written", async () => {
+    plugin.enabled.mockResolvedValueOnce({ enabled: false });
+    await bootCallProbe({} as any, chat(), () => {});
+    expect(plugin.setEnabled).not.toHaveBeenCalled();
+  });
+
+  it("its row turns the switch off with developer mode, and says so in both dictionaries", async () => {
+    const row = CALL_PROBE_OPTIONS_ROWS[0];
+    await row.onDevModeOff!();
+    expect(plugin.setEnabled.mock.calls).toEqual([[{ enabled: false }]]);
+    expect(row.devModeOffKey).toBe("call_probe.dev_mode_off");
+    for (const dict of [frProbe, enProbe]) expect(dict[row.devModeOffKey!]?.trim()).toBeTruthy();
+    expect(frProbe[row.devModeOffKey!]).not.toBe(enProbe[row.devModeOffKey!]);
   });
 
   it("gives the catalogue node its route demo only while the probe runs", () => {
