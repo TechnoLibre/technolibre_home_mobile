@@ -2,6 +2,9 @@ import { defineConfig } from "vitest/config";
 import { resolve } from "path";
 
 export default defineConfig({
+  define: {
+    __CALL_SPIKE__: "false",
+  },
   test: {
     globals: true,
     environment: "node",
@@ -25,6 +28,12 @@ export default defineConfig({
       "test-bundle/**",
     ],
     alias: [
+      // The suite runs the build without the call probe (vite.config.ts); its
+      // own tests import src/call_probe/ directly.
+      {
+        find: /^@call-probe\/(.+)$/,
+        replacement: resolve(__dirname, "src/call_probe_off") + "/$1",
+      },
       {
         find: "capacitor-secure-storage-plugin",
         replacement: resolve(__dirname, "src/__mocks__/capacitor-secure-storage-plugin.ts"),

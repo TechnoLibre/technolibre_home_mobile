@@ -946,9 +946,11 @@ function bundleSourcePlugin(): Plugin {
  * Reads featureCatalog.ts at build time, extracts id + files[], runs
  * `git log -1 --format=%ct -- <path>` for every file, takes the max
  * per feature, writes src/public/feature_touched.json. The dashboard
- * uses this to surface stale features.
+ * uses this to surface stale features. Without withCallProbe, the call
+ * probe's nodes (CALL_PROBE_FEATURE, ids under CALL_PROBE_FEATURE_ID),
+ * absent from such a build's catalogue, are left out too.
  */
-function featureTouchedPlugin(): Plugin {
+function featureTouchedPlugin({ withCallProbe }: { withCallProbe: boolean }): Plugin {
     return {
         name: "feature-touched",
         buildStart() {
@@ -974,6 +976,9 @@ function featureTouchedPlugin(): Plugin {
                 const paths = Array.from(filesMatch[1].matchAll(/"([^"]+)"/g))
                     .map((mm) => mm[1])
                     .filter((p) => /\.(ts|tsx|js|scss|css|java)$/.test(p));
+                const probeNode = ids[i].id === CALL_PROBE_FEATURE_ID
+                    || ids[i].id.startsWith(CALL_PROBE_FEATURE_ID + ".");
+                if (probeNode && !withCallProbe) continue;
                 if (paths.length) filesByFeature.set(ids[i].id, paths);
             }
 
@@ -1015,9 +1020,35 @@ function featureTouchedPlugin(): Plugin {
 
 // ── Vite config ───────────────────────────────────────────────────────────────
 
+/**
+ * The phase 0 call probe is in a build run with CALL_SPIKE=1 (the bench's
+ * `CALL_SPIKE=1 npm run build`), and absent from any other.
+ *
+ * `@call-probe/<module>` resolves to src/call_probe/<module> in the first,
+ * to src/call_probe_off/<module> (empty routes and rows, a no-op boot) in
+ * the second. A define alone would fold the branches that use the probe,
+ * but a module imported statically stays in the bundle when it has side
+ * effects, as the probe's page has (its stylesheet, its xml`` template);
+ * swapping the module keeps the whole of src/call_probe/ out of the module
+ * graph. The define `__CALL_SPIKE__` gates what is only data, the
+ * catalogue's node (featureCatalog.ts) and the probe's strings
+ * (i18n/*.ts), and the Owl precompiler, which reads every source file,
+ * skips src/call_probe/ on the same variable
+ * (scripts/precompile-owl-templates.mjs).
+ *
+ * The APK side is Gradle's `-PcallSpike` (android/app/build.gradle). Either
+ * half alone leaves the probe off: this bundle without the native plugin
+ * reads the switch as off, and the native probe without this bundle has
+ * no switch to turn on.
+ */
+const CALL_SPIKE = process.env["CALL_SPIKE"] === "1";
+
+/** The id of the call probe's node in featureCatalog.ts (CALL_PROBE_FEATURE). */
+const CALL_PROBE_FEATURE_ID = "chat.call-spike";
+
 export default defineConfig(({ mode }) => ({
     root: "./src",
-    plugins: [precompileOwlTemplatesPlugin(), bundleSourcePlugin(), featureTouchedPlugin()],
+    plugins: [precompileOwlTemplatesPlugin(), bundleSourcePlugin(), featureTouchedPlugin({ withCallProbe: CALL_SPIKE })],
     resolve: {
         alias: [
             // Reroute the bare `@odoo/owl` import to our AOT wrapper so
@@ -1027,7 +1058,14 @@ export default defineConfig(({ mode }) => ({
                 find: /^@odoo\/owl$/,
                 replacement: resolve(__dirname, "src/js/owl-aot.ts"),
             },
+            {
+                find: /^@call-probe\/(.+)$/,
+                replacement: resolve(__dirname, CALL_SPIKE ? "src/call_probe" : "src/call_probe_off") + "/$1",
+            },
         ],
+    },
+    define: {
+        __CALL_SPIKE__: JSON.stringify(CALL_SPIKE),
     },
     build: {
         outDir: "../dist",

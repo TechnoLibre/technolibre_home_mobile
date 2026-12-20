@@ -1,3 +1,15 @@
+/** The call probe's strings: part of `translations` in a CALL_SPIKE=1 build only (vite.config.ts). */
+export const CALL_PROBE_TRANSLATIONS: Record<string, string> = {
+  "options.call_probe": "Sonde d'appel (banc)",
+  "options.keywords.call-probe": "sonde appel banc mesure telecom webrtc débogage",
+  "call_probe.enable": "Activer la sonde d'appel",
+  "call_probe.hint": "Prend effet au prochain démarrage de l'application. Éteinte, l'application ne lance pas la sonde, n'ouvre pas sa page et ignore les lancements « spike_join » du banc.",
+  "call_probe.session_on": "Cette session : sonde en marche.",
+  "call_probe.session_off": "Cette session : sonde arrêtée.",
+  "call_probe.open": "Ouvrir /debug/call-spike",
+  "call_probe.open_hint": "Activer la sonde, puis redémarrer l'application pour ouvrir sa page.",
+};
+
 export const translations: Record<string, string> = {
   // Boot
   "boot.checking_biometric": "Vérification biométrique…",
@@ -2886,4 +2898,5 @@ export const translations: Record<string, string> = {
   "data_map.op_status.failed": "En échec, nouvel essai prévu",
   "data_map.op_status.blocked": "Bloquée",
   "data_map.op_status.incomplete": "Choix manquant",
+  ...(__CALL_SPIKE__ ? CALL_PROBE_TRANSLATIONS : {}),
 };

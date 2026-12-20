@@ -2,6 +2,7 @@ package ca.erplibre.home;
 
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
+import android.content.res.Configuration;
 import android.os.Bundle;
 import android.view.View;
 import android.view.ViewGroup;
@@ -28,10 +29,17 @@ import ca.erplibre.home.streamdeck.StreamDeckPlugin;
 import ca.erplibre.home.track.TrackRecorderPlugin;
 
 public class MainActivity extends BridgeActivity {
+    /** The phase 0 call probe of a -PcallSpike build; null in any other (CallProbeHook). */
+    private final CallProbeHook callProbe = CallProbeHook.load();
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         Intent launch = getIntent();
         applyLockScreenPolicy(launch == null ? null : launch.getAction(), isDeckWake(launch));
+        if (callProbe != null) {
+            callProbe.onIntent(this, launch, true);
+            registerPlugin(callProbe.plugin());
+        }
         registerPlugin(RawHttpPlugin.class);
         registerPlugin(SshPlugin.class);
         registerPlugin(ChatSocketPlugin.class);
@@ -93,6 +101,25 @@ public class MainActivity extends BridgeActivity {
         // singleTask: a USB attach or a wake-on-key-press relaunch reaches
         // the running activity here, before it resumes.
         applyLockScreenPolicy(intent.getAction(), deckWake);
+        if (callProbe != null) callProbe.onIntent(this, intent, false);
+    }
+
+    /**
+     * Tells the call probe each picture-in-picture entry and exit: its page
+     * then shows the remote video alone in the PiP window. Only the probe's
+     * manifest lets the activity enter PiP, so a build without it never
+     * gets here. Called by the system from API 26 only.
+     */
+    @Override
+    public void onPictureInPictureModeChanged(boolean isInPictureInPictureMode, Configuration newConfig) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
+        if (callProbe != null) callProbe.onPipModeChanged(isInPictureInPictureMode);
+    }
+
+    @Override
+    public void onPause() {
+        super.onPause();
+        if (callProbe != null) callProbe.onPause(getBridge().getWebView());
     }
 
     @Override
@@ -163,6 +190,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onResume() {
         super.onResume();
+        if (callProbe != null) callProbe.onResume(getBridge().getWebView());
         // Re-apply the override every time the activity becomes active. When the app
         // is launched via a share intent, SendIntentActivity sits on top of
         // MainActivity; when it finishes, only onResume() is called (not onStart()).

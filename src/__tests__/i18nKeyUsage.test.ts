@@ -3,8 +3,13 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { resolve, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { translations as fr } from "../i18n/fr";
-import { translations as en } from "../i18n/en";
+import { CALL_PROBE_TRANSLATIONS as frProbe, translations as frBase } from "../i18n/fr";
+import { CALL_PROBE_TRANSLATIONS as enProbe, translations as enBase } from "../i18n/en";
+
+// The suite's build has no call probe; src/call_probe/ is scanned all the
+// same, and finds its strings in the dictionaries of a CALL_SPIKE=1 build.
+const fr = { ...frBase, ...frProbe };
+const en = { ...enBase, ...enProbe };
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 

@@ -54,11 +54,15 @@ const SKIP_DIRS = new Set([
     "dist",
 ]);
 const SKIP_FILES = new Set(["__owl-precompiled__.ts"]);
+// The call probe's templates belong only to a CALL_SPIKE=1 build, the one
+// whose bundle holds src/call_probe/ (vite.config.ts).
+const SKIP_PATHS = new Set(process.env.CALL_SPIKE === "1" ? [] : [join(SRC, "call_probe")]);
 
 function walk(dir, out = []) {
     for (const name of readdirSync(dir)) {
         if (SKIP_DIRS.has(name) || SKIP_FILES.has(name)) continue;
         const full = join(dir, name);
+        if (SKIP_PATHS.has(full)) continue;
         const st = statSync(full);
         if (st.isDirectory()) walk(full, out);
         else if (st.isFile() && /\.(tsx?|jsx?)$/.test(name)) out.push(full);

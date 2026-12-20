@@ -3,6 +3,7 @@ import { existsSync, readdirSync, statSync } from "node:fs";
 import { resolve, dirname, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+    CALL_PROBE_FEATURE,
     FEATURE_TREE,
     type FeatureNode,
 } from "../data/featureCatalog";
@@ -42,7 +43,9 @@ function walkDir(absRoot: string, predicate: (p: string) => boolean): string[] {
 }
 
 describe("featureCatalog", () => {
-    const all = flatten(FEATURE_TREE);
+    // The call probe's node is in the tree of a CALL_SPIKE=1 build only;
+    // its files are checked in every run.
+    const all = flatten([...FEATURE_TREE, CALL_PROBE_FEATURE]);
     const idSet = new Set(all.map((n) => n.id));
     const cataloguedFiles = new Set<string>();
     for (const n of all) for (const f of n.files ?? []) cataloguedFiles.add(f);
