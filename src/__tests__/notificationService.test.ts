@@ -19,16 +19,12 @@ vi.mock("../plugins/chatSocketPlugin", () => ({ nativeTransport: vi.fn() }));
 vi.mock("../services/pendingSyncNotice", () => ({ publishPending }));
 vi.mock("../services/ntfyService", () => {
     class FakeNtfyService {
-        connect = vi.fn();
+        setSubscriptions = vi.fn();
+        resetBackoff = vi.fn();
         disconnect = vi.fn();
-        isConnected = false;
-        _onMessage?: (title: string) => void;
+        _onMessage?: (configId: string) => void;
         constructor() {
-            this.connect.mockImplementation((_url: string, _topic: string, cb: any) => {
-                this._onMessage = cb;
-                this.isConnected = true;
-            });
-            this.disconnect.mockImplementation(() => { this.isConnected = false; });
+            this.setSubscriptions.mockImplementation((_subs: any[], cb: any) => { this._onMessage = cb; });
             ntfyHolder.last = this;
         }
     }
@@ -40,6 +36,7 @@ import { ChatLifecycle } from "../services/chat/chatLifecycle";
 import { nativeTransport } from "../plugins/chatSocketPlugin";
 import { Events } from "../constants/events";
 import { EventBus } from "@odoo/owl";
+import { setHttpAllowed } from "../services/odoo/httpPolicy";
 
 function fakeApp(over: Partial<any> = {}) {
     return {
@@ -151,42 +148,46 @@ describe("NotificationService", () => {
             expect(ev.detail.creds.database).toBe("a");
         });
 
-        it("connects NTFY for the first app that has url+topic, with token", async () => {
+        it("opens a ntfy stream for every app with url, topic, automatic sync and a database", async () => {
             const { appService, syncService, bus } = makeServices([
                 fakeApp({ database: "noNtfy" }),
-                fakeApp({
-                    database: "withNtfy",
-                    ntfyUrl: "https://ntfy.x", ntfyTopic: "T",
-                    ntfyToken: "tok",
-                }),
+                fakeApp({ database: "a", ntfyUrl: "https://ntfy.x", ntfyTopic: "T", ntfyToken: "tok" }),
+                fakeApp({ database: "b", ntfyUrl: "https://ntfy.y", ntfyTopic: "U" }),
+                // Automatic sync off is fully manual: no stream wakes it
+                fakeApp({ database: "manual", autoSync: false, ntfyUrl: "https://ntfy.x", ntfyTopic: "M" }),
+                fakeApp({ database: "", ntfyUrl: "https://ntfy.x", ntfyTopic: "N" }),
             ]);
             const svc = new NotificationService(syncService, appService, bus, network);
             svc.start();
-            await Promise.resolve(); await Promise.resolve();
-            expect(ntfyHolder.last.connect).toHaveBeenCalledWith(
-                "https://ntfy.x", "T", expect.any(Function), "tok",
-            );
+            for (let i = 0; i < 5; i++) await Promise.resolve();
+            expect(ntfyHolder.last.setSubscriptions).toHaveBeenCalledTimes(1);
+            expect(ntfyHolder.last.setSubscriptions.mock.calls[0][0]).toEqual([
+                { configId: "https://odoo|u|a", url: "https://ntfy.x", topic: "T", token: "tok" },
+                { configId: "https://odoo|u|b", url: "https://ntfy.y", topic: "U", token: undefined },
+            ]);
         });
 
-        it("connects NTFY without token when token is empty", async () => {
+        it("reopens the streams under the new http option when it changes", async () => {
             const { appService, syncService, bus } = makeServices([
-                fakeApp({ database: "x", ntfyUrl: "u", ntfyTopic: "t" }),
+                fakeApp({ database: "a", ntfyUrl: "http://ntfy.lan", ntfyTopic: "t" }),
             ]);
-            const svc = new NotificationService(syncService, appService, bus, network);
-            svc.start();
-            await Promise.resolve(); await Promise.resolve();
-            const callArgs = ntfyHolder.last.connect.mock.calls[0];
-            expect(callArgs[3]).toBeUndefined();
+            new NotificationService(syncService, appService, bus, network).start();
+            for (let i = 0; i < 5; i++) await Promise.resolve();
+            const opened = ntfyHolder.last.setSubscriptions.mock.calls.length;
+            setHttpAllowed(true);
+            for (let i = 0; i < 5; i++) await Promise.resolve();
+            expect(ntfyHolder.last.disconnect).toHaveBeenCalled();
+            expect(ntfyHolder.last.setSubscriptions.mock.calls.length).toBe(opened + 1);
         });
 
-        it("does not call NtfyService.connect when no app has NTFY configured", async () => {
+        it("closes every stream when no app has ntfy configured", async () => {
             const { appService, syncService, bus } = makeServices([
                 fakeApp({ database: "x" }),
             ]);
             const svc = new NotificationService(syncService, appService, bus, network);
             svc.start();
-            await Promise.resolve(); await Promise.resolve();
-            expect(ntfyHolder.last.connect).not.toHaveBeenCalled();
+            for (let i = 0; i < 5; i++) await Promise.resolve();
+            expect(ntfyHolder.last.setSubscriptions).toHaveBeenCalledWith([], expect.any(Function));
         });
     });
 
@@ -220,16 +221,29 @@ describe("NotificationService", () => {
             const svc = new NotificationService(syncService, appService, bus, network);
             svc.start();
             await Promise.resolve(); await Promise.resolve();
-            const initialConnects = ntfyHolder.last.connect.mock.calls.length;
+            const initial = ntfyHolder.last.setSubscriptions.mock.calls.length;
 
             appStateCb!({ isActive: false });
             await Promise.resolve();
             appStateCb!({ isActive: true });
             await Promise.resolve(); await Promise.resolve();
 
-            expect(ntfyHolder.last.connect.mock.calls.length)
-                .toBeGreaterThan(initialConnects);
+            expect(ntfyHolder.last.setSubscriptions.mock.calls.length).toBeGreaterThan(initial);
             expect(publishPending).toHaveBeenLastCalledWith(syncService.db, true);
+        });
+
+        it("opens no stream when the app went to the background while the apps were read", async () => {
+            const { appService, syncService, bus } = makeServices([
+                fakeApp({ database: "a", ntfyUrl: "u", ntfyTopic: "t" }),
+            ]);
+            let release!: (apps: any[]) => void;
+            appService.getApps.mockReturnValueOnce(new Promise((r) => { release = r; }));
+            const svc = new NotificationService(syncService, appService, bus, network);
+            svc.start();
+            appStateCb!({ isActive: false });
+            release([fakeApp({ database: "a", ntfyUrl: "u", ntfyTopic: "t" })]);
+            for (let i = 0; i < 10; i++) await Promise.resolve();
+            expect(ntfyHolder.last.setSubscriptions).not.toHaveBeenCalled();
         });
     });
 
@@ -253,6 +267,19 @@ describe("NotificationService", () => {
             expect(syncService.syncAll).toHaveBeenCalledTimes(2);
             expect(syncService.syncAll.mock.calls.every((c: any[]) => c[2]?.force === true)).toBe(true);
             expect(handler).toHaveBeenCalledTimes(1);
+        });
+
+        it("restarts the ntfy waits instead of reopening every stream", async () => {
+            const { appService, syncService, bus } = makeServices([
+                fakeApp({ database: "a", ntfyUrl: "u", ntfyTopic: "t" }),
+            ]);
+            new NotificationService(syncService, appService, bus, network).start();
+            for (let i = 0; i < 20; i++) await Promise.resolve();
+            const opened = ntfyHolder.last.setSubscriptions.mock.calls.length;
+            onlineCb!();
+            for (let i = 0; i < 40; i++) await Promise.resolve();
+            expect(ntfyHolder.last.resetBackoff).toHaveBeenCalledTimes(1);
+            expect(ntfyHolder.last.setSubscriptions.mock.calls.length).toBe(opened);
         });
 
         it("syncs again an app a later pull queued notes for", async () => {
@@ -675,13 +702,10 @@ describe("NotificationService", () => {
     });
 
     describe("NTFY-triggered poll", () => {
-        it("calls pollForChanges and emits when ids returned", async () => {
+        it("polls the app the message is for and emits when ids returned", async () => {
             const { appService, syncService, bus } = makeServices([
-                fakeApp({
-                    database: "a",
-                    ntfyUrl: "u", ntfyTopic: "t",
-                    pollIntervalMinutes: 99,
-                }),
+                fakeApp({ database: "a", ntfyUrl: "u", ntfyTopic: "t", pollIntervalMinutes: 99 }),
+                fakeApp({ database: "b", ntfyUrl: "u", ntfyTopic: "t2", pollIntervalMinutes: 99 }),
             ]);
             syncService.pollForChanges.mockResolvedValueOnce([7]);
             const handler = vi.fn();
@@ -689,15 +713,31 @@ describe("NotificationService", () => {
 
             const svc = new NotificationService(syncService, appService, bus, network);
             svc.start();
-            await Promise.resolve(); await Promise.resolve();
-
-            ntfyHolder.last._onMessage!("ignored title");
             for (let i = 0; i < 5; i++) await Promise.resolve();
 
-            expect(syncService.pollForChanges).toHaveBeenCalled();
+            ntfyHolder.last._onMessage!("https://odoo|u|b");
+            for (let i = 0; i < 10; i++) await Promise.resolve();
+
+            expect(syncService.pollForChanges).toHaveBeenCalledTimes(1);
+            expect(syncService.pollForChanges.mock.calls[0][0].database).toBe("b");
             expect(handler).toHaveBeenCalledTimes(1);
-            expect((handler.mock.calls[0][0] as CustomEvent).detail.odooIds)
-                .toEqual([7]);
+            expect((handler.mock.calls[0][0] as CustomEvent).detail.odooIds).toEqual([7]);
+        });
+
+        it("ignores a message for an app gone or switched to manual sync since", async () => {
+            const { appService, syncService, bus } = makeServices([
+                fakeApp({ database: "a", ntfyUrl: "u", ntfyTopic: "t", pollIntervalMinutes: 99 }),
+            ]);
+            const svc = new NotificationService(syncService, appService, bus, network);
+            svc.start();
+            for (let i = 0; i < 5; i++) await Promise.resolve();
+            appService.getApps.mockResolvedValue([
+                fakeApp({ database: "a", autoSync: false, ntfyUrl: "u", ntfyTopic: "t" }),
+            ]);
+            ntfyHolder.last._onMessage!("https://odoo|u|a");
+            ntfyHolder.last._onMessage!("https://odoo|u|gone");
+            for (let i = 0; i < 10; i++) await Promise.resolve();
+            expect(syncService.pollForChanges).not.toHaveBeenCalled();
         });
     });
 
@@ -762,15 +802,16 @@ describe("NotificationService", () => {
             const svc = new NotificationService(syncService, appService, bus, network);
             svc.start();
             await Promise.resolve(); await Promise.resolve();
-            expect(ntfyHolder.last.connect).not.toHaveBeenCalled();
+            expect(ntfyHolder.last.setSubscriptions).toHaveBeenLastCalledWith([], expect.any(Function));
 
             appService.getApps.mockResolvedValue([
                 fakeApp({ database: "a", ntfyUrl: "u2", ntfyTopic: "t2" }),
             ]);
             await svc.reload();
             await Promise.resolve();
-            expect(ntfyHolder.last.connect).toHaveBeenCalledWith(
-                "u2", "t2", expect.any(Function), undefined,
+            expect(ntfyHolder.last.setSubscriptions).toHaveBeenLastCalledWith(
+                [{ configId: "https://odoo|u|a", url: "u2", topic: "t2", token: undefined }],
+                expect.any(Function),
             );
         });
     });

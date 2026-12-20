@@ -6,11 +6,12 @@ import { Events } from "../constants/events";
 import { SyncService, SyncCredentials } from "./syncService";
 import { syncConfigIdFor } from "../models/syncConfig";
 import { AppService } from "./appService";
-import { NtfyService } from "./ntfyService";
+import { NtfyService, NtfySubscription } from "./ntfyService";
 import { Application } from "../models/application";
 import { NetworkService, networkService } from "./networkService";
 import { RETRY_MAX_MS } from "./outboxService";
 import { publishPending } from "./pendingSyncNotice";
+import { onHttpPolicyChange } from "./odoo/httpPolicy";
 
 /** Margin past a row's retry time before the timer fires, so it is due. */
 const RETRY_TIMER_SLACK_MS = 1000;
@@ -33,8 +34,8 @@ const RETRY_TIMER_MIN_MS = 5000;
  * - Syncs every server when network connectivity is restored (retry
  *   delays ignored), and the servers with due work at startup and each
  *   time the app returns to the foreground (retry delays respected).
- * - Subscribes to a NTFY topic (SSE) for real-time push from Odoo
- *   (uses the first app with ntfyUrl/ntfyTopic configured).
+ * - Listens to the NTFY topic (SSE) of every app with automatic sync on,
+ *   for real-time push from Odoo; each message polls the app it is for.
  * - Announces, after a flush or a reconnect sync, how many notes its
  *   pulls changed (NOTES_PULLED_RUN), once per run.
  * - Publishes, going to the background, what still waits for the sync to
@@ -98,6 +99,11 @@ export class NotificationService {
     }
 
     void this.network.onReconnect(() => this.onNetworkRestore());
+    // The http option decides which NTFY streams may open: they all reopen under the new value
+    onHttpPolicyChange(() => {
+      this.ntfyService.disconnect();
+      void this.startNtfy();
+    });
     // Onto Wi-Fi, files held back for it can go: only the servers with due work
     void this.network.onWifi(() => { void this.flushDue(); });
     // A finished track goes out without waiting for the next resume or reconnect
@@ -259,21 +265,32 @@ export class NotificationService {
   }
 
   /**
-   * Opens the NTFY SSE connection for the first app with NTFY configured.
+   * Makes the NTFY streams match the apps (NtfyService.setSubscriptions):
+   * one subscription per app with ntfyUrl, ntfyTopic, a database and
+   * automatic sync on. An app with automatic sync off is synced by hand
+   * only, so no stream is opened for it. Opens nothing when the app went
+   * to the background while the apps were read.
    */
   private async startNtfy(): Promise<void> {
-    this.ntfyService.disconnect();
     const apps = await this.appService.getApps();
-    const ntfyApp = apps.find((a) => a.ntfyUrl && a.ntfyTopic);
-    if (!ntfyApp) return;
-
-    this.ntfyService.connect(ntfyApp.ntfyUrl, ntfyApp.ntfyTopic, (_title) => {
-      this.onNtfyMessage(ntfyApp);
-    }, ntfyApp.ntfyToken || undefined);
+    if (!this.active) return;
+    const subs: NtfySubscription[] = apps
+      .filter((a) => a.ntfyUrl && a.ntfyTopic && a.database && a.autoSync)
+      .map((a) => ({
+        configId: syncConfigIdFor(a.url, a.username, a.database),
+        url: a.ntfyUrl,
+        topic: a.ntfyTopic,
+        token: a.ntfyToken || undefined,
+      }));
+    this.ntfyService.setSubscriptions(subs, (configId) => { void this.onNtfyMessage(configId); });
   }
 
-  private async onNtfyMessage(app: Application): Promise<void> {
-    if (!app.database) return;
+  /** Polls the app a NTFY message is for, read again: one removed or switched to manual sync since is left alone. */
+  private async onNtfyMessage(configId: string): Promise<void> {
+    const app = (await this.appService.getApps()).find(
+      (a) => syncConfigIdFor(a.url, a.username, a.database) === configId
+    );
+    if (!app?.database || !app.autoSync) return;
     const creds = this.appToCreds(app);
     try {
       const since = this.lastPoll;
@@ -300,10 +317,13 @@ export class NotificationService {
    * in the first pass is not retried at once. The chat goes first and
    * beside the notes: its buses reconnect at once and its outbox drains,
    * retry delays ignored, while the notes sync. The notes the pulls of
-   * both passes changed are announced once (announcePulled).
+   * both passes changed are announced once (announcePulled). The NTFY
+   * streams waiting to reconnect try again at once, beside the chat's
+   * buses; open ones stay.
    */
   private async onNetworkRestore(): Promise<void> {
     this.syncService.chat.reconnectNow();
+    this.ntfyService.resetBackoff();
     const chatFlush = this.syncService.chat.flushAll({ force: true })
       .catch((e) => console.warn("[NotificationService] chat flush:", e));
     const apps = (await this.appService.getApps()).filter((a) => a.database);
@@ -324,7 +344,6 @@ export class NotificationService {
     this.eventBus.trigger(Events.RELOAD_NOTES);
     this.announcePulled(pulled);
     await chatFlush;
-    this.startNtfy();
     await this.scheduleRetry().catch((e) => console.warn("[NotificationService] retry timer:", e));
   }
 

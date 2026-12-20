@@ -3147,15 +3147,26 @@ export const FEATURE_TREE: FeatureNode[] = [
                 status: "stable",
                 howItWorks: {
                     en: "NTFY (self-hosted SSE push) lets Odoo notify the app when something "
-                        + "changed without a poll. NtfyService opens the SSE stream (with "
-                        + "optional Bearer token); on each message NotificationService.poll is "
-                        + "fired so the user sees the change without waiting for the next timer "
-                        + "tick. Falls back to interval polling if NTFY isn't configured.",
+                        + "changed without a poll. NtfyService opens one SSE stream per server and "
+                        + "token (optional Bearer), for the topics of every app with automatic sync "
+                        + "on; an app with it off gets no stream. Each message event is routed by "
+                        + "its topic to its apps, which poll Odoo; open, keepalive and poll_request "
+                        + "are ignored. A stream that ends, or stays silent 2 min, reconnects after 1, 2, 5, 15, 30 then "
+                        + "60 s (5 min on 401/403/404) with since=<last id>, and at once when the "
+                        + "network returns. The http option applies to the stream, and logcat says "
+                        + "once why a stream cannot be read: CORS, mixed content, http option, "
+                        + "status or unreachable server. Interval polling stays the fallback.",
                     fr: "NTFY (push SSE self-hosted) permet à Odoo de notifier l'app sans "
-                        + "poll. NtfyService ouvre le stream SSE (avec token Bearer optionnel); "
-                        + "à chaque message NotificationService.poll est déclenché pour que "
-                        + "l'user voie le changement sans attendre le prochain tick. Fallback "
-                        + "sur polling périodique si NTFY n'est pas configuré.",
+                        + "poll. NtfyService ouvre un flux SSE par serveur et jeton (Bearer "
+                        + "optionnel), pour les topics de chaque app en synchro automatique ; une "
+                        + "app qui l'a désactivée n'a pas de flux. Chaque événement message est "
+                        + "routé par son topic vers ses apps, qui interrogent Odoo ; open, "
+                        + "keepalive et poll_request sont ignorés. Un flux terminé, ou muet 2 min, se reconnecte "
+                        + "après 1, 2, 5, 15, 30 puis 60 s (5 min sur 401/403/404) avec "
+                        + "since=<dernier id>, et tout de suite au retour du réseau. L'option http "
+                        + "s'applique au flux, et logcat dit une fois pourquoi un flux ne se lit "
+                        + "pas : CORS, contenu mixte, option http, statut ou serveur injoignable. "
+                        + "Le sondage périodique reste le repli.",
                 },
                 dependsOn: [
                     "sync.service",
