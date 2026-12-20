@@ -4939,6 +4939,185 @@ describe("SyncService — two-way sync and conflicts", () => {
     expect((await db.getNoteById("pv-6"))!.entries).toEqual(before);
   });
 
+  // ─── The pull-only run (pullDue) ───────────────────────────────────────────
+
+  /**
+   * server's fetch, its first call held until release(): a run started
+   * first stays in its first request while the test queues another.
+   */
+  const heldFetch = (server: ReturnType<typeof odoo>) => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let calls = 0;
+    const fetchMock = vi.fn(async (url: string, opts: { body: string }) => {
+      if (calls++ === 0) await gate;
+      return server.fetchMock(url, opts);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    return { fetchMock, release };
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+  const sentMethods = (fetchMock: ReturnType<typeof routeFetch>) =>
+    appCalls(fetchMock).map((c) => c.body.params.method)
+      .filter((m) => m !== "search_read" && m !== "fields_get" && m !== "authenticate");
+
+  it("pullDue pulls from the cursor syncAll moved, naming the notes it changed and its new conflicts", async () => {
+    const server = odoo();
+    const changed = await sentTask(server, "pu-1");
+    const conflicted = await sentTask(server, "pu-2");
+    await svc.syncAll(CREDS);
+    const cursor = await db.getSyncPullCursor(CONFIG_ID);
+    expect(cursor).toBeTruthy();
+    server.edit("project.task", changed.resId, { name: "Server" });
+    server.edit("project.task", conflicted.resId, { name: "Server" });
+    await db.updateNote("pu-2", { ...(await db.getNoteById("pu-2"))!, title: "Phone" });
+    server.fetchMock.mockClear();
+
+    const result = await svc.pullDue(CREDS);
+    expect(result).toMatchObject({ pushed: 0, errors: [], pulledNoteIds: ["pu-1"], conflictNoteIds: ["pu-2"] });
+    const pulls = appCalls(server.fetchMock).filter((c) =>
+      c.body.params.model === "project.task" && c.body.params.method === "search_read");
+    expect(pulls.map((c) => (c.body.params as any).kwargs.domain[1])).toEqual([["write_date", ">=", cursor]]);
+    expect(await db.getSyncPullCursor(CONFIG_ID)).toBe(server.records["project.task"].get(conflicted.resId).write_date);
+    expect((await db.getNoteById("pu-1"))!.title).toBe("Server");
+  });
+
+  it("pullDue sends nothing: a note pending for the server stays pending and unsent", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "pu-3");
+    await db.updateNote("pu-3", { ...(await db.getNoteById("pu-3"))!, title: "Phone" });
+    await db.setNotePerServerStatus("pu-3", CONFIG_ID, "pending");
+    server.fetchMock.mockClear();
+
+    await svc.pullDue(CREDS);
+    expect(sentMethods(server.fetchMock)).toEqual([]);
+    expect(server.records["project.task"].get(link.resId).name).toBe("Plan");
+    expect((await db.getNoteById("pu-3"))!.title).toBe("Phone");
+    expect((await db.getNotePerServerStatus("pu-3"))[CONFIG_ID]).toBe("pending");
+  });
+
+  it("pullDue waits for a syncAll running on the same server", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "pu-4");
+    server.edit("project.task", link.resId, { name: "Server" });
+    const { fetchMock, release } = heldFetch(server);
+    const order: string[] = [];
+    const sync = svc.syncAll(CREDS).then(() => order.push("syncAll"));
+    const pull = svc.pullDue(CREDS).then(() => order.push("pullDue"));
+    await settle();
+    // Only the held first request of syncAll has left
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    release();
+    await Promise.all([sync, pull]);
+    expect(order).toEqual(["syncAll", "pullDue"]);
+  });
+
+  it("pullDue is skipped without a request when the run before it in the queue pulled within the delay", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "pu-5");
+    server.edit("project.task", link.resId, { name: "Server" });
+    expect(svc.lastPullAt(CONFIG_ID)).toBeNull();
+    const { fetchMock, release } = heldFetch(server);
+    const sync = svc.syncAll(CREDS);
+    // Queued while nothing was pulled yet: the delay is read at its turn
+    const pull = svc.pullDue(CREDS, { skipIfPulledWithinMs: 60_000 });
+    await settle();
+    release();
+    await sync;
+    const callsAfterSync = fetchMock.mock.calls.length;
+    expect(svc.lastPullAt(CONFIG_ID)).not.toBeNull();
+    expect(await pull).toEqual({ pushed: 0, pulled: 0, errors: [], pulledNoteIds: [], conflictNoteIds: [] });
+    expect(fetchMock.mock.calls.length).toBe(callsAfterSync);
+  });
+
+  it("pullDue with skipIfPulledSince is skipped only when the last pull began at or after that time", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "pu-9");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const noticeAt = Date.now();
+      vi.setSystemTime(noticeAt + 1_000);
+      await svc.syncAll(CREDS);
+      server.edit("project.task", link.resId, { name: "Server" });
+      server.fetchMock.mockClear();
+      // The last pull began after the notice: it read what the notice told
+      expect((await svc.pullDue(CREDS, { skipIfPulledSince: noticeAt })).pulledNoteIds).toEqual([]);
+      expect(server.fetchMock).not.toHaveBeenCalled();
+      // A notice after the last pull began, however soon: pulled
+      const later = svc.lastPullAt(CONFIG_ID)! + 1;
+      expect((await svc.pullDue(CREDS, { skipIfPulledSince: later })).pulledNoteIds).toEqual(["pu-9"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("pullNote waits for a syncAll running on the same server", async () => {
+    const server = odoo();
+    await sentTask(server, "pu-10");
+    const { fetchMock, release } = heldFetch(server);
+    const order: string[] = [];
+    const sync = svc.syncAll(CREDS).then(() => order.push("syncAll"));
+    const pull = svc.pullNote(CREDS, "pu-10").then(() => order.push("pullNote"));
+    await settle();
+    // Only the held first request of syncAll has left
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    release();
+    await Promise.all([sync, pull]);
+    expect(order).toEqual(["syncAll", "pullNote"]);
+  });
+
+  it("pushNoteQueued waits for a pullDue running on the same server, then pushes", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "pu-11");
+    await db.updateNote("pu-11", { ...(await db.getNoteById("pu-11"))!, title: "Phone" });
+    await db.setNotePerServerStatus("pu-11", CONFIG_ID, "pending");
+    const { fetchMock, release } = heldFetch(server);
+    const order: string[] = [];
+    const pull = svc.pullDue(CREDS).then(() => order.push("pullDue"));
+    const push = svc.pushNoteQueued(CREDS, "pu-11").then(() => order.push("push"));
+    await settle();
+    // Only the held first request of pullDue has left
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    release();
+    await Promise.all([pull, push]);
+    expect(order).toEqual(["pullDue", "push"]);
+    expect(server.records["project.task"].get(link.resId).name).toBe("Phone");
+  });
+
+  it("lastPullAt moves only on a pull where no kind failed, and pullDue pulls again once the delay is over", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "pu-6");
+    const failing = vi.fn(async (url: string, opts: { body: string }) => {
+      const params = JSON.parse(opts.body).params;
+      if (params.model === "project.task" && params.method === "search_read") {
+        const body = JSON.stringify({ error: { message: "Server error", data: { message: "boom" } } });
+        return { ok: true, status: 200, text: async () => body, headers: { forEach: () => {} } } as unknown as Response;
+      }
+      return server.fetchMock(url, opts);
+    });
+    vi.stubGlobal("fetch", failing);
+    const failed = await svc.pullDue(CREDS, { skipIfPulledWithinMs: 60_000 });
+    expect(failed.errors).toHaveLength(1);
+    expect(svc.lastPullAt(CONFIG_ID)).toBeNull();
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.stubGlobal("fetch", server.fetchMock);
+      expect((await svc.pullDue(CREDS, { skipIfPulledWithinMs: 60_000 })).errors).toEqual([]);
+      const pulledAt = svc.lastPullAt(CONFIG_ID);
+      expect(pulledAt).not.toBeNull();
+      server.edit("project.task", link.resId, { name: "Server" });
+      server.fetchMock.mockClear();
+      expect((await svc.pullDue(CREDS, { skipIfPulledWithinMs: 60_000 })).pulledNoteIds).toEqual([]);
+      expect(server.fetchMock).not.toHaveBeenCalled();
+      vi.setSystemTime(Date.now() + 61_000);
+      expect((await svc.pullDue(CREDS, { skipIfPulledWithinMs: 60_000 })).pulledNoteIds).toEqual(["pu-6"]);
+      expect(svc.lastPullAt(CONFIG_ID)!).toBeGreaterThan(pulledAt!);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("applies the server's values to a link sent before bases existed, then keeps a base", async () => {
     const server = odoo();
     vi.stubGlobal("fetch", server.fetchMock);

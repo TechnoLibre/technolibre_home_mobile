@@ -1858,7 +1858,8 @@ export class NoteComponent extends EnhancedComponent {
 			.filter((a) => a.state === "queued" || a.state === "choose");
 		for (let round = 0; round <= TARGET_KINDS.length + attached.length; round++) {
 			try {
-				await this.syncService.pushNote(creds, this.state.noteId, options);
+				// In the server's queue: a pull running there ends first, and never lands after this push
+				await this.syncService.pushNoteQueued(creds, this.state.noteId, options);
 				return true;
 			} catch (e: unknown) {
 				// Left to choose later: the creation waits, it has not failed;

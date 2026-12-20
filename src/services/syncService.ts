@@ -955,10 +955,13 @@ export class SyncService {
    */
   private _pushInFlight = new Map<string, Promise<void>>();
   /**
-   * Tail of the syncAll runs per config id: a reconnect and a return to
-   * the foreground firing together run one after the other.
+   * Tail of the syncAll and pullDue runs per config id (inSyncChain): a
+   * reconnect and a return to the foreground firing together run one
+   * after the other.
    */
   private _syncAllChain = new Map<string, Promise<unknown>>();
+  /** See lastPullAt: per config id, when its last pull phase with no kind failing began. */
+  private _lastPullAt = new Map<string, number>();
   /**
    * Per config id, the operations running that end by sending the trace
    * (withTrace): only the last one to end sends, so the pushes of a
@@ -1355,6 +1358,17 @@ export class SyncService {
         this.onAfterSync?.();
       }
     });
+  }
+
+  /**
+   * pushNote in the queue of creds' server (inSyncChain): a push the user
+   * taps waits for the syncAll or pullDue of that server in progress, and
+   * the runs queued after it wait for it, so a pull that read the record
+   * before this push wrote it never applies that older copy after it.
+   * Never called from a run of that queue, which it would wait for.
+   */
+  pushNoteQueued(creds: SyncCredentials, noteId: string, options: PushOptions = {}): Promise<void> {
+    return this.inSyncChain(syncConfigIdOf(creds), () => this.pushNote(creds, noteId, options));
   }
 
   /**
@@ -3321,7 +3335,9 @@ export class SyncService {
    * records the server returned, a record deleted there reading as none.
    * A note whose sync is stopped is refused without a call ({ changed:
    * false, read: 0 }); a transport failure is thrown. A pull that read
-   * sends the trace at its end (withTrace).
+   * sends the trace at its end (withTrace). It waits its turn in the
+   * server's queue (inSyncChain), so a syncAll or pullDue that read the
+   * same record earlier never applies that older copy after this one.
    */
   async pullNote(creds: SyncCredentials, noteId: string): Promise<{ changed: boolean; read: number }> {
     if (await this.db.getNoteSyncStop(noteId)) return { changed: false, read: 0 };
@@ -3329,7 +3345,7 @@ export class SyncService {
     const links = (await this.db.getNoteLinks(noteId))
       .filter((l) => l.configId === configId && l.remoteState === "ok" && mirrorKindOf(l) !== null);
     if (links.length === 0) return { changed: false, read: 0 };
-    return this.withTrace(creds, configId, () => this.callWithAuth(creds, async (sessionId, odooVersion) => {
+    return this.inSyncChain(configId, () => this.withTrace(creds, configId, () => this.callWithAuth(creds, async (sessionId, odooVersion) => {
       let changed = false;
       let read = 0;
       for (const link of links) {
@@ -3347,7 +3363,7 @@ export class SyncService {
         }
       }
       return { changed, read };
-    }));
+    })));
   }
 
   /** The names of the tags the rows name (tag_ids), read on tagModel. */
@@ -3789,7 +3805,7 @@ export class SyncService {
    *    outbox operations
    * 2. Pull the tasks written since the pull cursor of this config (first
    *    pull: a day before the oldest link synced, else everything), then
-   *    move the cursor to the highest write_date read
+   *    move the cursor to the highest write_date read (pullFromCursors)
    * 3. Send the trace in Odoo (flushTrace), then, in key mode, the
    *    activity ping (see ping())
    * 4. With no error, store the time it ended (recordSyncRun)
@@ -3815,8 +3831,7 @@ export class SyncService {
     options: { force?: boolean } = {}
   ): Promise<SyncResult> {
     const configId = syncConfigId ?? syncConfigIdOf(creds);
-    const previous = this._syncAllChain.get(configId) ?? Promise.resolve();
-    const current = previous.catch(() => {}).then(async () => {
+    return this.inSyncChain(configId, async () => {
       // Every return of syncAllNow, an early one included, names the notes its
       // reads changed. withTrace sends no trace at the end of a run: one that
       // reached the server sent it before the ping already, and the ping
@@ -3829,6 +3844,67 @@ export class SyncService {
       value.conflictNoteIds = conflictNoteIds;
       return value;
     });
+  }
+
+  /**
+   * Pull-only run for creds' server: the pull phase of syncAll alone (see
+   * pullFromCursors), then the trace (withTrace). It queues no note, pushes
+   * nothing, drains no outbox operation, sends no ping and stores no
+   * recordSyncRun: what a notice of a change on the server runs, which
+   * writes nothing there and so wakes no notice of its own.
+   *
+   * It waits its turn in the same queue as syncAll (inSyncChain). Its
+   * guards read lastPullAt when that turn starts, not at the call, so the
+   * runs queued before it count: with skipIfPulledWithinMs, a server
+   * pulled less than that many milliseconds before, and with
+   * skipIfPulledSince, one whose last pull began at or after that time,
+   * gets no request and an empty result. Without either, the pull always
+   * runs.
+   */
+  async pullDue(
+    creds: SyncCredentials,
+    options: { skipIfPulledWithinMs?: number; skipIfPulledSince?: number } = {}
+  ): Promise<SyncResult> {
+    const configId = syncConfigIdOf(creds);
+    return this.inSyncChain(configId, async () => {
+      const result: SyncResult = { pushed: 0, pulled: 0, errors: [], pulledNoteIds: [], conflictNoteIds: [] };
+      const within = options.skipIfPulledWithinMs;
+      const since = options.skipIfPulledSince;
+      const last = this._lastPullAt.get(configId);
+      if (last !== undefined) {
+        // A clock set back since then makes the age negative: the pull runs
+        const age = Date.now() - last;
+        if (within !== undefined && age >= 0 && age < within) return result;
+        // A pull begun at or after since read every change written on the server before it
+        if (since !== undefined && last >= since) return result;
+      }
+      const { noteIds, conflictNoteIds } = await this.withTrace(creds, configId,
+        () => this.collectPulls(configId, () => this.pullFromCursors(creds, configId, result)));
+      result.pulledNoteIds = noteIds;
+      result.conflictNoteIds = conflictNoteIds;
+      return result;
+    });
+  }
+
+  /**
+   * The time, in milliseconds since the epoch, at which the last pull
+   * phase of configId's server that ended with no kind failing began (see
+   * pullFromCursors), whether syncAll or pullDue ran it; null when none
+   * did since the app started. Kept in memory only.
+   */
+  lastPullAt(configId: string): number | null {
+    return this._lastPullAt.get(configId) ?? null;
+  }
+
+  /**
+   * Runs run after every run queued before it on configId's server
+   * (_syncAllChain) has ended, whatever its outcome, so syncAll and
+   * pullDue on one server never overlap; then calls onAfterSync. The
+   * caller gets run's value or error.
+   */
+  private async inSyncChain<T>(configId: string, run: () => Promise<T>): Promise<T> {
+    const previous = this._syncAllChain.get(configId) ?? Promise.resolve();
+    const current = previous.catch(() => {}).then(run);
     this._syncAllChain.set(configId, current);
     try {
       return await current;
@@ -3886,8 +3962,29 @@ export class SyncService {
     result.pushed += drained.done;
     result.errors.push(...drained.errors);
 
-    // One cursor per model: a record of one model written during the pull
-    // of another is never skipped by a cursor moved past it
+    await this.pullFromCursors(creds, configId, result);
+
+    // The trace goes before the ping, which stays the run's last call
+    await this.flushTrace(creds, configId);
+    if (isKeyMode(creds)) await this.ping(creds);
+    if (result.errors.length === 0) recordSyncRun(new Date().toISOString());
+    return result;
+  }
+
+  /**
+   * The pull phase of a run (syncAll, pullDue) on configId's server: for
+   * each kind, pulls the linked records written since its cursor (first
+   * pull: a day before the oldest link synced, else everything), then
+   * moves the cursor to the highest write_date read. One cursor per model:
+   * a record of one model written during the pull of another is never
+   * skipped by a cursor moved past it. A kind that fails keeps its cursor
+   * and adds its error to result; the next kinds are still pulled. When
+   * none failed, lastPullAt becomes the time the phase began: a change
+   * written on the server during the phase counts as not yet pulled.
+   */
+  private async pullFromCursors(creds: SyncCredentials, configId: string, result: SyncResult): Promise<void> {
+    const began = Date.now();
+    let failed = false;
     for (const kind of MIRROR_KINDS) {
       const spec = MIRROR_SPECS[kind];
       const cursorScope = kind === "task" ? configId : `${configId}#${spec.model}`;
@@ -3906,15 +4003,11 @@ export class SyncService {
         result.pulled += pulled.updated;
         if (pulled.maxWriteDate) await this.db.setSyncPullCursor(cursorScope, pulled.maxWriteDate);
       } catch (e: unknown) {
+        failed = true;
         result.errors.push(`Pull ${spec.model}: ${e instanceof Error ? e.message : String(e)}`);
       }
     }
-
-    // The trace goes before the ping, which stays the run's last call
-    await this.flushTrace(creds, configId);
-    if (isKeyMode(creds)) await this.ping(creds);
-    if (result.errors.length === 0) recordSyncRun(new Date().toISOString());
-    return result;
+    if (!failed) this._lastPullAt.set(configId, began);
   }
 
   /**
