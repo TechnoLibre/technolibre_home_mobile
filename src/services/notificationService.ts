@@ -22,8 +22,8 @@ const RETRY_TIMER_SLACK_MS = 1000;
  */
 const RETRY_TIMER_MIN_MS = 5000;
 
-/** What wakes a server's pull-only run (see NotificationService.wake). */
-export type WakeSource = "ntfy" | "bus" | "poll";
+/** What wakes a server (see NotificationService.wake): a notice, a tick, or a return to the foreground. */
+export type WakeSource = "ntfy" | "bus" | "poll" | "resume";
 
 /**
  * Window a ntfy or bus notice waits before its pull: the other notices of
@@ -37,6 +37,15 @@ export const WAKE_WINDOW_MS = 1500;
  * cannot pull in a loop.
  */
 export const WAKE_MIN_GAP_MS = 10_000;
+/**
+ * Shortest time between the start of a server's last pull, whatever ran
+ * it, and the sync a return to the foreground runs: coming back from the
+ * camera, the file picker or a share is a return too, and that sync costs
+ * no request when a pull began this recently. The due-work flush before it
+ * (flushDue) is not held by this gap: a note with unsent edits is pushed
+ * at each return.
+ */
+export const RESUME_MIN_GAP_MS = 60_000;
 
 /** Per server, the wake state: a notice waiting for its window, a run in progress, a notice during it. */
 interface WakeState {
@@ -54,7 +63,10 @@ interface WakeState {
  * Brings Odoo's changes into the open app without a tap: a NTFY message
  * and the interval timer of each app with automatic sync on wake that
  * app's server (wake), which pulls only (SyncService.pullDue), then
- * reloads the notes and says what came (NOTES_PULLED_RUN). Timers and
+ * reloads the notes and says what came (NOTES_PULLED_RUN). The launch and
+ * each return to the foreground sync every such server in full
+ * (SyncService.syncAll), unless it was pulled within RESUME_MIN_GAP_MS:
+ * what changed in Odoo while the app was closed arrives there. Timers and
  * streams stop in the background.
  *
  * Also:
@@ -108,7 +120,8 @@ export class NotificationService {
    * outside a sync (Events.OUTBOX_QUEUED), and flushes what is
    * due now. The launch (an APK update ends with one) and
    * each return to the foreground flush with the chat's retry delays
-   * skipped (flushDue). Call once at app startup.
+   * skipped (flushDue), then sync every server (syncOnForeground). Call
+   * once at app startup.
    */
   start(): void {
     if (Capacitor.isNativePlatform()) {
@@ -119,7 +132,7 @@ export class NotificationService {
         if (isActive) {
           this.startPolling();
           this.startNtfy();
-          void this.flushDue(true);
+          void this.syncOnForeground();
         } else {
           this.stopPolling();
           this.ntfyService.disconnect();
@@ -154,7 +167,28 @@ export class NotificationService {
     // Start immediately (app is active at boot)
     this.startPolling();
     this.startNtfy();
-    void this.flushDue(true);
+    void this.syncOnForeground();
+  }
+
+  /**
+   * What the launch and each return to the foreground run: the due work
+   * first (flushDue, the chat's retry delays skipped), then, once that
+   * flush has ended, a sync of every app with a database and automatic
+   * sync on (runResume), one server after the other. A server the flush
+   * just synced is skipped by the gap of RESUME_MIN_GAP_MS. Stops when the
+   * app goes back to the background meanwhile.
+   */
+  private async syncOnForeground(): Promise<void> {
+    await this.flushDue(true);
+    try {
+      if (!this.active) return;
+      for (const app of await this.appService.getApps()) {
+        if (!this.active) return;
+        if (app.database && app.autoSync) await this.runResume(app);
+      }
+    } catch (e) {
+      console.warn("[NotificationService] foreground sync failed:", e);
+    }
   }
 
   /**
@@ -329,7 +363,10 @@ export class NotificationService {
 
   /**
    * Wakes configId's server: a notice (ntfy, bus) or a tick (poll) that
-   * Odoo may hold changes for it. Nothing is armed in the background.
+   * Odoo may hold changes for it, or a return to the foreground (resume).
+   * Nothing is armed in the background. A resume syncs that server at
+   * once (runResume), its app read again, beside the notice state below:
+   * the server's queue (SyncService.syncAll) keeps the two apart.
    *
    * A notice arms a timer, at WAKE_WINDOW_MS, or at WAKE_MIN_GAP_MS after
    * the start of the server's last pull when that is later; the notices
@@ -342,6 +379,12 @@ export class NotificationService {
    */
   wake(configId: string, source: WakeSource): void {
     if (!this.active) return;
+    if (source === "resume") {
+      void this.findApp(configId)
+        .then((app) => app && this.runResume(app))
+        .catch((e) => console.warn("[NotificationService] foreground sync failed:", e));
+      return;
+    }
     const state = this.wakeState(configId);
     if (state.timer || state.running) {
       if (source === "poll") return;
@@ -378,13 +421,17 @@ export class NotificationService {
     }, delay);
   }
 
-  /** Drops the notices waiting for their window, and the runs asked after a run in progress. */
+  /**
+   * Drops the notices waiting for their window, and the runs asked after a
+   * run in progress. Their noticeAt stays: ntfy's since has already moved
+   * past them, so the stream does not replay them on the return, and the
+   * sync of that return (runResume) pulls for them whatever the gap.
+   */
   private clearWakeTimers(): void {
     for (const state of this.wakes.values()) {
       if (state.timer) clearTimeout(state.timer);
       state.timer = null;
       state.again = false;
-      state.noticeAt = null;
     }
   }
 
@@ -398,7 +445,10 @@ export class NotificationService {
    * at or after the latest notice of the round (skipIfPulledSince, an
    * absolute time, so the runs queued ahead count however long they
    * took); for a tick, when one began within half the app's interval. A
-   * failure only warns. Ends by arming the run a notice during it asked.
+   * failure only warns. A notice whose run pulled nothing (the app gone to
+   * the background, offline, a failure) keeps its noticeAt for the next
+   * run or the return (runResume). Ends by arming the run a notice during
+   * it asked.
    */
   private async runWake(configId: string, kind: "notice" | "poll"): Promise<void> {
     const state = this.wakeState(configId);
@@ -406,15 +456,15 @@ export class NotificationService {
     const noticeAt = kind === "notice" ? state.noticeAt : null;
     if (kind === "notice") state.noticeAt = null;
     state.running = true;
+    let served = false;
     try {
-      const app = (await this.appService.getApps()).find(
-        (a) => a.database && syncConfigIdFor(a.url, a.username, a.database) === configId
-      );
+      const app = await this.findApp(configId);
       if (!app?.autoSync || !this.active || !(await this.network.isOnline())) return;
       const guard = kind === "poll"
         ? { skipIfPulledWithinMs: (app.pollIntervalMinutes * 60 * 1000) / 2 }
         : { skipIfPulledSince: noticeAt ?? undefined };
       const result = await this.syncService.pullDue(this.appToCreds(app), guard);
+      served = true;
       const pulled = new Set(result?.pulledNoteIds ?? []);
       const conflicts = new Set(result?.conflictNoteIds ?? []);
       if (pulled.size > 0 || conflicts.size > 0) this.eventBus.trigger(Events.RELOAD_NOTES);
@@ -423,11 +473,52 @@ export class NotificationService {
       console.warn("[NotificationService] woken pull failed:", e);
     } finally {
       state.running = false;
+      // A later notice, kept instead, covers this one too
+      if (!served && noticeAt !== null) state.noticeAt ??= noticeAt;
       if (state.again && this.active && !state.timer) {
         state.again = false;
         this.armWake(configId, state);
       }
     }
+  }
+
+  /**
+   * The sync a return to the foreground runs on app's server: syncAll,
+   * retry delays respected, skipped when its turn in the server's queue
+   * comes if a pull began within RESUME_MIN_GAP_MS. A notice of that server
+   * not served before the background (see clearWakeTimers) replaces the
+   * gap: skipped only when a pull began at or after it, and the notice is
+   * served once this sync ends. Nothing when app has automatic sync off,
+   * the app is in the background or the device offline. Then RELOAD_NOTES
+   * when it pushed, pulled or put in conflict a note, and announcePulled.
+   * A failure only warns.
+   */
+  private async runResume(app: Application): Promise<void> {
+    const state = this.wakes.get(syncConfigIdFor(app.url, app.username, app.database));
+    const missed = state?.noticeAt ?? null;
+    try {
+      if (!app.autoSync || !this.active || !(await this.network.isOnline())) return;
+      const result = await this.syncService.syncAll(this.appToCreds(app), undefined, missed !== null
+        ? { force: false, skipIfPulledSince: missed }
+        : { force: false, skipIfPulledWithinMs: RESUME_MIN_GAP_MS });
+      // Served, unless a later notice took its place or waits for a run of its own
+      if (state && state.noticeAt === missed && !state.timer && !state.again) state.noticeAt = null;
+      const pulled = new Set(result?.pulledNoteIds ?? []);
+      const conflicts = new Set(result?.conflictNoteIds ?? []);
+      if ((result?.pushed ?? 0) > 0 || pulled.size > 0 || conflicts.size > 0) {
+        this.eventBus.trigger(Events.RELOAD_NOTES);
+      }
+      this.announcePulled(pulled, conflicts);
+    } catch (e) {
+      console.warn("[NotificationService] foreground sync failed:", e);
+    }
+  }
+
+  /** The app with a database whose sync config id is configId, read again; undefined when none. */
+  private async findApp(configId: string): Promise<Application | undefined> {
+    return (await this.appService.getApps()).find(
+      (a) => a.database && syncConfigIdFor(a.url, a.username, a.database) === configId
+    );
   }
 
   /**

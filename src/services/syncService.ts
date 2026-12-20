@@ -3860,14 +3860,23 @@ export class SyncService {
    * hasDueKind); its kinds whose creation waits out its retry delay or
    * for the user (blocked, incomplete) are skipped within the push. force
    * (the network just came back) ignores the delay only.
+   *
+   * With skipIfPulledWithinMs or skipIfPulledSince, the run is skipped as
+   * pullDue's is (see pulledWithin, pulledSince), read when its turn in the
+   * queue starts: no push, outbox operation, pull or ping, and an empty
+   * result.
    */
   async syncAll(
     creds: SyncCredentials,
     syncConfigId?: string,
-    options: { force?: boolean } = {}
+    options: { force?: boolean; skipIfPulledWithinMs?: number; skipIfPulledSince?: number } = {}
   ): Promise<SyncResult> {
     const configId = syncConfigId ?? syncConfigIdOf(creds);
     return this.inSyncChain(configId, async () => {
+      if (this.pulledWithin(configId, options.skipIfPulledWithinMs)
+        || this.pulledSince(configId, options.skipIfPulledSince)) {
+        return { pushed: 0, pulled: 0, errors: [], pulledNoteIds: [], conflictNoteIds: [] };
+      }
       // Every return of syncAllNow, an early one included, names the notes its
       // reads changed. withTrace sends no trace at the end of a run: one that
       // reached the server sent it before the ping already, and the ping
@@ -3892,10 +3901,10 @@ export class SyncService {
    * It waits its turn in the same queue as syncAll (inSyncChain). Its
    * guards read lastPullAt when that turn starts, not at the call, so the
    * runs queued before it count: with skipIfPulledWithinMs, a server
-   * pulled less than that many milliseconds before, and with
-   * skipIfPulledSince, one whose last pull began at or after that time,
-   * gets no request and an empty result. Without either, the pull always
-   * runs.
+   * pulled less than that many milliseconds before (see pulledWithin), and
+   * with skipIfPulledSince, one whose last pull began at or after that
+   * time (see pulledSince), gets no request and an empty result. Without
+   * either, the pull always runs.
    */
   async pullDue(
     creds: SyncCredentials,
@@ -3904,16 +3913,8 @@ export class SyncService {
     const configId = syncConfigIdOf(creds);
     return this.inSyncChain(configId, async () => {
       const result: SyncResult = { pushed: 0, pulled: 0, errors: [], pulledNoteIds: [], conflictNoteIds: [] };
-      const within = options.skipIfPulledWithinMs;
-      const since = options.skipIfPulledSince;
-      const last = this._lastPullAt.get(configId);
-      if (last !== undefined) {
-        // A clock set back since then makes the age negative: the pull runs
-        const age = Date.now() - last;
-        if (within !== undefined && age >= 0 && age < within) return result;
-        // A pull begun at or after since read every change written on the server before it
-        if (since !== undefined && last >= since) return result;
-      }
+      if (this.pulledWithin(configId, options.skipIfPulledWithinMs)
+        || this.pulledSince(configId, options.skipIfPulledSince)) return result;
       const { noteIds, conflictNoteIds } = await this.withTrace(creds, configId,
         () => this.collectPulls(configId, () => this.pullFromCursors(creds, configId, result)));
       result.pulledNoteIds = noteIds;
@@ -3930,6 +3931,29 @@ export class SyncService {
    */
   lastPullAt(configId: string): number | null {
     return this._lastPullAt.get(configId) ?? null;
+  }
+
+  /**
+   * Whether configId's server had a pull begin (lastPullAt) less than
+   * withinMs before now; false without withinMs or any pull. A clock set
+   * back since then makes the age negative, which counts as not recent.
+   */
+  private pulledWithin(configId: string, withinMs: number | undefined): boolean {
+    const last = this._lastPullAt.get(configId);
+    if (withinMs === undefined || last === undefined) return false;
+    const age = Date.now() - last;
+    return age >= 0 && age < withinMs;
+  }
+
+  /**
+   * Whether configId's last pull (lastPullAt) began at or after since, a
+   * time in milliseconds since the epoch; false without since or any pull.
+   * Such a pull read every change written on the server before since: what
+   * a notice received at since tells has already been pulled.
+   */
+  private pulledSince(configId: string, since: number | undefined): boolean {
+    const last = this._lastPullAt.get(configId);
+    return since !== undefined && last !== undefined && last >= since;
   }
 
   /**

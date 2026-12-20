@@ -5171,6 +5171,62 @@ describe("SyncService — two-way sync and conflicts", () => {
     }
   });
 
+  it("syncAll with skipIfPulledWithinMs is skipped, read at its turn, sending and pulling nothing", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "pu-7");
+    server.edit("project.task", link.resId, { name: "Server" });
+    const { fetchMock, release } = heldFetch(server);
+    const pull = svc.pullDue(CREDS);
+    // Queued while nothing was pulled yet: the delay is read at its turn
+    const resume = svc.syncAll(CREDS, undefined, { force: false, skipIfPulledWithinMs: 60_000 });
+    await settle();
+    release();
+    await pull;
+    const callsAfterPull = fetchMock.mock.calls.length;
+    expect(await resume).toEqual({ pushed: 0, pulled: 0, errors: [], pulledNoteIds: [], conflictNoteIds: [] });
+    expect(fetchMock.mock.calls.length).toBe(callsAfterPull);
+  });
+
+  it("syncAll with skipIfPulledWithinMs runs in full once the delay is over", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "pu-8");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      await svc.pullDue(CREDS);
+      await db.updateNote("pu-8", { ...(await db.getNoteById("pu-8"))!, title: "Phone" });
+      await db.setNotePerServerStatus("pu-8", CONFIG_ID, "pending");
+      server.fetchMock.mockClear();
+      expect(await svc.syncAll(CREDS, undefined, { skipIfPulledWithinMs: 60_000 })).toMatchObject({ pushed: 0 });
+      expect(server.fetchMock).not.toHaveBeenCalled();
+      vi.setSystemTime(Date.now() + 61_000);
+      expect(await svc.syncAll(CREDS, undefined, { skipIfPulledWithinMs: 60_000 })).toMatchObject({ pushed: 1 });
+      expect(server.records["project.task"].get(link.resId).name).toBe("Phone");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("syncAll with skipIfPulledSince is skipped only when the last pull began at or after that time", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "pu-12");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const noticeAt = Date.now();
+      vi.setSystemTime(noticeAt + 1_000);
+      await svc.pullDue(CREDS);
+      await db.updateNote("pu-12", { ...(await db.getNoteById("pu-12"))!, title: "Phone" });
+      await db.setNotePerServerStatus("pu-12", CONFIG_ID, "pending");
+      server.fetchMock.mockClear();
+      expect(await svc.syncAll(CREDS, undefined, { skipIfPulledSince: noticeAt })).toMatchObject({ pushed: 0 });
+      expect(server.fetchMock).not.toHaveBeenCalled();
+      const later = svc.lastPullAt(CONFIG_ID)! + 1;
+      expect(await svc.syncAll(CREDS, undefined, { skipIfPulledSince: later })).toMatchObject({ pushed: 1 });
+      expect(server.records["project.task"].get(link.resId).name).toBe("Phone");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("applies the server's values to a link sent before bases existed, then keeps a base", async () => {
     const server = odoo();
     vi.stubGlobal("fetch", server.fetchMock);

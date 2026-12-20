@@ -136,12 +136,13 @@ pullNotes(creds: SyncCredentials, since: Date): Promise<number>
 ### Full synchronisation
 
 ```typescript
-syncAll(creds: SyncCredentials, syncConfigId?: string): Promise<{ pushed: number; pulled: number; errors: string[] }>
+syncAll(creds: SyncCredentials, syncConfigId?: string, options?: { force?: boolean; skipIfPulledWithinMs?: number; skipIfPulledSince?: number }): Promise<SyncResult>
 ```
 
 - Pushes every `pending` note (filtered by `syncConfigId` when given)
 - Then pulls every remote change
 - Individual errors are captured and do not break the loop
+- With `options.skipIfPulledWithinMs`, a server pulled that recently when its turn in the queue starts gets no request: the launch and each return to the foreground (`NotificationService`) sync every server with automatic sync on this way, with 60 s; `options.skipIfPulledSince` replaces it for a server with a notice not served before the background, skipped only when a pull began at or after that notice
 
 ### Pull-only run
 

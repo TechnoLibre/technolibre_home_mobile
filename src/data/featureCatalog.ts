@@ -2561,8 +2561,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "on RELOAD_NOTES and NOTE_PULLED, its label saying it to a screen "
                         + "reader), and /notes/updated lists the badged notes, archived "
                         + "or not, and the notes in conflict (see below), with « All notes » back to /notes. A sync run (the "
-                        + "background flush, the network restore, or a pull woken by ntfy or the "
-                        + "poll timer, see sync.auto-receive) counts once the notes its pulls "
+                        + "background flush, the network restore, the sync of a return to the "
+                        + "foreground, or a pull woken by ntfy or the poll timer, see "
+                        + "sync.auto-receive) counts once the notes its pulls "
                         + "changed on every server and those it put in a new conflict, and fires "
                         + "NOTES_PULLED_RUN { noteIds, conflictNoteIds }. The root shows them for "
                         + "8 s (PULLED_RUN_MS) in a role=\"status\" region; a run while it shows "
@@ -2609,8 +2610,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "/notes/updated liste les notes marquées, archivées ou non, et les notes "
                         + "en conflit (voir plus bas), avec "
                         + "« Toutes les notes » pour revenir à /notes. Une synchro (le vidage en "
-                        + "arrière-plan, le retour du réseau, ou un tirage réveillé par ntfy ou la "
-                        + "minuterie, voir sync.auto-receive) compte une fois les notes que ses "
+                        + "arrière-plan, le retour du réseau, la synchro d'un retour au premier plan, "
+                        + "ou un tirage réveillé par ntfy ou la minuterie, voir sync.auto-receive) compte une fois les notes que ses "
                         + "pulls ont changées sur tous les serveurs et celles qu'elle a mises dans "
                         + "un nouveau conflit, et émet NOTES_PULLED_RUN { noteIds, conflictNoteIds }. "
                         + "La racine les affiche 8 s (PULLED_RUN_MS) dans une région "
@@ -3271,8 +3272,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "sync.auto-receive",
                 label: { en: "Changes from Odoo received automatically", fr: "Changements d'Odoo reçus automatiquement" },
                 description: {
-                    en: "App open, a note changed in Odoo comes into the app by itself, woken by ntfy or the poll timer, without sending anything.",
-                    fr: "App ouverte, une note changée dans Odoo arrive seule dans l'app, réveillée par ntfy ou la minuterie, sans rien envoyer.",
+                    en: "App open, a note changed in Odoo comes into the app by itself, woken by ntfy or the poll timer, without sending anything; the launch and each return to the foreground sync every server.",
+                    fr: "App ouverte, une note changée dans Odoo arrive seule dans l'app, réveillée par ntfy ou la minuterie, sans rien envoyer ; le lancement et chaque retour au premier plan synchronisent chaque serveur.",
                 },
                 status: "experimental",
                 permissions: ["internet"],
@@ -3294,9 +3295,20 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "turn comes, when a pull began at or after the latest notice (an absolute "
                         + "time, so the runs queued ahead count however long they took), or for a tick within half the "
                         + "interval. A run that changed or put in conflict a note reloads the "
-                        + "notes and fires NOTES_PULLED_RUN (sync.pull-visible). Two reloads that "
+                        + "notes and fires NOTES_PULLED_RUN (sync.pull-visible). The launch and "
+                        + "each return to the foreground (source resume; the camera, the file "
+                        + "picker or a share coming back counts too) flush the due work first, "
+                        + "then sync in full (syncAll: push, pull, ping) each app with automatic "
+                        + "sync on, one server after the other; a server whose last pull, whatever "
+                        + "ran it, began less than 60 s before (RESUME_MIN_GAP_MS) is skipped "
+                        + "when its turn in the queue comes, without a request; the flush before "
+                        + "it is not held by that gap, so a note with unsent edits is pushed at "
+                        + "each return. A notice dropped going to the background (its ntfy id "
+                        + "already past, so not replayed) is kept: the return's sync of its server "
+                        + "is then skipped only by a pull begun at or after it. Two reloads that "
                         + "overlap arm one timer per app (a generation counter), and the "
-                        + "background stops the timers and drops the notices waiting.",
+                        + "background stops the timers and the notices' wait (each kept for the "
+                        + "return, see above).",
                     fr: "NotificationService.wake(configId, source) est la seule entrée. Un message "
                         + "ntfy (source ntfy) arme une minuterie à 1,5 s (WAKE_WINDOW_MS), ou à 10 s "
                         + "(WAKE_MIN_GAP_MS) après le début du dernier tirage du serveur quand c'est "
@@ -3317,9 +3329,20 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "durée), ou pour un tick dans "
                         + "la moitié de l'intervalle. Un tour qui a changé une note ou l'a mise en "
                         + "conflit recharge les notes et émet NOTES_PULLED_RUN (sync.pull-visible). "
+                        + "Le lancement et chaque retour au premier plan (source resume ; le retour "
+                        + "de la caméra, du sélecteur de fichiers ou d'un partage compte aussi) "
+                        + "vident d'abord le travail dû, puis synchronisent en entier (syncAll : "
+                        + "envoi, tirage, ping) chaque app en synchro automatique, un serveur après "
+                        + "l'autre ; un serveur dont le dernier tirage, quel qu'en soit l'auteur, a "
+                        + "commencé il y a moins de 60 s (RESUME_MIN_GAP_MS) est sauté quand son "
+                        + "tour vient dans la file, sans requête ; le vidage qui le précède ne suit "
+                        + "pas ce délai, si bien qu'une note aux modifications non envoyées part à "
+                        + "chaque retour. Un avis abandonné en passant en arrière-plan (son id ntfy "
+                        + "déjà dépassé, donc non rejoué) est gardé : la synchro de retour de son "
+                        + "serveur n'est alors sautée que par un tirage commencé à cet avis ou après. "
                         + "Deux rechargements qui se chevauchent arment une minuterie par app (un "
                         + "compteur de génération), et l'arrière-plan arrête les minuteries et "
-                        + "abandonne les avis en attente.",
+                        + "l'attente des avis (chacun gardé pour le retour, voir plus haut).",
                 },
                 dependsOn: ["sync.notifications", "sync.pull-visible"],
                 demo: NONE_BG,

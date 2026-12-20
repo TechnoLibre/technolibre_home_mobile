@@ -48,6 +48,16 @@ function fakeApp(over: Partial<any> = {}) {
     };
 }
 
+/**
+ * The syncAll calls of flushes, reconnects and taps: those of the launch
+ * and of a return to the foreground carry skipIfPulledWithinMs or
+ * skipIfPulledSince.
+ */
+function flushSyncs(syncService: any): any[][] {
+    return syncService.syncAll.mock.calls.filter((c: any[]) =>
+        c[2]?.skipIfPulledWithinMs === undefined && c[2]?.skipIfPulledSince === undefined);
+}
+
 let appStateCb: ((s: { isActive: boolean }) => void) | undefined;
 let onlineCb: (() => void) | undefined;
 let wifiCb: (() => void) | undefined;
@@ -144,7 +154,9 @@ describe("NotificationService", () => {
 
             const svc = new NotificationService(syncService, appService, bus, network);
             svc.start();
-            for (let i = 0; i < 20; i++) await Promise.resolve();
+            for (let i = 0; i < 60; i++) await Promise.resolve();
+            // The launch's own sync of every server is not the tick's
+            syncService.syncAll.mockClear();
             await vi.advanceTimersByTimeAsync(60_001);
 
             expect(syncService.pullDue).toHaveBeenCalledTimes(1);
@@ -302,8 +314,8 @@ describe("NotificationService", () => {
             onlineCb!();
             for (let i = 0; i < 20; i++) await Promise.resolve();
 
-            expect(syncService.syncAll).toHaveBeenCalledTimes(2);
-            expect(syncService.syncAll.mock.calls.every((c: any[]) => c[2]?.force === true)).toBe(true);
+            expect(flushSyncs(syncService)).toHaveLength(2);
+            expect(flushSyncs(syncService).every((c: any[]) => c[2]?.force === true)).toBe(true);
             expect(handler).toHaveBeenCalledTimes(1);
         });
 
@@ -333,9 +345,9 @@ describe("NotificationService", () => {
             onlineCb!();
             for (let i = 0; i < 20; i++) await Promise.resolve();
 
-            expect(syncService.syncAll).toHaveBeenCalledTimes(3);
+            expect(flushSyncs(syncService)).toHaveLength(3);
             // The second pass waits out retry delays
-            expect(syncService.syncAll.mock.calls[2][2]).toEqual({ force: false });
+            expect(flushSyncs(syncService)[2][2]).toEqual({ force: false });
         });
     });
 
@@ -400,9 +412,9 @@ describe("NotificationService", () => {
             new NotificationService(syncService, appService, bus, network).start();
             for (let i = 0; i < 20; i++) await Promise.resolve();
 
-            expect(syncService.syncAll).toHaveBeenCalledTimes(1);
-            expect(syncService.syncAll.mock.calls[0][0].database).toBe("b");
-            expect(syncService.syncAll.mock.calls[0][2]).toEqual({ force: false });
+            expect(flushSyncs(syncService)).toHaveLength(1);
+            expect(flushSyncs(syncService)[0][0].database).toBe("b");
+            expect(flushSyncs(syncService)[0][2]).toEqual({ force: false });
             expect(handler).toHaveBeenCalledTimes(1);
         });
 
@@ -423,19 +435,19 @@ describe("NotificationService", () => {
             new NotificationService(syncService, appService, bus, network).start();
             for (let i = 0; i < 40; i++) await Promise.resolve();
 
-            expect(syncService.syncAll.mock.calls.map((c: any[]) => c[0].database)).toEqual(["a", "b", "a"]);
+            expect(flushSyncs(syncService).map((c: any[]) => c[0].database)).toEqual(["a", "b", "a"]);
         });
 
         it("syncs the servers with due work, retry delays respected, when the device moves onto Wi-Fi", async () => {
             const { appService, syncService, bus } = makeServices([fakeApp({ database: "a" }), fakeApp({ database: "b" })]);
             new NotificationService(syncService, appService, bus, network).start();
             for (let i = 0; i < 20; i++) await Promise.resolve();
-            expect(syncService.syncAll).not.toHaveBeenCalled();
+            expect(flushSyncs(syncService)).toEqual([]);
 
             syncService.hasDueWork.mockImplementation(async (id: string) => id.endsWith("|a"));
             wifiCb!();
             for (let i = 0; i < 20; i++) await Promise.resolve();
-            expect(syncService.syncAll.mock.calls.map((c: any[]) => [c[0].database, c[2]])).toEqual([["a", { force: false }]]);
+            expect(flushSyncs(syncService).map((c: any[]) => [c[0].database, c[2]])).toEqual([["a", { force: false }]]);
         });
 
         it("does not sync a server that was not due for notes it already waited for", async () => {
@@ -444,7 +456,7 @@ describe("NotificationService", () => {
             syncService.pendingNoteIds.mockImplementation(async (id: string) => (id.endsWith("|b") ? ["waiting"] : []));
             new NotificationService(syncService, appService, bus, network).start();
             for (let i = 0; i < 40; i++) await Promise.resolve();
-            expect(syncService.syncAll.mock.calls.map((c: any[]) => c[0].database)).toEqual(["a"]);
+            expect(flushSyncs(syncService).map((c: any[]) => c[0].database)).toEqual(["a"]);
         });
 
         it("runs a flush asked during another once after it, not beside it", async () => {
@@ -454,27 +466,27 @@ describe("NotificationService", () => {
             syncService.syncAll.mockImplementationOnce(() => new Promise<void>((r) => { release = r; }));
             new NotificationService(syncService, appService, bus, network).start();
             for (let i = 0; i < 20; i++) await Promise.resolve();
-            expect(syncService.syncAll).toHaveBeenCalledTimes(1);
+            expect(flushSyncs(syncService)).toHaveLength(1);
 
             wifiCb!();
             wifiCb!();
             for (let i = 0; i < 20; i++) await Promise.resolve();
-            expect(syncService.syncAll).toHaveBeenCalledTimes(1);
+            expect(flushSyncs(syncService)).toHaveLength(1);
             release();
             for (let i = 0; i < 40; i++) await Promise.resolve();
-            expect(syncService.syncAll).toHaveBeenCalledTimes(2);
+            expect(flushSyncs(syncService)).toHaveLength(2);
         });
 
         it("syncs due work again when the app returns to the foreground", async () => {
             const { appService, syncService, bus } = makeServices([fakeApp({ database: "a" })]);
             new NotificationService(syncService, appService, bus, network).start();
             for (let i = 0; i < 20; i++) await Promise.resolve();
-            expect(syncService.syncAll).not.toHaveBeenCalled();
+            expect(flushSyncs(syncService)).toEqual([]);
 
             syncService.hasDueWork.mockResolvedValue(true);
             appStateCb!({ isActive: true });
             for (let i = 0; i < 20; i++) await Promise.resolve();
-            expect(syncService.syncAll).toHaveBeenCalledTimes(1);
+            expect(flushSyncs(syncService)).toHaveLength(1);
         });
 
         it("retries a failed creation at its retry time while the app stays open", async () => {
@@ -482,15 +494,15 @@ describe("NotificationService", () => {
             syncService.nextRetryAt.mockResolvedValue(new Date(Date.now() + 30_000).toISOString());
             new NotificationService(syncService, appService, bus, network).start();
             for (let i = 0; i < 20; i++) await Promise.resolve();
-            expect(syncService.syncAll).not.toHaveBeenCalled();
+            expect(flushSyncs(syncService)).toEqual([]);
 
             syncService.hasDueWork.mockResolvedValue(true);
             syncService.nextRetryAt.mockResolvedValue(null);
             await vi.advanceTimersByTimeAsync(29_000);
-            expect(syncService.syncAll).not.toHaveBeenCalled();
+            expect(flushSyncs(syncService)).toEqual([]);
             await vi.advanceTimersByTimeAsync(2_500);
-            expect(syncService.syncAll).toHaveBeenCalledTimes(1);
-            expect(syncService.syncAll.mock.calls[0][2]).toEqual({ force: false });
+            expect(flushSyncs(syncService)).toHaveLength(1);
+            expect(flushSyncs(syncService)[0][2]).toEqual({ force: false });
         });
 
         it("network restore reconnects the chat buses and flushes chat, forced, before the notes sync", async () => {
@@ -685,7 +697,7 @@ describe("NotificationService", () => {
             syncService.hasDueWork.mockResolvedValue(true);
             syncService.nextRetryAt.mockResolvedValue(null);
             await vi.advanceTimersByTimeAsync(31_500);
-            expect(syncService.syncAll).toHaveBeenCalledTimes(1);
+            expect(flushSyncs(syncService)).toHaveLength(1);
         });
 
         it("a retry time already past arms the timer no sooner than 5 s: no flush every second", async () => {
@@ -714,7 +726,7 @@ describe("NotificationService", () => {
             for (let i = 0; i < 20; i++) await Promise.resolve();
             syncService.hasDueWork.mockResolvedValue(true);
             await vi.advanceTimersByTimeAsync(60_000);
-            expect(syncService.syncAll).not.toHaveBeenCalled();
+            expect(flushSyncs(syncService)).toEqual([]);
         });
 
         it("drops the retry timer when the app goes to the background", async () => {
@@ -725,7 +737,7 @@ describe("NotificationService", () => {
             syncService.hasDueWork.mockResolvedValue(true);
             appStateCb!({ isActive: false });
             await vi.advanceTimersByTimeAsync(60_000);
-            expect(syncService.syncAll).not.toHaveBeenCalled();
+            expect(flushSyncs(syncService)).toEqual([]);
         });
 
         it("does nothing while offline", async () => {
@@ -735,7 +747,7 @@ describe("NotificationService", () => {
             new NotificationService(syncService, appService, bus, network).start();
             for (let i = 0; i < 20; i++) await Promise.resolve();
             expect(syncService.hasDueWork).not.toHaveBeenCalled();
-            expect(syncService.syncAll).not.toHaveBeenCalled();
+            expect(flushSyncs(syncService)).toEqual([]);
         });
     });
 
@@ -754,7 +766,9 @@ describe("NotificationService", () => {
 
             const svc = new NotificationService(syncService, appService, bus, network);
             svc.start();
-            for (let i = 0; i < 20; i++) await Promise.resolve();
+            for (let i = 0; i < 60; i++) await Promise.resolve();
+            // The launch's own sync of every server is not the message's
+            syncService.syncAll.mockClear();
 
             const receivedAt = Date.now();
             ntfyHolder.last._onMessage!("https://odoo|u|b");
@@ -945,6 +959,154 @@ describe("NotificationService", () => {
         });
     });
 
+    describe("return to the foreground", () => {
+        /** The syncAll calls a return to the foreground makes: the only ones with a freshness guard. */
+        const resumeSyncs = (syncService: any) => syncService.syncAll.mock.calls.filter((c: any[]) =>
+            c[2]?.skipIfPulledWithinMs !== undefined || c[2]?.skipIfPulledSince !== undefined);
+
+        it("the launch flushes the due work, then syncs every server with automatic sync, 60 s gap", async () => {
+            const { appService, syncService, bus } = makeServices([
+                fakeApp({ database: "a" }),
+                fakeApp({ database: "b" }),
+                fakeApp({ database: "manual", autoSync: false }),
+                fakeApp({ database: "" }),
+            ]);
+            syncService.hasDueWork.mockImplementation(async (id: string) => id.endsWith("|b"));
+            new NotificationService(syncService, appService, bus, network).start();
+            for (let i = 0; i < 60; i++) await Promise.resolve();
+            expect(syncService.syncAll.mock.calls.map((c: any[]) => [c[0].database, c[2]])).toEqual([
+                ["b", { force: false }],
+                ["a", { force: false, skipIfPulledWithinMs: 60_000 }],
+                ["b", { force: false, skipIfPulledWithinMs: 60_000 }],
+            ]);
+        });
+
+        it("coming back syncs every server after the flush has ended, one after the other", async () => {
+            const { appService, syncService, bus } = makeServices([fakeApp({ database: "a" }), fakeApp({ database: "b" })]);
+            const svc = new NotificationService(syncService, appService, bus, network);
+            svc.start();
+            for (let i = 0; i < 60; i++) await Promise.resolve();
+            appStateCb!({ isActive: false });
+            syncService.syncAll.mockClear();
+            syncService.hasDueWork.mockResolvedValue(true);
+            let releaseFlush!: () => void;
+            syncService.syncAll.mockImplementationOnce(() => new Promise<void>((r) => { releaseFlush = r; }));
+            let releaseResume!: () => void;
+            syncService.syncAll.mockImplementationOnce(async () => {})
+                .mockImplementationOnce(() => new Promise<void>((r) => { releaseResume = r; }));
+            appStateCb!({ isActive: true });
+            for (let i = 0; i < 60; i++) await Promise.resolve();
+            expect(resumeSyncs(syncService)).toEqual([]);
+            releaseFlush();
+            for (let i = 0; i < 60; i++) await Promise.resolve();
+            expect(resumeSyncs(syncService).map((c: any[]) => c[0].database)).toEqual(["a"]);
+            releaseResume();
+            for (let i = 0; i < 60; i++) await Promise.resolve();
+            expect(resumeSyncs(syncService).map((c: any[]) => c[0].database)).toEqual(["a", "b"]);
+        });
+
+        it("a sync that brought notes reloads them and announces them; one that brought nothing is quiet", async () => {
+            const { appService, syncService, bus } = makeServices([fakeApp({ database: "a" }), fakeApp({ database: "b" })]);
+            syncService.syncAll
+                .mockResolvedValueOnce({ pushed: 0, pulled: 1, errors: [], pulledNoteIds: ["n1"], conflictNoteIds: ["n2"] })
+                .mockResolvedValueOnce({ pushed: 0, pulled: 0, errors: [], pulledNoteIds: [], conflictNoteIds: [] });
+            const reload = vi.fn();
+            const run = vi.fn();
+            bus.addEventListener(Events.RELOAD_NOTES, reload);
+            bus.addEventListener(Events.NOTES_PULLED_RUN, run);
+            new NotificationService(syncService, appService, bus, network).start();
+            for (let i = 0; i < 60; i++) await Promise.resolve();
+            expect(reload).toHaveBeenCalledTimes(1);
+            expect(run).toHaveBeenCalledTimes(1);
+            expect((run.mock.calls[0] as any)[0].detail).toEqual({ noteIds: ["n1"], conflictNoteIds: ["n2"] });
+        });
+
+        it("syncs nothing offline, nor once the app went back to the background", async () => {
+            const { appService, syncService, bus } = makeServices([fakeApp({ database: "a" })]);
+            network.isOnline.mockResolvedValue(false);
+            new NotificationService(syncService, appService, bus, network).start();
+            for (let i = 0; i < 60; i++) await Promise.resolve();
+            expect(syncService.syncAll).not.toHaveBeenCalled();
+
+            network.isOnline.mockResolvedValue(true);
+            appStateCb!({ isActive: true });
+            appStateCb!({ isActive: false });
+            for (let i = 0; i < 60; i++) await Promise.resolve();
+            expect(resumeSyncs(syncService)).toEqual([]);
+        });
+
+        it("wake resume syncs that server alone, its app read again", async () => {
+            const { appService, syncService, bus } = makeServices([fakeApp({ database: "a" })]);
+            const svc = new NotificationService(syncService, appService, bus, network);
+            svc.start();
+            for (let i = 0; i < 60; i++) await Promise.resolve();
+            syncService.syncAll.mockClear();
+            svc.wake("https://odoo|u|a", "resume");
+            for (let i = 0; i < 20; i++) await Promise.resolve();
+            expect(syncService.syncAll.mock.calls.map((c: any[]) => [c[0].database, c[2]]))
+                .toEqual([["a", { force: false, skipIfPulledWithinMs: 60_000 }]]);
+            appService.getApps.mockResolvedValue([fakeApp({ database: "a", autoSync: false })]);
+            svc.wake("https://odoo|u|a", "resume");
+            for (let i = 0; i < 20; i++) await Promise.resolve();
+            expect(syncService.syncAll).toHaveBeenCalledTimes(1);
+        });
+
+        it("a notice dropped going to the background is pulled on the return, whatever the gap", async () => {
+            const { appService, syncService, bus } = makeServices([fakeApp({ database: "a", pollIntervalMinutes: 99 })]);
+            const svc = new NotificationService(syncService, appService, bus, network);
+            svc.start();
+            for (let i = 0; i < 60; i++) await Promise.resolve();
+            const noticeAt = Date.now();
+            svc.wake("https://odoo|u|a", "ntfy");
+            await vi.advanceTimersByTimeAsync(500);
+            appStateCb!({ isActive: false });
+            await vi.advanceTimersByTimeAsync(5_000);
+            expect(syncService.pullDue).not.toHaveBeenCalled();
+            syncService.syncAll.mockClear();
+            // Back: ntfy's since is past that message, the return's sync pulls for it
+            appStateCb!({ isActive: true });
+            for (let i = 0; i < 60; i++) await Promise.resolve();
+            expect(resumeSyncs(syncService).map((c: any[]) => c[2]))
+                .toEqual([{ force: false, skipIfPulledSince: noticeAt }]);
+            // Served: the next return keeps the 60 s gap
+            appStateCb!({ isActive: false });
+            syncService.syncAll.mockClear();
+            appStateCb!({ isActive: true });
+            for (let i = 0; i < 60; i++) await Promise.resolve();
+            expect(resumeSyncs(syncService).map((c: any[]) => c[2]))
+                .toEqual([{ force: false, skipIfPulledWithinMs: 60_000 }]);
+        });
+
+        it("a notice whose pull failed is pulled for on the next return", async () => {
+            const { appService, syncService, bus } = makeServices([fakeApp({ database: "a", pollIntervalMinutes: 99 })]);
+            vi.spyOn(console, "warn").mockImplementation(() => {});
+            const svc = new NotificationService(syncService, appService, bus, network);
+            svc.start();
+            for (let i = 0; i < 60; i++) await Promise.resolve();
+            syncService.pullDue.mockRejectedValueOnce(new Error("unreachable"));
+            const noticeAt = Date.now();
+            svc.wake("https://odoo|u|a", "ntfy");
+            await vi.advanceTimersByTimeAsync(1_500);
+            expect(syncService.pullDue).toHaveBeenCalledTimes(1);
+            appStateCb!({ isActive: false });
+            syncService.syncAll.mockClear();
+            appStateCb!({ isActive: true });
+            for (let i = 0; i < 60; i++) await Promise.resolve();
+            expect(resumeSyncs(syncService).map((c: any[]) => c[2]))
+                .toEqual([{ force: false, skipIfPulledSince: noticeAt }]);
+        });
+
+        it("a failed sync only warns, and the next server is still synced", async () => {
+            const { appService, syncService, bus } = makeServices([fakeApp({ database: "a" }), fakeApp({ database: "b" })]);
+            const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+            syncService.syncAll.mockRejectedValueOnce(new Error("unreachable"));
+            new NotificationService(syncService, appService, bus, network).start();
+            for (let i = 0; i < 60; i++) await Promise.resolve();
+            expect(warn).toHaveBeenCalled();
+            expect(resumeSyncs(syncService).map((c: any[]) => c[0].database)).toEqual(["a", "b"]);
+        });
+    });
+
     describe("pulled notes", () => {
         it("counts once the notes a flush pulled on every server", async () => {
             const { appService, syncService, bus } = makeServices([fakeApp({ database: "a" }), fakeApp({ database: "b" })]);
@@ -960,7 +1122,7 @@ describe("NotificationService", () => {
             new NotificationService(syncService, appService, bus, network).start();
             for (let i = 0; i < 40; i++) await Promise.resolve();
 
-            expect(syncService.syncAll).toHaveBeenCalledTimes(2);
+            expect(flushSyncs(syncService)).toHaveLength(2);
             expect(handler).toHaveBeenCalledTimes(1);
             expect((handler.mock.calls[0] as any)[0].detail).toEqual({ noteIds: ["n1", "n2", "n3"], conflictNoteIds: [] });
             expect(order).toEqual(["reload", "run"]);
@@ -977,7 +1139,7 @@ describe("NotificationService", () => {
             for (let i = 0; i < 40; i++) await Promise.resolve();
 
             // The second server's syncAll resolves undefined (the default mock)
-            expect(syncService.syncAll).toHaveBeenCalledTimes(2);
+            expect(flushSyncs(syncService)).toHaveLength(2);
             expect(handler).not.toHaveBeenCalled();
         });
 
