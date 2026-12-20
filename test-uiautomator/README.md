@@ -598,7 +598,7 @@ pas (lecture uiautomator) est laissé tel quel.
 « Copier », ni « Imprimer / PDF », ni « En QR » ; rien ne part vers une
 autre app ni vers un serveur.
 
-### `options` — recherche, favoris et récents de la page Options
+### `options` — recherche, favoris, récents et mode développeur de la page Options
 
 Options, la page en sections. Chaque vérification part de l'accueil et peut
 échouer seule ; une ligne est reconnue à son id HTML (`qr`, `language`,
@@ -610,13 +610,14 @@ Options, la page en sections. Chaque vérification part de l'accueil et peut
 | `epingler_desepingler` | une ligne de route hors des favoris, prise parmi des candidates (« Traduction », « Processus », « Transcription audio »…) : son étoile (« Épingler : … ») la met dans Favoris, touchée de nouveau (« Retirer des favoris : … ») elle en sort ; sur un téléphone sans favori, Favoris dit comment épingler avant et après |
 | `mode_de_tri` | le mode de départ est lu sur le bouton de tri (« Tri : … »), présent avec ou sans favori ; deux candidates épinglées, le bouton passe à « Alphabétique », les favoris se lisent alors dans l'ordre des noms, et « Réordonnable » part de cet ordre ; « Ranger » les liste dans cet ordre avec « Glissez une poignée… », « Terminé » rend les pastilles ; le mode de départ est remis. **Ignorée** si ce mode est « Réordonnable » : entrer dans « Réordonnable » réécrit toujours l'ordre à la main par l'ordre des noms (règle du propriétaire), et l'ordre trouvé reste intact. Depuis un autre mode, l'ordre à la main gardé d'avant est remplacé, ordre que la page ne peut plus montrer de toute façon. Le glisser-déposer n'est pas vérifié (geste trop fragile par `input`) |
 | `recents_deux_outils` | deux lignes de route hors des favoris ouvertes l'une après l'autre, puis Options de nouveau : Récents les montre, la dernière ouverte d'abord |
+| `mode_developpeur` | lecture seule, sur le téléphone tel que trouvé. Mode développeur éteint : « Activer mode dev » est là et la ligne « Mode développeur » non. Actif : plus d'« Activer mode dev » ; « Mode développeur » montre « Actif » et ouvre sa page, qui liste « Base de données » avec son bouton « Ouvrir » et offre « Désactiver le mode développeur » (ou dit qu'un build de développement garde le mode actif) ; la touche retour ramène aux Options. Ni déverrouillage ni désactivation : la confirmation est un dialogue natif, et l'un comme l'autre changerait le téléphone |
 
 Une vérification qui épingle désépingle, et celle qui change le mode de tri
 le remet, dans un `finally`. Écrit : deux usages dans les récents des
 Options (`options.recents`), que l'interface ne permet pas de retirer ; les
 favoris et leur mode de tri restent tels que trouvés. Aucun réglage d'une
 ligne n'est touché : seulement les étoiles, les boutons de tri et « Ranger »
-et le champ de recherche.
+et le champ de recherche. Le mode développeur reste tel que trouvé.
 
 ### `resources` — la page Ressources système, lecture seule
 

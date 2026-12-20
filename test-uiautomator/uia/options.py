@@ -5,13 +5,18 @@ the page is ``src/components/options/options_component.ts`` and its rows
 are listed by ``optionsRegistry.ts``. Each row is an ``<li>`` whose HTML id
 (the registry id) is its resource-id; a row the search filters out and a
 developer row outside developer mode are ``display: none`` and leave the
-dump. Outside a search, Favoris always shows, with its sort button, and
+dump. Developer mode off, « Activer mode dev » (``dev-unlock``) ends
+À propos & maintenance; on, the row « Mode développeur » (``developer``),
+state « Actif », takes its place and opens the developer page
+(``options_developer_component.ts``), which lists each developer tool
+with a button « Ouvrir : <title> ». Outside a search, Favoris always shows, with its sort button, and
 says how to pin a row while it holds none; Récents shows once a row was
 used.
 
 The pure functions (``shown_row_ids``, ``favorites``, ``arranged``,
 ``recents``, ``sort_mode``, ``arranging``, ``favorites_hint``, ``star``,
-``star_pinned``, ``empty_message``, ``alpha_sorted``, ``sort_presses``)
+``star_pinned``, ``empty_message``, ``alpha_sorted``, ``sort_presses``,
+``dev_mode_row``, ``row_texts``, ``developer_tools``, ``turn_off_offer``)
 take a dump or data and return data; the others drive the phone. Nothing
 here touches a row's own control: a star, the sort and arrange buttons
 and the search field only.
@@ -58,6 +63,19 @@ CODE = "Code"  # options.code
 ERPLIBRE = "ERPLibre"  # options.erplibre
 #: Route rows a check may pin or open, in the order tried.
 ROUTE_CANDIDATES = (TRANSLATION, PROCESSES, TRANSCRIPTION, FEATURES, CODE, ERPLIBRE)
+
+# Developer mode (dev_unlock component, registry row "developer", developer page)
+DEV_UNLOCK_ID = "dev-unlock"  # the unlock row, present only while developer mode is off
+DEV_UNLOCK_LABEL = "Activer mode dev"  # button.unlock_dev_mode: its button's text
+DEVELOPER_ID = "developer"  # the developer row, shown only while developer mode is on
+DEVELOPER_TITLE = "Mode développeur"  # options.developer: the row link's content-desc
+DEV_MODE_ON = "Actif"  # options.status.dev_mode_on: the developer row's state
+DEVELOPER_TOOLS_TITLE = "Outils offerts"  # developer.tools_title: the page's list heading
+OPEN_TOOL_PREFIX = "Ouvrir : "  # developer.open_label: « Ouvrir : {title} », each tool's button
+TURN_OFF_LABEL = "Désactiver le mode développeur"  # developer.turn_off: the turn-off button
+# developer.build_always_on: in a development build, said in place of the turn-off button
+BUILD_ALWAYS_ON_PREFIX = "Cette version est construite pour le développement"
+DATABASE_TITLE = "Base de données"  # options.database: the one tool of every build
 
 # Registry ids of rows the search check looks for (resource-ids)
 ROW_QR = "qr"  # « QR code »
@@ -190,6 +208,41 @@ def sort_presses(start: str, wanted: str) -> int:
     return (SORT_CYCLE.index(wanted) - SORT_CYCLE.index(start)) % len(SORT_CYCLE)
 
 
+def dev_mode_row(nodes: list[Node]) -> str | None:
+    """Which developer mode row the Options dump holds: "locked", "on", or None for neither or both."""
+    unlock = bool(find_all(nodes, resource_id=DEV_UNLOCK_ID))
+    developer = bool(find_all(nodes, resource_id=DEVELOPER_ID))
+    if unlock == developer:
+        return None
+    return "on" if developer else "locked"
+
+
+def row_texts(nodes: list[Node], resource_id: str) -> list[str]:
+    """The texts and content-descs under the row of resource_id, in order; [] without the row."""
+    row = _container(nodes, resource_id)
+    if row is None:
+        return []
+    return [n.label for n in descendants(nodes, row) if n.label]
+
+
+def developer_tools(nodes: list[Node]) -> list[str]:
+    """The titles of the tools the developer page lists, from their « Ouvrir : … » buttons, in order."""
+    return [
+        n.content_desc[len(OPEN_TOOL_PREFIX) :]
+        for n in nodes
+        if n.content_desc.startswith(OPEN_TOOL_PREFIX) and len(n.content_desc) > len(OPEN_TOOL_PREFIX)
+    ]
+
+
+def turn_off_offer(nodes: list[Node]) -> str | None:
+    """How the developer page offers to turn the mode off: "button", "build" (always on), or None."""
+    if find_all(nodes, contains=TURN_OFF_LABEL):
+        return "button"
+    if find_all(nodes, contains=BUILD_ALWAYS_ON_PREFIX):
+        return "build"
+    return None
+
+
 # ── Phone ────────────────────────────────────────────────────────────────
 
 
@@ -299,3 +352,19 @@ def open_row(d: Device, title: str) -> list[Node]:
         lambda nodes: not find_all(nodes, resource_id=SEARCH_ID),
         (f"« {title} » n'ouvre pas son écran", f"« {title} » does not open its screen"),
     )
+
+
+def open_developer_page(d: Device) -> list[Node]:
+    """Touches the row « Mode développeur »; returns the dump once the developer page lists its tools."""
+    app.tap_in_view(d, desc=DEVELOPER_TITLE)
+
+    def ready(nodes: list[Node]) -> bool:
+        return bool(find_all(nodes, contains=DEVELOPER_TOOLS_TITLE)) and not find_all(nodes, resource_id=SEARCH_ID)
+
+    return _wait(d, ready, ("la page Mode développeur ne s'ouvre pas", "the developer mode page does not open"))
+
+
+def back_to_page(d: Device) -> list[Node]:
+    """The back key from a screen opened from Options; returns the dump once the Options page is back."""
+    d.back()
+    return d.wait_dump(timeout=SETTLE, resource_id=SEARCH_ID)

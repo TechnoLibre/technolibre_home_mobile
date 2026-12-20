@@ -2,8 +2,11 @@
 
 The fixtures are invented screens shaped like the page's DOM read: two
 favourites (« QR code », « Traduction ») sorted by pin, one recent
-(« Processus »), the Outils and Affichage sections; and the same page
-searched for « zzuia », which matches no row.
+(« Processus »), the Outils and Affichage sections; the same page
+searched for « zzuia », which matches no row; the À propos section with
+developer mode on (« Mode développeur », « Actif », « Base de données »);
+and the developer page listing « Base de données » with its turn-off
+button.
 """
 
 from __future__ import annotations
@@ -37,6 +40,19 @@ def fixture(name: str) -> list:
 
 PAGE = fixture("options_page.xml")
 EMPTY = fixture("options_search_empty.xml")
+DEV_ON = fixture("options_dev_on.xml")
+DEVELOPER_PAGE = fixture("developer_page.xml")
+
+
+def locked_dump() -> list:
+    """A flat Options page with developer mode off: the unlock row, no developer row."""
+    return parse_dump(
+        dump(
+            node(rid="options-search", cls="android.widget.EditText"),
+            '<node text="" resource-id="dev-unlock" class="android.view.View" package="ca.erplibre.home" '
+            'content-desc="" bounds="[0,0][1440,150]">' + node(cls=BUTTON, text="Activer mode dev") + "</node>",
+        )
+    )
 
 
 def favourites_dump(titles: list[str], mode: str | None = "Épinglage", arrange: str | None = None) -> list:
@@ -119,6 +135,33 @@ class PageReadTest(unittest.TestCase):
         self.assertEqual(options.recents(EMPTY), [])
 
 
+class DeveloperModeReadTest(unittest.TestCase):
+    def test_row_locked_on_or_neither(self):
+        self.assertEqual(options.dev_mode_row(locked_dump()), "locked")
+        self.assertEqual(options.dev_mode_row(DEV_ON), "on")
+        self.assertIsNone(options.dev_mode_row(PAGE))
+        both = parse_dump(dump(node(rid="dev-unlock"), node(rid="developer")))
+        self.assertIsNone(options.dev_mode_row(both))
+
+    def test_developer_row_state(self):
+        self.assertIn("Actif", options.row_texts(DEV_ON, options.DEVELOPER_ID))
+        self.assertIn("Activer mode dev", options.row_texts(locked_dump(), options.DEV_UNLOCK_ID))
+        self.assertEqual(options.row_texts(PAGE, options.DEVELOPER_ID), [])
+
+    def test_tools_read_from_their_open_buttons(self):
+        self.assertEqual(options.developer_tools(DEVELOPER_PAGE), ["Base de données"])
+        self.assertEqual(options.developer_tools(PAGE), [])
+        bare = parse_dump(dump(node(cls=BUTTON, desc="Ouvrir : ")))
+        self.assertEqual(options.developer_tools(bare), [])
+
+    def test_turn_off_offer(self):
+        self.assertEqual(options.turn_off_offer(DEVELOPER_PAGE), "button")
+        sentence = "Cette version est construite pour le développement : le mode développeur y est toujours actif."
+        build = parse_dump(dump(node(text=sentence)))
+        self.assertEqual(options.turn_off_offer(build), "build")
+        self.assertIsNone(options.turn_off_offer(PAGE))
+
+
 class SortTest(unittest.TestCase):
     def test_order_by_name_sets_case_and_accents_aside(self):
         self.assertTrue(options.alpha_sorted(["Cartes NFC", "Écran allumé", "Fonctionnalités", "langue"]))
@@ -167,25 +210,31 @@ def patched(**overrides):
     return patches
 
 
+def run_check(method, device, **overrides):
+    """Runs the OptionsRun method on device, the given helpers of uia.options patched; returns its context."""
+    ctx = FakeContext(device)
+    patches = patched(**overrides)
+    for p in patches:
+        p.start()
+    try:
+        getattr(scenario.OptionsRun(ctx), method)()
+    finally:
+        for p in reversed(patches):
+            p.stop()
+    return ctx
+
+
 class ScenarioTest(unittest.TestCase):
     def run_with(self, method, device, **overrides):
-        ctx = FakeContext(device)
-        patches = patched(**overrides)
-        for p in patches:
-            p.start()
-        try:
-            getattr(scenario.OptionsRun(ctx), method)()
-        finally:
-            for p in reversed(patches):
-                p.stop()
-        return ctx
+        return run_check(method, device, **overrides)
 
     def test_registered_after_note_share_and_run_by_default(self):
         names = list(SCENARIOS)
         self.assertEqual(names[names.index("note_share") + 1], "options")
         self.assertIn("options", DEFAULT)
         self.assertEqual(
-            scenario.CHECKS, ("recherche_filtre", "epingler_desepingler", "mode_de_tri", "recents_deux_outils")
+            scenario.CHECKS,
+            ("recherche_filtre", "epingler_desepingler", "mode_de_tri", "recents_deux_outils", "mode_developpeur"),
         )
         self.assertEqual(len(scenario.TITLE), 2)
 
@@ -353,6 +402,48 @@ class ScenarioTest(unittest.TestCase):
                 FakeDevice(after),
                 open_page=mock.Mock(side_effect=[PAGE, PAGE, PAGE, after]),
                 open_row=lambda _d, _t: None,
+            )
+
+
+class DeveloperModeCheckTest(unittest.TestCase):
+    def run_check(self, device, **overrides):
+        return run_check("developer_mode", device, **overrides)
+
+    def test_locked_phone_passes_without_opening_anything(self):
+        locked = locked_dump()
+        open_page = mock.Mock()
+        ctx = self.run_check(
+            FakeDevice(locked), open_page=mock.Mock(return_value=locked), open_developer_page=open_page
+        )
+        open_page.assert_not_called()
+        self.assertIn("mode développeur éteint : « Activer mode dev » présent, « Mode développeur » absent", ctx.lines)
+
+    def test_unlocked_phone_opens_the_page_reads_its_tools_and_comes_back(self):
+        back = mock.Mock(return_value=DEV_ON)
+        ctx = self.run_check(
+            FakeDevice(DEV_ON),
+            open_page=mock.Mock(return_value=DEV_ON),
+            open_developer_page=mock.Mock(return_value=DEVELOPER_PAGE),
+            back_to_page=back,
+        )
+        back.assert_called_once()
+        self.assertIn("« Mode développeur » : « Actif »", ctx.lines)
+        self.assertIn("outils : Base de données ; désactivation : button", ctx.lines)
+
+    def test_fails_without_either_row(self):
+        with self.assertRaises(UiError):
+            self.run_check(FakeDevice(PAGE), open_page=mock.Mock(return_value=PAGE))
+
+    def test_fails_when_the_page_lists_no_database(self):
+        empty_page = parse_dump(
+            dump(node(text="Outils offerts"), node(cls=BUTTON, text="Désactiver le mode développeur"))
+        )
+        with self.assertRaises(UiError):
+            self.run_check(
+                FakeDevice(DEV_ON),
+                open_page=mock.Mock(return_value=DEV_ON),
+                open_developer_page=mock.Mock(return_value=empty_page),
+                back_to_page=mock.Mock(),
             )
 
 
