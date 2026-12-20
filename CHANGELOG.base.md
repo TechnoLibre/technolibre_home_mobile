@@ -804,6 +804,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   blocked with Odoo's message in the data map and in its ⋯ instead of
   waiting forever, until « Send now » or such a recheck; the deletion
   of such a track, refused by Odoo, shows blocked the same way
+- **Changes made in Odoo arrive by themselves** — while the app is open,
+  an application with automatic sync on pulls its server when a ntfy
+  message or a poll tick comes, without a tap: a pull only, which sends
+  nothing, so a note being typed does not leave. A notice is served after
+  1.5 s, or 10 s after the last pull began; the notices that come
+  meanwhile make one pull, and one that comes during a pull gives one
+  more. A server pulls or syncs one run at a time. The run's message tells
+  updates and conflicts apart, « 2 notes updated, 1 in conflict · Show »;
+  its « Resolve » opens a lone conflict on its sheet, and « Updated from
+  Odoo » lists the notes in conflict first, marked « In conflict » with
+  « Resolve ». The 8 s « change(s) available from Odoo » banner is gone
+- **Sync on launch and on return to the foreground** — the launch and each
+  return to the foreground send the due work, then sync every server with
+  automatic sync on, one after the other. A server pulled less than 60 s
+  before gets no request, so coming back from the camera, the file picker
+  or a share costs nothing
+- **Sync settings set in Odoo reach the paired phones** — a paired
+  application follows the automatic sync and poll interval of Odoo: they
+  come with the pairing and in the ping that ends each full sync, and a
+  change restarts the poll timer and the ntfy stream. A setting changed in
+  the edit form, or away from the defaults in the add form, is the
+  phone's and is kept over what Odoo sends; a line under it says where it
+  comes from, with « Back to Odoo's setting ». The edit form's « Enabled »
+  or « Disabled » follows the app's language. In Odoo's ERPLibre Mobile
+  settings, automatic sync now defaults to on, every 5 minutes; unticked
+  there, it puts the phones that follow Odoo on manual sync, and a database
+  updated from an older module reads a box unticked before as on, to
+  untick again. Update erplibre_mobile_pairing to 18.0.1.3.0 before the
+  app: an older module pairs phones with automatic sync off, and they stay
+  on manual sync
 - **Call probe of the phase 0 gate, for the bench only** — an Odoo 18
   peer-to-peer voice call page that measures what the WebView and Android
   hold: a self-managed Telecom call kept in a `phoneCall|microphone`
@@ -955,6 +985,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   of errors, a conflict counting as one. A note with no link has no
   cloud. A tap on the cloud opens the note's « Sync of this note » sheet
   without opening the note
+- **Automatic sync on by default, every 5 minutes** — a new application,
+  from the add form or from a pairing that sends no valid setting, syncs
+  by itself every 5 minutes. On update, the applications that still held
+  the former defaults (off, 5 minutes) turn on; one whose setting differed
+  keeps it, as the user's choice
+- **Unticked automatic sync means manual only** — with « Automatic sync »
+  off, the app no longer syncs that database on its own: no ntfy stream,
+  no pull on a notice, a tick or a return to the foreground, no send of
+  the due work, no retry by the timer and no sync when the network
+  returns. Pending notes wait for Synchronise in a note, for that note
+  alone, or for « Sync now » on the application's form, for the whole
+  database, which says in a line how it went; a resolved conflict leaves
+  with « Apply and synchronise ». The add and edit forms say so in a line
+  under the unticked box. The chat's outbox still drains
+- **Conflict sheet with no preselected choice** — a field changed in the
+  app and in Odoo opens a sheet where no version is chosen until the user
+  picks « My version (app) » or « Odoo's version » for each field, or
+  « Keep all from the app » or « Take all from Odoo »; the changed lines
+  are marked. « My version » is the note as it is now, and « Apply and
+  synchronise » writes nothing when Odoo changed the values shown since,
+  and says so. The sheet opens from ⟳, from a « Changed in the app and in
+  Odoo · Resolve » banner of the open note, from the sync sheet and from
+  the history, whose conflict rows name their fields. An edit in the app
+  no longer turns a conflict into a pending change, and « Bring back from
+  Odoo » counts the conflicts to resolve
 - **A ✕ closes the « Updated from Odoo » banner** — a 44 px « Close »
   button on the open note's banner ends it and the highlight at once, as
   the end of its 10 s does, keeping the changes brought from Odoo
@@ -1069,6 +1124,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   does a configuration error, such as a redirect or a page that is not
   Odoo's JSON, whose dialog shows the start of the answer. In key mode the
   key is masked in every error
+- **Every application with ntfy has its stream, and it comes back** —
+  only the first application with ntfy had a stream, which a non-200
+  answer ended without a word, and every line, keepalives included, woke
+  the poll. Applications sharing a server and token now share one stream,
+  routed by topic, and only a message wakes them; an application with
+  automatic sync off gets none. A stream that ends, or stays silent 2 min,
+  reopens after 1 s up to 60 s (5 min on 401, 403 or 404) from its last
+  message, at once when the network returns, and a stream the WebView
+  cannot read logs its cause once: CORS, mixed content, the http option or
+  the HTTP status
+- **A pull no longer undoes typing in the open note** — a pull read back
+  into the open note ran beside a save, so it could take the text from
+  before the save for a change made in Odoo and lose what was just typed.
+  A pull, and a resolved conflict, now land in the open note after its
+  pending saves
 - **Reordering notes keeps their Odoo links** — dragging a note in the
   list no longer forgets every note's task, opportunity and pending sync.
 - **Native calls no longer wait behind a request to an unreachable
@@ -2477,6 +2547,42 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   dans son ⋯ au lieu d'attendre sans fin, jusqu'à « Envoyer maintenant »
   ou une telle revérification ; la suppression d'une telle trace,
   refusée par Odoo, se montre bloquée de même
+- **Les changements faits dans Odoo arrivent seuls** — l'appli ouverte,
+  une application en synchronisation automatique tire son serveur à
+  l'arrivée d'un message ntfy ou d'un tick du sondage, sans appui : un
+  tirage seul, qui n'envoie rien, si bien qu'une note en cours de frappe ne
+  part pas. Un avis est servi après 1,5 s, ou 10 s après le début du
+  dernier tirage ; les avis reçus entre-temps font un seul tirage, et un
+  avis reçu pendant un tirage en donne un de plus. Un serveur tire ou
+  synchronise un tour à la fois. Le message du tour distingue mises à jour
+  et conflits, « 2 notes mises à jour, 1 en conflit · Voir » ; son
+  « Résoudre » ouvre un conflit seul sur sa feuille, et « Mises à jour
+  depuis Odoo » liste d'abord les notes en conflit, marquées « En conflit »
+  avec « Résoudre ». Le bandeau de 8 s « modification(s) disponible(s)
+  depuis Odoo » disparaît
+- **Synchronisation au lancement et au retour au premier plan** — le
+  lancement et chaque retour au premier plan envoient le travail dû, puis
+  synchronisent chaque serveur en synchronisation automatique, l'un après
+  l'autre. Un serveur tiré depuis moins de 60 s ne reçoit aucune requête :
+  revenir de la caméra, du sélecteur de fichiers ou d'un partage ne coûte
+  rien
+- **Les réglages de synchronisation faits dans Odoo arrivent aux téléphones
+  appariés** — une application appariée suit la synchronisation
+  automatique et l'intervalle de sondage d'Odoo : ils viennent avec
+  l'appairage et dans le ping qui termine chaque synchronisation complète,
+  et un changement relance la minuterie et le flux ntfy. Un réglage changé
+  dans le formulaire de modification, ou écarté des défauts dans celui
+  d'ajout, est celui du téléphone et est gardé quoi qu'Odoo envoie ; une
+  ligne sous le réglage dit d'où il vient, avec « Revenir au réglage
+  d'Odoo ». « Activée » ou « Désactivée » du formulaire de modification
+  suit la langue de l'appli. Dans les réglages d'ERPLibre Mobile d'Odoo,
+  la synchronisation automatique est désormais activée par défaut, toutes
+  les 5 minutes ; décochée là, elle met en synchronisation manuelle les
+  téléphones qui suivent Odoo, et une base mise à jour d'un module plus
+  ancien lit activée une case décochée avant, à décocher de nouveau.
+  Mettre erplibre_mobile_pairing à 18.0.1.3.0 avant l'appli : un module
+  plus ancien apparie les téléphones en synchronisation automatique
+  désactivée, et ils restent manuels
 - **Sonde d'appel de la porte de la phase 0, pour le banc seulement** —
   une page d'appel vocal Odoo 18 de pair à pair qui mesure ce que tiennent
   la WebView et Android : un appel Telecom autogéré gardé dans un service
@@ -2649,6 +2755,35 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   d'être envoyé, et rouge avec ! et le nombre d'erreurs, un conflit
   comptant pour une. Une note sans lien n'a pas de nuage. Toucher le nuage
   ouvre la feuille « Synchro de cette note » sans ouvrir la note
+- **Synchronisation automatique activée par défaut, toutes les 5 minutes**
+  — une nouvelle application, par le formulaire d'ajout ou par un
+  appairage qui n'envoie pas de réglage valide, se synchronise seule toutes
+  les 5 minutes. À la mise à jour, les applications qui gardaient encore
+  les anciens défauts (désactivée, 5 minutes) passent à activée ; celle
+  dont le réglage différait le garde, comme le choix de l'utilisateur
+- **Synchronisation automatique décochée veut dire tout manuel** — avec
+  « Synchronisation automatique » décochée, l'appli ne synchronise plus
+  cette base d'elle-même : ni flux ntfy, ni tirage sur un avis, un tick ou
+  un retour au premier plan, ni envoi du travail dû, ni reprise par la
+  minuterie, ni synchronisation au retour du réseau. Les notes en attente
+  attendent Synchroniser dans une note, pour elle seule, ou « Synchroniser
+  maintenant » dans la fiche de l'application, pour toute la base, qui dit
+  en une ligne comment ça s'est passé ; un conflit résolu part avec
+  « Appliquer et synchroniser ». Les formulaires d'ajout et de modification
+  le disent en une ligne sous la case décochée. La file du clavardage se
+  vide toujours
+- **Feuille de conflit sans choix présélectionné** — un champ modifié dans
+  l'appli et dans Odoo ouvre une feuille où aucune version n'est choisie
+  tant que l'utilisateur ne prend pas « Ma version (app) » ou « Version
+  d'Odoo » pour chaque champ, ou « Tout garder de l'app » ou « Tout prendre
+  d'Odoo » ; les lignes changées sont marquées. « Ma version » est la note
+  telle qu'elle est, et « Appliquer et synchroniser » n'écrit rien si Odoo
+  a changé depuis les valeurs montrées, et le dit. La feuille s'ouvre
+  depuis ⟳, depuis un bandeau « Modifiée dans l'app et dans Odoo ·
+  Résoudre » de la note ouverte, depuis la feuille de synchro et depuis
+  l'historique, dont les lignes de conflit nomment leurs champs. Une
+  modification dans l'appli ne change plus un conflit en changement en
+  attente, et « Ramener depuis Odoo » compte les conflits à résoudre
 - **Un ✕ ferme le bandeau « Mis à jour depuis Odoo »** — un bouton
   « Fermer » de 44 px sur le bandeau de la note ouverte le ferme tout de
   suite avec le surlignage, comme à la fin de ses 10 s, en gardant les
@@ -2782,6 +2917,23 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   tout comme une erreur de configuration, telle une redirection ou une page
   qui n'est pas le JSON d'Odoo, dont la boîte de dialogue montre le début
   de la réponse. En mode clé, la clé est masquée dans toute erreur
+- **Chaque application avec ntfy a son flux, et il revient** — seule la
+  première application avec ntfy avait un flux, qu'une réponse autre que
+  200 terminait sans un mot, et chaque ligne, keepalives compris, réveillait
+  le sondage. Les applications qui partagent un serveur et un jeton
+  partagent désormais un flux, aiguillé par topic, et seul un message les
+  réveille ; une application sans synchronisation automatique n'en a pas.
+  Un flux qui se termine, ou reste muet 2 min, se rouvre après 1 s jusqu'à
+  60 s (5 min sur 401, 403 ou 404) à partir de son dernier message, tout de
+  suite au retour du réseau, et un flux que la WebView ne peut lire
+  journalise sa cause une fois : CORS, contenu mixte, option http ou
+  statut HTTP
+- **Un tirage n'annule plus la frappe dans la note ouverte** — un tirage
+  relu dans la note ouverte tournait à côté d'une sauvegarde, si bien qu'il
+  pouvait prendre le texte d'avant la sauvegarde pour un changement fait
+  dans Odoo et perdre ce qui venait d'être tapé. Un tirage, et un conflit
+  résolu, arrivent désormais dans la note ouverte après ses sauvegardes en
+  attente
 - **Réordonner les notes garde leurs liens Odoo** — glisser une note
   dans la liste n'oublie plus la tâche, l'opportunité et la
   synchronisation en attente de chaque note.
