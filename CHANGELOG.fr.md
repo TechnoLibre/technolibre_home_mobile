@@ -869,6 +869,25 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   « Ouvrir /debug/call-spike » de la ligne ouvre sa page. Un lancement
   `spike_join` ne joint un appel que dans une construction débogable,
   l'interrupteur allumé, et sur le seul compte du banc
+- **Page du mode développeur et désactivation** — une fois le mode
+  développeur actif, Options garde une ligne « Mode développeur », état
+  « Actif », à la place de la ligne de déverrouillage. Sa page dit à
+  quoi sert le mode et liste chaque outil qu'il révèle (Base de données,
+  et la sonde d'appel dans un build de banc) avec son utilité en une
+  ligne et « Ouvrir ». « Désactiver le mode développeur », une fois
+  confirmé, cache aussitôt ces outils et ramène la ligne « Activer mode
+  dev », dont dix touchers le réactivent ; la route d'un outil ouverte
+  ensuite montre la page développeur à la place. Un build de
+  développement garde le mode toujours actif et le dit au lieu d'offrir
+  le bouton
+- **Sonde d'appel éteinte avec le mode développeur** — dans un build de
+  banc, désactiver le mode développeur éteint aussi l'interrupteur de la
+  sonde d'appel, comme le dit sa confirmation : la sonde s'arrête au
+  prochain démarrage, et sa page passe aussitôt derrière le mode, comme
+  les routes des autres outils. Un démarrage en mode éteint ne lance
+  aucune sonde et éteint aussi l'interrupteur. Un lancement `spike_join`
+  ne joint jamais d'appel en mode éteint, et le côté natif le refuse une
+  fois l'interrupteur éteint
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un
@@ -1283,6 +1302,12 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   texte de la note, renvoyée à côté de la ligne de la trace à la synchro
   suivante. Elle est désormais lue comme une ligne de l'appli, et les
   copies qu'une note contient déjà sont retirées à sa synchro suivante
+- La page ne remonte plus hors d'atteinte quand une ligne proche de la fin
+  du contenu est amenée à l'écran, comme « Activer mode dev » après la
+  désactivation du mode développeur : l'en-tête disparaissait, la page
+  devenait noire et seul un redémarrage la rendait. `html` et `body`
+  coupent leur débord (`overflow: clip`) et ne défilent plus ; seul le
+  contenu défile
 
 ### Sécurité
 - **Secrets masqués dans l'historique** — avant qu'une lecture ou un QR
