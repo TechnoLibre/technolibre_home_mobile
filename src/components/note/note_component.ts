@@ -1988,7 +1988,7 @@ export class NoteComponent extends EnhancedComponent {
 	 */
 	async onConflictResolved(): Promise<void> {
 		try {
-			await this.reloadPulledFields();
+			await this.queuePulledReload();
 			await this.refreshSyncStatusFromDb();
 		} catch (e: unknown) {
 			this.showErrorDialog(e instanceof Error ? e.message : String(e));
@@ -2654,9 +2654,23 @@ export class NoteComponent extends EnhancedComponent {
 	}
 
 	/**
+	 * reloadPulledFields in the saves' queue (_saving): both write _since, so
+	 * a save running when a pull lands writes first, and the reload merges
+	 * against what it saved; a reload beside it would take the older stored
+	 * copy for Odoo's change and put the text typed back. A failure only
+	 * warns, so the saves queued after it still run.
+	 */
+	private queuePulledReload(): Promise<void> {
+		this._saving = this._saving.then(() => this.reloadPulledFields())
+			.catch((e: unknown) => console.warn("[note] pulled reload failed:", e instanceof Error ? e.name : typeof e));
+		return this._saving;
+	}
+
+	/**
 	 * Takes into state what a pull wrote (see SyncService.applyPulled):
 	 * merged against the note as this screen last knew it, so a keystroke
 	 * not saved yet stays, and the next save keeps it over the stored note.
+	 * Run in the saves' queue only (queuePulledReload, answerDateProposal).
 	 */
 	private async reloadPulledFields() {
 		const stored = await this.databaseService.getNoteById(this.state.noteId);
@@ -2809,7 +2823,7 @@ export class NoteComponent extends EnhancedComponent {
 		// A pull changed this note: take the server's fields, so the next
 		// save does not write the older copy held here back over them
 		const onNotePulled      = (e: any) => {
-			if (e?.detail?.noteId === this.state.noteId) void this.reloadPulledFields();
+			if (e?.detail?.noteId === this.state.noteId) void this.queuePulledReload();
 		};
 		// A background sync may have sent or left out files, or proposed a date
 		const onNotesReloaded   = () => { void this.loadSyncNotices(); void this.refreshSyncStatusFromDb(); };
