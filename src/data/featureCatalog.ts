@@ -4348,16 +4348,23 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "system.device-hardware",
                 label: { en: "Hardware section", fr: "Section Matériel" },
                 description: {
-                    en: "Options › Resources › Hardware: torch state, each camera with its lenses and a live preview, vibrator test in three modes, audio devices, hardware present and manufacturer sensors.",
-                    fr: "Options › Ressources › Matériel : état de la lampe, chaque caméra avec ses optiques et un aperçu en direct, test du vibreur en trois modes, périphériques audio, matériel présent et capteurs du fabricant.",
+                    en: "Options › Resources › Hardware: chip, memory, display and battery part, then torch state, each camera with its lenses and a live preview, vibrator test in three modes, audio devices, hardware present and manufacturer sensors.",
+                    fr: "Options › Ressources › Matériel : puce, mémoire, écran et pièce batterie, puis état de la lampe, chaque caméra avec ses optiques et un aperçu en direct, test du vibreur en trois modes, périphériques audio, matériel présent et capteurs du fabricant.",
                 },
                 permissions: ["camera"],
                 dependsOn: ["system.hardware-measures", "system.device-resources"],
                 status: "experimental",
                 howItWorks: {
                     en: "HardwareSectionComponent is mounted only while its section is open. It reads "
-                        + "the torch, the cameras, the vibrator, the audio devices and the presences "
-                        + "once at mount; a failed read shows « Non disponible » in its block only. "
+                        + "the chip, the memory, the display, the battery part, the torch, the cameras, "
+                        + "the vibrator, the audio devices and the presences once at mount, each on its "
+                        + "own; a failed read shows « Non disponible » in its block only. Puce names the "
+                        + "chip from SOC_MODEL, /proc/cpuinfo, ro.board.platform then Build.HARDWARE, "
+                        + "with the commercial name when soc_memory.ts knows its part number, and the "
+                        + "WebView's GPU name. Mémoire says the type is not given by Android and, for "
+                        + "a chip of that table, which types the chip supports. Écran says Android "
+                        + "does not tell the panel technology. Batterie shows the design capacity, the "
+                        + "gauge estimate and the estimated health as estimates; Relire reads it again. "
                         + "Two LiveFeeds, the torch state (torch events only) and the audio list (read "
                         + "again at each start, then audioDevices events), run only while the page "
                         + "runs (visible, app not paused) and pass the hardware-section owner; nothing "
@@ -4372,9 +4379,17 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "plays one pulse and Motif three per click. The button cancels its context "
                         + "menu and, in CSS, selection, callout and touch panning.",
                     fr: "HardwareSectionComponent n'est monté que tant que sa section est ouverte. Il "
-                        + "lit la lampe, les caméras, le vibreur, les périphériques audio et les "
-                        + "présences une fois au montage ; une lecture ratée affiche « Non "
-                        + "disponible » dans son bloc seulement. Deux LiveFeed, l'état de la lampe "
+                        + "lit la puce, la mémoire, l'écran, la pièce batterie, la lampe, les caméras, "
+                        + "le vibreur, les périphériques audio et les présences une fois au montage, "
+                        + "chacun pour soi ; une lecture ratée affiche « Non disponible » dans son bloc "
+                        + "seulement. Puce nomme la puce d'après SOC_MODEL, /proc/cpuinfo, "
+                        + "ro.board.platform puis Build.HARDWARE, avec le nom commercial quand "
+                        + "soc_memory.ts connaît sa référence, et le nom du GPU selon la WebView. "
+                        + "Mémoire dit que le type n'est pas fourni par Android et, pour une puce de "
+                        + "cette table, quels types la puce prend en charge. Écran dit qu'Android ne "
+                        + "donne pas la technologie de la dalle. Batterie montre capacité nominale, "
+                        + "estimation de la jauge et santé estimée comme des estimations ; Relire la "
+                        + "relit. Deux LiveFeed, l'état de la lampe "
                         + "(événements torch seulement) et la liste audio (relue à chaque démarrage, "
                         + "puis événements audioDevices), ne tournent que tant que la page tourne "
                         + "(visible, application hors pause) et passent le propriétaire "
@@ -4395,11 +4410,14 @@ export const FEATURE_TREE: FeatureNode[] = [
                 demo: { kind: "route", url: "/options/resources" },
                 files: [
                     "src/components/options/resources/hardware_view.ts",
+                    "src/components/options/resources/hardware_info_view.ts",
+                    "src/components/options/resources/soc_memory.ts",
                     "src/components/options/resources/hardware_section_component.ts",
                     "src/components/options/resources/hardware_section_component.scss",
                 ],
                 tests: [
                     "src/__tests__/hardwareView.test.ts",
+                    "src/__tests__/hardwareInfoView.test.ts",
                     "src/__tests__/hardwareSection.test.ts",
                     "test-uiautomator/scenarios/hardware.py",
                 ],

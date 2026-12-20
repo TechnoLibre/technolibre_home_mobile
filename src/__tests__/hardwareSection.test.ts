@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The suite's Owl stub renders nothing: this file mounts the section on the real Owl
 vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
+// jsdom has no WebGL
+vi.mock("../components/options/resources/gpu_renderer", () => ({ readGpuRenderer: () => "Test GPU 1" }));
 
 import { Component, mount, useState, xml } from "@odoo/owl";
 import { __clearPluginMocks, __setPluginMock } from "@capacitor/core";
@@ -10,7 +12,17 @@ import { HardwareSectionComponent } from "../components/options/resources/hardwa
 import { TORCH_ROUTE } from "../components/options/resources/hardware_view";
 import { PRESENCE_KEYS } from "../plugins/hardwarePlugin";
 import { t } from "../i18n";
-import { audioDevice, camera, CAMERAS, makeHardwareMock, presences } from "./fixtures/hardwareMock";
+import {
+    audioDevice,
+    BATTERY_HW,
+    camera,
+    CAMERAS,
+    CHIP,
+    DISPLAY,
+    makeHardwareMock,
+    MEMORY,
+    presences,
+} from "./fixtures/hardwareMock";
 import type { HardwareMock } from "./fixtures/hardwareMock";
 
 /** Owl renders on the next animation frame. */
@@ -548,6 +560,259 @@ describe("Ressources › Matériel section", () => {
     });
 });
 
+describe("Matériel device sheet: Puce, Mémoire, Écran, Batterie", () => {
+    const GIB = 2 ** 30;
+
+    function titles(): string[] {
+        return [...host.querySelectorAll(".devres__card-title")].map((e) => e.textContent!.trim());
+    }
+
+    function hint(scope: HTMLElement, label: string): string | undefined {
+        const r = [...scope.querySelectorAll<HTMLElement>(".devres__row")]
+            .find((e) => e.querySelector(".devres__row-label")!.firstChild!.textContent!.trim() === label);
+        return r?.querySelector(".devres__row-hint")?.textContent!.trim();
+    }
+
+    function labels(scope: HTMLElement): string[] {
+        return [...scope.querySelectorAll<HTMLElement>(".devres__row-label")]
+            .map((e) => e.firstChild!.textContent!.trim());
+    }
+
+    it("comes first, in the order Puce, Mémoire, Écran, Batterie, then Lampe", async () => {
+        await mountSection();
+        expect(titles().slice(0, 5)).toEqual([
+            t("resources.hw.chip"),
+            t("resources.hw.memory"),
+            t("resources.hw.display"),
+            t("resources.hw.battery_hw"),
+            t("resources.hw.torch"),
+        ]);
+        for (const m of ["getChip", "getMemory", "getDisplay", "getBatteryHardware"]) {
+            expect(mock.hw[m]).toHaveBeenCalledTimes(1);
+        }
+    });
+
+    it("Puce: commercial name and source, cores, GPU, graphics, phone and Android", async () => {
+        await mountSection();
+        const chip = block("resources.hw.chip");
+        expect(rowValue(chip, t("resources.hw.chip.name"))).toBe("Snapdragon 835 (MSM8998)");
+        expect(hint(chip, t("resources.hw.chip.name"))).toBe(t("resources.hw.chip.source.cpuinfo"));
+        expect(rowValue(chip, t("resources.hw.chip.cpu")))
+            .toBe("4 × 2.46 GHz Kryo 2xx Gold + 4 × 1.9 GHz Kryo 2xx Silver");
+        expect(rowValue(chip, t("resources.hw.chip.gpu"))).toBe("Test GPU 1");
+        expect(rowValue(chip, "OpenGL ES")).toBe("3.2");
+        expect(rowValue(chip, "Vulkan")).toBe("1.1");
+        expect(rowValue(chip, t("resources.hw.chip.abis"))).toBe("arm64-v8a · armeabi-v7a · armeabi");
+        expect(rowValue(chip, t("resources.hw.chip.phone"))).toBe("Example Phone X1");
+        expect(hint(chip, t("resources.hw.chip.phone"))).toBe(t("resources.hw.chip.codename", { name: "x1" }));
+        expect(rowValue(chip, "Android")).toBe("11 (API 30)");
+        expect(hint(chip, "Android")).toBe(t("resources.hw.chip.patch", { date: "2024-01-05" }));
+        expect(rowValue(chip, t("resources.hw.chip.kernel"))).toBe("4.4.0");
+        expect(rowValue(chip, t("resources.hw.chip.bootloader"))).toBe("x1-1.0");
+    });
+
+    it("Puce: an unknown platform stays raw; no frequency gives a core count; no Vulkan says so", async () => {
+        mock.hw.getChip.mockResolvedValue({
+            ...CHIP, cpuinfoHardware: null, boardPlatform: "kona", vulkan: null,
+            clusters: [{ count: 8, maxKhz: null, name: null }],
+        });
+        await mountSection();
+        const chip = block("resources.hw.chip");
+        expect(rowValue(chip, t("resources.hw.chip.name"))).toBe("kona");
+        expect(hint(chip, t("resources.hw.chip.name"))).toBe(t("resources.hw.chip.source.platform"));
+        expect(rowValue(chip, t("resources.hw.chip.cpu"))).toBe(t("resources.hw.chip.cores", { n: 8 }));
+        expect(rowValue(chip, "Vulkan")).toBe(t("resources.hw.chip.vulkan_none"));
+        // No part number: the memory card claims nothing about the chip
+        const memory = block("resources.hw.memory");
+        expect(rowValue(memory, t("resources.hw.memory.type"))).toBe(t("resources.hw.memory.type_unknown"));
+        expect(memory.querySelector(".devres__note")).toBeNull();
+    });
+
+    it("Mémoire: installed estimate, usable, type not given by Android, what the chip supports", async () => {
+        await mountSection();
+        const memory = block("resources.hw.memory");
+        expect(rowValue(memory, t("resources.hw.memory.installed"))).toBe(`≈ ${t("resources.hw.unit.gb", { n: "4" })}`);
+        expect(hint(memory, t("resources.hw.memory.installed"))).toBe(t("resources.hw.memory.installed.estimate"));
+        expect(rowValue(memory, t("resources.hw.memory.usable"))).toBe(t("resources.hw.unit.gb", { n: "3.7" }));
+        expect(rowValue(memory, t("resources.hw.memory.type"))).toBe("Non fourni par Android");
+        expect(rowValue(memory, t("resources.hw.memory.low_ram"))).toBe(t("resources.hw.no"));
+        expect(rowValue(memory, t("resources.hw.memory.heap")))
+            .toBe(t("resources.hw.memory.heap_value", { normal: 256, large: 512 }));
+        expect(memory.querySelector(".devres__note")!.textContent!.trim())
+            .toBe("La puce Snapdragon 835 prend en charge la LPDDR4X ; le type exact dépend du téléphone.");
+    });
+
+    it("Mémoire: the advertised size has no ≈; a chip with two types names both", async () => {
+        mock.hw.getMemory.mockResolvedValue({
+            ...MEMORY, advertisedBytes: 8 * GIB, installedBytes: 8 * GIB, installedSource: "advertised",
+        });
+        mock.hw.getChip.mockResolvedValue({ ...CHIP, socManufacturer: "QTI", socModel: "SM8250" });
+        await mountSection();
+        const memory = block("resources.hw.memory");
+        expect(rowValue(memory, t("resources.hw.memory.installed"))).toBe(t("resources.hw.unit.gb", { n: "8" }));
+        expect(hint(memory, t("resources.hw.memory.installed"))).toBe(t("resources.hw.memory.installed.advertised"));
+        expect(memory.querySelector(".devres__note")!.textContent).toContain("LPDDR5 ou LPDDR4X");
+        expect(rowValue(block("resources.hw.chip"), t("resources.hw.chip.name"))).toBe("Snapdragon 865 / 865+ / 870 (SM8250)");
+    });
+
+    it("Mémoire: a failed chip read leaves the type row, without a chip note", async () => {
+        mock.hw.getChip.mockRejectedValue(new Error("boom"));
+        vi.spyOn(console, "warn").mockImplementation(() => undefined);
+        await mountSection();
+        expect(block("resources.hw.chip").textContent).toContain(t("resources.unavailable"));
+        const memory = block("resources.hw.memory");
+        expect(rowValue(memory, t("resources.hw.memory.type"))).toBe(t("resources.hw.memory.type_unknown"));
+        expect(memory.querySelector(".devres__note")).toBeNull();
+    });
+
+    it("Écran: resolution, computed diagonal, density, rates, HDR and the panel note", async () => {
+        await mountSection();
+        const display = block("resources.hw.display");
+        expect(rowValue(display, t("resources.hw.display.resolution"))).toBe("1440 × 2880 px");
+        expect(hint(display, t("resources.hw.display.resolution"))).toBeUndefined();
+        expect(rowValue(display, t("resources.hw.display.diagonal"))).toBe("≈ 6.0 po (15.2 cm)");
+        expect(hint(display, t("resources.hw.display.diagonal"))).toBe(t("resources.hw.display.diagonal_hint"));
+        expect(rowValue(display, t("resources.hw.display.density"))).toBe("560 dpi");
+        expect(hint(display, t("resources.hw.display.density"))).toBe(t("resources.hw.display.density_hint"));
+        expect(rowValue(display, t("resources.hw.display.refresh"))).toBe("60 Hz");
+        expect(rowValue(display, t("resources.hw.display.refresh_rates"))).toBe("60 · 90 Hz");
+        expect(rowValue(display, "HDR")).toBe("HDR10 · HLG");
+        expect(rowValue(display, t("resources.hw.display.wide_gamut"))).toBe(t("resources.hw.yes"));
+        expect(rowValue(display, t("resources.hw.display.cutout"))).toBe(t("resources.hw.display.cutout_none"));
+        expect(rowValue(display, t("resources.hw.display.rounded_corners"))).toBe(t("resources.unavailable"));
+        expect(rowValue(display, t("resources.hw.display.orientation"))).toBe(t("resources.hw.display.orientation.portrait"));
+        expect(rowValue(display, t("resources.hw.display.touch"))).toBe(t("resources.hw.display.touch.five_plus"));
+        expect(display.querySelector(".devres__note")!.textContent!.trim())
+            .toBe("Android ne dit pas la technologie de la dalle (OLED, LCD).");
+    });
+
+    it("Écran: an emulated size, an unbelievable density, a cutout and no HDR", async () => {
+        mock.hw.getDisplay.mockResolvedValue({
+            ...DISPLAY, widthPx: 1080, heightPx: 2160, diagonalIn: null, hdrTypes: [],
+            cutout: { sides: ["top", "left"] }, wideColorGamut: null, roundedCorners: true,
+        });
+        await mountSection();
+        const display = block("resources.hw.display");
+        expect(rowValue(display, t("resources.hw.display.resolution"))).toBe("1440 × 2880 px");
+        expect(hint(display, t("resources.hw.display.resolution")))
+            .toBe(t("resources.hw.display.shown", { size: "1080 × 2160" }));
+        expect(rowValue(display, t("resources.hw.display.diagonal"))).toBe(t("resources.hw.display.diagonal_unknown"));
+        expect(hint(display, t("resources.hw.display.diagonal"))).toBe(t("resources.hw.display.diagonal_unknown_hint"));
+        expect(rowValue(display, "HDR")).toBe(t("resources.hw.display.hdr_none"));
+        expect(rowValue(display, t("resources.hw.display.cutout"))).toBe("en haut · à gauche");
+        expect(rowValue(display, t("resources.hw.display.wide_gamut"))).toBe(t("resources.unavailable"));
+        expect(rowValue(display, t("resources.hw.display.rounded_corners"))).toBe(t("resources.hw.yes"));
+    });
+
+    it("Batterie: the part's facts, the design capacity and the estimates marked as such", async () => {
+        await mountSection();
+        const battery = block("resources.hw.battery_hw");
+        expect(rowValue(battery, t("resources.hw.battery_hw.technology"))).toBe("Li-ion");
+        expect(rowValue(battery, t("resources.hw.battery_hw.present"))).toBe(t("resources.hw.present"));
+        expect(rowValue(battery, t("resources.hw.battery_hw.health"))).toBe(t("resources.health.good"));
+        expect(rowValue(battery, t("resources.hw.battery_hw.design"))).toBe("3500 mAh");
+        expect(hint(battery, t("resources.hw.battery_hw.design"))).toBe(t("resources.hw.battery_hw.design_hint"));
+        expect(rowValue(battery, t("resources.hw.battery_hw.estimate"))).toBe("≈ 3000 mAh");
+        expect(hint(battery, t("resources.hw.battery_hw.estimate"))).toBe(t("resources.hw.battery_hw.estimate_hint"));
+        expect(rowValue(battery, t("resources.hw.battery_hw.health_estimate"))).toBe("≈ 86 %");
+        expect(hint(battery, t("resources.hw.battery_hw.health_estimate")))
+            .toBe(t("resources.hw.battery_hw.health_estimate_hint"));
+        expect(rowValue(battery, t("resources.hw.battery_hw.cycles"))).toBe(t("resources.unavailable"));
+        expect(hint(battery, t("resources.hw.battery_hw.cycles"))).toBe(t("resources.hw.battery_hw.cycles_hint"));
+    });
+
+    it("Batterie: a capacity the maker left unset, a low charge, cycles on Android 14", async () => {
+        mock.hw.getBatteryHardware.mockResolvedValue({
+            ...BATTERY_HW, levelPct: 30, designCapacityMah: null, designCapacitySource: "not_set",
+            estimatedFullMah: null, estimatedHealthPct: null, cycleCount: 412, cycleCountReadable: true,
+        });
+        await mountSection();
+        const battery = block("resources.hw.battery_hw");
+        expect(rowValue(battery, t("resources.hw.battery_hw.design"))).toBe(t("resources.hw.battery_hw.design_not_set"));
+        expect(rowValue(battery, t("resources.hw.battery_hw.estimate")))
+            .toBe(t("resources.hw.battery_hw.estimate_low", { pct: 50 }));
+        expect(labels(battery)).not.toContain(t("resources.hw.battery_hw.health_estimate"));
+        expect(rowValue(battery, t("resources.hw.battery_hw.cycles"))).toBe("412");
+        expect(hint(battery, t("resources.hw.battery_hw.cycles"))).toBeUndefined();
+    });
+
+    it("Batterie: the threshold comes from native, and an absent count on Android 14 has no hint", async () => {
+        mock.hw.getBatteryHardware.mockResolvedValue({
+            ...BATTERY_HW, levelPct: 55, estimateMinLevelPct: 60, estimatedFullMah: null, estimatedHealthPct: null,
+            cycleCount: null, cycleCountReadable: true,
+        });
+        await mountSection();
+        const battery = block("resources.hw.battery_hw");
+        expect(rowValue(battery, t("resources.hw.battery_hw.estimate")))
+            .toBe(t("resources.hw.battery_hw.estimate_low", { pct: 60 }));
+        expect(rowValue(battery, t("resources.hw.battery_hw.cycles"))).toBe(t("resources.unavailable"));
+        expect(hint(battery, t("resources.hw.battery_hw.cycles"))).toBeUndefined();
+    });
+
+    it("Batterie: an unreadable profile and no charge counter", async () => {
+        mock.hw.getBatteryHardware.mockResolvedValue({
+            ...BATTERY_HW, technology: null, present: null, health: null, chargeCounterUah: null,
+            designCapacityMah: null, designCapacitySource: "unreadable", estimatedFullMah: null, estimatedHealthPct: null,
+        });
+        await mountSection();
+        const battery = block("resources.hw.battery_hw");
+        expect(rowValue(battery, t("resources.hw.battery_hw.design"))).toBe(t("resources.hw.battery_hw.design_unreadable"));
+        expect(rowValue(battery, t("resources.hw.battery_hw.estimate"))).toBe(t("resources.unavailable"));
+        expect(rowValue(battery, t("resources.hw.battery_hw.technology"))).toBe(t("resources.unavailable"));
+        expect(rowValue(battery, t("resources.hw.battery_hw.health"))).toBe(t("resources.unavailable"));
+    });
+
+    it("Relire reads the battery again; it waits while reading and a failed reread keeps the values", async () => {
+        await mountSection();
+        const reread = () => button(block("resources.hw.battery_hw"), t("resources.hw.battery_hw.reread"))!;
+        expect(reread().disabled).toBe(false);
+        let resolve!: (b: typeof BATTERY_HW) => void;
+        mock.hw.getBatteryHardware.mockImplementationOnce(() => new Promise((r) => { resolve = r; }));
+        reread().click();
+        await settle();
+        expect(reread().disabled).toBe(true);
+        reread().click();
+        expect(mock.hw.getBatteryHardware).toHaveBeenCalledTimes(2);
+        resolve({ ...BATTERY_HW, estimatedFullMah: 3100 });
+        await settle();
+        expect(reread().disabled).toBe(false);
+        expect(rowValue(block("resources.hw.battery_hw"), t("resources.hw.battery_hw.estimate"))).toBe("≈ 3100 mAh");
+
+        vi.spyOn(console, "warn").mockImplementation(() => undefined);
+        mock.hw.getBatteryHardware.mockRejectedValueOnce(new Error("boom"));
+        reread().click();
+        await settle();
+        expect(mock.hw.getBatteryHardware).toHaveBeenCalledTimes(3);
+        expect(rowValue(block("resources.hw.battery_hw"), t("resources.hw.battery_hw.estimate"))).toBe("≈ 3100 mAh");
+        expect(reread().disabled).toBe(false);
+    });
+
+    it("each failed read is « Non disponible » in its own card; Relire stays to try again", async () => {
+        vi.spyOn(console, "warn").mockImplementation(() => undefined);
+        for (const m of ["getMemory", "getDisplay", "getBatteryHardware"]) mock.hw[m].mockRejectedValue(new Error("boom"));
+        await mountSection();
+        for (const key of ["resources.hw.memory", "resources.hw.display", "resources.hw.battery_hw"]) {
+            expect(block(key).querySelector(".devres__reading")!.textContent).toBe(t("resources.unavailable"));
+        }
+        expect(rowValue(block("resources.hw.chip"), t("resources.hw.chip.name"))).toBe("Snapdragon 835 (MSM8998)");
+        expect(button(block("resources.hw.battery_hw"), t("resources.hw.battery_hw.reread"))).toBeTruthy();
+        mock.hw.getBatteryHardware.mockResolvedValue({ ...BATTERY_HW });
+        button(block("resources.hw.battery_hw"), t("resources.hw.battery_hw.reread"))!.click();
+        await settle();
+        expect(rowValue(block("resources.hw.battery_hw"), t("resources.hw.battery_hw.technology"))).toBe("Li-ion");
+    });
+
+    it("shows « … » while reading, and no Relire before the first answer", async () => {
+        const never = () => new Promise<never>(() => undefined);
+        for (const m of ["getChip", "getMemory", "getDisplay", "getBatteryHardware"]) mock.hw[m].mockImplementation(never);
+        await mountSection();
+        for (const key of ["resources.hw.chip", "resources.hw.memory", "resources.hw.display", "resources.hw.battery_hw"]) {
+            expect(block(key).querySelector(".devres__reading")!.textContent).toBe("…");
+        }
+        expect(button(block("resources.hw.battery_hw"), t("resources.hw.battery_hw.reread"))).toBeUndefined();
+    });
+});
+
 describe("Matériel section style", () => {
     it("uses the theme variables, no fixed colour", async () => {
         const { readFileSync } = await import("node:fs");
@@ -574,5 +839,36 @@ describe("Matériel section style", () => {
         const amp = block("resources.hw.vibrator").querySelector(".devres__hw-amplitude")!;
         expect(amp.querySelector(".devres__row-label")!.textContent!.trim()).toBe(t("resources.hw.vibrator.amplitude"));
         expect(amp.querySelector(".devres__hw-amplitude-value")!.classList.contains("devres__row-value")).toBe(true);
+    });
+
+    it("the device-sheet cards print text only through the card's palette classes", async () => {
+        await mountSection();
+        const palette = [
+            "devres__card-title", "devres__row-label", "devres__row-hint", "devres__row-value",
+            "devres__note", "devres__reading", "devres__hw-action",
+        ];
+        for (const key of ["resources.hw.chip", "resources.hw.memory", "resources.hw.display", "resources.hw.battery_hw"]) {
+            const walker = document.createTreeWalker(block(key), NodeFilter.SHOW_TEXT);
+            for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+                if (!n.textContent!.trim()) continue;
+                const owner = n.parentElement!.closest(palette.map((c) => `.${c}`).join(","));
+                expect(owner, `unstyled text « ${n.textContent} » in ${key}`).not.toBeNull();
+            }
+        }
+    });
+
+    it("Relire is a 48 px target", async () => {
+        const { readFileSync } = await import("node:fs");
+        const { resolve, dirname } = await import("node:path");
+        const { fileURLToPath } = await import("node:url");
+        const scss = readFileSync(
+            resolve(dirname(fileURLToPath(import.meta.url)), "../components/options/resources/hardware_section_component.scss"),
+            "utf-8",
+        );
+        expect(scss).toMatch(/\.devres__hw-reread\s*\{[^}]*min-height:\s*48px;/);
+        await mountSection();
+        const reread = button(block("resources.hw.battery_hw"), t("resources.hw.battery_hw.reread"))!;
+        expect(reread.classList.contains("devres__hw-reread")).toBe(true);
+        expect(reread.classList.contains("devres__hw-action")).toBe(true);
     });
 });

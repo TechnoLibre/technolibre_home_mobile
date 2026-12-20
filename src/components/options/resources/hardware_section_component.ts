@@ -11,7 +11,12 @@ import {
 } from "../../../plugins/hardwarePlugin";
 import type {
     AudioDevicesResult,
+    BatteryHardware,
     CameraInfo,
+    ChipInfo,
+    CoreCluster,
+    DisplayInfo,
+    MemoryInfo,
     PresencesResult,
     PreviewFailure,
     TorchEvent,
@@ -19,6 +24,7 @@ import type {
     VibratorInfo,
 } from "../../../plugins/hardwarePlugin";
 import { LiveFeed } from "./live_feed";
+import { readGpuRenderer } from "./gpu_renderer";
 import { ResourceRowComponent } from "./resource_row_component";
 import type { ResourceRow } from "./resource_row_component";
 import {
@@ -35,16 +41,34 @@ import {
     vibrateMode,
 } from "./hardware_view";
 import type { VibrateMode } from "./hardware_view";
+import {
+    chipName,
+    clusterWhat,
+    diagonal,
+    fmtAbis,
+    fmtHdr,
+    fmtRefreshRates,
+    gib,
+    phoneName,
+    resolution,
+} from "./hardware_info_view";
 
 const SEP = " · ";
 
 /**
- * Body of Options › Ressources › Matériel: Lampe, Caméras, Vibreur, Audio,
- * Présences matérielles and Autres capteurs du fabricant, in that order.
+ * Body of Options › Ressources › Matériel: Puce, Mémoire, Écran, Batterie,
+ * Lampe, Caméras, Vibreur, Audio, Présences matérielles and Autres capteurs
+ * du fabricant, in that order.
  *
  * The page mounts it only while the section is open. At mount it reads the
- * torch, the cameras, the vibrator, the audio devices and the presences
- * once; a read that fails shows « Non disponible » in its own block only.
+ * chip, the memory, the display, the battery part, the torch, the cameras,
+ * the vibrator, the audio devices and the presences once, each on its own;
+ * a read that fails shows « Non disponible » in its own block only. The GPU
+ * name comes from the WebView's WebGL, read once per process. Batterie's
+ * Relire reads the battery part again (its gauge estimate follows the
+ * charge level); a failed reread keeps the values shown. What Android does
+ * not give an app is said so in words: the memory type, with what the chip
+ * supports when its part number is in the table, and the panel technology.
  * Two LiveFeeds follow `active` (true while the page runs: visible, app not
  * paused): the torch state, which comes only from `torch` events, and the
  * audio list, read again at each start then kept by `audioDevices` events.
@@ -73,6 +97,69 @@ const SEP = " · ";
 export class HardwareSectionComponent extends EnhancedComponent {
     static template = xml`
         <div class="devres__hw">
+
+            <!-- Puce -->
+            <div class="devres__card">
+                <div class="devres__card-header">
+                    <span class="devres__card-title" t-esc="t('resources.hw.chip')"/>
+                </div>
+                <div t-if="state.chip === undefined" class="devres__reading">…</div>
+                <p t-elif="state.chip === null" class="devres__reading" t-esc="na"/>
+                <t t-else="">
+                    <t t-foreach="chipRows" t-as="row" t-key="row.key">
+                        <ResourceRowComponent row="row" onGrant.bind="noGrant"/>
+                    </t>
+                </t>
+            </div>
+
+            <!-- Mémoire -->
+            <div class="devres__card">
+                <div class="devres__card-header">
+                    <span class="devres__card-title" t-esc="t('resources.hw.memory')"/>
+                </div>
+                <div t-if="state.memory === undefined" class="devres__reading">…</div>
+                <p t-elif="state.memory === null" class="devres__reading" t-esc="na"/>
+                <t t-else="">
+                    <t t-foreach="memoryRows" t-as="row" t-key="row.key">
+                        <ResourceRowComponent row="row" onGrant.bind="noGrant"/>
+                    </t>
+                    <p t-if="memoryTypeNote" class="devres__note" t-esc="memoryTypeNote"/>
+                </t>
+            </div>
+
+            <!-- Écran -->
+            <div class="devres__card">
+                <div class="devres__card-header">
+                    <span class="devres__card-title" t-esc="t('resources.hw.display')"/>
+                </div>
+                <div t-if="state.display === undefined" class="devres__reading">…</div>
+                <p t-elif="state.display === null" class="devres__reading" t-esc="na"/>
+                <t t-else="">
+                    <t t-foreach="displayRows" t-as="row" t-key="row.key">
+                        <ResourceRowComponent row="row" onGrant.bind="noGrant"/>
+                    </t>
+                    <p class="devres__note" t-esc="t('resources.hw.display.panel_note')"/>
+                </t>
+            </div>
+
+            <!-- Batterie -->
+            <div class="devres__card">
+                <div class="devres__card-header">
+                    <span class="devres__card-title" t-esc="t('resources.hw.battery_hw')"/>
+                </div>
+                <div t-if="state.battery === undefined" class="devres__reading">…</div>
+                <p t-elif="state.battery === null" class="devres__reading" t-esc="na"/>
+                <t t-else="">
+                    <t t-foreach="batteryRows" t-as="row" t-key="row.key">
+                        <ResourceRowComponent row="row" onGrant.bind="noGrant"/>
+                    </t>
+                </t>
+                <button t-if="state.battery !== undefined" type="button"
+                        class="devres__hw-action devres__hw-reread"
+                        t-att-disabled="state.batteryReading"
+                        t-on-click="rereadBattery"
+                        t-esc="t('resources.hw.battery_hw.reread')"/>
+            </div>
 
             <!-- Lampe -->
             <div class="devres__card">
@@ -245,6 +332,14 @@ export class HardwareSectionComponent extends EnhancedComponent {
     setup() {
         // Each read: undefined while pending, null when it failed
         this.state = useState({
+            chip: undefined as ChipInfo | null | undefined,
+            memory: undefined as MemoryInfo | null | undefined,
+            display: undefined as DisplayInfo | null | undefined,
+            battery: undefined as BatteryHardware | null | undefined,
+            /** True while getBatteryHardware runs: Relire waits meanwhile. */
+            batteryReading: false,
+            /** The WebView's GPU name; null without WebGL. */
+            gpu: null as string | null,
             torch: undefined as TorchInfo | null | undefined,
             /** The last torch event of the running watch; null while none came. */
             torchEvent: null as TorchEvent | null,
@@ -283,6 +378,17 @@ export class HardwareSectionComponent extends EnhancedComponent {
     // ── Reads ─────────────────────────────────────────────────────────────────
 
     private load(): void {
+        this.state.gpu = readGpuRenderer();
+        void this.snapshot("chip", () => HardwarePlugin.getChip()).then((c) => {
+            if (!this.unmounted) this.state.chip = c;
+        });
+        void this.snapshot("memory", () => HardwarePlugin.getMemory()).then((m) => {
+            if (!this.unmounted) this.state.memory = m;
+        });
+        void this.snapshot("display", () => HardwarePlugin.getDisplay()).then((d) => {
+            if (!this.unmounted) this.state.display = d;
+        });
+        void this.rereadBattery();
         this.torchRead = this.snapshot("torch", () => HardwarePlugin.getTorch());
         void this.torchRead.then((torch) => {
             if (!this.unmounted) this.state.torch = torch;
@@ -297,6 +403,17 @@ export class HardwareSectionComponent extends EnhancedComponent {
             if (!this.unmounted) this.state.presences = p;
         });
         void this.readAudio();
+    }
+
+    /** Reads the battery part; a failed read keeps the values already shown. */
+    async rereadBattery(): Promise<void> {
+        if (this.state.batteryReading) return;
+        this.state.batteryReading = true;
+        const b = await this.snapshot("battery", () => HardwarePlugin.getBatteryHardware());
+        if (this.unmounted) return;
+        if (b) this.state.battery = b;
+        else if (this.state.battery === undefined) this.state.battery = null;
+        this.state.batteryReading = false;
     }
 
     /** Reads the audio list; a failed read keeps a list already shown. */
@@ -548,6 +665,216 @@ export class HardwareSectionComponent extends EnhancedComponent {
 
     private yesNo(v: boolean): string {
         return v ? this.t("resources.hw.yes") : this.t("resources.hw.no");
+    }
+
+    private mah(n: number): string {
+        return this.t("resources.hw.unit.mah", { n: Math.round(n) });
+    }
+
+    private gb(bytes: number, digits = 1): string {
+        return this.t("resources.hw.unit.gb", { n: gib(bytes, digits) });
+    }
+
+    /** « 4 × 2.46 GHz Kryo 2xx Gold », or « 4 cœurs » when neither the frequency nor the name is known. */
+    private cluster(c: CoreCluster): string {
+        const what = clusterWhat(c);
+        return what === null ? this.t("resources.hw.chip.cores", { n: c.count }) : `${c.count} × ${what}`;
+    }
+
+    get chipRows(): ResourceRow[] {
+        const c: ChipInfo = this.state.chip;
+        const name = chipName(c);
+        const cpu = c.clusters.length > 0
+            ? c.clusters.map((cl) => this.cluster(cl)).join(" + ")
+            : c.cores.length > 0 ? this.t("resources.hw.chip.cores", { n: c.cores.length }) : this.na;
+        const phone = phoneName(c.manufacturer, c.model);
+        return [
+            {
+                key: "name",
+                label: this.t("resources.hw.chip.name"),
+                hint: name ? this.t(`resources.hw.chip.source.${name.source}`) : undefined,
+                value: name ? name.name : this.na,
+            },
+            { key: "cpu", label: this.t("resources.hw.chip.cpu"), value: cpu },
+            { key: "gpu", label: this.t("resources.hw.chip.gpu"), value: this.state.gpu ?? this.na },
+            { key: "gles", label: "OpenGL ES", value: c.glEs ?? this.na },
+            { key: "vulkan", label: "Vulkan", value: c.vulkan ?? this.t("resources.hw.chip.vulkan_none") },
+            { key: "abis", label: this.t("resources.hw.chip.abis"), value: fmtAbis(c.abis) ?? this.na },
+            {
+                key: "phone",
+                label: this.t("resources.hw.chip.phone"),
+                hint: c.device ? this.t("resources.hw.chip.codename", { name: c.device }) : undefined,
+                value: phone ?? this.na,
+            },
+            {
+                key: "android",
+                label: "Android",
+                hint: c.securityPatch ? this.t("resources.hw.chip.patch", { date: c.securityPatch }) : undefined,
+                value: c.release ? this.t("resources.hw.chip.android_value", { release: c.release, sdk: c.sdk }) : this.na,
+            },
+            { key: "kernel", label: this.t("resources.hw.chip.kernel"), value: c.kernel ?? this.na },
+            { key: "bootloader", label: this.t("resources.hw.chip.bootloader"), value: c.bootloader ?? this.na },
+        ];
+    }
+
+    get memoryRows(): ResourceRow[] {
+        const m: MemoryInfo = this.state.memory;
+        const installed = m.installedBytes === null
+            ? this.na
+            : (m.installedSource === "estimate" ? "≈ " : "") + this.gb(m.installedBytes);
+        return [
+            {
+                key: "installed",
+                label: this.t("resources.hw.memory.installed"),
+                hint: m.installedSource ? this.t(`resources.hw.memory.installed.${m.installedSource}`) : undefined,
+                value: installed,
+            },
+            { key: "usable", label: this.t("resources.hw.memory.usable"), value: this.gb(m.totalBytes, 2) },
+            {
+                key: "type",
+                label: this.t("resources.hw.memory.type"),
+                value: this.t("resources.hw.memory.type_unknown"),
+            },
+            { key: "low-ram", label: this.t("resources.hw.memory.low_ram"), value: this.yesNo(m.lowRamDevice) },
+            {
+                key: "heap",
+                label: this.t("resources.hw.memory.heap"),
+                value: this.t("resources.hw.memory.heap_value", { normal: m.memoryClassMb, large: m.largeMemoryClassMb }),
+            },
+        ];
+    }
+
+    /** What the chip supports, when its part number is in the table; null otherwise or before the chip is read. */
+    get memoryTypeNote(): string | null {
+        const c: ChipInfo | null | undefined = this.state.chip;
+        const soc = c ? chipName(c)?.memory ?? null : null;
+        if (!soc) return null;
+        return this.t("resources.hw.memory.chip_supports", {
+            chip: soc.name,
+            types: soc.types.join(this.t("resources.hw.memory.or")),
+        });
+    }
+
+    get displayRows(): ResourceRow[] {
+        const d: DisplayInfo = this.state.display;
+        const res = resolution(d);
+        const diag = d.diagonalIn === null ? null : diagonal(d.diagonalIn);
+        const nullable = (v: boolean | null): string => (v === null ? this.na : this.yesNo(v));
+        return [
+            {
+                key: "resolution",
+                label: this.t("resources.hw.display.resolution"),
+                hint: res.shown ? this.t("resources.hw.display.shown", { size: res.shown }) : undefined,
+                value: `${res.native} px`,
+            },
+            {
+                key: "diagonal",
+                label: this.t("resources.hw.display.diagonal"),
+                hint: this.t(diag ? "resources.hw.display.diagonal_hint" : "resources.hw.display.diagonal_unknown_hint"),
+                value: diag
+                    ? this.t("resources.hw.display.diagonal_value", { in: diag.inches, cm: diag.cm })
+                    : this.t("resources.hw.display.diagonal_unknown"),
+            },
+            {
+                key: "density",
+                label: this.t("resources.hw.display.density"),
+                hint: this.t("resources.hw.display.density_hint"),
+                value: `${d.densityDpi} dpi`,
+            },
+            { key: "refresh", label: this.t("resources.hw.display.refresh"), value: `${Math.round(d.refreshRateHz)} Hz` },
+            {
+                key: "refresh-rates",
+                label: this.t("resources.hw.display.refresh_rates"),
+                value: fmtRefreshRates(d.refreshRatesHz) ?? this.na,
+            },
+            { key: "hdr", label: "HDR", value: fmtHdr(d.hdrTypes) ?? this.t("resources.hw.display.hdr_none") },
+            { key: "wide-gamut", label: this.t("resources.hw.display.wide_gamut"), value: nullable(d.wideColorGamut) },
+            {
+                key: "cutout",
+                label: this.t("resources.hw.display.cutout"),
+                value: d.cutout === null
+                    ? this.na
+                    : d.cutout.sides.length === 0
+                        ? this.t("resources.hw.display.cutout_none")
+                        : d.cutout.sides.map((side) => this.t(`resources.hw.display.side.${side}`)).join(SEP),
+            },
+            { key: "corners", label: this.t("resources.hw.display.rounded_corners"), value: nullable(d.roundedCorners) },
+            {
+                key: "orientation",
+                label: this.t("resources.hw.display.orientation"),
+                value: this.t(`resources.hw.display.orientation.${d.naturalOrientation}`),
+            },
+            {
+                key: "touch",
+                label: this.t("resources.hw.display.touch"),
+                value: this.t(`resources.hw.display.touch.${d.multitouch}`),
+            },
+        ];
+    }
+
+    get batteryRows(): ResourceRow[] {
+        const b: BatteryHardware = this.state.battery;
+        const rows: ResourceRow[] = [
+            { key: "technology", label: this.t("resources.hw.battery_hw.technology"), value: b.technology ?? this.na },
+            {
+                key: "present",
+                label: this.t("resources.hw.battery_hw.present"),
+                value: b.present === null ? this.na : this.presence(b.present),
+            },
+            {
+                key: "health",
+                label: this.t("resources.hw.battery_hw.health"),
+                value: b.health ? this.t(`resources.health.${b.health}`) : this.na,
+            },
+            this.designRow(b),
+            this.estimateRow(b),
+        ];
+        if (b.estimatedHealthPct !== null) {
+            rows.push({
+                key: "health-estimate",
+                label: this.t("resources.hw.battery_hw.health_estimate"),
+                hint: this.t("resources.hw.battery_hw.health_estimate_hint"),
+                value: `≈ ${b.estimatedHealthPct} %`,
+            });
+        }
+        rows.push({
+            key: "cycles",
+            label: this.t("resources.hw.battery_hw.cycles"),
+            // Before Android 14 the count is never given; from 14 on, an absent one is only unavailable.
+            hint: b.cycleCount === null && !b.cycleCountReadable ? this.t("resources.hw.battery_hw.cycles_hint") : undefined,
+            value: b.cycleCount === null ? this.na : String(b.cycleCount),
+        });
+        return rows;
+    }
+
+    private designRow(b: BatteryHardware): ResourceRow {
+        const label = this.t("resources.hw.battery_hw.design");
+        if (b.designCapacitySource === "profile" && b.designCapacityMah !== null) {
+            return {
+                key: "design",
+                label,
+                hint: this.t("resources.hw.battery_hw.design_hint"),
+                value: this.mah(b.designCapacityMah),
+            };
+        }
+        const why = b.designCapacitySource === "not_set" ? "not_set" : "unreadable";
+        return { key: "design", label, value: this.t(`resources.hw.battery_hw.design_${why}`) };
+    }
+
+    /** The gauge's estimate; below native's threshold the row says from which charge it is given. */
+    private estimateRow(b: BatteryHardware): ResourceRow {
+        const label = this.t("resources.hw.battery_hw.estimate");
+        if (b.estimatedFullMah !== null) {
+            return {
+                key: "estimate",
+                label,
+                hint: this.t("resources.hw.battery_hw.estimate_hint"),
+                value: `≈ ${this.mah(b.estimatedFullMah)}`,
+            };
+        }
+        const pct = b.estimateMinLevelPct;
+        const low = b.chargeCounterUah !== null && b.levelPct !== null && b.levelPct < pct;
+        return { key: "estimate", label, value: low ? this.t("resources.hw.battery_hw.estimate_low", { pct }) : this.na };
     }
 
     get torchRow(): ResourceRow {

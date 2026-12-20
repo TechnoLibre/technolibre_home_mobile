@@ -121,3 +121,8 @@
 .devres__hw-press--hold {
     touch-action: none;
 }
+
+// Batterie's Relire: the 48 px target of the device-sheet cards
+.devres__hw-reread {
+    min-height: 48px;
+}
