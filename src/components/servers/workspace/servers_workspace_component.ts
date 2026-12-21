@@ -383,7 +383,7 @@ export class ServersWorkspaceComponent extends EnhancedComponent {
             this.state.currentPath = this.state.workspacePath;
             this.state.commandInput = "";
             this.state.running = false;
-            this._autoScroll = true;
+            this.state.autoScroll = true;
             this.state.phase = "terminal";
             setTimeout(() => {
                 document.getElementById("workspace-terminal-input")?.focus();
@@ -418,7 +418,7 @@ export class ServersWorkspaceComponent extends EnhancedComponent {
     private async runCommand(rawCmd: string): Promise<void> {
         if (this.state.running) return;
         this.state.running = true;
-        this._autoScroll = true;
+        this.state.autoScroll = true;
         this.state.entries.push({ type: "command", text: `$ ${rawCmd}` });
 
         const isCd = /^cd(\s|$)/.test(rawCmd);
