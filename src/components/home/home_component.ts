@@ -4,6 +4,8 @@ import {EnhancedComponent} from "../../js/enhancedComponent";
 import {Events} from "../../constants/events";
 import {Note} from "../../models/note";
 import {Tag} from "../../models/tag";
+import {HOME_SHORTCUT_ICONS, homePrefs, type HomePrefs, type HomeShortcutId} from "../../models/homePrefs";
+import {homeShortcutName} from "./home_shortcuts";
 
 // @ts-ignore
 import CompanyLogo from "../../assets/company_logo.png";
@@ -11,9 +13,19 @@ import CompanyLogo from "../../assets/company_logo.png";
 const ENV = {
     // @ts-ignore
     TITLE: import.meta.env.VITE_TITLE ?? "TITLE",
-    // @ts-ignore
-    LABEL_NOTE: import.meta.env.VITE_LABEL_NOTE ?? "Note",
 };
+
+/** A shortcut as the home page draws it: its icon, name, accessible name and badge. */
+interface ShownShortcut {
+    id: HomeShortcutId;
+    icon: string;
+    name: string;
+    aria: string;
+    /** The count on its badge; 0 for none. */
+    badge: number;
+    /** True when the badge counts unread messages, drawn in the error colour. */
+    unread: boolean;
+}
 
 // Captured at module load — first time this file is evaluated, which
 // happens on the very first render of the home component (also the
@@ -46,8 +58,9 @@ export class HomeComponent extends EnhancedComponent {
     // Module-level constants exposed to the static template so the xml`...`
     // literal stays interpolation-free and AOT-precompilable.
     companyLogo = CompanyLogo;
-    labelNote = ENV.LABEL_NOTE;
     startupTime = STARTUP_TIME;
+    /** The layout read when the page mounts (homePrefs): the page draws once, already laid out. */
+    prefs: HomePrefs = homePrefs();
 
     static template = xml`
     <div id="home-component">
@@ -63,7 +76,7 @@ export class HomeComponent extends EnhancedComponent {
         <h1 id="title" t-esc="state.title" />
       </div>
 
-      <div id="home-stats" t-if="state.loaded" t-att-aria-label="t('label.statistics')">
+      <div id="home-stats" t-if="prefs.sections.stats and state.loaded" t-att-aria-label="t('label.statistics')">
         <span class="home-stats__item">
           <span class="home-stats__value" t-esc="state.noteCount" />
           <span class="home-stats__label"> <t t-esc="state.noteCount !== 1 ? t('label.notes') : t('label.note')"/></span>
@@ -89,62 +102,27 @@ export class HomeComponent extends EnhancedComponent {
         </t>
       </div>
 
-      <div id="home-actions" role="list">
-        <button class="home-action-card" role="listitem" t-on-click="onNotesClick"
-                t-att-aria-label="state.noteCount === 1 ? t('aria.open_note_list_one', { count: state.noteCount }) : t('aria.open_note_list_many', { count: state.noteCount })">
-          <span class="home-action-card__icon" aria-hidden="true">📝</span>
-          <span class="home-action-card__label"><t t-esc="labelNote"/>s</span>
-          <span t-if="state.noteCount > 0" class="home-action-card__badge"
-                t-esc="state.noteCount" aria-hidden="true"/>
-        </button>
-        <button class="home-action-card home-action-card--accent" role="listitem" t-on-click="onNoteNewClick"
-                t-att-aria-label="t('button.new_note')">
-          <span class="home-action-card__icon" aria-hidden="true">✏️</span>
-          <span class="home-action-card__label" t-esc="t('label.new')"/>
-        </button>
-        <button class="home-action-card" role="listitem" t-on-click="onCalendarClick"
-                t-att-aria-label="t('label.calendar')">
-          <span class="home-action-card__icon" aria-hidden="true">📅</span>
-          <span class="home-action-card__label" t-esc="t('label.calendar')"/>
-        </button>
-        <button class="home-action-card" role="listitem" t-on-click="onMapClick"
-                t-att-aria-label="t('map.title')">
-          <span class="home-action-card__icon" aria-hidden="true">🗺️</span>
-          <span class="home-action-card__label" t-esc="t('map.title')"/>
-        </button>
-        <button class="home-action-card" role="listitem" t-on-click="onServersClick"
-                t-att-aria-label="t('label.servers')">
-          <span class="home-action-card__icon" aria-hidden="true">🖥️</span>
-          <span class="home-action-card__label" t-esc="t('label.servers')"/>
-          <span t-if="state.serverCount > 0" class="home-action-card__badge"
-                t-esc="state.serverCount" aria-hidden="true"/>
-        </button>
-        <button class="home-action-card" role="listitem" t-on-click="onChatClick"
-                t-att-aria-label="chatAriaLabel()">
-          <span class="home-action-card__icon" aria-hidden="true">💬</span>
-          <span class="home-action-card__label" t-esc="t('label.chat')"/>
-          <span t-if="state.chatUnread > 0" class="home-action-card__badge home-action-card__badge--unread"
-                t-esc="state.chatUnread" aria-hidden="true"/>
-        </button>
-        <button class="home-action-card" role="listitem" t-on-click="onApplicationsClick"
-                t-att-aria-label="t('label.odoo')">
-          <span class="home-action-card__icon" aria-hidden="true">🔗</span>
-          <span class="home-action-card__label" t-esc="t('label.odoo')"/>
-          <span t-if="state.appCount > 0" class="home-action-card__badge"
-                t-esc="state.appCount" aria-hidden="true"/>
-        </button>
-        <!-- Uniquement quand l'application tient le rôle de composeur :
-             proposer un clavier sans avoir la main sur les appels donnerait un
-             bouton incapable de tenir sa promesse. -->
-        <button t-if="state.telephoneParDefaut" class="home-action-card"
-                role="listitem" t-on-click="onPhoneClick"
-                t-att-aria-label="t('label.phone')">
-          <span class="home-action-card__icon" aria-hidden="true">📞</span>
-          <span class="home-action-card__label" t-esc="t('label.phone')"/>
-        </button>
-      </div>
+      <ul id="home-actions" t-if="shownShortcuts.length" role="list"
+          t-att-class="'home-actions--' + prefs.layout + ' home-actions--icons-' + prefs.iconSize">
+        <li t-foreach="shownShortcuts" t-as="s" t-key="s.id" class="home-actions__item">
+          <button type="button" class="home-action-card"
+                  t-att-class="{ 'home-action-card--accent': s.id === 'new' }"
+                  t-att-id="'home-shortcut-' + s.id"
+                  t-att-data-shortcut="s.id"
+                  t-att-aria-label="s.aria"
+                  t-on-click="() => this.onShortcut(s.id)">
+            <span class="home-action-card__icon" aria-hidden="true" t-esc="s.icon"/>
+            <span class="home-action-card__label" t-esc="s.name"/>
+            <span t-if="s.badge > 0" class="home-action-card__badge"
+                  t-att-class="{ 'home-action-card__badge--unread': s.unread }"
+                  t-esc="s.badge" aria-hidden="true"/>
+          </button>
+        </li>
+      </ul>
+      <button t-else="" type="button" id="home-customize" class="home-customize"
+              t-on-click="onCustomizeClick" t-esc="t('home_custom.title')"/>
 
-      <div id="home-quick-notes" t-if="state.loaded and state.quickNotes.length > 0">
+      <div id="home-quick-notes" t-if="prefs.sections.quickNotes and state.loaded and state.quickNotes.length > 0">
         <p class="home-quick-notes__heading" aria-hidden="true" t-esc="t('label.quick_access')"/>
         <ul class="home-quick-notes__list" t-att-aria-label="t('label.quick_access_notes')">
           <li t-foreach="state.quickNotes" t-as="note" t-key="note.id">
@@ -166,7 +144,7 @@ export class HomeComponent extends EnhancedComponent {
         </ul>
       </div>
 
-      <div id="home-tags" t-if="state.loaded and state.rootTags.length > 0">
+      <div id="home-tags" t-if="prefs.sections.tags and state.loaded and state.rootTags.length > 0">
         <p class="home-tags__heading" aria-hidden="true" t-esc="t('label.tags')"/>
         <ul class="home-tags__list" t-att-aria-label="t('label.filter_by_tag')">
           <li t-foreach="state.rootTags" t-as="tag" t-key="tag.id">
@@ -183,7 +161,7 @@ export class HomeComponent extends EnhancedComponent {
         </ul>
       </div>
 
-      <p id="startup-time" aria-hidden="true">
+      <p t-if="prefs.sections.startup" id="startup-time" aria-hidden="true">
         <span t-esc="t('label.opened_at', {time: startupTime})"/>
         <span class="startup-time__uptime" t-esc="state.uptime" />
       </p>
@@ -212,6 +190,8 @@ export class HomeComponent extends EnhancedComponent {
             this._verifierRoleComposeur();
             this.watchChat();
             this.loadChatUnread();
+            // A hidden start time needs no ticking
+            if (!this.prefs.sections.startup) return;
             this._tickUptime();
             this._uptimeTimer = setInterval(() => this._tickUptime(), this._uptimePeriodMs);
         });
@@ -244,6 +224,60 @@ export class HomeComponent extends EnhancedComponent {
         } catch {
             // The badge keeps its last value
         }
+    }
+
+    /**
+     * The shortcuts shown, in the order of the preferences: the visible
+     * ones, but « Téléphone » only while the app holds the dialer role. A
+     * keypad offered without the hand on the calls would be a button unable
+     * to keep its promise.
+     */
+    get shownShortcuts(): ShownShortcut[] {
+        return this.prefs.shortcuts
+            .filter((s) => s.visible && (s.id !== "phone" || this.state.telephoneParDefaut))
+            .map((s) => this.describeShortcut(s.id));
+    }
+
+    describeShortcut(id: HomeShortcutId): ShownShortcut {
+        const name = homeShortcutName(id);
+        const base = { id, icon: HOME_SHORTCUT_ICONS[id], name, aria: name, badge: 0, unread: false };
+        const count = this.state.noteCount;
+        switch (id) {
+            case "notes":
+                return {
+                    ...base, badge: count,
+                    aria: count === 1 ? this.t("aria.open_note_list_one", {count}) : this.t("aria.open_note_list_many", {count}),
+                };
+            case "new":
+                return {...base, aria: this.t("button.new_note")};
+            case "servers":
+                return {...base, badge: this.state.serverCount};
+            case "chat":
+                return {...base, badge: this.state.chatUnread, unread: true, aria: this.chatAriaLabel()};
+            case "odoo":
+                return {...base, badge: this.state.appCount};
+            default:
+                return base;
+        }
+    }
+
+    /** A touch on a shortcut opens its page; « Nouvelle » opens a new note. */
+    onShortcut(id: HomeShortcutId): void {
+        switch (id) {
+            case "notes": return this.onNotesClick();
+            case "new": return this.onNoteNewClick();
+            case "calendar": return this.onCalendarClick();
+            case "map": return this.onMapClick();
+            case "servers": return this.onServersClick();
+            case "chat": return this.onChatClick();
+            case "odoo": return this.onApplicationsClick();
+            case "phone": return this.onPhoneClick();
+        }
+    }
+
+    /** Shown when every shortcut is hidden: the page that shows them again. */
+    onCustomizeClick(): void {
+        this.eventBus.trigger(Events.ROUTER_NAVIGATION, {url: "/options/home"});
     }
 
     chatAriaLabel(): string {
@@ -304,7 +338,7 @@ export class HomeComponent extends EnhancedComponent {
         // Priority 1 (Urgent + Important) first, then most recently created
         const critical = active.filter((n) => n.priority === 1);
         const rest = active.filter((n) => n.priority !== 1).reverse();
-        const quick = [...critical, ...rest].slice(0, 4);
+        const quick = [...critical, ...rest].slice(0, this.prefs.quickNotesCount);
         this.state.noteCount = active.length;
         this.state.appCount = apps.length;
         this.state.serverCount = servers.length;
@@ -343,11 +377,10 @@ export class HomeComponent extends EnhancedComponent {
     }
 
     /**
-     * La tuile Téléphone n'apparaît que si le rôle de composeur est détenu.
-     *
-     * On interroge le natif à chaque affichage : le rôle se rend depuis les
-     * Réglages d'Android, sans passer par nous, donc une valeur mise en cache
-     * finirait par mentir.
+     * Whether the app holds the dialer role, which the « Téléphone » shortcut
+     * needs (shownShortcuts). The native side is asked at each display: the
+     * role is given back from Android's Settings, without the app, so a
+     * cached value would end up wrong.
      */
     async _verifierRoleComposeur() {
         try {

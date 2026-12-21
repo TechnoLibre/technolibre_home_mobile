@@ -1,0 +1,109 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+	defaultHomePrefs,
+	HOME_PREFS_KEY,
+	HOME_SHORTCUT_IDS,
+	homePrefs,
+	loadHomePrefs,
+	moveShortcut,
+	parseHomePrefs,
+	saveHomePrefs,
+	setShortcutVisible,
+} from "../models/homePrefs";
+
+const ids = (p: { shortcuts: { id: string }[] }) => p.shortcuts.map((s) => s.id);
+const shown = (p: { shortcuts: { id: string; visible: boolean }[] }) => p.shortcuts.filter((s) => s.visible).map((s) => s.id);
+
+describe("home preferences", () => {
+	it("show every shortcut but « Nouvelle » by default, in the home page's order", () => {
+		const p = defaultHomePrefs();
+		expect(ids(p)).toEqual([...HOME_SHORTCUT_IDS]);
+		expect(ids(p)).toEqual(["notes", "new", "calendar", "map", "servers", "chat", "odoo", "phone"]);
+		expect(p.shortcuts.find((s) => s.id === "new")!.visible).toBe(false);
+		expect(shown(p)).toEqual(["notes", "calendar", "map", "servers", "chat", "odoo", "phone"]);
+		expect(p.sections).toEqual({ stats: true, quickNotes: true, tags: true, startup: true });
+		expect(p).toMatchObject({ quickNotesCount: 4, layout: "grid2", iconSize: "medium" });
+	});
+
+	it("give a new copy at each call", () => {
+		const a = defaultHomePrefs();
+		a.shortcuts[0].visible = false;
+		a.sections.stats = false;
+		expect(defaultHomePrefs().shortcuts[0].visible).toBe(true);
+		expect(defaultHomePrefs().sections.stats).toBe(true);
+	});
+
+	it.each([null, undefined, "", "not json", "[]", "42", "null", "\"grid3\""])("give the defaults for %j", (raw) => {
+		expect(parseHomePrefs(raw as any)).toEqual(defaultHomePrefs());
+	});
+
+	it("read back what was stored", () => {
+		let p = moveShortcut(defaultHomePrefs(), 5, 0);
+		p = setShortcutVisible(p, "new", true);
+		p = setShortcutVisible(p, "map", false);
+		p = { ...p, sections: { ...p.sections, tags: false }, quickNotesCount: 8, layout: "list", iconSize: "large" };
+		expect(parseHomePrefs(JSON.stringify(p))).toEqual(p);
+	});
+
+	it("drop unknown and repeated shortcuts, and add the missing ones last with their default visibility", () => {
+		const raw = JSON.stringify({
+			shortcuts: [
+				{ id: "chat", visible: false },
+				{ id: "gone", visible: true },
+				"notes",
+				{ id: "chat", visible: true },
+				{ id: "map" },
+				{ id: "notes", visible: "yes" },
+			],
+		});
+		const p = parseHomePrefs(raw);
+		expect(ids(p)).toEqual(["chat", "map", "notes", "new", "calendar", "servers", "odoo", "phone"]);
+		expect(p.shortcuts.map((s) => s.visible)).toEqual([false, true, true, false, true, true, true, true]);
+	});
+
+	it("give each field of an unknown value its default", () => {
+		const p = parseHomePrefs(JSON.stringify({
+			shortcuts: "all",
+			sections: { stats: false, tags: "no", other: false },
+			quickNotesCount: 5,
+			layout: "grid9",
+			iconSize: "huge",
+		}));
+		const d = defaultHomePrefs();
+		expect(p.shortcuts).toEqual(d.shortcuts);
+		expect(p.sections).toEqual({ ...d.sections, stats: false });
+		expect(p).toMatchObject({ quickNotesCount: 4, layout: "grid2", iconSize: "medium" });
+	});
+
+	it("move a shortcut, clamped to the list; an index out of it changes nothing", () => {
+		const d = defaultHomePrefs();
+		expect(ids(moveShortcut(d, 0, 2))).toEqual(["new", "calendar", "notes", "map", "servers", "chat", "odoo", "phone"]);
+		expect(ids(moveShortcut(d, 7, 0)).slice(0, 2)).toEqual(["phone", "notes"]);
+		expect(ids(moveShortcut(d, 0, 99)).at(-1)).toBe("notes");
+		expect(ids(moveShortcut(d, 3, -5))[0]).toBe("map");
+		expect(moveShortcut(d, 8, 0)).toBe(d);
+		expect(moveShortcut(d, -1, 0)).toBe(d);
+		expect(ids(d)).toEqual([...HOME_SHORTCUT_IDS]);
+	});
+
+	it("load into homePrefs() at boot, the defaults when the read fails", async () => {
+		const p = setShortcutVisible(defaultHomePrefs(), "new", true);
+		await loadHomePrefs({ getUserGraphicPref: async (k) => (k === HOME_PREFS_KEY ? JSON.stringify(p) : null) });
+		expect(homePrefs()).toEqual(p);
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		await loadHomePrefs({ getUserGraphicPref: async () => { throw new Error("closed"); } });
+		expect(homePrefs()).toEqual(defaultHomePrefs());
+		warn.mockRestore();
+	});
+
+	it("save: in force at once, then stored as JSON; a failed write keeps them in force", async () => {
+		const written: [string, string][] = [];
+		const p = { ...defaultHomePrefs(), layout: "grid3" as const };
+		await saveHomePrefs({ setUserGraphicPref: async (k, v) => { written.push([k, v]); } }, p);
+		expect(homePrefs()).toBe(p);
+		expect(written).toEqual([[HOME_PREFS_KEY, JSON.stringify(p)]]);
+		const q = { ...p, layout: "list" as const };
+		await expect(saveHomePrefs({ setUserGraphicPref: async () => { throw new Error("full"); } }, q)).rejects.toThrow("full");
+		expect(homePrefs()).toBe(q);
+	});
+});

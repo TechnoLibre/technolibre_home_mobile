@@ -42,6 +42,22 @@ export const FONT_CSS_VALUES: Record<FontFamily, string> = {
   lexend:       '"Lexend", system-ui, sans-serif',
 };
 
+/**
+ * How wide each family sets a word, against the bundled sans (1): the
+ * widest ratio over the app's short labels in lower case, rounded up, never
+ * under 1. Set on <html> as --app-font-width, it lets a layout size a
+ * column for a name in em of the sans, multiplied by it, so that a wide
+ * font gets fewer, wider columns instead of words cut in two.
+ */
+export const FONT_WIDTHS: Record<FontFamily, number> = {
+  sans: 1,
+  serif: 1,
+  mono: 1.2,
+  atkinson: 1,
+  opendyslexic: 1.6,
+  lexend: 1.1,
+};
+
 export const FONT_LABELS: Record<FontFamily, string> = {
   get sans()         { return t("font.sans"); },
   get serif()        { return t("font.serif"); },
@@ -210,7 +226,8 @@ export async function readGraphicPrefs(store: GraphicPrefsStore): Promise<Graphi
 const CUSTOM_ACCENT_VARS = ["--accent-color", "--on-accent", "--accent-tint", "--accent-tint-border"] as const;
 
 /**
- * Sets the preferences on <html>: the font variables, data-theme,
+ * Sets the preferences on <html>: the font variables (family, scale and
+ * width), data-theme,
  * data-reduce-motion, and data-accent for a chosen accent, whatever the
  * theme. Without one data-accent is removed, and the theme's own accent
  * applies. A custom colour sets --accent-swatch-custom, its shade on the
@@ -222,6 +239,7 @@ export function applyGraphicPrefs(prefs: GraphicPrefs): void {
   const root = document.documentElement;
   root.style.setProperty("--app-font-family", FONT_CSS_VALUES[prefs.fontFamily]);
   root.style.setProperty("--app-font-scale", String(prefs.fontSizeScale));
+  root.style.setProperty("--app-font-width", String(FONT_WIDTHS[prefs.fontFamily] ?? 1));
   root.dataset.theme = prefs.colorTheme;
   root.dataset.reduceMotion = prefs.reduceMotion ? "true" : "false";
   const custom = parseHexColor(prefs.customAccent);

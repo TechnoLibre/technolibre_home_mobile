@@ -1,8 +1,8 @@
 // @vitest-environment node
-// The home page and the Services pages (applications, servers, their forms,
-// the gallery) take every colour from the theme: no sheet of theirs writes a
-// colour of its own. Every text colour they set, and every surface they lay
-// under text, is measured at 4.5:1 in each theme with its own accent and
+// The home page, the page that customises it and the Services pages
+// (applications, servers, their forms, the gallery) take every colour from
+// the theme: no sheet of theirs writes a colour of its own. Every text
+// colour they set, and every surface they lay under text, is measured at 4.5:1 in each theme with its own accent and
 // with each hue of the picker. A text colour is measured on its rule's own
 // background, or on the surfaces SURFACES gives for it; a background with no
 // text colour of its own carries --text, the inherited one. The sheets are
@@ -26,6 +26,7 @@ const SHEETS = [
     "components/servers/item/servers_item_component.scss",
     "components/servers/add/servers_add_component.scss",
     "components/servers/edit/servers_edit_component.scss",
+    "components/options/home/options_home_component.scss",
 ];
 
 const ACCENTS: AccentId[] = ["theme", ...ACCENT_HUES];
@@ -97,6 +98,14 @@ const SURFACES: Record<string, string[]> = {
     "#app-pairing .app-pairing__status--needs_login": ["@#app-pairing"],
     "#app-pairing .app-pairing__status--revoked": ["@#app-pairing"],
     "#app-pairing .app-pairing__message": ["@#app-pairing"],
+    ".home-custom__intro": [PAGE],
+    ".home-custom__hint": [PAGE],
+    ".home-custom__title": [PAGE],
+    ".home-custom__label": [PAGE],
+    ".home-custom__check": [PAGE],
+    ".home-custom__handle": ["@.home-custom__shortcut"],
+    ".home-custom__name-hint": ["@.home-custom__shortcut"],
+    ".home-custom__shortcut--off .home-custom__name-text > :first-child": ["@.home-custom__shortcut"],
 };
 
 /** The form pages: their muted, hint and error lines sit on the page or in a card of it. */
@@ -113,6 +122,10 @@ const NO_TEXT = new Set([
     ".app-address-overlay",
     ".app-info-overlay",
     "#applications-component .app-list__item__url-hit",
+    ".home-custom__switch",
+    ".home-custom__switch::before",
+    ".home-custom__switch:checked",
+    ".home-custom__switch:checked::before",
 ]);
 
 type RGBA = [number, number, number, number];
@@ -313,5 +326,42 @@ describe("home quick-access notes", () => {
         expect(label({ pinned: true, priority: 1, done: true })).toBe(
             ["Courses", h.t("label.pinned"), h.t("home.priority.1"), h.t("label.done")].join(", "));
         for (const n of [1, 2, 3, 4]) expect(h.t(`home.priority.${n}`)).not.toBe(`home.priority.${n}`);
+    });
+});
+
+describe("home customisation page", () => {
+    const page = () => sheet("components/options/home/options_home_component.scss");
+
+    it("gives every control a 48 px target", () => {
+        const css = page();
+        for (const sel of [".home-custom__move", ".home-custom__handle"]) {
+            expect(declsOf(css, sel).height, sel).toBe("3rem");
+        }
+        expect(declsOf(css, ".home-custom__move").width).toBe("3rem");
+        for (const sel of [".home-custom__name", ".home-custom__segment", ".home-custom__reset"]) {
+            expect(declsOf(css, sel)["min-height"], sel).toBe("3rem");
+        }
+        expect(declsOf(css, ".home-custom__shortcut")["min-height"]).toBe("3.5rem");
+        expect(declsOf(sheet("components/home/home_component.scss"), ".home-customize")["min-height"]).toBe("3rem");
+    });
+
+    it.each(THEMES)("theme %s: a switch's knob reaches 3:1 on its track, off and on with each accent", (theme) => {
+        const css = page();
+        const off = themeVars(theme);
+        const knobOff = declsOf(css, ".home-custom__switch::before")["background-color"];
+        const trackOff = declsOf(css, ".home-custom__switch")["background-color"];
+        expect(contrast(resolveVar(knobOff, off), resolveVar(trackOff, off))).toBeGreaterThanOrEqual(3);
+        for (const accent of ACCENTS) {
+            const vars = accentVars(theme, accent);
+            const knob = declsOf(css, ".home-custom__switch:checked::before")["background-color"];
+            const track = declsOf(css, ".home-custom__switch:checked")["background-color"];
+            expect(contrast(resolveVar(knob, vars), resolveVar(track, vars)), accent).toBeGreaterThanOrEqual(3);
+        }
+    });
+
+    it("marks the chosen segment by a check mark as well as by the accent", () => {
+        const css = page();
+        expect(declsOf(css, '.home-custom__segment[aria-checked=true]').background).toBe("var(--accent-color)");
+        expect(declsOf(css, '.home-custom__segment[aria-checked=true]::before').content).toContain("✓");
     });
 });

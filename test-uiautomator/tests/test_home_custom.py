@@ -1,0 +1,146 @@
+"""Offline tests of the home_custom scenario's helpers: no phone, no adb.
+
+The screens are built here, shaped like a DOM read of the page and of the
+home page: the switches and the cards carry their DOM ids.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+# The messages these tests read are the French ones, whatever UIA_LANG the shell exports.
+os.environ["UIA_LANG"] = "fr"
+
+from scenarios import DEFAULT, SCENARIOS  # noqa: E402
+from scenarios import home_custom as scenario  # noqa: E402
+from uia import home_custom  # noqa: E402
+from uia.nodes import parse_dump  # noqa: E402
+
+ORDER = ["notes", "new", "calendar", "map", "servers", "chat", "odoo", "phone"]
+
+
+def screen(*children: str) -> list:
+    return parse_dump(
+        "<?xml version='1.0' ?><hierarchy rotation=\"0\">"
+        '<node text="" resource-id="" class="android.webkit.WebView" package="ca.erplibre.home" '
+        'content-desc="" bounds="[0,0][1080,2400]">' + "".join(children) + "</node></hierarchy>"
+    )
+
+
+def switch(shortcut: str, checked: bool | None, prefix: str = "") -> str:
+    checkable = "false" if checked is None else "true"
+    state = "false" if checked is None else str(checked).lower()
+    return (
+        f'<node text="" resource-id="{prefix}home-custom-switch-{shortcut}" class="android.widget.Switch" '
+        f'package="ca.erplibre.home" content-desc="" checkable="{checkable}" checked="{state}" '
+        'bounds="[900,100][1040,200]"/>'
+    )
+
+
+def card(shortcut: str) -> str:
+    return (
+        f'<node text="" resource-id="home-shortcut-{shortcut}" class="android.widget.Button" '
+        'package="ca.erplibre.home" content-desc="x" bounds="[0,100][500,300]"/>'
+    )
+
+
+class PageTest(unittest.TestCase):
+    def test_order_and_states(self):
+        nodes = screen(*(switch(s, s != "new") for s in ORDER))
+        self.assertEqual(home_custom.page_order(nodes), ORDER)
+        states = home_custom.switch_states(nodes)
+        self.assertEqual(states, {s: s != "new" for s in ORDER})
+
+    def test_ids_with_the_package_prefix(self):
+        nodes = screen(switch("chat", True, "ca.erplibre.home:id/"), switch("notes", False, "ca.erplibre.home:id/"))
+        self.assertEqual(home_custom.page_order(nodes), ["chat", "notes"])
+        self.assertEqual(home_custom.switch_states(nodes), {"chat": True, "notes": False})
+
+    def test_no_state_without_a_checkable_switch(self):
+        self.assertIsNone(home_custom.switch_states(screen(switch("notes", True), switch("new", None))))
+        self.assertIsNone(home_custom.switch_states(screen()))
+
+    def test_unknown_and_repeated_ids_are_left_out(self):
+        nodes = screen(switch("notes", True), switch("gone", True), switch("notes", False))
+        self.assertEqual(home_custom.page_order(nodes), ["notes"])
+
+    def test_move_labels(self):
+        self.assertEqual(home_custom.move_label("calendar", up=True), "Monter « Calendrier »")
+        self.assertEqual(home_custom.move_label("new", up=False), "Descendre « Nouvelle »")
+
+
+class HomeTest(unittest.TestCase):
+    def test_home_order(self):
+        nodes = screen(card("chat"), card("notes"), card("odoo"))
+        self.assertEqual(home_custom.home_order(nodes), ["chat", "notes", "odoo"])
+
+    def test_expected_home_leaves_off_hidden_and_phone_without_the_role(self):
+        states = {s: s != "new" for s in ORDER}
+        self.assertEqual(home_custom.expected_home(ORDER, states, dialer=False), ["notes", "calendar", "map", "servers", "chat", "odoo"])
+        self.assertEqual(home_custom.expected_home(ORDER, states, dialer=True)[-1], "phone")
+
+    def test_home_matches_with_or_without_phone(self):
+        states = {s: s != "new" for s in ORDER}
+        without = ["notes", "calendar", "map", "servers", "chat", "odoo"]
+        self.assertTrue(home_custom.home_matches(without, ORDER, states))
+        self.assertTrue(home_custom.home_matches(without + ["phone"], ORDER, states))
+        self.assertFalse(home_custom.home_matches(["calendar", "notes", *without[2:]], ORDER, states))
+        self.assertFalse(home_custom.home_matches(["notes", "new", *without[1:]], ORDER, states))
+
+
+class RegistrationTest(unittest.TestCase):
+    def test_registered_and_run_by_default(self):
+        self.assertIs(SCENARIOS["home_custom"], scenario)
+        self.assertIn("home_custom", DEFAULT)
+        self.assertEqual(scenario.CHECKS, ("page", "nouvelle_basculee", "ordre"))
+
+    def test_every_shortcut_has_a_name(self):
+        self.assertEqual(list(home_custom.NAMES), ORDER)
+
+
+class Ctx:
+    """A context that records manual lines and logs, and whose device is never used."""
+
+    def __init__(self):
+        self.device = None
+        self.logs: list[str] = []
+        self.manuals: list[str] = []
+
+    def log(self, message):
+        self.logs.append(message)
+
+    def manual(self, item):
+        self.manuals.append(item)
+
+
+class PutBackTest(unittest.TestCase):
+    def test_nothing_to_put_back_touches_nothing(self):
+        ctx = Ctx()
+        scenario.HomeCustomRun(ctx).put_back()
+        self.assertEqual(ctx.manuals, [])
+
+    def test_a_failed_put_back_asks_a_person(self):
+        ctx = Ctx()
+        run = scenario.HomeCustomRun(ctx)
+        run.order, run.states, run.switched = ORDER, {s: s != "new" for s in ORDER}, True
+        run.put_back()
+        self.assertEqual(len(ctx.manuals), 1)
+        self.assertIn("Personnaliser l'accueil", ctx.manuals[0])
+
+    def test_switch_checks_skip_without_the_page(self):
+        from uia.errors import ScenarioSkipped
+
+        run = scenario.HomeCustomRun(Ctx())
+        with self.assertRaises(ScenarioSkipped):
+            run.toggle()
+        with self.assertRaises(ScenarioSkipped):
+            run.reorder()
+
+
+if __name__ == "__main__":
+    unittest.main()

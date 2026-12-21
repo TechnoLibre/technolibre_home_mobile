@@ -52,6 +52,7 @@ import { KeyRenewalService } from "../services/pairing/keyRenewalService";
 import { getDeviceFacts } from "../services/pairing/deviceFacts";
 import { PairingService } from "../services/pairing/pairingService";
 import { applyGraphicPrefs, readGraphicPrefs } from "../models/graphicPrefs";
+import { loadHomePrefs } from "../models/homePrefs";
 import { SyncService } from "../services/syncService";
 import { ChatLifecycle } from "../services/chat/chatLifecycle";
 import { NotificationService } from "../services/notificationService";
@@ -177,6 +178,8 @@ async function startApp() {
 
 	setBootStep(t("boot.loading_graphic_prefs"));
 	applyGraphicPrefs(await readGraphicPrefs(db));
+	// The home page reads its layout when it mounts: read before the first render, it draws once
+	await loadHomePrefs(db);
 
 	} // end if (isNative)
 

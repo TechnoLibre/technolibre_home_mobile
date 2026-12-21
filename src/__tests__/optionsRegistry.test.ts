@@ -76,11 +76,11 @@ describe("options registry", () => {
             tools: ["nfc", "qr", "transcription", "translation", "processes", "code", "streamdeck", "camera-stream", "torch"],
             "sync-odoo": ["sync", "sync-data", "erplibre", "sms-gateway"],
             communication: ["chat", "chat-notifications", "reminders"],
-            display: ["language", "graphic", "code-style", "keep-awake"],
+            display: ["language", "graphic", "home-layout", "code-style", "keep-awake"],
             "security-device": ["security", "biometry", "permissions", "device-info", "resources", "repair-guide", "free-os-guide"],
             about: ["changelog", "features", "licenses", "migration-history", "clear-cache", "developer", "database"],
         });
-        expect(OPTIONS_ROWS).toHaveLength(34);
+        expect(OPTIONS_ROWS).toHaveLength(35);
     });
 
     it("keeps the rows of one section together, so the array order is the display order", () => {

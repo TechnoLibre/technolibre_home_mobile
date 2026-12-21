@@ -1,0 +1,295 @@
+// Options › Personnaliser l'accueil, in theme variables only. A shortcut's
+// row is a card; the switch is the global .options-check look, the accent
+// when on, its knob moved to the right. A hidden shortcut also dims its
+// name, the switch carrying the state. A chosen segment takes the accent,
+// its text in --on-accent, and a heavier weight.
+
+#options-home-component {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+}
+
+.home-custom__body {
+	display: flex;
+	flex-direction: column;
+	gap: 1.25rem;
+	overflow-y: auto;
+	padding: 1rem 1rem 2rem;
+}
+
+.home-custom__intro,
+.home-custom__hint {
+	color: var(--text-greyed-out);
+	font-size: 0.85rem;
+	line-height: 1.4;
+	margin: 0;
+}
+
+.home-custom__group {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+}
+
+.home-custom__title {
+	color: var(--text);
+	font-size: 1rem;
+	font-weight: 700;
+	margin: 0;
+}
+
+.home-custom__label {
+	color: var(--text);
+	font-size: 0.9rem;
+	font-weight: 600;
+	margin: 0 0 0.4rem;
+}
+
+/* ── Shortcuts ─────────────────────────────────────────── */
+
+.home-custom__shortcuts {
+	display: flex;
+	flex-direction: column;
+	gap: 0.4rem;
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+// A row holds the handle, the name and three controls of 48 px. When the
+// name has less than --home-custom-name-min left (a name of the sans, in
+// em, times --app-font-width, and its icon), the controls wrap to a second
+// line, at its end: a larger text never squeezes the name.
+.home-custom__shortcut {
+	--home-custom-name-min: calc(4.8em * var(--app-font-width) + 1.8em);
+	align-items: center;
+	background: var(--card-bg);
+	border: 1px solid var(--section-border-color);
+	border-radius: 0.75rem;
+	color: var(--text);
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.2rem;
+	min-height: 3.5rem;
+	padding: 0.25rem 0.4rem 0.25rem 0;
+}
+
+// The row being dragged: an accent border and a raised shadow; its place in
+// the list shows as a dashed outline.
+.home-custom__shortcut--dragged {
+	border-color: var(--accent-color);
+	box-shadow: var(--shadow-raised);
+}
+
+.home-custom__shortcut--ghost {
+	border-color: var(--accent-color);
+	border-style: dashed;
+	opacity: 0.6;
+}
+
+.home-custom__handle {
+	align-items: center;
+	color: var(--text-greyed-out);
+	cursor: grab;
+	display: flex;
+	flex: 0 0 auto;
+	height: 3rem;
+	justify-content: center;
+	touch-action: none;
+	width: 3rem;
+}
+
+.home-custom__name {
+	align-items: center;
+	cursor: pointer;
+	display: flex;
+	flex: 1 1 var(--home-custom-name-min);
+	gap: 0.4rem;
+	min-height: 3rem;
+	min-width: 0;
+}
+
+// A shortcut of the app has a name of short words: its longest one is the
+// least the name takes, so a font wider than the sans wraps the controls
+// rather than cutting the word. An own shortcut's name, a note's title
+// perhaps, may hold a word longer than the row and breaks it.
+label.home-custom__name {
+	min-width: auto;
+}
+
+// The three controls wrap together, to the end of the second line.
+.home-custom__controls {
+	align-items: center;
+	display: flex;
+	flex: 0 0 auto;
+	gap: 0.2rem;
+	margin-left: auto;
+}
+
+.home-custom__icon {
+	flex: 0 0 auto;
+	font-size: 1.2rem;
+	line-height: 1;
+}
+
+.home-custom__name-text {
+	display: flex;
+	flex-direction: column;
+	font-size: 0.9rem;
+	font-weight: 600;
+	hyphens: auto;
+	min-width: 0;
+	overflow-wrap: break-word;
+}
+
+.home-custom__name-hint {
+	color: var(--text-greyed-out);
+	font-size: 0.75rem;
+	font-weight: 400;
+	line-height: 1.3;
+}
+
+.home-custom__shortcut--off .home-custom__name-text > :first-child {
+	color: var(--text-greyed-out);
+}
+
+.home-custom__move {
+	align-items: center;
+	background: var(--surface-btn);
+	border: 1px solid var(--section-border-color);
+	border-radius: 0.5rem;
+	color: var(--text);
+	cursor: pointer;
+	display: flex;
+	flex: 0 0 auto;
+	font-size: 1.1rem;
+	height: 3rem;
+	justify-content: center;
+	padding: 0;
+	width: 3rem;
+
+	&:active { background: var(--surface-btn-active); }
+
+	&[aria-disabled="true"] {
+		cursor: default;
+		opacity: 0.4;
+	}
+}
+
+// The look of .options-check's switch, for a switch outside that label.
+.home-custom__switch {
+	-webkit-appearance: none;
+	appearance: none;
+	background-color: var(--surface-btn);
+	border: 1px solid var(--section-border-color);
+	border-radius: 0.875rem;
+	cursor: pointer;
+	flex: 0 0 auto;
+	height: 1.75rem;
+	margin: 0 0 0 0.25rem;
+	position: relative;
+	transition: background-color 0.15s;
+	width: 3rem;
+
+	&::before {
+		background-color: var(--text-greyed-out);
+		border-radius: 50%;
+		content: "";
+		height: 1.25rem;
+		left: 0.2rem;
+		position: absolute;
+		top: 0.2rem;
+		transition: transform 0.15s;
+		width: 1.25rem;
+	}
+
+	&:checked {
+		background-color: var(--accent-color);
+		border-color: var(--accent-color);
+	}
+
+	&:checked::before {
+		background-color: var(--on-accent);
+		transform: translateX(1.2rem);
+	}
+}
+
+/* ── Sections and layout ───────────────────────────────── */
+
+.home-custom__check {
+	border-bottom: 1px solid var(--section-border-color);
+	color: var(--text);
+}
+
+.home-custom__choice {
+	margin-top: 0.25rem;
+}
+
+// As many choices on a line as fit at --segment-min each, the longest word
+// of the sans in em times --app-font-width, plus the padding: a larger text
+// or a wider font puts fewer on a line rather than cutting a word. The
+// counts are digits; the two-rows groups hold two a line at most.
+.home-custom__segmented {
+	--segment-min: calc(4.2em * var(--app-font-width) + 1.1em);
+	display: grid;
+	gap: 0.4rem;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--segment-min)), 1fr));
+}
+
+.home-custom__segmented--counts {
+	--segment-min: 3rem;
+}
+
+.home-custom__segmented--two-rows {
+	--segment-min: calc(4.8em * var(--app-font-width) + 1.1em);
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, max(var(--segment-min), (100% - 0.4rem) / 2)), 1fr));
+}
+
+.home-custom__segment {
+	background: var(--surface-btn);
+	border: 1px solid var(--section-border-color);
+	border-radius: 0.5rem;
+	color: var(--text);
+	cursor: pointer;
+	font-size: 0.9rem;
+	hyphens: auto;
+	min-height: 3rem;
+	overflow-wrap: break-word;
+	padding: 0.35rem 0.5rem;
+	position: relative;
+
+	&:active { background: var(--surface-btn-active); }
+
+	&[aria-checked="true"] {
+		background: var(--accent-color);
+		border-color: var(--accent-color);
+		color: var(--on-accent);
+		font-weight: 700;
+	}
+
+	// The check mark says the choice without the colour; the radio's state says it to TalkBack.
+	// In the corner, so that it never pushes the label onto a second line.
+	&[aria-checked="true"]::before {
+		content: "✓" / "";
+		font-size: 0.8rem;
+		left: 0.35rem;
+		line-height: 1;
+		position: absolute;
+		top: 0.3rem;
+	}
+}
+
+.home-custom__reset {
+	align-self: flex-start;
+	background: var(--surface-btn);
+	border: 1px solid var(--status-error-text);
+	border-radius: 0.75rem;
+	color: var(--text);
+	cursor: pointer;
+	font-weight: 600;
+	min-height: 3rem;
+	padding: 0.5rem 1.25rem;
+
+	&:active { background: var(--surface-btn-active); }
+}

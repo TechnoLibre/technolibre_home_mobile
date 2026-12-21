@@ -750,6 +750,23 @@ route la retouche jusqu'à cet état, sinon une ligne `À LA MAIN :` le dit.
 Écrit : le choix « Empêcher la mise en veille », remis. Aucune note, aucun
 autre réglage, rien vers un serveur.
 
+### `home_custom` — Personnaliser l'accueil : raccourci affiché, ordre, remis
+
+Options, la recherche « accueil », la ligne « Personnaliser l'accueil ».
+L'état des interrupteurs se lit dans le DOM (APK de débogage, lecture
+rapide active) ; sans lui, les deux vérifications qui changent l'accueil
+sont ignorées :
+
+| Vérification | Ce qui est prouvé |
+|--------------|-------------------|
+| `page` | la page liste les huit raccourcis, chacun avec son interrupteur ; leur ordre et leurs états sont lus et gardés |
+| `nouvelle_basculee` | l'interrupteur de « Nouvelle » touché passe à l'autre état ; l'accueil montre alors les cartes des raccourcis allumés, dans l'ordre de la page (« Téléphone » avec ou sans : le rôle de composeur n'est pas lu) ; retouché, l'accueil revient comme au départ |
+| `ordre` | « Descendre » du premier raccourci l'échange avec le second, l'accueil suit cet ordre ; « Monter » le remet |
+
+Un échec en cours de route remet l'interrupteur et l'ordre, sinon une
+ligne `À LA MAIN :` le dit. Écrit : la disposition de l'accueil
+(`home_layout`), remise comme trouvée. Aucune note, rien vers un serveur.
+
 ### `graphic` — Apparence : thèmes, accents et polices, choix remis
 
 Options cherchée sur « Apparence », la section dépliée. Chaque vérification
@@ -1272,6 +1289,14 @@ Python standard library only, nothing installed on the phone.
   the last touch left, and the flag agrees. The box's state needs the
   DOM read (debug APK): both checks skip without it. Six touches bring
   the box back to its starting state.
+- `home_custom`: Options, the search « accueil », the row
+  « Personnaliser l'accueil ». The page lists the eight shortcuts with
+  their switches; the « Nouvelle » switch touched, the home page shows
+  the switched-on shortcuts in the page's order, then touched back;
+  « Descendre » of the first shortcut swaps it with the second on the
+  home page too, « Monter » brings it back. The switch states need the
+  DOM read (debug APK): both changing checks skip without it. The layout
+  is put back as found, or a MANUAL line says so.
 - `graphic`: Options searched for « Apparence », the section unfolded:
   the eight themes and the six fonts are offered, each reading font with
   the readers it serves; the theme and font checked (accessibility, else a

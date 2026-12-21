@@ -103,13 +103,80 @@
 // the accent marks out: its fill is 14 % of the accent over the card, its
 // border the accent itself, its label --text.
 
+// The layout and the icon size come from the home preferences
+// (models/homePrefs.ts): a grid of two, three or four columns, or one
+// compact row per shortcut; --home-icon-scale sizes the icons.
+//
+// A grid's layout gives its most columns (--home-cols); a column is never
+// narrower than --home-col-min: the longest name of a shortcut in the sans,
+// in em, times --app-font-width (graphicPrefs), plus the card's padding. A
+// larger text or a wider font drops columns instead of cutting a name
+// inside a word. The names keep their own case, easier to read than
+// capitals. Each card fills its list item.
+
 #home-actions {
+	--home-icon-scale: 1;
+	--home-cols: 2;
+	--home-col-min: calc(4.5em * var(--app-font-width) + 1.75em);
+	--home-gap: 0.75rem;
 	display: grid;
-	grid-template-columns: 1fr 1fr;
-	gap: 0.75rem;
+	grid-template-columns: repeat(
+		auto-fill,
+		minmax(min(100%, max(var(--home-col-min), (100% - (var(--home-cols) - 1) * var(--home-gap)) / var(--home-cols))), 1fr)
+	);
+	gap: var(--home-gap);
+	list-style: none;
 	width: 100%;
 	max-width: 360px;
 	margin-bottom: 1.5rem;
+}
+
+.home-actions__item {
+	display: grid;
+	min-width: 0;
+}
+
+#home-actions.home-actions--icons-small { --home-icon-scale: 0.75; }
+#home-actions.home-actions--icons-large { --home-icon-scale: 1.35; }
+
+#home-actions.home-actions--grid3 {
+	--home-cols: 3;
+	--home-col-min: calc(3.8em * var(--app-font-width) + 0.95em);
+	--home-gap: 0.5rem;
+
+	.home-action-card { padding: 1rem 0.35rem; }
+	.home-action-card__label { font-size: 0.72rem; letter-spacing: 0; }
+}
+
+// Four columns leave about 75 px a card. The large icons stay a little
+// smaller there, clear of the badge in the corner.
+#home-actions.home-actions--grid4 {
+	--home-cols: 4;
+	--home-col-min: calc(3.8em * var(--app-font-width) + 0.65em);
+	--home-gap: 0.4rem;
+	max-width: 420px;
+
+	&.home-actions--icons-large { --home-icon-scale: 1.1; }
+
+	.home-action-card { padding: 0.8rem 0.2rem; }
+	.home-action-card__label { font-size: 0.72rem; letter-spacing: 0; }
+	.home-action-card__badge { right: 0.15rem; top: 0.15rem; }
+}
+
+// One row per shortcut: the icon, the name, the badge at the end of the row.
+#home-actions.home-actions--list {
+	--home-cols: 1;
+	--home-gap: 0.4rem;
+
+	.home-action-card {
+		flex-direction: row;
+		gap: 0.75rem;
+		justify-content: flex-start;
+		padding: 0.4rem 0.9rem;
+	}
+	.home-action-card__icon { font-size: calc(1.4rem * var(--home-icon-scale)); }
+	.home-action-card__label { font-size: 0.9rem; letter-spacing: 0; text-align: left; }
+	.home-action-card__badge { margin-left: auto; position: static; }
 }
 
 .home-action-card {
@@ -128,6 +195,7 @@
 	min-height: 3rem;
 	padding: 1.25rem 0.75rem;
 	transition: background 0.18s, border-color 0.18s;
+	width: 100%;
 
 	&:hover,
 	&:active {
@@ -147,14 +215,17 @@
 }
 
 .home-action-card__icon {
-	font-size: 2rem;
+	font-size: calc(2rem * var(--home-icon-scale));
 	line-height: 1;
 }
 
 .home-action-card__label {
 	font-size: 0.82rem;
 	letter-spacing: 0.03em;
-	text-transform: uppercase;
+	hyphens: auto;
+	max-width: 100%;
+	overflow-wrap: break-word;
+	text-align: center;
 	color: var(--text);
 }
 
@@ -177,6 +248,21 @@
 .home-action-card__badge--unread {
 	background: var(--status-error-text);
 	color: var(--background);
+}
+
+// Every shortcut hidden: a button leads to the page that shows them again.
+.home-customize {
+	background: var(--surface-btn);
+	border: 1px solid var(--accent-color);
+	border-radius: 0.75rem;
+	color: var(--text);
+	cursor: pointer;
+	font-weight: 600;
+	margin-bottom: 1.5rem;
+	min-height: 3rem;
+	padding: 0.5rem 1.25rem;
+
+	&:active { background: var(--surface-btn-active); }
 }
 
 /* ── Quick-access notes ────────────────────────────────── */

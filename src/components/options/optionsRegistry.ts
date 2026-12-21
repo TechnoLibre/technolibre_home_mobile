@@ -129,6 +129,7 @@ export const OPTIONS_ROWS: OptionsRow[] = [
 
 	{ id: "language", section: "display", titleKey: "options.language", keywordsKey: kw("language"), icon: "globe", kind: "route", url: "/options/language", status: languageStatus },
 	{ id: "graphic", section: "display", titleKey: "button.appearance", keywordsKey: kw("graphic"), icon: "chart", kind: "panel", component: OptionsGraphicComponent },
+	{ id: "home-layout", section: "display", titleKey: "home_custom.title", keywordsKey: kw("home-layout"), icon: "home", kind: "route", url: "/options/home" },
 	{ id: "code-style", section: "display", titleKey: "section.code_style", keywordsKey: kw("code-style"), icon: "lines", kind: "panel", component: OptionsCodeStyleComponent },
 	{ id: "keep-awake", section: "display", titleKey: "section.sleep", keywordsKey: kw("keep-awake"), icon: "sun", kind: "panel", component: OptionsKeepAwakeComponent, status: keepAwakeStatus },
 

@@ -95,7 +95,7 @@ PUSH_APPLY = "Appliquer"  # chat.push_apply
 PUSH_APPLIED = "ntfy configuré."  # chat.push_applied
 # chat.push_apply_failed, chat.push_link_bad, chat.push_action_failed
 PUSH_BAD_RE = re.compile(r"^(ntfy a refusé|Ce n'est pas un lien ntfy|Le changement a échoué)")
-HOME_CHAT_CARD = re.compile(r"(?i)^clavardage\b")  # label.chat, upper-cased by the CSS
+HOME_CHAT_CARD = re.compile(r"(?i)^clavardage\b")  # the home card's aria-label: label.chat or chat.tile_unread
 LINK_PREFIX = "erplibre-ntfy:setup?"
 
 

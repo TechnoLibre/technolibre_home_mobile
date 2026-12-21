@@ -6802,6 +6802,35 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
             },
             {
+                id: "meta.home-custom",
+                label: { en: "Customise the home page", fr: "Personnaliser l'accueil" },
+                description: {
+                    en: "Which home shortcuts show and in what order, the sections, the quick-access notes count, the layout and the icon size.",
+                    fr: "Raccourcis de l'accueil affichés et leur ordre, sections, nombre de notes en accès rapide, disposition et taille des icônes.",
+                },
+                howItWorks: {
+                    en: "One JSON value of user_graphic_prefs (home_layout), read at boot before the first render; an unknown "
+                        + "value falls back to its default, a missing shortcut is added last. « Nouvelle » is hidden by "
+                        + "default. The page moves a shortcut by Move up / Move down buttons or by dragging its handle "
+                        + "(SortableJS), each move announced in a live region; every change applies and is stored at once.",
+                    fr: "Une valeur JSON de user_graphic_prefs (home_layout), lue au démarrage avant le premier rendu ; une "
+                        + "valeur inconnue reprend son défaut, un raccourci absent s'ajoute à la fin. « Nouvelle » est "
+                        + "masquée par défaut. La page déplace un raccourci par Monter / Descendre ou en glissant sa "
+                        + "poignée (SortableJS), chaque déplacement annoncé dans une région live ; tout choix s'applique "
+                        + "et s'enregistre aussitôt.",
+                },
+                status: "stable",
+                demo: { kind: "route", url: "/options/home" },
+                tests: ["src/__tests__/homePrefs.test.ts", "src/__tests__/homeLayout.test.ts", "src/__tests__/optionsHomePage.test.ts"],
+                files: [
+                    "src/models/homePrefs.ts",
+                    "src/components/home/home_shortcuts.ts",
+                    "src/components/options/home/options_home_component.ts",
+                    "src/components/options/home/options_home_component.scss",
+                    "src/components/home/home_component.ts",
+                ],
+            },
+            {
                 id: "meta.changelog",
                 label: { en: "Changelog", fr: "Changelog" },
                 description: {
