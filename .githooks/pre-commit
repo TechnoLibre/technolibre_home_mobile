@@ -1,0 +1,13 @@
+#!/bin/sh
+# Refuses a commit whose staged TypeScript or type-check configuration does
+# not pass `npm run typecheck`. It checks the working tree, which holds the
+# staged changes plus any unstaged ones. `git commit --no-verify` skips it.
+# Enabled per clone by ERPLibre's TODO › Healthcheck (Install the mobile
+# app git hooks), which sets core.hooksPath to .githooks in this repository.
+if git diff --cached --name-only --diff-filter=ACMR \
+    | grep -qE '\.ts$|^tsconfig[^/]*\.json$|^package(-lock)?\.json$|^scripts/precompile-owl-templates\.mjs$'; then
+    if ! npm run --silent typecheck; then
+        echo "pre-commit: npm run typecheck failed; fix the types or commit with --no-verify." >&2
+        exit 1
+    fi
+fi

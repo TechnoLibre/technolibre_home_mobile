@@ -145,6 +145,7 @@ for (const f of files) {
 
 // ── Emit ──────────────────────────────────────────────────────────────────
 const lines = [
+    "// @ts-nocheck — generated code, left out of the type check.",
     "// AUTO-GENERATED — do not edit by hand.",
     "// Re-generate via: node scripts/precompile-owl-templates.mjs",
     "//",

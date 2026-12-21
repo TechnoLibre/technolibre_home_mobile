@@ -16,7 +16,8 @@
     "preview": "vite preview",
     "bsr": "node ./scripts/bsr.js",
     "gencomp": "node ./scripts/generateComponent.js",
-    "test": "vitest run",
+    "typecheck": "node scripts/precompile-owl-templates.mjs && tsc -b",
+    "test": "npm run typecheck && vitest run",
     "licences:native": "cd android && ./gradlew --max-workers=2 :app:licenseeAndroidRelease && cd .. && node scripts/native-licences.mjs android/app/build/reports/licensee/androidRelease/artifacts.json"
   },
   "dependencies": {
@@ -64,10 +65,14 @@
   },
   "devDependencies": {
     "@capacitor/cli": "^8.6.3",
+    "@types/jsdom": "~21.1.7",
+    "@types/qrcode": "~1.5.6",
+    "@types/sortablejs": "~1.15.9",
     "esbuild": "^0.28.0",
     "jsdom": "25.0.1",
     "sass-embedded": "^1.93.2",
     "tar": "^7.5.13",
+    "typescript": "~5.9.3",
     "vite": "^8.0.10",
     "vitest": "^4.1.5"
   },
