@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { EventBus } from "@odoo/owl";
-import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
+import { SecureStoragePlugin } from "../__mocks__/capacitor-secure-storage-plugin";
 import { DatabaseService } from "../services/databaseService";
 import { NoteService } from "../services/note/noteService";
 import { diffPulled } from "../services/note/pullChanges";

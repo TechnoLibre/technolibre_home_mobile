@@ -2,7 +2,7 @@
 // timer, one ping loop and one first_audio per call, and nothing runs once
 // the call is left, whatever overlaps a join (a second join, a leave, the
 // server's ended echo).
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 
 const plugin = vi.hoisted(() => ({
   listeners: new Map<string, (r: any) => void>(),
@@ -19,7 +19,7 @@ vi.mock("../call_probe/spikeCallPlugin", () => ({ SpikeCallPlugin: plugin }));
 import { CallSpike, startCallSpike } from "../call_probe/callSpike";
 import type { ChatSource } from "../services/chat/chatSources";
 
-function spikeLines(log: ReturnType<typeof vi.spyOn>): any[] {
+function spikeLines(log: MockInstance<typeof console.log>): any[] {
   return log.mock.calls
     .map((c) => String(c[0]))
     .filter((l) => l.startsWith("[spike] "))
@@ -65,7 +65,7 @@ function statsPeer(packets: number) {
 }
 
 describe("call spike lifecycle", () => {
-  let log: ReturnType<typeof vi.spyOn>;
+  let log: MockInstance<typeof console.log>;
   let mics: ReturnType<typeof fakeMic>[];
   let getUserMedia: ReturnType<typeof vi.fn>;
   /** Paths the spike posted, in order. */

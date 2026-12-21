@@ -12,6 +12,7 @@ import type { EventBus } from "@odoo/owl";
 import { Capacitor } from "@capacitor/core";
 import { Directory, Filesystem } from "@capacitor/filesystem";
 import { Events } from "../constants/events";
+import { PASSWORD_MODE } from "../models/application";
 import type { Note } from "../models/note";
 import { syncConfigIdFor } from "../models/syncConfig";
 import type { AppService } from "../services/appService";
@@ -109,6 +110,7 @@ export function deviceTestHook(env: DeviceHookEnv) {
 			localStorage.setItem("options.sync.allowHttp", "true");
 			await env.appService.add({
 				...target, odooVersion: "", autoSync: false, pollIntervalMinutes: 5, ntfyUrl: "", ntfyTopic: "", ntfyToken: "",
+				...PASSWORD_MODE,
 			});
 			await env.notificationService.reload();
 			return syncConfigIdFor(target.url, target.username, target.database);

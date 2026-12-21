@@ -22,6 +22,9 @@ const READS: NfcRead[] = [
     uid: "04:0B:0C:0D:0E:0F:10",
     chip: "NTAG215",
     records: [toWire(mimeRecord(MIME_ERPLIBRE_JSON, DEEP)), toWire(textRecord("Salle 12", "fr"))],
+    medium: "nfc",
+    origin: "read",
+    masked: false,
   },
   {
     id: "badge",
@@ -29,6 +32,9 @@ const READS: NfcRead[] = [
     uid: "",
     chip: "NTAG213",
     records: [toWire(mimeRecord(MIME_ERPLIBRE_JSON, BADGE))],
+    medium: "nfc",
+    origin: "read",
+    masked: false,
   },
 ];
 

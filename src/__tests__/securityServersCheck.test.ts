@@ -261,7 +261,7 @@ describe("server check texts", () => {
         const certs = [leaf(), leaf({ selfSigned: true }), leaf({ notAfter: 0 }), leaf({ notBefore: NOW.getTime() + DAY }),
             leaf({ notBefore: NOW.getTime() - 80 * DAY, notAfter: NOW.getTime() + DAY }),
             leaf({ notBefore: NOW.getTime() - 380 * DAY, notAfter: NOW.getTime() + DAY })];
-        const heads = [{}, { "strict-transport-security": "max-age=0", server: "x/1" }, { "strict-transport-security": "y", server: "x" },
+        const heads: Record<string, string>[] = [{}, { "strict-transport-security": "max-age=0", server: "x/1" }, { "strict-transport-security": "y", server: "x" },
             { "strict-transport-security": "max-age=9" }];
         for (const chain of [[], ...certs.map((c) => [c])]) for (const trusted of [true, false, null]) {
             for (const match of [true, false, null]) for (const san of [[], ["odoo.example.org"], ["x.example.net"]]) {

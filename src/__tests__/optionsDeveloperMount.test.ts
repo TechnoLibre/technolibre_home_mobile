@@ -37,6 +37,7 @@ import {
     developerGated,
     gateDeveloperRoutes,
 } from "../components/options/developer/developer_gate_component";
+import type { OptionsRow } from "../components/options/optionsRegistry";
 import { Events } from "../constants/events";
 import { StorageConstants } from "../constants/storage";
 import { OPTIONS_ICONS } from "../components/options/optionsIcons";
@@ -225,13 +226,16 @@ class ToolPage extends Component {
     static template = xml`<p class="tool-page">tool</p>`;
 }
 
+/** A route row; a gated route's component names the page it shows in `page`. */
+type Route = { pathname: string; component: typeof Component & { page?: unknown } };
+
 describe("a developer tool's own route", () => {
     it("is behind developer mode for each route tool, the developer page and other routes untouched", () => {
-        const others = [
+        const others: Route[] = [
             { pathname: "/options/qr", component: ToolPage },
             { pathname: "/options/developer", component: OptionsDeveloperComponent },
         ];
-        const routes = gateDeveloperRoutes([...others, { pathname: "/options/database", component: ToolPage }]);
+        const routes = gateDeveloperRoutes<Route>([...others, { pathname: "/options/database", component: ToolPage }]);
         expect(routes.slice(0, 2)).toEqual(others);
         const gate = routes[2].component;
         expect(gate.prototype).toBeInstanceOf(DeveloperGateComponent);
@@ -239,8 +243,8 @@ describe("a developer tool's own route", () => {
     });
 
     it("is behind developer mode for each page a panel tool declares, and only for a developer row's", () => {
-        const panel = { id: "probe", section: "about", titleKey: "t", keywordsKey: "k", icon: "wrench", kind: "panel", debugOnly: true, pages: ["/tool/page"] } as const;
-        const routes = [{ pathname: "/tool/page", component: ToolPage }];
+        const panel: OptionsRow = { id: "probe", section: "about", titleKey: "t", keywordsKey: "k", icon: "wrench", kind: "panel", debugOnly: true, pages: ["/tool/page"] };
+        const routes: Route[] = [{ pathname: "/tool/page", component: ToolPage }];
         expect(gateDeveloperRoutes(routes, [panel]).map((r) => r.component.page)).toEqual([ToolPage]);
         expect(gateDeveloperRoutes(routes, [{ ...panel, debugOnly: false }])).toEqual(routes);
     });

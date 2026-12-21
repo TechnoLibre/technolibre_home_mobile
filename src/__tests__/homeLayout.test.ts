@@ -171,7 +171,7 @@ describe("home page from its preferences", () => {
 	});
 
 	it("with every shortcut hidden, offers the page that shows them again", async () => {
-		const p = { ...defaultHomePrefs(), shortcuts: defaultHomePrefs().shortcuts.map((s) => ({ ...s, visible: false })) };
+		const p = { ...defaultHomePrefs(), shortcuts: defaultHomePrefs().shortcuts.map((s) => (s.own === undefined ? { ...s, visible: false } : s)) };
 		await mountHome(p);
 		expect(host.querySelector("#home-actions")).toBeNull();
 		const button = host.querySelector<HTMLButtonElement>("#home-customize")!;

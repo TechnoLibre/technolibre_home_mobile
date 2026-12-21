@@ -51,7 +51,7 @@ describe("manifest projects and the workspace bundle", () => {
 	it("leaves those projects out of the workspace walk", () => {
 		const out = mkdtempSync(join(tmpdir(), "bundle-out-"));
 		try {
-			const index: { path: string; type: string }[] = [];
+			const index: { path: string; type: "file" | "dir" }[] = [];
 			const skip = (_rel: string, name: string) => name === ".repo";
 			copyDirToBundle(ws, "", out, index, skip, manifestProjectPathsOnDisk(manifest, false));
 			const paths = index.map((e) => e.path);

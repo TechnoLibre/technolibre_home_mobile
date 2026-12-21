@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
+import { SecureStoragePlugin } from "../__mocks__/capacitor-secure-storage-plugin";
 import { Capacitor } from "@capacitor/core";
 import { __clearPluginMocks, __setPluginMock } from "../__mocks__/@capacitor/core";
 import {

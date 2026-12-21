@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
+import type { ISQLiteDBConnection } from "@capacitor-community/sqlite";
+import { SecureStoragePlugin } from "../__mocks__/capacitor-secure-storage-plugin";
 
 import { addNotePriority } from "../services/migrations/addNotePriority";
 import { addReminderCreatedAt } from "../services/migrations/addReminderCreatedAt";
@@ -169,7 +170,7 @@ describe("2026103001 push preferences", () => {
         expect(versions[versions.indexOf(2026103001) + 1]).toBe(2026120601);
         expect(migration().description).toBe("Clavardage : préférences de notification");
         // The tables as migration 2026102801 and the chat tables before it left them
-        const raw = (db as any).db;
+        const raw: ISQLiteDBConnection = (db as any).db;
         await raw.execute(`CREATE TABLE IF NOT EXISTS chat_push (
             config_id TEXT PRIMARY KEY NOT NULL, ntfy_url TEXT, odoo_ntfy_url TEXT, prefix TEXT, topic TEXT,
             endpoint TEXT, p256dh TEXT, auth TEXT, vapid_key TEXT, registered_at TEXT,

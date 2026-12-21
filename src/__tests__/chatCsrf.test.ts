@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { ChatCsrf } from "../services/chat/chatCsrf";
 import { OdooRpcClient, SessionExpiredError, type SyncCredentials } from "../services/odoo/odooRpcClient";
+import type { HttpAnswer } from "../services/chat/chatFiles";
 import { fakeChatHttp } from "../testing/chatFakes";
 
 const CREDS: SyncCredentials = { odooUrl: "https://odoo.example.com/", username: "u", password: "p", database: "db" };
@@ -38,7 +39,7 @@ describe("ChatCsrf", () => {
     });
 
     it("a redirect is an expired session, a page without a token an error, neither cached", async () => {
-        let answer = { status: 303, headers: { location: "/web/database/selector" }, data: "" };
+        let answer: HttpAnswer = { status: 303, headers: { location: "/web/database/selector" }, data: "" };
         const http = fakeChatHttp({ getText: () => answer });
         const csrf = new ChatCsrf(new OdooRpcClient(), http);
         const redirected = csrf.token(CREDS, "sid1");

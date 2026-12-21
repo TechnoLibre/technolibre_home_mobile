@@ -53,7 +53,7 @@ function button(root: ParentNode, label: string): HTMLButtonElement {
   return found;
 }
 
-function type(input: HTMLInputElement, value: string): void {
+function type(input: HTMLInputElement | HTMLTextAreaElement, value: string): void {
   input.value = value;
   input.dispatchEvent(new Event("input", { bubbles: true }));
 }

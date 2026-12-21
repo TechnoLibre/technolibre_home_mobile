@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
+import { SecureStoragePlugin } from "../__mocks__/capacitor-secure-storage-plugin";
 import { DatabaseService } from "../services/databaseService";
 import type { PulledChanges } from "../services/note/pullChanges";
 import { addNotePulledChanges } from "../services/migrations/addNotePulledChanges";

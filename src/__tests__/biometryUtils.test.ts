@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { BiometryUtils } from "../utils/biometryUtils";
-import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
+import { SecureStoragePlugin } from "../__mocks__/capacitor-secure-storage-plugin";
 import { BiometricAuth } from "@aparajita/capacitor-biometric-auth";
 import { StorageConstants } from "../constants/storage";
 import { StorageUtils } from "../utils/storageUtils";

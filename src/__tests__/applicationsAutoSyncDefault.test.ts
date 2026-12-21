@@ -24,7 +24,7 @@ vi.mock("../services/chat/chatModule", () => ({
 }));
 
 import { mount } from "@odoo/owl";
-import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
+import { SecureStoragePlugin } from "../__mocks__/capacitor-secure-storage-plugin";
 import { ApplicationsAddComponent } from "../components/applications/add/applications_add_component";
 import { ApplicationsEditComponent } from "../components/applications/edit/applications_edit_component";
 import { translations as fr } from "../i18n/fr";

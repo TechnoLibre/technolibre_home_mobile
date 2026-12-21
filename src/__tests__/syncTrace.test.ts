@@ -1,10 +1,11 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi, type Mock } from "vitest";
 import {
   localTraceSettingsStore, localTraceStore, SyncTraceService, SYNC_LINK_MODEL, TRACE_BUFFER_MAX, TRACE_PENDING_KEY,
   TRACE_SETTINGS_KEY, TraceEntry, TraceSettings, TraceStore,
 } from "../services/syncTrace";
 import { TraceChanges } from "../services/traceChanges";
 import { OdooRpcError, SyncCredentials } from "../services/odoo/odooRpcClient";
+import type { OdooCall } from "../services/map/trackSync";
 
 const CREDS: SyncCredentials = {
   odooUrl: "https://odoo.example.com",
@@ -49,12 +50,12 @@ function settingsStore(initial: Record<string, unknown> = {}) {
 
 describe("SyncTraceService", () => {
   let capabilities: { ensure: ReturnType<typeof vi.fn>; probe: ReturnType<typeof vi.fn> };
-  let call: ReturnType<typeof vi.fn>;
+  let call: Mock<OdooCall>;
   let t: SyncTraceService;
 
   beforeEach(() => {
     capabilities = { ensure: vi.fn(), probe: vi.fn() };
-    call = vi.fn();
+    call = vi.fn<OdooCall>();
     t = new SyncTraceService(capabilities as any, () => "", () => new Date(AT), memoryStore());
     vi.spyOn(console, "warn").mockImplementation(() => {});
   });
@@ -204,7 +205,7 @@ describe("SyncTraceService — detailed trace", () => {
   let capabilities: { ensure: ReturnType<typeof vi.fn>; probe: ReturnType<typeof vi.fn> };
   let settings: ReturnType<typeof settingsStore>;
   let answer: unknown;
-  let call: ReturnType<typeof vi.fn>;
+  let call: Mock<OdooCall>;
   let t: SyncTraceService;
   const settingsCalls = () => call.mock.calls.filter((c) => c[1] === "mobile_trace_settings");
   const traced = () => call.mock.calls.filter((c) => c[1] === "mobile_trace").map((c) => c[2][0]);
@@ -213,7 +214,7 @@ describe("SyncTraceService — detailed trace", () => {
     capabilities = { ensure: vi.fn().mockResolvedValue({ ...TRACED, probedAt: "P1" }), probe: vi.fn() };
     settings = settingsStore();
     answer = { detail: true };
-    call = vi.fn(async (_model: string, method: string) => (method === "mobile_trace_settings" ? answer : 1));
+    call = vi.fn<OdooCall>(async (_model: string, method: string) => (method === "mobile_trace_settings" ? answer : 1));
     t = new SyncTraceService(capabilities as any, () => "", () => new Date(AT), memoryStore(), settings);
     vi.spyOn(console, "warn").mockImplementation(() => {});
   });

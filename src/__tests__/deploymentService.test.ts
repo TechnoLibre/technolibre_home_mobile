@@ -3,7 +3,7 @@ import { DeploymentService } from "../services/deploymentService";
 import { ServerService } from "../services/serverService";
 import { DatabaseService } from "../services/databaseService";
 import { Server } from "../models/server";
-import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
+import { SecureStoragePlugin } from "../__mocks__/capacitor-secure-storage-plugin";
 
 // Mock SshPlugin — DeploymentService calls it during deployment runs,
 // but the tests below focus on state management (create/find/dismiss/registry).

@@ -1,6 +1,6 @@
-import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, vi, afterEach, type MockInstance } from "vitest";
 import { EventBus } from "@odoo/owl";
-import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
+import { SecureStoragePlugin } from "../__mocks__/capacitor-secure-storage-plugin";
 import { DatabaseService } from "../services/databaseService";
 import { NoteService } from "../services/note/noteService";
 import { SyncService, SyncCredentials, syncSessionKey, syncConfigIdOf } from "../services/syncService";
@@ -490,7 +490,7 @@ describe("TrackSyncService — outbox kinds", () => {
       const del = await queueDelete(svc, "gone-1");
       const other = await queueUpload(svc, "trk-1", OTHER_CONFIG_ID);
       await svc.outbox.drain(CREDS, CONFIG_ID);
-      await db.updateOutboxOp(other.id, { status: "blocked", params: { noteId: "n1", blockedReason: TRACK_SERVER_REFUSED } });
+      await db.updateOutboxOp(other.id, { status: "blocked", params: { noteId: "n1", blockedReason: TRACK_SERVER_REFUSED }, updatedAt: other.updatedAt });
 
       await svc.tracks.recheck(CONFIG_ID);
       expect((await db.getOutboxOp(upload.id))!.status).toBe("queued");
@@ -1016,7 +1016,7 @@ describe("TrackSyncService — plan", () => {
     // also makes the plan read further than the notes
     await db.addNote(trackNote("n1", "trk-r", { state: "recording", endedAt: null }));
     const tried = await queueUpload(svc, "gone-1");
-    await db.updateOutboxOp(tried.id, { attempts: 1, status: "failed" });
+    await db.updateOutboxOp(tried.id, { attempts: 1, status: "failed", updatedAt: tried.updatedAt });
     const fresh = await queueUpload(svc, "gone-2");
 
     expect(await svc.tracks.plan()).toBe(1);
@@ -1030,7 +1030,7 @@ describe("TrackSyncService — plan", () => {
     // A track entry somewhere, so the plan reads further than the notes
     await db.addNote(trackNote("n-rec", "trk-r", { state: "recording", endedAt: null }));
     const tried = await queueUpload(svc, "gone-1", CONFIG_ID, "n-deleted");
-    await db.updateOutboxOp(tried.id, { attempts: 1, status: "failed" });
+    await db.updateOutboxOp(tried.id, { attempts: 1, status: "failed", updatedAt: tried.updatedAt });
 
     expect(await svc.tracks.plan()).toBe(0);
     expect(await queued(db)).toEqual([]);
@@ -1304,7 +1304,7 @@ describe("TrackSyncService — plan", () => {
     await db.addNote(trackNote("n-rec", "trk-r", { state: "recording", endedAt: null }));
     await sentRow("gone-1", CONFIG_ID, "s");
     const running = await queueUpload(svc, "gone-1");
-    await db.updateOutboxOp(running.id, { status: "running", attempts: 1 });
+    await db.updateOutboxOp(running.id, { status: "running", attempts: 1, updatedAt: running.updatedAt });
 
     expect(await svc.tracks.plan()).toBe(1);
     expect(await db.getOutboxOp(running.id)).not.toBeNull();
@@ -1384,7 +1384,7 @@ describe("TrackSyncService — plan", () => {
     await sentRow("trk-1", CONFIG_ID, "s");
     await sentRow("trk-1", OTHER_CONFIG_ID, "s");
     const running = await queueUpload(svc, "trk-1");
-    await db.updateOutboxOp(running.id, { status: "running", attempts: 1 });
+    await db.updateOutboxOp(running.id, { status: "running", attempts: 1, updatedAt: running.updatedAt });
     const del = await queueDelete(svc, "trk-1", OTHER_CONFIG_ID);
 
     await svc.tracks.forgetNoteTracks(note);
@@ -1951,7 +1951,7 @@ describe("TrackSyncService — a track held back from Odoo", () => {
     expect(sent(fetchMock, "project.task", "write")).toEqual([]);
     expect(sent(fetchMock, "geo.track", "write")).toEqual([]);
     expect(sent(fetchMock, "geo.track", "create")).toEqual([]);
-    expect((await db.getNoteLinks(note.id))[0].params.trackLinks).toEqual({ "trk-1": 7 });
+    expect((await db.getNoteLinks(note.id))[0].params?.trackLinks).toEqual({ "trk-1": 7 });
   });
 
   it("a track held remove is detached from its record", async () => {
@@ -1967,7 +1967,7 @@ describe("TrackSyncService — a track held back from Odoo", () => {
     expect(sent(fetchMock, "project.task", "write").map((c) => c.body.params.args))
       .toEqual([[[5], { geo_track_ids: [[3, 7]] }]]);
     expect(sent(fetchMock, "geo.track", "unlink")).toEqual([]);
-    expect((await db.getNoteLinks(note.id))[0].params.trackLinks).toEqual({});
+    expect((await db.getNoteLinks(note.id))[0].params?.trackLinks).toEqual({});
   });
 
   it("sendNow drops this signature's refusal and queues the upload", async () => {
@@ -2069,8 +2069,8 @@ describe("TrackSyncService — a track moved to another note", () => {
       [[5], { geo_track_ids: [[3, 7]] }],
       [[6], { geo_track_ids: [[4, 7]] }],
     ]);
-    expect((await db.getNoteLinks("n-trk"))[0].params.trackLinks).toEqual({});
-    expect((await db.getNoteLinks("n-two"))[0].params.trackLinks).toEqual({ "trk-1": 7 });
+    expect((await db.getNoteLinks("n-trk"))[0].params?.trackLinks).toEqual({});
+    expect((await db.getNoteLinks("n-two"))[0].params?.trackLinks).toEqual({ "trk-1": 7 });
   });
 
   it("an untried upload is released and queued again for the new note's server; a tried one stays", async () => {
@@ -2085,7 +2085,7 @@ describe("TrackSyncService — a track moved to another note", () => {
     expect(await uploadsOn(CONFIG_ID)).toEqual([]);
 
     const tried = await queueUpload(svc, "trk-1", CONFIG_ID, "n-two");
-    await db.updateOutboxOp(tried.id, { status: "failed", attempts: 1 });
+    await db.updateOutboxOp(tried.id, { status: "failed", attempts: 1, updatedAt: tried.updatedAt });
     // Only the untried row plan() just queued on the other server goes
     expect(await svc.tracks.releaseQueuedUploads("trk-1")).toBe(1);
     expect(await uploadsOn(OTHER_CONFIG_ID)).toEqual([]);
@@ -2096,7 +2096,7 @@ describe("TrackSyncService — a track moved to another note", () => {
 describe("TrackSyncService — console warnings", () => {
   let svc: SyncService;
   let db: DatabaseService;
-  let warn: ReturnType<typeof vi.spyOn>;
+  let warn: MockInstance<typeof console.warn>;
   const lines = () => warn.mock.calls.map((c) => c.map(String).join(" "));
   const leaks = () => JSON.stringify(warn.mock.calls);
 

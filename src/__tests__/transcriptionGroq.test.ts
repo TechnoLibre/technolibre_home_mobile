@@ -8,7 +8,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { TranscriptionService, GROQ_MAX_BYTES, GroqUnreachableError, groqTooBig, groqFileName } from "../services/transcriptionService";
 import { DatabaseService } from "../services/databaseService";
-import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
+import { SecureStoragePlugin } from "../__mocks__/capacitor-secure-storage-plugin";
 import { Capacitor } from "@capacitor/core";
 import { Events } from "../constants/events";
 import { Filesystem } from "@capacitor/filesystem";

@@ -42,7 +42,7 @@ const firstFamily = (stack: string) => stack.split(",")[0].trim().replace(/["']/
  * 48-byte header.
  */
 function fontVersion(file: string): string {
-    let bytes = readFileSync(join(FONTS_DIR, file));
+    let bytes: Buffer = readFileSync(join(FONTS_DIR, file));
     if (file.endsWith(".woff2")) {
         const total = bytes.readUInt32BE(20);
         let out: Buffer | null = null;

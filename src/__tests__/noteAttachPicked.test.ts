@@ -365,7 +365,6 @@ describe("sheetKinds", () => {
 /** The note screen with an empty template: its wiring only, without the children it renders. */
 class BareNoteComponent extends NoteComponent {
     static template = xml`<div/>`;
-    static components = {};
 }
 
 describe("note screen wiring", () => {

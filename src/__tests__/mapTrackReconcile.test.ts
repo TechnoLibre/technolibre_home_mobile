@@ -398,7 +398,7 @@ describe("discardNoteTracks", () => {
         });
         const n = note("note-1", [
             trackEntry(ENTRY_A, { state: "done", endedAt: 2_500_000 }),
-            { id: "text-entry", type: "text", params: { text: "texte test" } },
+            { id: "text-entry", type: "text", params: { text: "texte test", readonly: false } },
             trackEntry(ENTRY_B),
         ]);
 

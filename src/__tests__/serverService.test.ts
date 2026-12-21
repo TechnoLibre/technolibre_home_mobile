@@ -4,7 +4,7 @@ import { DatabaseService } from "../services/databaseService";
 import { Server } from "../models/server";
 import { Workspace } from "../models/workspace";
 import { ServerAlreadyExistsError, NoServerMatchError } from "../js/errors";
-import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
+import { SecureStoragePlugin } from "../__mocks__/capacitor-secure-storage-plugin";
 
 describe("ServerService with SQLite", () => {
     let db: DatabaseService;

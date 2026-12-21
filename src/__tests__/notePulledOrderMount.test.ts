@@ -26,7 +26,6 @@ const flush = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r,
 /** The note screen with an empty template: its wiring only, without the children it renders. */
 class BareNoteComponent extends NoteComponent {
     static template = xml`<div/>`;
-    static components = {};
 }
 
 let host: HTMLElement;

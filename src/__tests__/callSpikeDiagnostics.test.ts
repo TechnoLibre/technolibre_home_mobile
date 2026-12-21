@@ -1,6 +1,6 @@
 // Call probe (phase 0): the uplink fields of the `stats` line, the
 // microphone track events and the page visibility lines.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 
 const plugin = vi.hoisted(() => ({
   addListener: vi.fn(async () => ({ remove: async () => {} })),
@@ -13,7 +13,7 @@ vi.mock("../call_probe/spikeCallPlugin", () => ({ SpikeCallPlugin: plugin }));
 import { CallSpike, watchVisibility } from "../call_probe/callSpike";
 import type { ChatSource } from "../services/chat/chatSources";
 
-function spikeLines(log: ReturnType<typeof vi.spyOn>): any[] {
+function spikeLines(log: MockInstance<typeof console.log>): any[] {
   return log.mock.calls
     .map((c) => String(c[0]))
     .filter((l) => l.startsWith("[spike] "))
@@ -41,7 +41,7 @@ const bench: ChatSource = {
 const rpc = { callWithAuth: vi.fn(async () => ({ Rtc: { selfSession: 7 }, "discuss.channel": [] })) };
 
 describe("call spike diagnostics", () => {
-  let log: ReturnType<typeof vi.spyOn>;
+  let log: MockInstance<typeof console.log>;
   let mic: ReturnType<typeof fakeMic>;
 
   beforeEach(() => {

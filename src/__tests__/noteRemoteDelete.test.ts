@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
 import { EventBus } from "@odoo/owl";
-import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
+import { SecureStoragePlugin } from "../__mocks__/capacitor-secure-storage-plugin";
 import { DatabaseService, OutboxOp } from "../services/databaseService";
 import { NoteService } from "../services/note/noteService";
 import { SyncService, SyncCredentials, syncSessionKey, syncConfigIdOf, TASK_CREATE } from "../services/syncService";

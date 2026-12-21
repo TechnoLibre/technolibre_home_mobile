@@ -11,8 +11,8 @@ function ev(type: GestureEvent["type"], touches: T[], tMs: number): GestureEvent
     return { type, touches, tMs };
 }
 
-function run(r: GestureRecognizer, events: GestureEvent[]): Gesture[] {
-    return events.map((e) => r.push(e)).filter((g) => g !== null) as Gesture[];
+function run(r: GestureRecognizer, events: GestureEvent[]): NonNullable<Gesture>[] {
+    return events.map((e) => r.push(e)).filter((g): g is NonNullable<Gesture> => g !== null);
 }
 
 const three = (dx: number, dy: number): T[] => [

@@ -4,7 +4,8 @@ import { NoteService } from "../services/note/noteService";
 import { DatabaseService } from "../services/databaseService";
 import { Note, NoteEntryVideoParams } from "../models/note";
 import { NoNoteMatchError } from "../js/errors";
-import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
+import { ImageIntent, TextIntent, VideoIntent } from "../models/intent";
+import { SecureStoragePlugin } from "../__mocks__/capacitor-secure-storage-plugin";
 import { OutboxService } from "../services/outboxService";
 
 describe("NoteService with SQLite", () => {
@@ -195,7 +196,7 @@ describe("NoteService with SQLite", () => {
     });
 
     it("runs the before-delete hooks on the note while it still exists", async () => {
-      const note = makeNote({ entries: [{ id: "entry-1", type: "text", params: { text: "x" } }] });
+      const note = makeNote({ entries: [{ id: "entry-1", type: "text", params: { text: "x", readonly: false } }] });
       await noteService.crud.add(note);
       const seen: Array<{ id: string; stillStored: boolean }> = [];
       noteService.crud.onBeforeDelete(async (n) => {
@@ -440,7 +441,7 @@ describe("NoteService with SQLite", () => {
 
   describe("intent.newNoteWithText", () => {
     it("should create a note with a text entry", async () => {
-      await noteService.intent.newNoteWithText({ text: "Hello world" });
+      await noteService.intent.newNoteWithText(new TextIntent("text/plain", "Hello world"));
       const notes = await noteService.getNotes();
       expect(notes).toHaveLength(1);
       expect(notes[0].entries).toHaveLength(1);
@@ -464,7 +465,7 @@ describe("NoteService with SQLite", () => {
 
   describe("intent.newNoteWithImage", () => {
     it("should create a note with a photo entry", async () => {
-      await noteService.intent.newNoteWithImage({ url: "/path/to/img.jpg" });
+      await noteService.intent.newNoteWithImage(new ImageIntent("image/jpeg", "/path/to/img.jpg"));
       const notes = await noteService.getNotes();
       expect(notes).toHaveLength(1);
       expect(notes[0].entries).toHaveLength(1);
@@ -474,7 +475,7 @@ describe("NoteService with SQLite", () => {
 
   describe("intent.newNoteWithVideo", () => {
     it("should create a note with a video entry", async () => {
-      await noteService.intent.newNoteWithVideo({ url: "/path/to/vid.mp4" });
+      await noteService.intent.newNoteWithVideo(new VideoIntent("video/mp4", "/path/to/vid.mp4"));
       const notes = await noteService.getNotes();
       expect(notes).toHaveLength(1);
       expect(notes[0].entries).toHaveLength(1);
@@ -482,8 +483,8 @@ describe("NoteService with SQLite", () => {
     });
 
     it("a shared video is a picked video", async () => {
-      const id = await noteService.intent.newNoteWithVideo({ url: "content://com.example.docs/document/42" });
-      await noteService.intent.addVideoToNote(id, { url: "content://com.example.docs/document/77" });
+      const id = await noteService.intent.newNoteWithVideo(new VideoIntent("video/mp4", "content://com.example.docs/document/42"));
+      await noteService.intent.addVideoToNote(id, new VideoIntent("video/mp4", "content://com.example.docs/document/77"));
       const [note] = await noteService.getNotes();
       expect(note.entries).toHaveLength(2);
       expect(note.entries.map((e) => (e.params as NoteEntryVideoParams).source)).toEqual(["gallery", "gallery"]);
@@ -556,18 +557,18 @@ describe("NoteService with SQLite", () => {
     });
 
     it("a shared text, image or video added to a note moves modified_at", async () => {
-      const id = await noteService.intent.newNoteWithText({ text: "Hello" });
+      const id = await noteService.intent.newNoteWithText(new TextIntent("text/plain", "Hello"));
       expect(await db.getNoteDates(id)).toEqual({ createdAt: T0, modifiedAt: T0 });
       vi.setSystemTime(new Date(T1));
-      await noteService.intent.addTextToNote(id, { text: "More" });
+      await noteService.intent.addTextToNote(id, new TextIntent("text/plain", "More"));
       expect(await db.getNoteDates(id)).toEqual({ createdAt: T0, modifiedAt: T1 });
       const later = "2026-01-03T08:00:00.000Z";
       vi.setSystemTime(new Date(later));
-      await noteService.intent.addImageToNote(id, { url: "/path/to/img.jpg" });
+      await noteService.intent.addImageToNote(id, new ImageIntent("image/jpeg", "/path/to/img.jpg"));
       expect((await db.getNoteDates(id)).modifiedAt).toBe(later);
       const last = "2026-01-04T08:00:00.000Z";
       vi.setSystemTime(new Date(last));
-      await noteService.intent.addVideoToNote(id, { url: "content://com.example.docs/document/42" });
+      await noteService.intent.addVideoToNote(id, new VideoIntent("video/mp4", "content://com.example.docs/document/42"));
       expect((await db.getNoteDates(id)).modifiedAt).toBe(last);
     });
   });

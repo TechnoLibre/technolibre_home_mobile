@@ -188,7 +188,7 @@ describe("native-licences script — C++ code", () => {
     it("nativeCode reads the v0.2.3 layout", () => {
         const { notices, warnings } = run();
         expect(warnings).toEqual([]);
-        const byName = Object.fromEntries(notices.map((n: { name: string }) => [n.name, n]));
+        const byName = Object.fromEntries(notices.map((n) => [n.name, n]));
         expect(byName["whisper.cpp"]).toEqual({
             name: "whisper.cpp", version: "v1.9.6", license: "MIT", url: "https://github.com/ggml-org/whisper.cpp",
             origin: "native-code", text: FILES[`${CPP}/whisper/LICENSE`],
@@ -236,9 +236,9 @@ describe("native-licences script — C++ code", () => {
         const files = { ...FILES };
         delete files[`${FETCH}/_deps/abseil-cpp-src/LICENSE`];
         const { notices, warnings } = run(files);
-        const abseil = notices.find((n: { name: string }) => n.name === "abseil-cpp");
-        expect(abseil.text).toBeUndefined();
-        expect(abseil.version).toBe("20260817.0 (sentencepiece v0.2.3)");
+        const abseil = notices.find((n) => n.name === "abseil-cpp");
+        expect(abseil?.text).toBeUndefined();
+        expect(abseil?.version).toBe("20260817.0 (sentencepiece v0.2.3)");
         expect(warnings).toHaveLength(1);
         expect(warnings[0]).toContain(`${FETCH}/_deps/abseil-cpp-src/LICENSE`);
         expect(() => nativeCode({ cppRoot: CPP, fetchRoot: null, installScriptText: "", ndkRevision: null }, () => { throw new Error("nope"); }, () => null)).not.toThrow();
@@ -249,7 +249,7 @@ describe("native-licences script — C++ code", () => {
         expect(warnings).toHaveLength(1);
         expect(warnings[0]).toContain("v0.2.1");
         expect(warnings[0]).toContain("v0.2.3");
-        expect(notices.find((n: { name: string }) => n.name === "sentencepiece").version).toBe("v0.2.3");
+        expect(notices.find((n) => n.name === "sentencepiece")?.version).toBe("v0.2.3");
     });
 });
 

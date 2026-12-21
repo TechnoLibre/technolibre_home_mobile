@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import { ChatNewComponent, SEARCH_DEBOUNCE_MS } from "../components/chat/chat_new_component";
 import { ChatListComponent } from "../components/chat/chat_list_component";
+import type { ChatSourceState } from "../models/chat";
 
 function stubStorage(init: Record<string, string> = {}) {
     const store: Record<string, string> = { app_lang: "en", ...init };
@@ -20,10 +21,13 @@ function stubStorage(init: Record<string, string> = {}) {
 const src = (id: string) => ({ configId: id, label: id, app: {}, creds: {} });
 const person = (id: number, name: string) => ({ configId: "a", partnerId: id, name, imStatus: null });
 
+// The new-conversation page reads only these fields of a source state.
+type SourceAccess = Pick<ChatSourceState, "isInternalUser" | "loadedAt">;
+
 function fakeChat(ids: string[]) {
     return {
         sources: vi.fn().mockResolvedValue(ids.map(src)),
-        repo: { sourceState: vi.fn(async () => ({ isInternalUser: true, loadedAt: "2026-10-25T10:00:00.000Z" })) },
+        repo: { sourceState: vi.fn(async (_configId: string): Promise<SourceAccess> => ({ isInternalUser: true, loadedAt: "2026-10-25T10:00:00.000Z" })) },
         startDirect: vi.fn(async (s: any, id: number) => ({ configId: s.configId, channelId: -id })),
         createGroup: vi.fn(async (s: any) => ({ configId: s.configId, channelId: -50 })),
         createChannel: vi.fn(async (s: any) => ({ configId: s.configId, channelId: 60 })),
@@ -287,7 +291,7 @@ describe("ChatNewComponent fixes", () => {
 
     it("new conversation lists only servers where the user is internal", async () => {
         const chat = fakeChat(["a", "b", "c"]);
-        const states: Record<string, any> = {
+        const states: Record<string, SourceAccess> = {
             a: { isInternalUser: false, loadedAt: "2026-10-25T10:00:00.000Z" },
             // Not read yet: offered, the load decides
             b: { isInternalUser: false, loadedAt: null },

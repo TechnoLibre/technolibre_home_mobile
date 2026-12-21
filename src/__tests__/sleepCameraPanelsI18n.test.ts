@@ -52,7 +52,7 @@ const ACCENTED = /[À-ÖØ-öø-ÿŒœ]/;
 
 /** localStorage does not exist in the node environment; i18n reads it. */
 function stubLocale(locale: "fr" | "en"): void {
-    const store = new Map([["app_lang", locale]]);
+    const store = new Map<string, string>([["app_lang", locale]]);
     vi.stubGlobal("localStorage", {
         getItem: (k: string) => store.get(k) ?? null,
         setItem: (k: string, v: string) => { store.set(k, v); },

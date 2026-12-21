@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 
 // The suite's Owl stub renders nothing: this file mounts the sheet on the real Owl
 vi.mock("@odoo/owl", async () => await import("../testing/realOwl"));
@@ -10,8 +10,8 @@ import { t } from "../i18n";
 
 let host: HTMLElement;
 let app: { destroy(): void } | null;
-let onChoose: ReturnType<typeof vi.fn>;
-let onClose: ReturnType<typeof vi.fn>;
+let onChoose: Mock<(id: string) => void>;
+let onClose: Mock<() => void>;
 
 /** Owl renders on the next animation frame. */
 const flush = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
+import { SecureStoragePlugin } from "../__mocks__/capacitor-secure-storage-plugin";
 import { DatabaseService } from "../services/databaseService";
 import { SyncCredentials, syncConfigIdOf, TASK_CREATE } from "../services/syncService";
 import { Note, NoteEntryTrackParams } from "../models/note";

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
+import { SecureStoragePlugin } from "../__mocks__/capacitor-secure-storage-plugin";
 import { DatabaseService } from "../services/databaseService";
 import { addChatTables } from "../services/migrations/addChatTables";
 import { ChatRepository } from "../services/chat/chatRepository";
@@ -30,7 +30,7 @@ const delta = (p: Partial<StoreDelta>): StoreDelta => ({
   inboxCounter: null, selfPartnerId: null, ...p,
 });
 
-const sent = (messageId: number, body: string, over: Partial<ChatMessage> = {}) => ({
+const sent = (messageId: number, body: string, over: Omit<Partial<ChatMessage>, "messageId"> = {}) => ({
   messageId, channelId: 7, body, authorPartnerId: 4, date: `2026-10-26 10:00:${String(messageId % 60).padStart(2, "0")}`,
   messageType: "comment", status: "sent" as const, ...over,
 });

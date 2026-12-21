@@ -25,7 +25,7 @@ vi.mock("../services/chat/chatModule", () => ({
 vi.mock("../utils/biometryUtils", () => ({ BiometryUtils: { authenticateIfAvailable: vi.fn(async () => true) } }));
 
 import { mount } from "@odoo/owl";
-import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
+import { SecureStoragePlugin } from "../__mocks__/capacitor-secure-storage-plugin";
 import { ApplicationsAddComponent } from "../components/applications/add/applications_add_component";
 import { ApplicationsEditComponent } from "../components/applications/edit/applications_edit_component";
 import { translations as fr } from "../i18n/fr";
@@ -215,8 +215,8 @@ function formEnv(stored: Application | null) {
         router: { getRouteParams: () => new Map([["url", encodeURIComponent(URL)], ["username", "alice"]]) },
         appService: {
             getMatch: vi.fn(async () => stored),
-            edit: vi.fn(async () => true),
-            add: vi.fn(async () => true),
+            edit: vi.fn<AppService["edit"]>(async () => true),
+            add: vi.fn<AppService["add"]>(async () => true),
         },
         notificationService: { reload: vi.fn() },
         syncService: {

@@ -11,6 +11,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Events } from "../constants/events";
 import { fakeChatPushNative } from "../__mocks__/chatPushNative";
+import type { ChatAttachment } from "../models/chat";
 
 function stubLocale() {
     const store: Record<string, string> = { app_lang: "en" };
@@ -28,6 +29,9 @@ const chan = (configId: string, channelId: number, p: any = {}) => ({
     correspondentPartnerId: null, lastMessageId: null, ...p,
 });
 
+// The list preview reads only these fields of a file.
+type AttachmentSummary = Pick<ChatAttachment, "name" | "mimetype" | "voice">;
+
 function fakeChat(ids: string[], channels: any[], unread: Record<string, number> = {}) {
     return {
         sources: vi.fn().mockResolvedValue(ids.map(src)),
@@ -43,7 +47,7 @@ function fakeChat(ids: string[], channels: any[], unread: Record<string, number>
             partners: vi.fn().mockResolvedValue([{ partnerId: 7, name: "Alice Roy" }]),
             messages: vi.fn().mockResolvedValue([]),
             lastMessages: vi.fn().mockResolvedValue(new Map()),
-            attachmentsOf: vi.fn(async (): Promise<Map<string, any[]>> => new Map()),
+            attachmentsOf: vi.fn(async (_c: string, _channelId: number, _messageIds: number[], _postClientUuids: string[]): Promise<Map<string, AttachmentSummary[]>> => new Map()),
             pendingMessages: vi.fn().mockResolvedValue(new Map()),
             membersBySource: vi.fn().mockResolvedValue(new Map()),
             sourceState: vi.fn().mockResolvedValue({ selfPartnerId: 3 }),

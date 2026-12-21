@@ -5,6 +5,8 @@
  * keeps its own and no other DOM global (document, window) appears. App code
  * and syncTestKit never import jsdom.
  */
+export {};
+
 if (typeof globalThis.DOMParser === "undefined") {
   const { JSDOM } = await import("jsdom");
   globalThis.DOMParser = new JSDOM("").window.DOMParser;

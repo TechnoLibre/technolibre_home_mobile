@@ -27,7 +27,7 @@ vi.mock("../call_probe/callSpike", () => ({
 }));
 
 import { EventBus, mount } from "@odoo/owl";
-import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
+import { SecureStoragePlugin } from "../__mocks__/capacitor-secure-storage-plugin";
 import { StorageConstants } from "../constants/storage";
 import { resetDevModeSession } from "../services/options/devMode";
 import { Events } from "../constants/events";
@@ -51,12 +51,12 @@ function ids(nodes: FeatureNode[]): string[] {
 }
 
 /** A chat service as the boot sees it: no tap yet, one source read. */
-function chat() {
-  return { rtcSink: null as unknown, sources: vi.fn(async () => []) };
+function chat(): Parameters<typeof bootCallProbe>[1] {
+  return { rtcSink: null, sources: vi.fn(async () => []) };
 }
 
 /** The secure storage mock's entries, where developer mode keeps its key. */
-const store = () => (SecureStoragePlugin as any)._store as Map<string, string>;
+const store = () => SecureStoragePlugin._store;
 
 beforeEach(() => {
   // Developer mode on, as the probe's row needs it; a case turns it off
