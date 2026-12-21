@@ -54,6 +54,8 @@ import { addSyncHistoryTable } from "../services/migrations/addSyncHistoryTable"
 import { enableApplicationAutoSync } from "../services/migrations/enableApplicationAutoSync";
 import { addApplicationServerSync } from "../services/migrations/addApplicationServerSync";
 import { addNoteDates } from "../services/migrations/addNoteDates";
+import { encryptExistingCredentials } from "../services/migrations/encryptExistingCredentials";
+import { runMigrations } from "../services/migrationService";
 
 // Each migration is a thin wrapper that delegates to one DatabaseService
 // method and returns { counts: {} }. The contract under test is that
@@ -395,5 +397,42 @@ describe("addApplicationServerSync in the app's migrations", () => {
         expect(migration.description).toBe(
             "Colonnes server_auto_sync et server_poll_interval_minutes : les réglages de synchro reçus d'Odoo",
         );
+    });
+});
+
+describe("encryptExistingCredentials counts", () => {
+    beforeEach(() => {
+        SecureStoragePlugin._store.clear();
+    });
+
+    // Rows as the database holds them before the migration: one plaintext value per table, the rest empty or encrypted
+    const stubRows = (db: DatabaseService) => {
+        vi.spyOn(db, "rawQuery").mockImplementation(async (sql: string) =>
+            sql.includes("FROM applications")
+                ? [{ url: "https://odoo.example.test", username: "user", password: "plain", ntfy_token: "" }]
+                : [{ host: "host.example.test", username: "user", password: "enc:iv:ct",
+                     private_key: "plain-key", passphrase: "" }],
+        );
+        return vi.spyOn(db, "rawRun").mockResolvedValue(1);
+    };
+
+    it("returns an entity count: plaintext values migrated, empty or encrypted ones skipped", async () => {
+        const db = new DatabaseService();
+        const rawRun = stubRows(db);
+        const result = await encryptExistingCredentials(db);
+        expect(result.counts.encrypted).toEqual({ migrated: 2, skipped: 3 });
+        expect(rawRun).toHaveBeenCalledTimes(2);
+    });
+
+    it("prints numbers in the migration summary", async () => {
+        const db = new DatabaseService();
+        stubRows(db);
+        const info = vi.spyOn(console, "info").mockImplementation(() => {});
+        const summaries: string[] = [];
+        await runMigrations(db, [{ version: 1, run: encryptExistingCredentials }], (s) => summaries.push(s));
+        info.mockRestore();
+        expect(summaries).toHaveLength(1);
+        expect(summaries[0]).toContain("encrypted : 2 migrée(s), 3 ignorée(s)");
+        expect(summaries[0]).not.toContain("undefined");
     });
 });
