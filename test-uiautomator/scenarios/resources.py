@@ -4,11 +4,11 @@ Read-only: the scenario opens the Options tab, the « Ressources système »
 page, and reads it; nothing is changed or granted. Each check may fail
 alone:
 
-- ``sections_ressources``: the page lists its seven sections, « Système »,
-  « Batterie », « Réseaux », « Stockage », « Capteurs », « GPS » and
-  « Matériel »;
-- ``niveau_batterie``: the « Batterie » section, opened when it is
-  folded, shows a « Niveau » row whose value reads « N % » (0 to 100), or
+- ``sections_ressources``: the page lists its four family headings,
+  « Système », « Énergie », « Matériel » and « Connectivité », and its
+  twelve sections, from « Système » to « Localisation (GPS) »;
+- ``niveau_batterie``: the « Batterie et charge » section, opened when it
+  is folded, shows a « Niveau » row whose value reads « N % » (0 to 100), or
   « Non disponible » on a phone that reports no battery level, which is
   logged and passes;
 - ``classements``: the « Classement des applis » button of « Système »
@@ -39,13 +39,27 @@ TITLE = (
     "System resources: sections, battery and rankings",
 )
 
-#: The section titles, as the app writes them (resources.section.*).
-SECTION_TITLES = ("Système", "Batterie", "Réseaux", "Stockage", "Capteurs", "GPS", "Matériel")
-BATTERY_TITLE = "Batterie"
+#: The family headings, as the app writes them (resources.family.*), in the page's order.
+FAMILY_TITLES = ("Système", "Énergie", "Matériel", "Connectivité")
+#: The section titles, as the app writes them (resources.section.*), in the page's order.
+SECTION_TITLES = (
+    "Système",
+    "Puce et mémoire",
+    "Stockage",
+    "Batterie et charge",
+    "Écran",
+    "Son et micros",
+    "Boutons et vibreur",
+    "Caméras et lampe",
+    "Capteurs",
+    "Autres composants",
+    "Réseaux",
+    "Localisation (GPS)",
+)
+BATTERY_TITLE = "Batterie et charge"  # resources.section.battery
 LEVEL_LABEL = "Niveau"  # resources.battery.level
 UNAVAILABLE = "Non disponible"  # resources.unavailable
 LEVEL_RE = re.compile(r"^(\d{1,3}) %$")
-SYSTEM_TITLE = "Système"  # resources.section.system
 TOP_BUTTON = "Classement des applis"  # resources.top.open
 #: The rankings screen's section titles (resources.top.section.*).
 TOP_SECTION_TITLES = ("Données réseau par appli", "Temps d'écran par appli", "Processus d'ERPLibre")
@@ -73,8 +87,32 @@ MANUAL = (
 
 
 def missing_sections(nodes: list[Node]) -> list[str]:
-    """The section titles of SECTION_TITLES that no node of the dump shows."""
-    return [title for title in SECTION_TITLES if not find_all(nodes, contains=title)]
+    """The family and section titles of FAMILY_TITLES and SECTION_TITLES that no node of the dump shows."""
+    return [title for title in (*FAMILY_TITLES, *SECTION_TITLES) if not find_all(nodes, contains=title)]
+
+
+def section_head_id(section: str) -> str:
+    """The id of a section's fold button (sectionHeadId in resources_view.ts), its resource-id in a dump.
+
+    A section title may repeat a family heading or a « Sur cette page »
+    button (« Système » names all three): the id is the one handle that
+    names the fold button alone.
+    """
+    return f"res-{section}-head"
+
+
+def open_section(d, section: str, marker: str, nodes: list[Node] | None = None) -> list[Node]:
+    """Unfolds the section whose id is section unless the dump shows marker; returns a dump showing marker.
+
+    marker is a text only the open section shows (a card title, a row
+    label): its absence says the section is folded. nodes, when given, is
+    the dump just read of the page.
+    """
+    nodes = d.dump() if nodes is None else nodes
+    if find_all(nodes, text=marker):
+        return nodes
+    app.tap_in_view(d, nodes=nodes, resource_id=section_head_id(section))
+    return d.wait_dump(timeout=10, text=marker)
 
 
 def battery_level(nodes: list[Node]) -> int | None:
@@ -141,7 +179,7 @@ def open_resources(d) -> list[Node]:
 
 
 def check_sections(ctx) -> None:
-    """Asserts the page shows its seven sections."""
+    """Asserts the page shows its four families and twelve sections."""
     nodes = open_resources(ctx.device)
     missing = missing_sections(nodes)
     if missing:
@@ -149,13 +187,9 @@ def check_sections(ctx) -> None:
 
 
 def check_battery(ctx) -> None:
-    """Opens « Batterie » when folded and asserts its « Niveau » row reads a percentage."""
+    """Opens « Batterie et charge » when folded and asserts its « Niveau » row reads a percentage."""
     d = ctx.device
-    nodes = open_resources(d)
-    if not find_all(nodes, text=LEVEL_LABEL):
-        app.tap_in_view(d, nodes=nodes, text=BATTERY_TITLE)
-        d.wait_for(timeout=10, text=LEVEL_LABEL)
-        nodes = d.dump()
+    nodes = open_section(d, "battery", LEVEL_LABEL, open_resources(d))
     level = battery_level(nodes)
     if level is None:
         ctx.log(tr("niveau de batterie non disponible sur ce téléphone", "battery level not available on this phone"))
@@ -166,15 +200,12 @@ def check_battery(ctx) -> None:
 def check_rankings(ctx) -> None:
     """Opens the rankings from « Système » and asserts its sections and memory values.
 
-    « Système » is tapped open only when its button is not shown. A missing
+    « Système » is unfolded only when its button is not shown. A missing
     usage access is logged, never granted: « Ouvrir le réglage » is not
     tapped.
     """
     d = ctx.device
-    nodes = open_resources(d)
-    if not find_all(nodes, text=TOP_BUTTON):
-        app.tap_in_view(d, nodes=nodes, text=SYSTEM_TITLE)
-        d.wait_for(timeout=10, text=TOP_BUTTON)
+    open_section(d, "system", TOP_BUTTON, open_resources(d))
     app.tap_in_view(d, text=TOP_BUTTON)
     nodes = d.wait_dump(timeout=15, text=OWN_TITLE)
     missing = missing_top_sections(nodes)

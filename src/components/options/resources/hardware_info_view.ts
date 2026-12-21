@@ -3,8 +3,8 @@ import { socKey, socMemory } from "./soc_memory";
 import type { SocMemory } from "./soc_memory";
 
 /**
- * Pure helpers of the Puce, Mémoire, Écran and Batterie cards of
- * Ressources › Matériel: they turn the device sheet into the numbers and
+ * Pure helpers of the Puce, Mémoire vive, Caractéristiques and Batterie
+ * cards of Ressources: they turn the device sheet into the numbers and
  * names the cards print. Units and sentences stay with the component, which
  * passes these strings to t(). Decimals use a point, like the other
  * measures of Ressources.

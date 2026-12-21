@@ -1,13 +1,29 @@
 import type { AudioDevice, CameraInfo } from "../../../plugins/hardwarePlugin";
 
 /**
- * Pure helpers of the Ressources › Matériel section: the formatting of the
- * camera and audio measures, the route of the torch page and the modes of
- * the vibrator test. A list or a measure the phone does not report formats
- * to null, which the section shows as « Non disponible ».
+ * Pure helpers of the HardwarePlugin cards of Options › Ressources: their
+ * parts, the formatting of the camera and audio measures, the route of the
+ * torch page and the modes of the vibrator test. A list or a measure the
+ * phone does not report formats to null, which the card shows as « Non
+ * disponible ».
  */
 
-/** Options › Lampe, opened from the section's Lampe block. */
+/**
+ * The HardwarePlugin cards, by the section that holds them: chip (Puce,
+ * Mémoire vive), battery (Batterie), display (Caractéristiques), audio
+ * (Audio), buttons (Vibreur), cameras (Lampe, Caméras) and others
+ * (Présences matérielles, Autres capteurs du fabricant). Each is a
+ * SectionId of the page.
+ */
+export const HARDWARE_PARTS = ["chip", "battery", "display", "audio", "buttons", "cameras", "others"] as const;
+export type HardwarePart = (typeof HARDWARE_PARTS)[number];
+
+/** `id` as a HardwarePart when its section holds HardwarePlugin cards, else null. */
+export function hardwarePart(id: string): HardwarePart | null {
+    return (HARDWARE_PARTS as readonly string[]).includes(id) ? (id as HardwarePart) : null;
+}
+
+/** Options › Lampe, opened from the Lampe card. */
 export const TORCH_ROUTE = "/options/torch";
 
 /**

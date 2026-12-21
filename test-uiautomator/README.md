@@ -623,8 +623,8 @@ et le champ de recherche. Le mode développeur reste tel que trouvé.
 
 | Vérification | Ce qui est prouvé |
 |--------------|-------------------|
-| `sections_ressources` | Options › 📊 Ressources système liste ses sept sections : Système, Batterie, Réseaux, Stockage, Capteurs, GPS, Matériel |
-| `niveau_batterie` | la section Batterie, ouverte si elle est repliée, montre une ligne « Niveau » dont la valeur se lit « N % » (0 à 100) ; « Non disponible » est consigné et passe |
+| `sections_ressources` | Options › 📊 Ressources système montre ses quatre familles, Système, Énergie, Matériel et Connectivité, et ses douze sections : Système, Puce et mémoire, Stockage, Batterie et charge, Écran, Son et micros, Boutons et vibreur, Caméras et lampe, Capteurs, Autres composants, Réseaux, Localisation (GPS) |
+| `niveau_batterie` | la section Batterie et charge, ouverte si elle est repliée, montre une ligne « Niveau » dont la valeur se lit « N % » (0 à 100) ; « Non disponible » est consigné et passe |
 | `classements` | le bouton Classement des applis de Système ouvre l'écran à trois sections ; la mémoire PSS de chaque processus d'ERPLibre se lit « N Mo » ou « Non disponible » ; l'accès aux données d'utilisation manquant est consigné et passe, jamais accordé |
 
 Les valeurs des capteurs en direct et la liste des satellites demandent une
@@ -684,12 +684,12 @@ toutes deux (à supprimer à la main si voulu), et la description de cette
 tâche, remplacée une fois. Ni « Voir », ni « Annuler », ni ✕ n'est
 touché ; rien n'est supprimé.
 
-### `hardware` — Matériel, les guides et Lampe, lecture seule
+### `hardware` — les cartes du matériel, les guides et Lampe, lecture seule
 
 | Vérification | Ce qui est prouvé |
 |--------------|-------------------|
-| `materiel` | Options › 📊 Ressources système, section Matériel ouverte si elle est repliée : au moins une carte « Caméra <id> · <orientation> », et soit la ligne « Capteur de profondeur (ToF / lidar) » d'une caméra, soit la ligne qui dit qu'aucun capteur de profondeur n'est ouvert aux applis ; les ids des caméras sont consignés |
-| `fiche` | la même section montre ses cartes Puce, Mémoire vive, Écran et Batterie, dans cet ordre, chacune répondue par sa première ligne (attendue 15 s tant qu'elle lit « … ») ; une carte absente, encore en lecture ou à « Non disponible » fait échouer ; les types de mémoire vive que la puce prend en charge sont consignés quand la carte les nomme |
+| `materiel` | Options › 📊 Ressources système, section Caméras et lampe ouverte si elle est repliée : au moins une carte « Caméra <id> · <orientation> », et soit la ligne « Capteur de profondeur (ToF / lidar) » d'une caméra, soit la ligne qui dit qu'aucun capteur de profondeur n'est ouvert aux applis ; les ids des caméras sont consignés |
+| `fiche` | sections Puce et mémoire, Batterie et charge et Écran ouvertes si elles sont repliées, la page montre les cartes Puce, Mémoire vive, Batterie et Caractéristiques, dans cet ordre, chacune répondue par sa première ligne (attendue 15 s tant qu'elle lit « … ») ; une carte absente, encore en lecture ou à « Non disponible » fait échouer ; les types de mémoire vive que la puce prend en charge sont consignés quand la carte les nomme |
 | `guide_reparation` | la ligne « Guide de réparation » des Options, sous « Sécurité & appareil », ouvre le guide : son titre, « Votre téléphone » et « Diagnostiquer avant d'ouvrir » ; le bouton iFixit, recherche du modèle ou page d'accueil, est consigné |
 | `guide_taille_texte` | dans le même guide, « Agrandir le texte » devient « Diminuer le texte » une fois touché, puis « Agrandir le texte » au second toucher ; la taille n'est pas gardée, la page reste comme elle s'est ouverte |
 | `guide_verifier` | le « Vérifier › » du vibreur, dans le même guide, ouvre Ressources avec le titre de la carte « Vibreur » entièrement à l'écran, sans aucun glissement : la page défile seule jusqu'à la carte |
@@ -1124,8 +1124,8 @@ Python standard library only, nothing installed on the phone.
   drag is not checked); two route rows
   opened in turn show in Récents, the last first. Pins and mode are put
   back; two uses stay in the Options recents.
-- `resources`: Options › System resources, read-only: the seven sections
-  (System, Battery, Networks, Storage, Sensors, GPS, Hardware) listed; the Battery
+- `resources`: Options › System resources, read-only: the four families
+  and twelve sections listed; the Battery
   section, opened when folded, shows a « Niveau » row reading « N % »
   (0-100), or « Non disponible » (logged, passes); the « Classement des
   applis » button of System opens the rankings screen with its three
@@ -1161,14 +1161,14 @@ Python standard library only, nothing installed on the phone.
   rather than SKIPs.
   Writes a note and a task, both kept, and the task's description once;
   neither « Voir », « Annuler » nor ✕ is tapped, nothing is deleted.
-- `hardware`: Options › System resources › Hardware, the two guides of
-  Options › Security & device and Options › Flashlight, read-only: the
-  Hardware section, opened when folded, shows at least one camera card
-  (« Caméra <id> · <facing> », ids logged) and either a camera's depth
-  sensor row or the line saying no depth sensor is open to apps; its
-  Chip, Memory, Display and Battery cards, in that order, each answer
-  with their first row (waited for 15 s while « … »), the RAM types the
-  chip supports logged when named; the Options row « Guide de
+- `hardware`: the hardware sections of Options › System resources, the
+  two guides of Options › Security & device and Options › Flashlight,
+  read-only: the Cameras and torch section, opened when folded, shows at
+  least one camera card (« Caméra <id> · <facing> », ids logged) and
+  either a camera's depth sensor row or the line saying no depth sensor
+  is open to apps; the Chip, Memory, Battery and Display cards, in that
+  order, each answer with their first row (waited for 15 s while « … »),
+  the RAM types the chip supports logged when named; the Options row « Guide de
   réparation » opens the repair guide (title, phone card, diagnosis
   section; the iFixit button's kind logged); its « Agrandir le texte »
   turns into « Diminuer le texte » when tapped and back on the second

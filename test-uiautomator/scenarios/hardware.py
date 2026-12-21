@@ -1,4 +1,4 @@
-"""Options › Ressources système › Matériel, the guides and Options › Lampe, read-only.
+"""The hardware cards of Options › Ressources système, the guides and Options › Lampe, read-only.
 
 The scenario opens the pages and reads them; it never touches the torch
 switch, the strength slider, « Aperçu », « Tester », « Relire », a link,
@@ -7,18 +7,20 @@ leave the flash on, or off, as the owner did not set it, a preview asks
 for the camera, and a link or a copy leaves the app or the clipboard
 changed. The guide's text size button and the vibrator's « Vérifier › »
 are tapped: the size is not stored, and « Vérifier › » only stores
-« Matériel » as open, as open_hardware does. Each check may fail alone:
+« Boutons et vibreur » as open, as the checks here store the sections
+they unfold. Each check may fail alone:
 
-- ``materiel``: Options › « Ressources système », the « Matériel »
-  section opened when it is folded, shows at least one camera card
-  (« Caméra <id> · <facing> ») and says whether a depth sensor is open
-  to apps: the « Capteur de profondeur (ToF / lidar) » row of a camera,
-  or the line saying none is; the camera ids are logged;
-- ``fiche``: the same section shows its cards « Puce », « Mémoire
-  vive », « Écran » and « Batterie », in that order, each answered with
-  its first row (waited for while it reads « … »); a card missing, still
-  reading or reading « Non disponible » fails; the RAM types the chip
-  supports are logged when the card names them;
+- ``materiel``: Options › « Ressources système », the « Caméras et
+  lampe » section unfolded when it is folded, shows at least one camera
+  card (« Caméra <id> · <facing> ») and says whether a depth sensor is
+  open to apps: the « Capteur de profondeur (ToF / lidar) » row of a
+  camera, or the line saying none is; the camera ids are logged;
+- ``fiche``: with « Puce et mémoire », « Batterie et charge » and
+  « Écran » unfolded, the page shows the cards « Puce », « Mémoire
+  vive », « Batterie » and « Caractéristiques », in that order, each
+  answered with its first row (waited for while it reads « … »); a card
+  missing, still reading or reading « Non disponible » fails; the RAM
+  types the chip supports are logged when the card names them;
 - ``guide_reparation``: the Options row « Guide de réparation », under
   « Sécurité & appareil », opens the guide: its title, « Votre téléphone »
   and « Diagnostiquer avant d'ouvrir »; whether the iFixit button
@@ -64,22 +66,26 @@ TITLE = (
     "Phone hardware: device sheet, cameras, guides and flashlight",
 )
 
-SECTION_TITLE = "Matériel"  # resources.section.hardware
-CAMERAS_TITLE = "Caméras"  # resources.hw.cameras: card title, shown only while the section is open
+CAMERAS_TITLE = "Caméras"  # resources.hw.cameras: card title, shown only while its section is open
 #: A camera card's title (resources.hw.camera.title: « Caméra {id} · {facing} »); group 1 is the id.
 CAMERA_TITLE_RE = re.compile(r"^Caméra (\S+) · ")
 DEPTH_SENSOR = "Capteur de profondeur (ToF / lidar)"  # resources.hw.depth_sensor
 NO_DEPTH = "Aucun capteur de profondeur (lidar, ToF) n'est ouvert aux applis sur ce téléphone."  # resources.hw.no_depth
 DEPTH_RE = re.compile(f"^({re.escape(DEPTH_SENSOR)}|{re.escape(NO_DEPTH)})$")
-#: The device sheet's cards, in the section's order: (check key, card title, first row label).
-#: The title is resources.hw.chip / memory / display / battery_hw, the label
-#: resources.hw.chip.name, memory.installed, display.resolution, battery_hw.technology.
+#: The title of the first section holding the device sheet (resources.section.chip): the
+#: cards are looked for after it.
+CHIP_SECTION = "Puce et mémoire"
+#: The device sheet's cards, in the page's order: (check key, card title, first row label).
+#: The title is resources.hw.chip / memory / battery_hw / display, the label
+#: resources.hw.chip.name, memory.installed, battery_hw.technology, display.resolution.
 CARDS = (
     ("puce", "Puce", "Puce"),
     ("memoire", "Mémoire vive", "Installée"),
-    ("ecran", "Écran", "Résolution"),
     ("batterie", "Batterie", "Technologie"),
+    ("ecran", "Caractéristiques", "Résolution"),
 )
+#: The sections holding the device sheet, by id, each with a text only it shows, and only when open.
+SHEET_SECTIONS = (("chip", "Mémoire vive"), ("battery", "Technologie"), ("display", "Caractéristiques"))
 READING = "…"  # a card's line while its read has not answered
 UNAVAILABLE = resources.UNAVAILABLE  # a card whose read failed
 #: How long the cards and the guides' phone card may read before the check fails.
@@ -98,7 +104,7 @@ SMALLER_RE = re.compile(r"^\s*Diminuer le texte\s*$")
 #: The vibrator's « Vérifier › » by its aria-label (guide.repair.diag.check_aria with
 #: guide.repair.diag.vibrator.name), read as content-desc or as text.
 CHECK_VIBRATOR_RE = re.compile(r"^Vérifier : Vibreur$")
-VIBRATOR_TITLE = "Vibreur"  # resources.hw.vibrator: the card title in Ressources › Matériel
+VIBRATOR_TITLE = "Vibreur"  # resources.hw.vibrator: the card title in Ressources › Boutons et vibreur
 #: The iFixit button (guide.repair.links.ifixit / ifixit_generic), as text or as its aria-label.
 IFIXIT_MODEL_RE = re.compile(r"^Chercher « .+ » sur iFixit")
 IFIXIT_HOME_RE = re.compile(r"^Ouvrir iFixit")
@@ -136,23 +142,23 @@ MANUAL = (
         "torch turned off from Android quick settings while Flashlight is shown: the page reads « Éteinte »",
     ),
     (
-        "Lampe quittée allumée : la lampe reste allumée, Matériel affiche « Allumée »",
-        "Flashlight left while on: the torch stays on, Hardware shows « Allumée »",
+        "Lampe quittée allumée : la lampe reste allumée, Caméras et lampe affiche « Allumée »",
+        "Flashlight left while on: the torch stays on, Cameras and torch shows « Allumée »",
     ),
     (
         "Aperçu sur chaque caméra : la première fois demande la caméra, retour la libère ; "
         "Accueil pendant l'aperçu puis retour : l'aperçu reprend ; "
         "pendant un aperçu, la tuile Lampe des réglages rapides est grisée ou refuse ; "
-        "au retour, Matériel relit « Éteinte »",
+        "au retour, Caméras et lampe relit « Éteinte »",
         "Preview on each camera: the first time asks for the camera, back releases it; "
         "Home during the preview then return: the preview resumes; "
         "during a preview, the quick settings Flashlight tile is greyed out or refuses; "
-        "on return, Hardware reads « Éteinte » again",
+        "on return, Cameras and torch reads « Éteinte » again",
     ),
     (
-        "Matériel ouvert › « Ouvrir la lampe » › Retour › « Ouvrir la lampe », puis éteindre la lampe "
+        "Caméras et lampe ouvert › « Ouvrir la lampe » › Retour › « Ouvrir la lampe », puis éteindre la lampe "
         "depuis les réglages rapides : la page suit, sans « … » figé",
-        "Hardware open › « Open the torch » › Back › « Open the torch », then turn the torch off "
+        "Cameras and torch open › « Open the torch » › Back › « Open the torch », then turn the torch off "
         "from quick settings: the page follows, no frozen « … »",
     ),
     (
@@ -186,29 +192,29 @@ MANUAL = (
         "the slider changes the strength",
     ),
     (
-        "écouteurs branchés avec Matériel ouvert : une ligne de périphérique apparaît sans quitter la page",
-        "earphones plugged with Hardware open: a device row appears without leaving the page",
+        "écouteurs branchés avec Son et micros ouvert : une ligne de périphérique apparaît sans quitter la page",
+        "earphones plugged with Sound and microphones open: a device row appears without leaving the page",
     ),
     (
         "Lampe épinglée en favori : elle s'ouvre depuis Favoris",
         "Flashlight pinned as a favourite: it opens from Favourites",
     ),
     (
-        "Matériel › Puce : la puce, les groupes de cœurs et leurs fréquences correspondent à la fiche "
+        "Puce et mémoire › Puce : la puce, les groupes de cœurs et leurs fréquences correspondent à la fiche "
         "de la puce ; Mémoire vive : la mémoire installée à celle du téléphone",
-        "Hardware › Chip: the chip, the core groups and their frequencies match the chip's sheet; "
+        "Chip and memory › Chip: the chip, the core groups and their frequencies match the chip's sheet; "
         "Memory: the installed memory matches the phone's",
     ),
     (
-        "Matériel › Écran : la résolution et les fréquences correspondent à la fiche du téléphone, la "
+        "Écran › Caractéristiques : la résolution et les fréquences correspondent à la fiche du téléphone, la "
         "diagonale calculée est proche de celle annoncée",
-        "Hardware › Display: the resolution and the refresh rates match the phone's sheet, the computed "
+        "Display › Specifications: the resolution and the refresh rates match the phone's sheet, the computed "
         "diagonal is close to the advertised one",
     ),
     (
-        "Matériel › Batterie : la capacité nominale correspond à la fiche du fabricant ou se lit « Non "
+        "Batterie et charge › Batterie : la capacité nominale correspond à la fiche du fabricant ou se lit « Non "
         "renseignée par le fabricant » ; « Relire » après une charge met à jour la capacité estimée",
-        "Hardware › Battery: the design capacity matches the maker's sheet or reads « Non renseignée par "
+        "Battery and charging › Battery: the design capacity matches the maker's sheet or reads « Non renseignée par "
         "le fabricant »; « Relire » after charging updates the estimated capacity",
     ),
     (
@@ -260,18 +266,18 @@ def _texts(nodes: list[Node]) -> list[str]:
 def card_states(nodes: list[Node]) -> dict[str, str]:
     """The state of each card of CARDS, by its check key.
 
-    Each title is looked for after the « Matériel » section title and
-    after the previous card's title, so a text of the sections above
-    (« Batterie ») is never taken for a card. The text right after
-    the title gives the state: the card's first row label "read",
-    « … » "reading", « Non disponible » "unavailable", anything else
+    Each title is looked for after the « Puce et mémoire » section title
+    and after the previous card's title, so a text of the page above it
+    (« Système ») is never taken for a card. The text right after the
+    title gives the state: the card's first row label "read", « … »
+    "reading", « Non disponible » "unavailable", anything else
     "unexpected"; a title not found is "absent", every card when the
     section title is.
     """
     texts = _texts(nodes)
-    if SECTION_TITLE not in texts:
+    if CHIP_SECTION not in texts:
         return {key: "absent" for key, _, _ in CARDS}
-    pos = texts.index(SECTION_TITLE) + 1
+    pos = texts.index(CHIP_SECTION) + 1
     states = {}
     for key, title, first in CARDS:
         try:
@@ -407,29 +413,33 @@ def _merged(first: list[str], second: list[str]) -> list[str]:
     return first + [i for i in second if i not in first]
 
 
-def open_hardware(d) -> list[Node]:
-    """Opens Options › Ressources système with « Matériel » unfolded; returns the page's dump.
+def open_cameras(d) -> list[Node]:
+    """Opens Options › Ressources système with « Caméras et lampe » unfolded; returns the page's dump.
 
     The section is folded when its « Caméras » card title is absent from
     the dump: the title shows as soon as the section is open, before any
     read answers.
     """
+    return resources.open_section(d, "cameras", CAMERAS_TITLE, resources.open_resources(d))
+
+
+def open_sheet(d) -> list[Node]:
+    """Opens Options › Ressources système with the sections of SHEET_SECTIONS unfolded; returns the last dump."""
     nodes = resources.open_resources(d)
-    if find_all(nodes, text=CAMERAS_TITLE):
-        return nodes
-    app.tap_in_view(d, nodes=nodes, text=SECTION_TITLE)
-    return d.wait_dump(timeout=10, text=CAMERAS_TITLE)
+    for section, marker in SHEET_SECTIONS:
+        nodes = resources.open_section(d, section, marker, nodes)
+    return nodes
 
 
 def check_hardware(ctx) -> None:
-    """Asserts a camera card and the depth line of « Matériel », logs the camera ids.
+    """Asserts a camera card and the depth line of « Caméras et lampe », logs the camera ids.
 
     The cameras and the depth line are scrolled to, which also waits for
     the section's first read; the ids are those of both dumps, as the
     first camera may leave the screen on the way to the depth line.
     """
     d = ctx.device
-    open_hardware(d)
+    open_cameras(d)
     d.scroll_to(regex=CAMERA_TITLE_RE)
     ids = camera_ids(d.dump())
     d.scroll_to(regex=DEPTH_RE)
@@ -455,7 +465,7 @@ def check_sheet(ctx) -> None:
     fails as "reading" rather than as a timeout.
     """
     d = ctx.device
-    nodes = open_hardware(d)
+    nodes = open_sheet(d)
     deadline = time.monotonic() + READ_WAIT
     states = card_states(nodes)
     while "reading" in states.values() and time.monotonic() < deadline:

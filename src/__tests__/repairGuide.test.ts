@@ -241,27 +241,29 @@ describe("OptionsRepairGuideComponent", () => {
     });
 
     it("Vérifier opens the check's Ressources sections, keeps the others, then goes there", async () => {
-        localStorage.setItem(OPEN_SECTIONS_KEY, JSON.stringify({ ...DEFAULT_OPEN, system: false, sensors: true }));
+        localStorage.setItem(OPEN_SECTIONS_KEY, JSON.stringify({ ...DEFAULT_OPEN, system: false, sensors: true, battery: false }));
         await mountGuide();
         const battery = buttons().find((b) => b.getAttribute("aria-label")
             === t("guide.repair.diag.check_aria", { name: t("guide.repair.diag.battery.name") }))!;
         battery.click();
         expect(urls).toEqual([`${RESOURCES_ROUTE}#res-battery`]);
-        expect(loadOpenSections()).toEqual({ ...DEFAULT_OPEN, system: false, sensors: true, battery: true, hardware: true });
+        expect(loadOpenSections()).toEqual({ ...DEFAULT_OPEN, system: false, sensors: true, battery: true });
     });
 
     it.each([
-        ["battery", "res-battery"],
-        ["charge", "res-battery-power"],
-        ["vibrator", "hw-vibrator"],
-        ["cameras", "hw-cameras"],
-        ["audio", "hw-audio"],
-        ["sensors", "res-sensors"],
-    ])("Vérifier %s goes to Ressources at #%s", async (id, anchor) => {
+        ["battery", "res-battery", "battery"],
+        ["charge", "res-battery-power", "battery"],
+        ["vibrator", "hw-vibrator", "buttons"],
+        ["cameras", "hw-cameras", "cameras"],
+        ["audio", "hw-audio", "audio"],
+        ["sensors", "res-sensors", "sensors"],
+    ] as const)("Vérifier %s goes to Ressources at #%s, its section %s opened", async (id, anchor, section) => {
+        localStorage.setItem(OPEN_SECTIONS_KEY, JSON.stringify({ ...DEFAULT_OPEN, battery: false }));
         await mountGuide();
         const check = host.querySelectorAll(".guide__check")[REPAIR_CHECKS.findIndex((c) => c.id === id)];
         check.querySelector("button")!.click();
         expect(urls).toEqual([`${RESOURCES_ROUTE}#${anchor}`]);
+        expect(loadOpenSections()).toEqual({ ...DEFAULT_OPEN, battery: false, [section]: true });
     });
 
     it("Vérifier first gives the guide's entry the check's card as hash, its state kept", async () => {

@@ -4544,15 +4544,24 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "system.device-resources",
                 label: { en: "Device resources page", fr: "Page Ressources de l'appareil" },
                 description: {
-                    en: "Options › Resources: system, battery, networks, storage, live sensors and GPS satellites, in collapsible sections.",
-                    fr: "Options › Ressources : système, batterie, réseaux, stockage, capteurs en direct et satellites GPS, en sections repliables.",
+                    en: "Options › Resources: collapsible sections under four families (System, Power, Hardware, Connectivity), with page contents and open all / close all buttons at the top.",
+                    fr: "Options › Ressources : sections repliables sous quatre familles (Système, Énergie, Matériel, Connectivité), avec « Sur cette page » et les boutons Tout ouvrir / Tout fermer en haut.",
                 },
                 permissions: ["location", "bluetooth", "phone_state"],
                 dependsOn: ["system.device-measures"],
                 status: "experimental",
                 howItWorks: {
-                    en: "Each open section is read at the 1/5/30 s refresh rate; the open state of "
-                        + "each section is kept in localStorage. Sensors and GNSS run through a "
+                    en: "FAMILIES groups the sections under four h2 headings: Système (Système, Puce "
+                        + "et mémoire, Stockage), Énergie (Batterie et charge), Matériel (Écran, Son et "
+                        + "micros, Boutons et vibreur, Caméras et lampe, Capteurs, Autres composants) "
+                        + "and Connectivité (Réseaux, Localisation). Each section head is an h3 fold "
+                        + "button with its icon (resource_icons.ts). « Sur cette page » has one button "
+                        + "per family that scrolls to its heading and focuses it (scrollToHeading); "
+                        + "Tout ouvrir / Tout fermer set every section, start or stop the feeds and "
+                        + "read a polled section just opened. Each open polled section is read at the "
+                        + "1/5/30 s refresh rate; the open state of each section is kept in "
+                        + "localStorage, and a state stored before the families with Matériel open "
+                        + "opens that section's heirs once (loadOpenSections). Sensors and GNSS run through a "
                         + "LiveFeed only while their section is open: start and stop are queued "
                         + "one at a time against the latest wanted state, so a burst of taps "
                         + "leaves one listener at most. Sensor readings are shown at most "
@@ -4571,8 +4580,19 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "Alimentation line's section stands in for it until the battery is read "
                         + "(RESOURCE_ANCHOR_FALLBACKS). The hash is then taken off the history entry, "
                         + "so a Back to the page does not jump again.",
-                    fr: "Chaque section ouverte est lue au rythme de 1/5/30 s choisi ; l'état "
-                        + "ouvert de chaque section est gardé dans localStorage. Capteurs et GNSS "
+                    fr: "FAMILIES groupe les sections sous quatre titres h2 : Système (Système, Puce "
+                        + "et mémoire, Stockage), Énergie (Batterie et charge), Matériel (Écran, Son et "
+                        + "micros, Boutons et vibreur, Caméras et lampe, Capteurs, Autres composants) "
+                        + "et Connectivité (Réseaux, Localisation). La tête de chaque section est un "
+                        + "bouton de repli dans un h3, avec son icône (resource_icons.ts). « Sur cette "
+                        + "page » a un bouton par famille qui fait défiler jusqu'à son titre et lui "
+                        + "donne le focus (scrollToHeading) ; Tout ouvrir / Tout fermer règlent toutes "
+                        + "les sections, démarrent ou arrêtent les flux et lisent une section "
+                        + "interrogée qui vient de s'ouvrir. Chaque section interrogée ouverte est lue "
+                        + "au rythme de 1/5/30 s choisi ; l'état ouvert de chaque section est gardé "
+                        + "dans localStorage, et un état enregistré avant les familles avec Matériel "
+                        + "ouvert ouvre une fois les sections qui en héritent (loadOpenSections). "
+                        + "Capteurs et GNSS "
                         + "passent par un LiveFeed, seulement tant que leur section est ouverte : "
                         + "démarrage et arrêt sont mis en file un à la fois contre le dernier "
                         + "état voulu, si bien qu'une rafale de touchers laisse au plus un "
@@ -4600,6 +4620,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/components/options/resources/options_resources_component.scss",
                     "src/components/options/resources/resource_row_component.ts",
                     "src/components/options/resources/resources_view.ts",
+                    "src/components/options/resources/resource_icons.ts",
                     "src/components/options/resources/live_feed.ts",
                     "src/components/options/resources/gpu_renderer.ts",
                     "src/utils/anchorScroll.ts",
@@ -4767,27 +4788,31 @@ export const FEATURE_TREE: FeatureNode[] = [
             },
             {
                 id: "system.device-hardware",
-                label: { en: "Hardware section", fr: "Section Matériel" },
+                label: { en: "Hardware cards", fr: "Cartes du matériel" },
                 description: {
-                    en: "Options › Resources › Hardware: chip, memory, display and battery part, then torch state, each camera with its lenses and a live preview, vibrator test in three modes, audio devices, hardware present, manufacturer sensors and the guides.",
-                    fr: "Options › Ressources › Matériel : puce, mémoire, écran et pièce batterie, puis état de la lampe, chaque caméra avec ses optiques et un aperçu en direct, test du vibreur en trois modes, périphériques audio, matériel présent, capteurs du fabricant et les guides.",
+                    en: "Options › Resources, in their sections: chip and memory, battery part, display, audio devices, vibrator test in three modes, torch state and each camera with its lenses and a live preview, hardware present and manufacturer sensors.",
+                    fr: "Options › Ressources, dans leurs sections : puce et mémoire, pièce batterie, écran, périphériques audio, test du vibreur en trois modes, état de la lampe et chaque caméra avec ses optiques et un aperçu en direct, matériel présent et capteurs du fabricant.",
                 },
                 permissions: ["camera"],
                 dependsOn: ["system.hardware-measures", "system.device-resources"],
                 status: "experimental",
                 howItWorks: {
-                    en: "HardwareSectionComponent is mounted only while its section is open. It reads "
-                        + "the chip, the memory, the display, the battery part, the torch, the cameras, "
-                        + "the vibrator, the audio devices and the presences once at mount, each on its "
-                        + "own; a failed read shows « Non disponible » in its block only. Puce names the "
+                    en: "Each section of HARDWARE_PARTS (Puce et mémoire, Batterie et charge, Écran, "
+                        + "Son et micros, Boutons et vibreur, Caméras et lampe, Autres composants) mounts "
+                        + "a HardwareSectionComponent for its part, only while it is open. It reads once "
+                        + "at mount what its cards show, and nothing else: the chip and the memory, the "
+                        + "battery part, the display, the audio devices, the vibrator, the torch and the "
+                        + "cameras, or the presences, each on its own; a failed read shows « Non "
+                        + "disponible » in its block only. Puce names the "
                         + "chip from SOC_MODEL, /proc/cpuinfo, ro.board.platform then Build.HARDWARE, "
                         + "with the commercial name when soc_memory.ts knows its part number, and the "
                         + "WebView's GPU name. Mémoire says the type is not given by Android and, for "
-                        + "a chip of that table, which types the chip supports. Écran says Android "
+                        + "a chip of that table, which types the chip supports. Caractéristiques (Écran) says Android "
                         + "does not tell the panel technology. Batterie shows the design capacity, the "
                         + "gauge estimate and the estimated health as estimates; Relire reads it again. "
-                        + "Two LiveFeeds, the torch state (torch events only) and the audio list (read "
-                        + "again at each start, then audioDevices events), run only while the page "
+                        + "Two LiveFeeds, the torch state of Caméras et lampe (torch events only) and the "
+                        + "audio list of Son et micros (read again at each start, then audioDevices "
+                        + "events), run only while the page "
                         + "runs (visible, app not paused) and pass the hardware-section owner; nothing "
                         + "is polled. A camera with DEPTH_OUTPUT carries the depth sensor row; with "
                         + "none, one note says no depth sensor is open to apps. Aperçu, offered only "
@@ -4799,19 +4824,22 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "blur, the document hidden, the page inactive or the unmount; Impulsion "
                         + "plays one pulse and Motif three per click. The button cancels its context "
                         + "menu and, in CSS, selection, callout and touch panning.",
-                    fr: "HardwareSectionComponent n'est monté que tant que sa section est ouverte. Il "
-                        + "lit la puce, la mémoire, l'écran, la pièce batterie, la lampe, les caméras, "
-                        + "le vibreur, les périphériques audio et les présences une fois au montage, "
+                    fr: "Chaque section de HARDWARE_PARTS (Puce et mémoire, Batterie et charge, Écran, "
+                        + "Son et micros, Boutons et vibreur, Caméras et lampe, Autres composants) monte "
+                        + "un HardwareSectionComponent pour sa partie, seulement tant qu'elle est "
+                        + "ouverte. Il lit une fois au montage ce que ses cartes montrent, et rien "
+                        + "d'autre : la puce et la mémoire, la pièce batterie, l'écran, les "
+                        + "périphériques audio, le vibreur, la lampe et les caméras, ou les présences, "
                         + "chacun pour soi ; une lecture ratée affiche « Non disponible » dans son bloc "
                         + "seulement. Puce nomme la puce d'après SOC_MODEL, /proc/cpuinfo, "
                         + "ro.board.platform puis Build.HARDWARE, avec le nom commercial quand "
                         + "soc_memory.ts connaît sa référence, et le nom du GPU selon la WebView. "
                         + "Mémoire dit que le type n'est pas fourni par Android et, pour une puce de "
-                        + "cette table, quels types la puce prend en charge. Écran dit qu'Android ne "
+                        + "cette table, quels types la puce prend en charge. Caractéristiques (Écran) dit qu'Android ne "
                         + "donne pas la technologie de la dalle. Batterie montre capacité nominale, "
                         + "estimation de la jauge et santé estimée comme des estimations ; Relire la "
-                        + "relit. Deux LiveFeed, l'état de la lampe "
-                        + "(événements torch seulement) et la liste audio (relue à chaque démarrage, "
+                        + "relit. Deux LiveFeed, l'état de la lampe de Caméras et lampe "
+                        + "(événements torch seulement) et la liste audio de Son et micros (relue à chaque démarrage, "
                         + "puis événements audioDevices), ne tournent que tant que la page tourne "
                         + "(visible, application hors pause) et passent le propriétaire "
                         + "hardware-section ; rien n'est interrogé à intervalle. Une caméra "

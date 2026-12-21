@@ -9,7 +9,9 @@ vi.mock("../components/options/resources/gpu_renderer", () => ({ readGpuRenderer
 import { Component, mount, useState, xml } from "@odoo/owl";
 import { __clearPluginMocks, __setPluginMock } from "@capacitor/core";
 import { HardwareSectionComponent } from "../components/options/resources/hardware_section_component";
-import { TORCH_ROUTE } from "../components/options/resources/hardware_view";
+import { HARDWARE_PARTS, TORCH_ROUTE } from "../components/options/resources/hardware_view";
+import type { HardwarePart } from "../components/options/resources/hardware_view";
+import { SECTION_IDS } from "../components/options/resources/resources_view";
 import { PRESENCE_KEYS } from "../plugins/hardwarePlugin";
 import { t } from "../i18n";
 import {
@@ -31,6 +33,10 @@ const settle = async () => { for (let i = 0; i < 4; i++) await flush(); };
 
 const OWNER = { owner: "hardware-section" };
 
+/** The parts in the order their sections come on the page. */
+const PAGE_ORDER: readonly HardwarePart[] = SECTION_IDS.filter((id): id is HardwarePart =>
+    (HARDWARE_PARTS as readonly string[]).includes(id));
+
 let mock: HardwareMock;
 let host: HTMLElement;
 let app: { destroy(): void } | null = null;
@@ -39,19 +45,29 @@ let urls: string[];
 /** `active` the next mounted Host starts with. */
 let initialActive = true;
 
-/** Holds the section the way the Ressources page does: `active` and its presence change from outside. */
+/** The parts the next mounted Host shows: all of them, in the page's order, by default. */
+let shownParts: readonly HardwarePart[] = PAGE_ORDER;
+
+/**
+ * Holds one section per part the way the Ressources page does, every
+ * section open: `active` and their presence change from outside.
+ */
 class Host extends Component {
-    static template = xml`<div><HardwareSectionComponent t-if="state.shown" active="state.active"/></div>`;
+    static template = xml`<div><t t-if="state.shown"><t t-foreach="parts" t-as="part" t-key="part">
+        <HardwareSectionComponent part="part" active="state.active"/>
+    </t></t></div>`;
     static components = { HardwareSectionComponent };
     state!: { active: boolean; shown: boolean };
+    parts = shownParts;
     setup() {
         this.state = useState({ active: initialActive, shown: true });
         parent = this as unknown as typeof parent;
     }
 }
 
-async function mountSection(active = true): Promise<void> {
+async function mountSection(active = true, parts: readonly HardwarePart[] = PAGE_ORDER): Promise<void> {
     initialActive = active;
+    shownParts = parts;
     const eventBus = new EventTarget();
     eventBus.addEventListener("routernav", (e) => urls.push((e as CustomEvent).detail.url));
     const c: any = await mount(Host as any, host, { props: {}, env: { eventBus } } as any);
@@ -589,17 +605,49 @@ describe("Matériel device sheet: Puce, Mémoire, Écran, Batterie", () => {
             .map((e) => e.firstChild!.textContent!.trim());
     }
 
-    it("comes first, in the order Puce, Mémoire, Écran, Batterie, then Lampe", async () => {
+    it("follows the page's order: Puce, Mémoire, Batterie, Caractéristiques, Audio, Vibreur, Lampe, Caméras", async () => {
         await mountSection();
-        expect(titles().slice(0, 5)).toEqual([
+        expect(titles().slice(0, 8)).toEqual([
             t("resources.hw.chip"),
             t("resources.hw.memory"),
-            t("resources.hw.display"),
             t("resources.hw.battery_hw"),
+            t("resources.hw.display"),
+            t("resources.hw.audio"),
+            t("resources.hw.vibrator"),
             t("resources.hw.torch"),
+            t("resources.hw.cameras"),
         ]);
         for (const m of ["getChip", "getMemory", "getDisplay", "getBatteryHardware"]) {
             expect(mock.hw[m]).toHaveBeenCalledTimes(1);
+        }
+    });
+
+    it("each part shows its own cards and calls only what they show", async () => {
+        const parts: Record<HardwarePart, { cards: string[]; calls: string[] }> = {
+            chip: { cards: ["resources.hw.chip", "resources.hw.memory"], calls: ["getChip", "getMemory"] },
+            battery: { cards: ["resources.hw.battery_hw"], calls: ["getBatteryHardware"] },
+            display: { cards: ["resources.hw.display"], calls: ["getDisplay"] },
+            audio: { cards: ["resources.hw.audio"], calls: ["listAudioDevices", "addListener", "startAudioWatch"] },
+            buttons: { cards: ["resources.hw.vibrator"], calls: ["getVibrator"] },
+            cameras: {
+                cards: ["resources.hw.torch", "resources.hw.cameras"],
+                calls: ["getTorch", "listCameras", "addListener", "startTorchWatch"],
+            },
+            others: { cards: ["resources.hw.presences", "resources.hw.vendor_sensors"], calls: ["getPresences"] },
+        };
+        expect(Object.keys(parts).sort()).toEqual([...HARDWARE_PARTS].sort());
+        for (const part of HARDWARE_PARTS) {
+            mock = makeHardwareMock();
+            __setPluginMock("HardwarePlugin", mock.hw);
+            await mountSection(true, [part]);
+            expect(titles(), part).toEqual(parts[part].cards.map((key) => t(key)));
+            const called = Object.entries(mock.hw).filter(([, fn]) => fn.mock.calls.length > 0).map(([name]) => name);
+            expect(called.sort(), part).toEqual([...parts[part].calls].sort());
+            // The unmount stops a watch asynchronously: settled here, its stop reaches this part's mock
+            app!.destroy();
+            app = null;
+            await settle();
+            host.innerHTML = "";
         }
     });
 

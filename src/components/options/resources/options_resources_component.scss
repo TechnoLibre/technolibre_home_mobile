@@ -311,12 +311,117 @@
     }
 }
 
-// ── Collapsible sections ──────────────────────────────────────────────────────
+// ── Page contents: « Sur cette page », Tout ouvrir / Tout fermer ─────────────
 
-.devres__section {
+.devres__contents {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.devres__toc {
     display: flex;
     flex-direction: column;
     gap: 0.5rem;
+}
+
+.devres__toc-title {
+    margin: 0;
+    padding: 0 0.25rem;
+    color: var(--text-greyed-out);
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+}
+
+.devres__toc-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+// A chip: a 48 px control that reads as one in every theme.
+.devres__chip {
+    min-height: 48px;
+    padding: 0 1rem;
+    background: var(--surface-btn);
+    border: 1px solid var(--section-border-color);
+    border-radius: 1.5rem;
+    color: var(--text);
+    cursor: pointer;
+    font: inherit;
+    font-size: 0.95rem;
+    font-weight: 600;
+
+    &:active {
+        background: var(--surface-btn-active);
+    }
+
+    &:focus-visible {
+        outline: 2px solid var(--accent-color);
+        outline-offset: 2px;
+    }
+}
+
+.devres__fold-all {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+// Tout ouvrir / Tout fermer share the row; each takes half of it.
+.devres__fold-button {
+    flex: 1 1 8rem;
+    border-radius: 0.6rem;
+}
+
+// ── Families ─────────────────────────────────────────────────────────────────
+
+// A family opens with a thick rule across the page above its heading, so
+// the page reads as four blocks; its sections follow, set apart by space.
+.devres__family {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    margin-top: 0.75rem;
+    padding-top: 1rem;
+    border-top: 3px solid var(--text-greyed-out);
+}
+
+.devres__family-title {
+    margin: 0 0 0.25rem;
+    padding: 0 0.25rem;
+    color: var(--text);
+    font-size: 1.35rem;
+    font-weight: 700;
+    line-height: 1.2;
+    // The heading stops below the top edge when « Sur cette page » brings it there.
+    scroll-margin-top: 0.75rem;
+
+    &:focus-visible {
+        outline: 2px solid var(--accent-color);
+        outline-offset: 2px;
+    }
+}
+
+// ── Collapsible sections ──────────────────────────────────────────────────────
+
+// Each section is a framed panel: its head, then its cards once open.
+.devres__section {
+    display: flex;
+    flex-direction: column;
+    background: var(--card-bg);
+    border: 1px solid var(--section-border-color);
+    border-radius: 0.75rem;
+}
+
+.devres__section-heading {
+    margin: 0;
+    font: inherit;
 }
 
 // Whole-width header: a large touch target that folds the section
@@ -325,39 +430,80 @@
     align-items: center;
     gap: 0.75rem;
     width: 100%;
-    min-height: 48px;
-    padding: 0 0.25rem;
+    min-height: 56px;
+    padding: 0.25rem 0.75rem;
     background: none;
     border: none;
-    border-bottom: 1px solid var(--section-border-color);
+    border-radius: 0.75rem;
     color: var(--text);
     cursor: pointer;
+    font: inherit;
     text-align: left;
 
     &[aria-expanded="true"] .devres__section-chevron {
         transform: rotate(90deg);
     }
+
+    &:focus-visible {
+        outline: 2px solid var(--accent-color);
+        outline-offset: -2px;
+    }
+}
+
+// The open section's head is set apart from its cards by a line.
+.devres__section--open > .devres__section-heading > .devres__section-head {
+    border-bottom: 1px solid var(--section-border-color);
+    border-radius: 0.75rem 0.75rem 0 0;
+}
+
+// The icon sits on a framed tile of the page background, in the text
+// colour: the tile stands out from the panel in every theme.
+.devres__section-icon {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    background: var(--background);
+    border: 1px solid var(--section-border-color);
+    border-radius: 0.6rem;
+    color: var(--text);
+}
+
+.devres__icon {
+    width: 1.35rem;
+    height: 1.35rem;
 }
 
 .devres__section-title {
     flex: 1;
-    font-size: 0.8rem;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--text-greyed-out);
+    font-size: 1rem;
+    font-weight: 600;
+    color: var(--text);
 }
 
 .devres__section-chevron {
-    font-size: 1.2rem;
+    font-size: 1.4rem;
     color: var(--text-greyed-out);
     transition: transform 0.15s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .devres__section-chevron {
+        transition: none;
+    }
+}
+
+[data-reduce-motion="true"] .devres__section-chevron {
+    transition: none;
 }
 
 .devres__section-body {
     display: flex;
     flex-direction: column;
     gap: 0.75rem;
+    padding: 0.75rem;
 }
 
 .devres__reading {

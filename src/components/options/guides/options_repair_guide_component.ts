@@ -38,12 +38,12 @@ export interface RepairCheck {
 
 /** The checks, in reading order. */
 export const REPAIR_CHECKS: readonly RepairCheck[] = [
-    { id: "battery", target: { sections: ["battery", "hardware"], anchor: RESOURCE_ANCHORS.battery }, warn: true },
+    { id: "battery", target: { sections: ["battery"], anchor: RESOURCE_ANCHORS.battery }, warn: true },
     { id: "charge", target: { sections: ["battery"], anchor: RESOURCE_ANCHORS.power } },
     { id: "torch", target: { route: TORCH_ROUTE } },
-    { id: "vibrator", target: { sections: ["hardware"], anchor: RESOURCE_ANCHORS.vibrator } },
-    { id: "cameras", target: { sections: ["hardware"], anchor: RESOURCE_ANCHORS.cameras } },
-    { id: "audio", target: { sections: ["hardware"], anchor: RESOURCE_ANCHORS.audio } },
+    { id: "vibrator", target: { sections: ["buttons"], anchor: RESOURCE_ANCHORS.vibrator } },
+    { id: "cameras", target: { sections: ["cameras"], anchor: RESOURCE_ANCHORS.cameras } },
+    { id: "audio", target: { sections: ["audio"], anchor: RESOURCE_ANCHORS.audio } },
     { id: "sensors", target: { sections: ["sensors"], anchor: RESOURCE_ANCHORS.sensors } },
     { id: "screen", target: null },
 ];

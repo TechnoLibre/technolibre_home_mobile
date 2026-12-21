@@ -40,7 +40,7 @@ import {
     isPressKey,
     vibrateMode,
 } from "./hardware_view";
-import type { VibrateMode } from "./hardware_view";
+import type { HardwarePart, VibrateMode } from "./hardware_view";
 import { RESOURCE_ANCHORS } from "./resources_view";
 import {
     chipName,
@@ -57,24 +57,28 @@ import {
 const SEP = " · ";
 
 /**
- * Body of Options › Ressources › Matériel: Puce, Mémoire, Écran, Batterie,
- * Lampe, Caméras, Vibreur, Audio, Présences matérielles and Autres capteurs
- * du fabricant, in that order.
+ * The HardwarePlugin cards of one section of Options › Ressources, chosen
+ * by the `part` prop (HARDWARE_PARTS): chip shows Puce and Mémoire vive,
+ * battery Batterie, display Caractéristiques, audio Audio, buttons Vibreur,
+ * cameras Lampe and Caméras, others Présences matérielles and Autres
+ * capteurs du fabricant.
  *
- * The page mounts it only while the section is open. At mount it reads the
- * chip, the memory, the display, the battery part, the torch, the cameras,
- * the vibrator, the audio devices and the presences once, each on its own;
- * a read that fails shows « Non disponible » in its own block only. The GPU
+ * The page mounts one per section, only while that section is open. At
+ * mount it reads what its cards show once, each read on its own, and no
+ * other: the chip and the memory, the display, the battery part, the torch
+ * and the cameras, the vibrator, the audio devices, or the presences. A
+ * read that fails shows « Non disponible » in its own block only. The GPU
  * name comes from the WebView's WebGL, read once per process. Batterie's
  * Relire reads the battery part again (its gauge estimate follows the
  * charge level); a failed reread keeps the values shown. What Android does
  * not give an app is said so in words: the memory type, with what the chip
  * supports when its part number is in the table, and the panel technology.
  * Two LiveFeeds follow `active` (true while the page runs: visible, app not
- * paused): the torch state, which comes only from `torch` events, and the
- * audio list, read again at each start then kept by `audioDevices` events.
- * Both watches pass HARDWARE_SECTION_OWNER and stop when `active` turns
- * false and at unmount. Nothing is polled.
+ * paused): the torch state of the cameras part, which comes only from
+ * `torch` events, and the audio list of the audio part, read again at each
+ * start then kept by `audioDevices` events. Both watches pass
+ * HARDWARE_SECTION_OWNER and stop when `active` turns false and at
+ * unmount. Nothing is polled.
  *
  * Aperçu calls openCameraPreview once per click, which asks CAMERA only
  * then; a refusal or a camera CameraX cannot open leaves a message on that
@@ -99,6 +103,7 @@ export class HardwareSectionComponent extends EnhancedComponent {
     static template = xml`
         <div class="devres__hw">
 
+            <t t-if="part === 'chip'">
             <!-- Puce -->
             <div class="devres__card">
                 <div class="devres__card-header">
@@ -128,8 +133,10 @@ export class HardwareSectionComponent extends EnhancedComponent {
                 </t>
             </div>
 
+            </t>
+
             <!-- Écran -->
-            <div class="devres__card">
+            <div t-if="part === 'display'" class="devres__card">
                 <div class="devres__card-header">
                     <span class="devres__card-title" t-esc="t('resources.hw.display')"/>
                 </div>
@@ -144,7 +151,7 @@ export class HardwareSectionComponent extends EnhancedComponent {
             </div>
 
             <!-- Batterie -->
-            <div class="devres__card">
+            <div t-if="part === 'battery'" class="devres__card">
                 <div class="devres__card-header">
                     <span class="devres__card-title" t-esc="t('resources.hw.battery_hw')"/>
                 </div>
@@ -162,6 +169,7 @@ export class HardwareSectionComponent extends EnhancedComponent {
                         t-esc="t('resources.hw.battery_hw.reread')"/>
             </div>
 
+            <t t-if="part === 'cameras'">
             <!-- Lampe -->
             <div class="devres__card">
                 <div class="devres__card-header">
@@ -202,9 +210,10 @@ export class HardwareSectionComponent extends EnhancedComponent {
                     <p t-if="!hasDepth" class="devres__note" t-esc="t('resources.hw.no_depth')"/>
                 </t>
             </div>
+            </t>
 
             <!-- Vibreur -->
-            <div class="devres__card devres__anchor" t-att-id="anchors.vibrator">
+            <div t-if="part === 'buttons'" class="devres__card devres__anchor" t-att-id="anchors.vibrator">
                 <div class="devres__card-header">
                     <span class="devres__card-title" t-esc="t('resources.hw.vibrator')"/>
                 </div>
@@ -255,7 +264,7 @@ export class HardwareSectionComponent extends EnhancedComponent {
             </div>
 
             <!-- Audio -->
-            <div class="devres__card devres__anchor" t-att-id="anchors.audio">
+            <div t-if="part === 'audio'" class="devres__card devres__anchor" t-att-id="anchors.audio">
                 <div class="devres__card-header">
                     <span class="devres__card-title" t-esc="t('resources.hw.audio')"/>
                 </div>
@@ -268,6 +277,7 @@ export class HardwareSectionComponent extends EnhancedComponent {
                 </t>
             </div>
 
+            <t t-if="part === 'others'">
             <!-- Présences matérielles -->
             <div class="devres__card">
                 <div class="devres__card-header">
@@ -297,11 +307,12 @@ export class HardwareSectionComponent extends EnhancedComponent {
                     </t>
                 </t>
             </div>
+            </t>
         </div>
     `;
 
     static components = { ResourceRowComponent };
-    static props = ["active"];
+    static props = ["active", "part"];
 
     private unmounted = false;
     /** getTorch's answer, awaited by the torch watch: no torch, no watch. */
@@ -370,40 +381,64 @@ export class HardwareSectionComponent extends EnhancedComponent {
         });
     }
 
+    /** The cards shown, fixed for the component's life: the page mounts one per section. */
+    get part(): HardwarePart {
+        return (this.props as { part: HardwarePart }).part;
+    }
+
+    /** The torch watch runs for Caméras et lampe, the audio watch for Son et micros, each only while active. */
     private setActive(active: boolean): void {
         if (!active) this.stopHold();
-        void this.torchFeed.set(!!active && !this.unmounted);
-        void this.audioFeed.set(!!active && !this.unmounted);
+        const on = !!active && !this.unmounted;
+        void this.torchFeed.set(on && this.part === "cameras");
+        void this.audioFeed.set(on && this.part === "audio");
     }
 
     // ── Reads ─────────────────────────────────────────────────────────────────
 
+    /** Reads what the part's cards show, and nothing else. */
     private load(): void {
-        this.state.gpu = readGpuRenderer();
-        void this.snapshot("chip", () => HardwarePlugin.getChip()).then((c) => {
-            if (!this.unmounted) this.state.chip = c;
-        });
-        void this.snapshot("memory", () => HardwarePlugin.getMemory()).then((m) => {
-            if (!this.unmounted) this.state.memory = m;
-        });
-        void this.snapshot("display", () => HardwarePlugin.getDisplay()).then((d) => {
-            if (!this.unmounted) this.state.display = d;
-        });
-        void this.rereadBattery();
-        this.torchRead = this.snapshot("torch", () => HardwarePlugin.getTorch());
-        void this.torchRead.then((torch) => {
-            if (!this.unmounted) this.state.torch = torch;
-        });
-        void this.snapshot("cameras", () => HardwarePlugin.listCameras()).then((r) => {
-            if (!this.unmounted) this.state.cameras = r ? r.cameras : null;
-        });
-        void this.snapshot("vibrator", () => HardwarePlugin.getVibrator()).then((v) => {
-            if (!this.unmounted) this.state.vibrator = v;
-        });
-        void this.snapshot("presences", () => HardwarePlugin.getPresences()).then((p) => {
-            if (!this.unmounted) this.state.presences = p;
-        });
-        void this.readAudio();
+        switch (this.part) {
+            case "chip":
+                this.state.gpu = readGpuRenderer();
+                void this.snapshot("chip", () => HardwarePlugin.getChip()).then((c) => {
+                    if (!this.unmounted) this.state.chip = c;
+                });
+                void this.snapshot("memory", () => HardwarePlugin.getMemory()).then((m) => {
+                    if (!this.unmounted) this.state.memory = m;
+                });
+                break;
+            case "display":
+                void this.snapshot("display", () => HardwarePlugin.getDisplay()).then((d) => {
+                    if (!this.unmounted) this.state.display = d;
+                });
+                break;
+            case "battery":
+                void this.rereadBattery();
+                break;
+            case "cameras":
+                this.torchRead = this.snapshot("torch", () => HardwarePlugin.getTorch());
+                void this.torchRead.then((torch) => {
+                    if (!this.unmounted) this.state.torch = torch;
+                });
+                void this.snapshot("cameras", () => HardwarePlugin.listCameras()).then((r) => {
+                    if (!this.unmounted) this.state.cameras = r ? r.cameras : null;
+                });
+                break;
+            case "buttons":
+                void this.snapshot("vibrator", () => HardwarePlugin.getVibrator()).then((v) => {
+                    if (!this.unmounted) this.state.vibrator = v;
+                });
+                break;
+            case "audio":
+                void this.readAudio();
+                break;
+            case "others":
+                void this.snapshot("presences", () => HardwarePlugin.getPresences()).then((p) => {
+                    if (!this.unmounted) this.state.presences = p;
+                });
+                break;
+        }
     }
 
     /** Reads the battery part; a failed read keeps the values already shown. */

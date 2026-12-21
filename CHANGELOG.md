@@ -170,16 +170,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Flashlight and phone hardware** — Options › Tools › Flashlight turns
   the torch on and off, with a strength slider on Android 13+ when the
   phone offers levels; it stays on when the page is left and the page
-  always shows the real state. Options › System resources gains a
-  Hardware section: torch state, one card per camera with a live preview
+  always shows the real state. Options › System resources shows the
+  phone's hardware: torch state, one card per camera with a live preview
   (camera asked on tap, released when left or in background) and the
   depth sensor (ToF / lidar) or a line saying none is open to apps, the
   vibrator with a test in three modes (Hold vibrates as long as the finger
   stays on the button, Pulse gives one vibration, Pattern three), audio
   devices updated live, hardware presences and the maker's own sensors.
   Nothing polls, callbacks run only while shown
-- **Device sheet and hardware guides** — Options › System resources ›
-  Hardware opens on four cards: Chip (name, core groups and their
+- **Device sheet and hardware guides** — Options › System resources
+  shows four cards: Chip (name, core groups and their
   frequencies, GPU, OpenGL ES and Vulkan, ABIs, phone, Android, kernel,
   bootloader version), Memory (installed and usable RAM; Android does not
   give the RAM type, so a note names the types the chip supports when it
@@ -202,6 +202,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Back then returns to the checked card rather than to the top of the
   guide.
   Nothing is unlocked or installed from the app
+- **Resources in four families** — Options › System resources groups its
+  sections under four headings, System, Power, Hardware and
+  Connectivity, each section in a frame with its icon. The cards of the
+  former Hardware section move to Chip and memory, Battery and charging,
+  Display, Sound and microphones, Buttons and vibrator, Cameras and torch
+  and Other components; each reads the phone only while it is open.
+  « On this page », at the top, leads to a family, and « Open all » /
+  « Close all » set every section at once. Open sections keep their
+  state; a Hardware section left open opens the sections that took its
+  cards
 - **QR codes** (Options › QR codes) — Read scans a QR code with the app's
   own camera screen, or reads one from a picture with « From an image… »,
   and shows it with the same views and actions as an NFC card: new note,

@@ -1,6 +1,9 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import {
     DEFAULT_OPEN,
+    FAMILIES,
+    HARDWARE_HEIRS,
+    LEGACY_HARDWARE_KEY,
     SECTION_IDS,
     OPEN_SECTIONS_KEY,
     loadOpenSections,
@@ -11,6 +14,7 @@ import {
     signalBars,
 } from "../components/options/resources/resources_view";
 import { readGpuRenderer, resetGpuRendererCache } from "../components/options/resources/gpu_renderer";
+import { HARDWARE_PARTS } from "../components/options/resources/hardware_view";
 
 /** localStorage reduced to what the helpers use. */
 function memoryStorage(initial: Record<string, string> = {}) {
@@ -30,9 +34,42 @@ describe("open sections preference", () => {
         expect(DEFAULT_OPEN.system).toBe(true);
     });
 
-    it("ends with Matériel, closed by default", () => {
-        expect(SECTION_IDS[SECTION_IDS.length - 1]).toBe("hardware");
-        expect(DEFAULT_OPEN.hardware).toBe(false);
+    it("keeps the hardware sections closed by default but Batterie et charge, whose live rows are polled", () => {
+        for (const id of HARDWARE_PARTS) expect(DEFAULT_OPEN[id], id).toBe(id === "battery");
+        expect(DEFAULT_OPEN.storage).toBe(true);
+        expect(DEFAULT_OPEN.networks).toBe(true);
+    });
+
+    it("a state stored with Matériel open opens its heirs once, then forgets the key", () => {
+        const storage = memoryStorage({
+            [OPEN_SECTIONS_KEY]: JSON.stringify({ ...DEFAULT_OPEN, battery: false, gps: true, [LEGACY_HARDWARE_KEY]: true }),
+        });
+        const open = loadOpenSections(storage);
+        for (const id of HARDWARE_HEIRS) expect(open[id], id).toBe(true);
+        expect(open.gps).toBe(true);
+        expect(open.sensors).toBe(false);
+        const stored = JSON.parse(storage.store.get(OPEN_SECTIONS_KEY)!);
+        expect(stored).toEqual(open);
+        expect(LEGACY_HARDWARE_KEY in stored).toBe(false);
+
+        // Closed afterwards, a heir stays closed: the migration does not run again
+        saveOpenSections({ ...open, chip: false }, storage);
+        expect(loadOpenSections(storage).chip).toBe(false);
+    });
+
+    it("a state stored with Matériel closed keeps each section's own value and drops the key", () => {
+        const storage = memoryStorage({
+            [OPEN_SECTIONS_KEY]: JSON.stringify({ battery: false, sensors: true, [LEGACY_HARDWARE_KEY]: false }),
+        });
+        expect(loadOpenSections(storage)).toEqual({ ...DEFAULT_OPEN, battery: false, sensors: true });
+        expect(LEGACY_HARDWARE_KEY in JSON.parse(storage.store.get(OPEN_SECTIONS_KEY)!)).toBe(false);
+    });
+
+    it("a state without the former key is read without being stored again", () => {
+        const raw = JSON.stringify({ gps: true });
+        const storage = memoryStorage({ [OPEN_SECTIONS_KEY]: raw });
+        loadOpenSections(storage);
+        expect(storage.store.get(OPEN_SECTIONS_KEY)).toBe(raw);
     });
 
     it("remembers each section on its own", () => {
@@ -60,6 +97,26 @@ describe("open sections preference", () => {
         };
         expect(loadOpenSections(broken)).toEqual(DEFAULT_OPEN);
         expect(() => saveOpenSections(DEFAULT_OPEN, broken)).not.toThrow();
+    });
+});
+
+describe("families", () => {
+    it("hold every section once, in the page's order", () => {
+        expect(FAMILIES.flatMap((f) => f.sections)).toEqual([...SECTION_IDS]);
+        expect(FAMILIES.map((f) => f.id)).toEqual(["system", "energy", "hardware", "connectivity"]);
+    });
+
+    it("group the sections as the page shows them", () => {
+        const of = Object.fromEntries(FAMILIES.map((f) => [f.id, f.sections]));
+        expect(of.system).toEqual(["system", "chip", "storage"]);
+        expect(of.energy).toEqual(["battery"]);
+        expect(of.hardware).toEqual(["display", "audio", "buttons", "cameras", "sensors", "others"]);
+        expect(of.connectivity).toEqual(["networks", "gps"]);
+    });
+
+    it("the HardwarePlugin parts are sections of the page", () => {
+        for (const part of HARDWARE_PARTS) expect(SECTION_IDS).toContain(part);
+        expect([...HARDWARE_HEIRS]).toEqual([...HARDWARE_PARTS]);
     });
 });
 

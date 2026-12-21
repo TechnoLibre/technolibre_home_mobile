@@ -193,7 +193,7 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   éteint le flash, avec un curseur d'intensité sur Android 13+ quand le
   téléphone offre des niveaux ; elle reste allumée quand on quitte la page
   et la page montre toujours l'état réel. Options › Ressources système
-  gagne une section Matériel : état de la lampe, une carte par caméra avec
+  montre le matériel du téléphone : état de la lampe, une carte par caméra avec
   un aperçu en direct (caméra demandée au toucher, libérée à la sortie ou
   en arrière-plan) et le capteur de profondeur (ToF / lidar) ou une ligne
   qui dit qu'aucun n'est ouvert aux applis, le vibreur avec un test en
@@ -203,7 +203,7 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   fabricant. Rien n'interroge à intervalle, les rappels ne tournent que
   tant que la section est affichée
 - **Fiche de l'appareil et guides du matériel** — Options › Ressources
-  système › Matériel s'ouvre sur quatre cartes : Puce (nom, groupes de
+  système montre quatre cartes : Puce (nom, groupes de
   cœurs et leurs fréquences, processeur graphique, OpenGL ES et Vulkan,
   ABI, téléphone, Android, noyau, version du chargeur d'amorçage),
   Mémoire vive (installée et utilisable ; Android ne donne pas le type de
@@ -231,6 +231,16 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   TalkBack ; le retour ramène ensuite à la carte vérifiée plutôt qu'en
   haut du guide.
   Rien n'est déverrouillé ni installé depuis l'appli
+- **Ressources en quatre familles** — Options › Ressources système range
+  ses sections sous quatre titres, Système, Énergie, Matériel et
+  Connectivité, chaque section dans un cadre avec son icône. Les cartes
+  de l'ancienne section Matériel passent dans Puce et mémoire, Batterie
+  et charge, Écran, Son et micros, Boutons et vibreur, Caméras et lampe
+  et Autres composants ; chacune ne lit le téléphone que lorsqu'elle est
+  ouverte. « Sur cette page », en haut, mène à une famille, et « Tout
+  ouvrir » / « Tout fermer » règlent toutes les sections d'un coup. Les
+  sections ouvertes gardent leur état ; une section Matériel restée
+  ouverte ouvre celles qui ont repris ses cartes
 - **QR codes** (Options › QR code) — Lire scanne un QR code par l'écran
   caméra propre à l'app, ou en lit un dans une image avec « Depuis une
   image… », et le montre avec les mêmes vues et actions qu'une carte NFC :

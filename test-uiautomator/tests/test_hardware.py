@@ -23,12 +23,12 @@ from uia.nodes import parse_dump  # noqa: E402
 DEPTH = "Capteur de profondeur (ToF / lidar)"
 NO_DEPTH = "Aucun capteur de profondeur (lidar, ToF) n'est ouvert aux applis sur ce téléphone."
 FR = (Path(__file__).resolve().parents[2] / "src/i18n/fr.ts").read_text(encoding="utf-8")
-#: A Resources page with « Matériel » open and its four cards answered.
+#: A Resources page with the sections of the device sheet open and its four cards answered.
 SHEET = (
-    "Batterie",
-    "Niveau",
-    "80 %",
-    "Matériel",
+    "Système",
+    "Puce",
+    "Système",
+    "Puce et mémoire",
     "Puce",
     "Puce",
     "d'après Android",
@@ -36,13 +36,21 @@ SHEET = (
     "Mémoire vive",
     "Installée",
     "≈ 4 Go",
-    "Écran",
-    "Résolution",
-    "1000 × 2000 px",
+    "Stockage",
+    "Énergie",
+    "Batterie et charge",
+    "En direct",
+    "Niveau",
+    "80 %",
     "Batterie",
     "Technologie",
     "Li-ion",
-    "Caméras",
+    "Matériel",
+    "Écran",
+    "Caractéristiques",
+    "Résolution",
+    "1000 × 2000 px",
+    "Son et micros",
 )
 
 
@@ -64,7 +72,7 @@ class CameraIdsTest(unittest.TestCase):
         self.assertEqual(hardware.camera_ids(nodes), ["0", "1"])
 
     def test_no_camera(self):
-        self.assertEqual(hardware.camera_ids(page("Matériel")), [])
+        self.assertEqual(hardware.camera_ids(page("Caméras et lampe")), [])
 
     def test_title_needs_the_separator(self):
         self.assertEqual(hardware.camera_ids(page("Caméras", "Caméra 2")), [])
@@ -103,7 +111,7 @@ class CardStatesTest(unittest.TestCase):
     def test_all_read(self):
         self.assertEqual(
             hardware.card_states(page(*SHEET)),
-            {"puce": "read", "memoire": "read", "ecran": "read", "batterie": "read"},
+            {"puce": "read", "memoire": "read", "batterie": "read", "ecran": "read"},
         )
 
     def test_reading_and_unavailable(self):
@@ -117,18 +125,18 @@ class CardStatesTest(unittest.TestCase):
 
     def test_titles_above_the_section_are_not_cards(self):
         texts = list(SHEET)
-        at = texts.index("Matériel")
+        at = texts.index("Puce et mémoire")
         del texts[at + 1 : at + 5]
-        states = hardware.card_states(page("Puce", "Puce", *texts))
+        states = hardware.card_states(page(*texts))
         self.assertEqual(states["puce"], "absent")
         self.assertEqual(states["memoire"], "read")
 
     def test_out_of_order_card_is_absent(self):
         texts = list(SHEET)
-        at = texts.index("Écran")
+        at = texts.index("Caractéristiques")
         display = texts[at : at + 3]
         del texts[at : at + 3]
-        at = texts.index("Matériel") + 1
+        at = texts.index("Puce et mémoire") + 1
         texts[at:at] = display
         states = hardware.card_states(page(*texts))
         self.assertEqual(states["ecran"], "absent")
@@ -147,14 +155,22 @@ class CardStatesTest(unittest.TestCase):
         keys = (
             ("resources.hw.chip", "resources.hw.chip.name"),
             ("resources.hw.memory", "resources.hw.memory.installed"),
-            ("resources.hw.display", "resources.hw.display.resolution"),
             ("resources.hw.battery_hw", "resources.hw.battery_hw.technology"),
+            ("resources.hw.display", "resources.hw.display.resolution"),
         )
         for (_, title, first), (title_key, first_key) in zip(hardware.CARDS, keys):
             self.assertEqual(title, fr_value(title_key))
             self.assertEqual(first, fr_value(first_key))
         self.assertEqual(hardware.UNAVAILABLE, fr_value("resources.unavailable"))
-        self.assertEqual(hardware.SECTION_TITLE, fr_value("resources.section.hardware"))
+        self.assertEqual(hardware.CHIP_SECTION, fr_value("resources.section.chip"))
+        self.assertEqual(hardware.CAMERAS_TITLE, fr_value("resources.hw.cameras"))
+
+    def test_sheet_sections_are_unfolded_by_a_text_only_they_show(self):
+        markers = dict(hardware.SHEET_SECTIONS)
+        self.assertEqual(list(markers), ["chip", "battery", "display"])
+        self.assertEqual(markers["chip"], fr_value("resources.hw.memory"))
+        self.assertEqual(markers["battery"], fr_value("resources.hw.battery_hw.technology"))
+        self.assertEqual(markers["display"], fr_value("resources.hw.display"))
 
 
 class MemoryNoteTest(unittest.TestCase):

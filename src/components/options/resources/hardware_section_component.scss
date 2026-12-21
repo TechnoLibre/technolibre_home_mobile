@@ -1,6 +1,6 @@
-// Options › Ressources › Matériel. The blocks reuse .devres__card,
-// .devres__row and .devres__note of the Ressources page; what is the
-// section's own is prefixed devres__hw / devres__camera.
+// The HardwarePlugin cards of Options › Ressources. The blocks reuse
+// .devres__card, .devres__row and .devres__note of the Ressources page;
+// what is their own is prefixed devres__hw / devres__camera.
 //
 // .devres__card keeps a dark background whatever the theme, so the text
 // here declares no colour: the template gives it .devres__row-label or
