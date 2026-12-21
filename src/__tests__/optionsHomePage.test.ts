@@ -193,7 +193,7 @@ describe("Options › Personnaliser l'accueil", () => {
 	it("picks the layout and the icon size as radios", async () => {
 		await mountPage();
 		const radios = host.querySelectorAll('[role=radiogroup] [role=radio]');
-		expect(radios.length).toBe(4 + 4 + 3);
+		expect(radios.length).toBe(4 + 4 + 3 + 6);
 		host.querySelector<HTMLButtonElement>('[data-layout="list"]')!.click();
 		host.querySelector<HTMLButtonElement>('[data-icon-size="small"]')!.click();
 		await settle();
@@ -206,8 +206,30 @@ describe("Options › Personnaliser l'accueil", () => {
 		}
 	});
 
+	it("chooses the page at start among six named radios, stored and announced", async () => {
+		await mountPage();
+		const radio = (page: string) => host.querySelector<HTMLButtonElement>(`#home-custom-start-${page}`)!;
+		const pages = [...host.querySelectorAll<HTMLElement>("[data-start-page]")].map((b) => b.dataset.startPage);
+		expect(pages).toEqual(["home", "notes", "chat", "calendar", "map", "services"]);
+		expect(pages.map((p) => radio(p!).getAttribute("aria-checked"))).toEqual(["true", "false", "false", "false", "false", "false"]);
+		const group = radio("home").closest("[role=radiogroup]")!;
+		expect(document.getElementById(group.getAttribute("aria-labelledby")!)!.textContent).toBe(t("home_custom.start_page"));
+		expect(document.getElementById(group.getAttribute("aria-describedby")!)!.textContent).toBe(t("home_custom.start_page_hint"));
+		expect(radio("home").textContent).toContain(t("nav.home"));
+		expect(radio("services").textContent).toContain(t("nav.services"));
+		expect(radio("chat").textContent).toContain(t("label.chat"));
+		for (const p of pages) expect(radio(p!).querySelector("[aria-hidden=true]")).not.toBeNull();
+		radio("chat").click();
+		await settle();
+		expect(homePrefs().startPage).toBe("chat");
+		expect(storedPrefs().startPage).toBe("chat");
+		expect(radio("chat").getAttribute("aria-checked")).toBe("true");
+		expect(radio("home").getAttribute("aria-checked")).toBe("false");
+		expect(announced()).toBe(t("home_custom.start_page_set", { name: t("label.chat") }));
+	});
+
 	it("restores the defaults after a confirmation, and changes nothing when it is refused", async () => {
-		await saveHomePrefs({ setUserGraphicPref: async () => {} }, { ...defaultHomePrefs(), layout: "grid4", quickNotesCount: 2 });
+		await saveHomePrefs({ setUserGraphicPref: async () => {} }, { ...defaultHomePrefs(), layout: "grid4", quickNotesCount: 2, startPage: "map" });
 		await mountPage();
 		vi.mocked(Dialog.confirm).mockResolvedValueOnce({ value: false });
 		host.querySelector<HTMLButtonElement>("#home-custom-reset")!.click();
@@ -220,6 +242,7 @@ describe("Options › Personnaliser l'accueil", () => {
 		expect(homePrefs()).toEqual(defaultHomePrefs());
 		expect(storedPrefs()).toEqual(defaultHomePrefs());
 		expect(host.querySelector('[data-layout="grid2"]')!.getAttribute("aria-checked")).toBe("true");
+		expect(host.querySelector("#home-custom-start-home")!.getAttribute("aria-checked")).toBe("true");
 		expect(announced()).toBe(t("home_custom.reset_done"));
 	});
 

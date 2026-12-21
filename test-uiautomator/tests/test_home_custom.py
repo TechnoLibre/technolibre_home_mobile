@@ -171,11 +171,72 @@ class InfoCardTest(unittest.TestCase):
             scenario.HomeCustomRun(Ctx()).info_card()
 
 
+def start_radio(page: str, checked: bool | None) -> str:
+    checkable = "false" if checked is None else "true"
+    state = "false" if checked is None else str(checked).lower()
+    return (
+        f'<node text="" resource-id="home-custom-start-{page}" class="android.widget.RadioButton" '
+        f'package="ca.erplibre.home" content-desc="" checkable="{checkable}" checked="{state}" '
+        'bounds="[0,1500][500,1600]"/>'
+    )
+
+
+START_PAGES = ["home", "notes", "chat", "calendar", "map", "services"]
+
+
+def node(resource_id: str) -> str:
+    return (
+        f'<node text="" resource-id="{resource_id}" class="android.view.View" '
+        'package="ca.erplibre.home" content-desc="" bounds="[0,0][1080,2000]"/>'
+    )
+
+
+class StartPageTest(unittest.TestCase):
+    def test_the_page_checked(self):
+        nodes = screen(*(start_radio(p, p == "chat") for p in START_PAGES), switch("notes", True))
+        self.assertEqual(home_custom.start_page(nodes), "chat")
+        self.assertEqual(list(home_custom.START_PAGES), START_PAGES)
+
+    def test_none_without_every_radio_a_state_or_one_checked(self):
+        self.assertIsNone(home_custom.start_page(screen(start_radio("home", True))))
+        self.assertIsNone(home_custom.start_page(screen(*(start_radio(p, None) for p in START_PAGES))))
+        self.assertIsNone(home_custom.start_page(screen(*(start_radio(p, False) for p in START_PAGES))))
+        self.assertIsNone(home_custom.start_page(screen(*(start_radio(p, p in ("home", "map")) for p in START_PAGES))))
+
+    def test_shows_the_note_list_or_the_home_screen(self):
+        notes = screen(node("note-list-component"), node("notes-add"))
+        home = screen(node("home-component"))
+        self.assertTrue(home_custom.shows_page(notes, "notes"))
+        self.assertFalse(home_custom.shows_page(notes, "home"))
+        self.assertTrue(home_custom.shows_page(home, "home"))
+        self.assertFalse(home_custom.shows_page(home, "notes"))
+
+    def test_the_check_tries_notes_or_else_home(self):
+        self.assertEqual((scenario.START, scenario.START_ELSE), ("notes", "home"))
+
+    def test_a_failed_put_back_names_the_page_at_start(self):
+        ctx = Ctx()
+        run = scenario.HomeCustomRun(ctx)
+        run.order, run.states = ORDER, {s: s != "new" for s in ORDER}
+        run.start, run.start_changed = "chat", True
+        run.put_back()
+        self.assertEqual(len(ctx.manuals), 1)
+        self.assertIn("page au démarrage chat", ctx.manuals[0])
+
+    def test_skips_without_the_page(self):
+        from uia.errors import ScenarioSkipped
+
+        with self.assertRaises(ScenarioSkipped):
+            scenario.HomeCustomRun(Ctx()).start_page()
+
+
 class RegistrationTest(unittest.TestCase):
     def test_registered_and_run_by_default(self):
         self.assertIs(SCENARIOS["home_custom"], scenario)
         self.assertIn("home_custom", DEFAULT)
-        self.assertEqual(scenario.CHECKS, ("page", "nouvelle_basculee", "ordre", "raccourci_a_soi", "carte_info"))
+        self.assertEqual(
+            scenario.CHECKS, ("page", "nouvelle_basculee", "ordre", "raccourci_a_soi", "carte_info", "page_demarrage")
+        )
 
     def test_every_shortcut_has_a_name(self):
         self.assertEqual(list(home_custom.NAMES), ORDER)

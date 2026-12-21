@@ -4,7 +4,8 @@ import type { GraphicPrefsStore } from "./graphicPrefs";
  * What the home page shows and how: its shortcuts in their order, each
  * shown or hidden, the user's own shortcuts among them, the information
  * cards (widgets) and the sections under them, the number of quick-access
- * notes, the layout of the shortcuts and the size of their icons.
+ * notes, the layout of the shortcuts and the size of their icons, and
+ * the page the app opens on (startPage.ts).
  *
  * The preferences are one JSON value of user_graphic_prefs (HOME_PREFS_KEY).
  * loadHomePrefs reads it at boot, before the first render, into the value
@@ -66,6 +67,23 @@ export type HomeLayout = (typeof HOME_LAYOUTS)[number];
 /** The sizes of a shortcut's icon. */
 export const HOME_ICON_SIZES = ["small", "medium", "large"] as const;
 export type HomeIconSize = (typeof HOME_ICON_SIZES)[number];
+
+/**
+ * The pages the app may open on: the home page, the notes, the chat, the
+ * calendar, the map or the Services tab.
+ */
+export const START_PAGES = ["home", "notes", "chat", "calendar", "map", "services"] as const;
+export type StartPage = (typeof START_PAGES)[number];
+
+/** The icon of each start page, beside its name on the page that chooses it. */
+export const START_PAGE_ICONS: Readonly<Record<StartPage, string>> = {
+	home: "🏠",
+	notes: HOME_SHORTCUT_ICONS.notes,
+	chat: HOME_SHORTCUT_ICONS.chat,
+	calendar: HOME_SHORTCUT_ICONS.calendar,
+	map: HOME_SHORTCUT_ICONS.map,
+	services: "🧩",
+};
 
 /** The numbers of quick-access notes the home page may show. */
 export const QUICK_NOTE_COUNTS = [2, 4, 6, 8] as const;
@@ -169,6 +187,8 @@ export interface HomePrefs {
 	quickNotesCount: number;
 	layout: HomeLayout;
 	iconSize: HomeIconSize;
+	/** The page the app opens on when nothing else asks for one. */
+	startPage: StartPage;
 }
 
 /** The user_graphic_prefs key holding the preferences, as JSON. */
@@ -183,6 +203,7 @@ export function defaultHomePrefs(): HomePrefs {
 		quickNotesCount: 4,
 		layout: "grid2",
 		iconSize: "medium",
+		startPage: "home",
 	};
 }
 
@@ -245,6 +266,7 @@ export function parseHomePrefs(raw: string | null | undefined): HomePrefs {
 	if (has(QUICK_NOTE_COUNTS, stored.quickNotesCount)) out.quickNotesCount = stored.quickNotesCount as number;
 	if (has(HOME_LAYOUTS, stored.layout)) out.layout = stored.layout as HomeLayout;
 	if (has(HOME_ICON_SIZES, stored.iconSize)) out.iconSize = stored.iconSize as HomeIconSize;
+	if (has(START_PAGES, stored.startPage)) out.startPage = stored.startPage as StartPage;
 	return out;
 }
 

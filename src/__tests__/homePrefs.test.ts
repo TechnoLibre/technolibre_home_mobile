@@ -11,6 +11,7 @@ import {
 	HOME_SHORTCUT_IDS,
 	HOME_WIDGET_IDS,
 	homePrefs,
+	START_PAGES,
 	loadHomePrefs,
 	moveShortcut,
 	parseHomePrefs,
@@ -41,6 +42,15 @@ describe("home preferences", () => {
 		const raw = JSON.stringify({ widgets: { event: false, unread: true, device: "yes", weather: true } });
 		expect(parseHomePrefs(raw).widgets).toEqual({ event: false, sync: true, unread: true, device: false });
 		expect(parseHomePrefs(JSON.stringify({ widgets: [true] })).widgets).toEqual(defaultHomePrefs().widgets);
+	});
+
+	it("open the app on the home page by default, and read a known start page only", () => {
+		expect(START_PAGES).toEqual(["home", "notes", "chat", "calendar", "map", "services"]);
+		expect(defaultHomePrefs().startPage).toBe("home");
+		for (const page of START_PAGES) expect(parseHomePrefs(JSON.stringify({ startPage: page })).startPage).toBe(page);
+		for (const bad of ["inbox", "/notes", "", 3, null, ["notes"]]) {
+			expect(parseHomePrefs(JSON.stringify({ startPage: bad, layout: "list" }))).toMatchObject({ startPage: "home", layout: "list" });
+		}
 	});
 
 	it("give a new copy at each call", () => {

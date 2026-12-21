@@ -53,6 +53,7 @@ import { getDeviceFacts } from "../services/pairing/deviceFacts";
 import { PairingService } from "../services/pairing/pairingService";
 import { applyGraphicPrefs, readGraphicPrefs } from "../models/graphicPrefs";
 import { loadHomePrefs } from "../models/homePrefs";
+import { launchPathOf, openOnStartPage } from "./startPage";
 import { SyncService } from "../services/syncService";
 import { ChatLifecycle } from "../services/chat/chatLifecycle";
 import { NotificationService } from "../services/notificationService";
@@ -117,7 +118,8 @@ function listenForReceivedCards(): void {
 		receiveLaunchTag(ev.records, {
 			settings: getNfcSettings(),
 			navigate: (url) => eventBus.trigger(Events.ROUTER_NAVIGATION, { url }),
-			currentPath: () => window.location.pathname,
+			// The start page the app opened on, untouched, receives a card as the home page does
+			currentPath: () => launchPathOf(window.location.pathname),
 			notify: () => eventBus.trigger(Events.NFC_RECEIVED_WAITING),
 		}).catch((e) => console.warn("[nfc] received card not shown:", e));
 	}).catch((e) => console.warn("[boot] NFC launchTag listener failed:", e));
@@ -179,7 +181,9 @@ async function startApp() {
 	setBootStep(t("boot.loading_graphic_prefs"));
 	applyGraphicPrefs(await readGraphicPrefs(db));
 	// The home page reads its layout when it mounts: read before the first render, it draws once
-	await loadHomePrefs(db);
+	const homePrefs = await loadHomePrefs(db);
+	// Before the services, whose launch intents (a share) navigate over it, and before the first render
+	openOnStartPage(homePrefs.startPage, eventBus);
 
 	} // end if (isNative)
 

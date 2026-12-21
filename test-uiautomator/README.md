@@ -750,7 +750,7 @@ route la retouche jusqu'à cet état, sinon une ligne `À LA MAIN :` le dit.
 Écrit : le choix « Empêcher la mise en veille », remis. Aucune note, aucun
 autre réglage, rien vers un serveur.
 
-### `home_custom` — Personnaliser l'accueil : raccourci affiché, ordre, raccourci à soi, carte d'information, remis
+### `home_custom` — Personnaliser l'accueil : raccourci affiché, ordre, raccourci à soi, carte, page au démarrage, remis
 
 Options, la recherche « accueil », la ligne « Personnaliser l'accueil ».
 L'état des interrupteurs se lit dans le DOM (APK de débogage, lecture
@@ -764,11 +764,13 @@ ignorées :
 | `ordre` | « Descendre » du premier raccourci l'échange avec le second, l'accueil suit cet ordre ; « Monter » le remet |
 | `raccourci_a_soi` | « Ajouter un raccourci », le type « Page d'Options », la recherche « langue », la cible « Langue » : l'accueil montre sa carte après les autres raccourcis à soi, les raccourcis intégrés inchangés ; son bouton « Retirer » l'enlève. Ignorée si l'accueil a déjà ce raccourci, qui reste alors |
 | `carte_info` | l'interrupteur de la carte « Appareil et sécurité » touché passe à l'autre état ; l'accueil montre alors les cartes d'information allumées, dans leur ordre fixe ; retouché, l'accueil revient comme au départ. Ignorée si la lecture ne donne pas l'état des interrupteurs des cartes |
+| `page_demarrage` | le bouton « Notes » de « Page au démarrage » touché (« Accueil » si « Notes » est déjà choisi) se lit coché ; l'app, arrêtée puis relancée, s'ouvre sur cette page ; la page lue à l'ouverture est choisie de nouveau. Ignorée si la lecture ne donne pas l'état des boutons |
 
-Un échec en cours de route remet les interrupteurs, l'ordre et le raccourci
-à soi, sinon une
+Un échec en cours de route remet les interrupteurs, l'ordre, le raccourci
+à soi et la page au démarrage, sinon une
 ligne `À LA MAIN :` le dit. Écrit : la disposition de l'accueil
-(`home_layout`), remise comme trouvée. Aucune note, rien vers un serveur.
+(`home_layout`), remise comme trouvée ; l'app est arrêtée et relancée une
+fois. Aucune note, rien vers un serveur.
 
 ### `graphic` — Apparence : thèmes, accents et polices, choix remis
 
@@ -1303,9 +1305,11 @@ Python standard library only, nothing installed on the phone.
   « Retirer » button removes it (skipped when the home page already holds
   it). The switch of the card « Appareil et sécurité » touched, the home
   page shows the information cards switched on, in their fixed order,
-  then touched back. The switch states need the DOM read (debug APK): the changing
-  checks skip without it. The layout is put back as found, or a MANUAL
-  line says so.
+  then touched back. « Notes » chosen as the page at start (« Accueil »
+  when « Notes » is already chosen), the app stopped and started again
+  opens on it; the page read first is chosen again. The switch and radio
+  states need the DOM read (debug APK): the changing checks skip without
+  it. The layout is put back as found, or a MANUAL line says so.
 - `graphic`: Options searched for « Apparence », the section unfolded:
   the eight themes and the six fonts are offered, each reading font with
   the readers it serves; the theme and font checked (accessibility, else a

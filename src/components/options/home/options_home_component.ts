@@ -5,6 +5,7 @@ import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { HeadingComponent } from "../../heading/heading_component";
 import { OptionsIconComponent } from "../optionsIcons";
 import { homeShortcutName } from "../../home/home_shortcuts";
+import { t } from "../../../i18n";
 import { ownKindName, resolveOwnShortcuts, targetChoices, type ResolvedTarget, type TargetChoice } from "../../home/home_targets";
 import {
 	addOwnShortcut,
@@ -26,6 +27,8 @@ import {
 	removeOwnShortcut,
 	saveHomePrefs,
 	setShortcutVisible,
+	START_PAGE_ICONS,
+	START_PAGES,
 	type HomeIconSize,
 	type HomeLayout,
 	type HomePrefs,
@@ -34,6 +37,7 @@ import {
 	type HomeShortcutPref,
 	type HomeWidgetId,
 	type OwnShortcutKind,
+	type StartPage,
 } from "../../../models/homePrefs";
 
 const BREADCRUMBS = [{ label: "Options", url: "/options" }];
@@ -45,6 +49,13 @@ const SECTION_KEYS: Record<HomeSectionId, string> = {
 	tags: "home_custom.section.tags",
 	startup: "home_custom.section.startup",
 };
+
+/** The name of each start page: the navigation's for the home page and Services, the shortcut's for the others. */
+export function startPageName(page: StartPage): string {
+	if (page === "home") return t("nav.home");
+	if (page === "services") return t("nav.services");
+	return homeShortcutName(page);
+}
 
 /** The most targets the picker lists at once; the search narrows the rest. */
 export const PICKER_LIMIT = 50;
@@ -78,7 +89,8 @@ function reducedMotion(): boolean {
  * page shows and in what order, the user's own shortcuts to a note, a tag,
  * an Odoo application, a row of Options or a conversation, its information
  * cards, its sections, the number of quick-access notes, the layout of the
- * shortcuts and the size of their icons.
+ * shortcuts and the size of their icons; and the page the app opens on,
+ * applied at the next start (startPage.ts).
  *
  * Every change is in force at once (homePrefs) and stored; a failed write
  * is logged, the change staying in force until the app closes. A shortcut
@@ -249,6 +261,22 @@ export class OptionsHomeComponent extends EnhancedComponent {
           </div>
         </section>
 
+        <section class="home-custom__group" aria-labelledby="home-custom-start-title">
+          <h2 id="home-custom-start-title" class="home-custom__title" t-esc="t('home_custom.start_page')"/>
+          <p id="home-custom-start-hint" class="home-custom__hint" t-esc="t('home_custom.start_page_hint')"/>
+          <div class="home-custom__segmented home-custom__segmented--two-rows" role="radiogroup"
+               aria-labelledby="home-custom-start-title" aria-describedby="home-custom-start-hint">
+            <button t-foreach="startPages" t-as="page" t-key="page" type="button" role="radio"
+                    class="home-custom__segment home-custom__start" t-att-data-start-page="page"
+                    t-att-id="'home-custom-start-' + page"
+                    t-att-aria-checked="state.prefs.startPage === page ? 'true' : 'false'"
+                    t-on-click="() => this.setStartPage(page)">
+              <span aria-hidden="true" t-esc="startPageIcons[page]"/>
+              <span t-esc="startPageName(page)"/>
+            </button>
+          </div>
+        </section>
+
         <button type="button" id="home-custom-reset" class="home-custom__reset"
                 t-on-click="onReset" t-esc="t('home_custom.reset')"/>
         <p class="sr-only" aria-live="polite" t-esc="state.announce"/>
@@ -266,6 +294,9 @@ export class OptionsHomeComponent extends EnhancedComponent {
 	layouts = HOME_LAYOUTS;
 	iconSizes = HOME_ICON_SIZES;
 	ownKinds = OWN_SHORTCUT_KINDS;
+	startPages = START_PAGES;
+	startPageIcons = START_PAGE_ICONS;
+	startPageName = startPageName;
 	maxOwn = MAX_OWN_SHORTCUTS;
 
 	list!: { el: HTMLElement | null };
@@ -519,6 +550,13 @@ export class OptionsHomeComponent extends EnhancedComponent {
 
 	setIconSize(iconSize: HomeIconSize): void {
 		this.apply({ ...this.state.prefs, iconSize });
+	}
+
+	/** Chooses the page the app opens on at its next start, and announces it. */
+	setStartPage(page: StartPage): void {
+		if (this.state.prefs.startPage === page) return;
+		this.apply({ ...this.state.prefs, startPage: page });
+		this.state.announce = this.t("home_custom.start_page_set", { name: startPageName(page) });
 	}
 
 	/** After a confirmation, every choice of the page goes back to its default. */

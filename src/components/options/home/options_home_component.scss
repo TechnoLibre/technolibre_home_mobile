@@ -225,9 +225,11 @@ label.home-custom__name {
 	margin: 0;
 }
 
-// A kind: its icon above its name, which keeps the width of the button
-// once bold; the ✓ of the chosen one sits in the corner.
-.home-custom__segment.home-custom__kind {
+// A kind of own shortcut or a page at start: its icon above its name,
+// which keeps the width of the button once bold; the ✓ of the chosen one
+// sits in the corner.
+.home-custom__segment.home-custom__kind,
+.home-custom__segment.home-custom__start {
 	align-items: center;
 	display: flex;
 	flex-direction: column;

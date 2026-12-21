@@ -19,15 +19,20 @@ Each information card has a switch ``id="home-custom-widget-<id>"`` on
 the page; on the home page, a card switched on shows its last button
 ``id="home-widget-<id>-go"``, in the cards' fixed order.
 
+The page at start is a radio per page ``id="home-custom-start-<page>"``;
+the app opens on it when started again, its process stopped first.
+
 A uiautomator dump of some WebViews gives the switches no state
 (``checkable="false"``): switch_states then returns None, and only a DOM
 read of a debug build tells them.
 
 The pure functions (page_order, switch_states, home_order, own_cards,
-expected_home, move_label, widget_states, home_widgets, expected_widgets)
-take a dump or data and return data; the others drive the phone.
-tap_switch, tap_move, add_own, remove_own and tap_widget_switch change
-the stored home layout.
+expected_home, move_label, widget_states, home_widgets, expected_widgets,
+start_page, shows_page) take a dump or data and return data; the others
+drive the phone. tap_switch, tap_move, add_own, remove_own,
+tap_widget_switch and tap_start change the stored home layout;
+relaunch stops the app's process and starts it again, wait_page waits
+for the page at start.
 """
 
 from __future__ import annotations
@@ -55,6 +60,7 @@ PICK_PREFIX = "home-custom-pick-"  # the picker's targets, then the target
 REMOVE = "Retirer « {name} » de l'accueil"  # home_custom.own.remove
 WIDGET_SWITCH_PREFIX = "home-custom-widget-"  # the cards' switches, then the card's id
 WIDGET_PREFIX, WIDGET_SUFFIX = "home-widget-", "-go"  # a home card's last button: prefix, card id, suffix
+START_PREFIX = "home-custom-start-"  # the radios of the page at start, then the page
 
 #: The name of each shortcut on the page (home_shortcuts.ts), in the default order.
 NAMES = {
@@ -73,6 +79,15 @@ WIDGETS = {
     "sync": "Synchronisation",
     "unread": "Messages non lus",
     "device": "Appareil et sécurité",
+}
+#: The pages at start (homePrefs.ts START_PAGES), in the page's order, and their names (fr.ts).
+START_PAGES = {
+    "home": "Accueil",
+    "notes": "Notes",
+    "chat": "Clavardage",
+    "calendar": "Calendrier",
+    "map": "Cartes",
+    "services": "Services",
 }
 #: Seconds the page or the home page is given to show a change.
 SETTLE = 8.0
@@ -166,6 +181,29 @@ def home_widgets(nodes: list[Node]) -> list[str]:
 def expected_widgets(states: dict[str, bool]) -> list[str]:
     """The cards the home page shows for the page's switches, in their fixed order."""
     return [w for w in WIDGETS if states.get(w)]
+
+
+def start_page(nodes: list[Node]) -> str | None:
+    """The page at start the radios read; None unless every radio is there with a state and one alone is checked."""
+    states: dict[str, bool] = {}
+    for n in nodes:
+        rid = _bare(n.resource_id)
+        key = rid[len(START_PREFIX) :] if rid.startswith(START_PREFIX) else ""
+        if key in START_PAGES and key not in states:
+            if not n.checkable:
+                return None
+            states[key] = n.checked
+    checked = [k for k, on in states.items() if on]
+    return checked[0] if len(states) == len(START_PAGES) and len(checked) == 1 else None
+
+
+def shows_page(nodes: list[Node], page: str) -> bool:
+    """Whether the dump shows the page at start page: the home screen, or the note list and its add button."""
+    if page == "home":
+        return app.at_home(nodes)
+    if page == "notes":
+        return bool(find_all(nodes, resource_id=app.NOTES_ADD_ID)) and not find_all(nodes, resource_id=app.HOME_ID)
+    raise ValueError(page)
 
 
 def move_label(shortcut: str, up: bool) -> str:
@@ -271,4 +309,38 @@ def tap_widget_switch(d: Device, widget: str, before: bool) -> list[Node]:
         d,
         flipped,
         (f"l'interrupteur « {WIDGETS[widget]} » ne bascule pas", f"the « {WIDGETS[widget]} » switch does not flip"),
+    )
+
+
+def tap_start(d: Device, page: str) -> list[Node]:
+    """On the page: the radio of the page at start page touched; returns the dump once it reads checked."""
+    app.tap_in_view(d, resource_id=START_PREFIX + page)
+    return _wait(
+        d,
+        lambda nodes: start_page(nodes) == page,
+        (f"« {START_PAGES[page]} » n'est pas choisie", f"« {START_PAGES[page]} » is not chosen"),
+    )
+
+
+def relaunch(d: Device, timeout: float = 60) -> list[Node]:
+    """Stops the app's process and starts it again; returns the first dump of its mounted interface."""
+    d.force_stop()
+    time.sleep(1)
+    d.launch()
+    deadline = time.monotonic() + timeout
+    while True:
+        nodes = d.dump()
+        if app.mounted(nodes):
+            return nodes
+        if time.monotonic() > deadline:
+            raise UiTimeout(tr(f"l'app ne démarre pas en {timeout:.0f}s", f"the app does not start in {timeout:.0f}s"))
+        time.sleep(0.5)
+
+
+def wait_page(d: Device, page: str) -> list[Node]:
+    """Dumps until the page at start page shows (shows_page); UiTimeout after SETTLE seconds."""
+    return _wait(
+        d,
+        lambda nodes: shows_page(nodes, page),
+        (f"« {START_PAGES[page]} » n'est pas affichée", f"« {START_PAGES[page]} » is not shown"),
     )

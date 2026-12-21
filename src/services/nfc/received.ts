@@ -61,7 +61,10 @@ export function opensReceivedFrom(path: string): boolean {
 export interface ReceiveDeps {
     settings: NfcSettings;
     navigate(url: string): void;
-    /** Path of the screen shown (window.location.pathname in the app). */
+    /**
+     * Path of the screen shown; in the app, launchPathOf(window.location.pathname):
+     * "/" on the start page the app opened on, before any input or navigation.
+     */
     currentPath(): string;
     /** Shows the notice that offers to open RECEIVED_ROUTE, without leaving the screen. */
     notify(): void;

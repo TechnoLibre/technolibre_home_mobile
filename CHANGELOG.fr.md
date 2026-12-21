@@ -1210,6 +1210,29 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   téléphone retrouvé ou nouveau. Des boutons ouvrent les réglages du
   verrouillage et À propos du téléphone, Find Hub dans le navigateur et
   Serveurs Odoo et TLS, qui liste les appareils appairés
+- **Accueil personnalisable** — Options › Affichage › Personnaliser
+  l'accueil choisit les raccourcis que l'accueil affiche, « Nouvelle »
+  désactivé et les autres activés par défaut, et leur ordre, par les
+  boutons Monter et Descendre ou en glissant une poignée, chaque
+  déplacement annoncé. Des raccourcis à soi mènent à une note, aux notes
+  d'une étiquette, à une appli Odoo, à une ligne d'Options ou à une
+  conversation ; celui dont la cible a disparu le dit et propose de le
+  retirer. Quatre cartes d'information, chacune activable : le prochain
+  événement et la synchro de chaque serveur, avec ses conflits, ses
+  erreurs et un bouton « Synchroniser », activées par défaut ; les
+  conversations non lues ; la batterie, le stockage libre et le bilan de
+  l'appareil. Elles lisent le téléphone seulement, une fois la page
+  dessinée. La page règle aussi les sections, le nombre de notes en accès
+  rapide, une grille de 2, 3 ou 4 colonnes ou une liste compacte, la
+  taille des icônes, et la page que l'app ouvre au démarrage : accueil,
+  notes, clavardage, calendrier, carte ou Services ; un lien, un partage
+  ou le toucher d'une notification ouvre toujours sa propre page.
+  « Rétablir l'accueil par défaut » remet le tout après confirmation
+- **Vérification UI de l'accueil** — le scénario `home_custom` de
+  `test-uiautomator` affiche puis masque « Nouvelle », déplace un
+  raccourci, ajoute et retire un raccourci à soi et bascule une carte, en
+  relisant l'accueil après chacun, relance l'app sur une autre page, et
+  remet la disposition comme trouvée
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un
@@ -1385,6 +1408,15 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Thème Contraste renommé Anthracite** — à côté de Clair contraste
   élevé, son nom promettait plus de contraste que n'en donnent ses
   boutons pâles
+- **Accueil et Services aux couleurs du thème** — l'accueil, l'onglet
+  Services et ses pages prennent seulement les variables du thème, là où
+  ils dessinaient des bleus, des verts et des blancs fixes, certains sous
+  2:1 sur un thème clair : l'accent marque le raccourci « Nouvelle », les
+  pastilles, les cartes enfoncées et les actions principales, avec un
+  texte de la couleur que le thème lui associe, et les priorités et les
+  états prennent les couleurs d'avertissement et de réussite du thème ;
+  une note en accès rapide dit sa priorité à TalkBack. Leur texte atteint
+  4,5:1 dans les huit thèmes avec chaque accent
 
 ### Corrigé
 - **Texte sur un fond d'accent** — les puces et boutons actifs des

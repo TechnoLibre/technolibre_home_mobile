@@ -6805,8 +6805,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "meta.home-custom",
                 label: { en: "Customise the home page", fr: "Personnaliser l'accueil" },
                 description: {
-                    en: "Which home shortcuts show and in what order, your own shortcuts to a note, a tag, an Odoo app, an Options page or a conversation, the information cards (next event, sync, unread messages, device and security), the sections, the quick-access notes count, the layout and the icon size.",
-                    fr: "Raccourcis de l'accueil affichés et leur ordre, vos propres raccourcis vers une note, une étiquette, une appli Odoo, une page d'Options ou une conversation, cartes d'information (prochain événement, synchro, messages non lus, appareil et sécurité), sections, nombre de notes en accès rapide, disposition et taille des icônes.",
+                    en: "Which home shortcuts show and in what order, your own shortcuts to a note, a tag, an Odoo app, an Options page or a conversation, the information cards (next event, sync, unread messages, device and security), the sections, the quick-access notes count, the layout, the icon size, and the page the app opens on.",
+                    fr: "Raccourcis de l'accueil affichés et leur ordre, vos propres raccourcis vers une note, une étiquette, une appli Odoo, une page d'Options ou une conversation, cartes d'information (prochain événement, synchro, messages non lus, appareil et sécurité), sections, nombre de notes en accès rapide, disposition, taille des icônes et page ouverte au démarrage.",
                 },
                 howItWorks: {
                     en: "One JSON value of user_graphic_prefs (home_layout), read at boot before the first render; an unknown "
@@ -6819,7 +6819,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "or off (next event and sync on by default), read the phone only once the page is drawn "
                         + "(home_widgets.ts): the calendar cache and dated notes, the per-server sync states and last "
                         + "sync times, the cached conversations, and on a phone the battery, storage and the device "
-                        + "check's counts, kept five minutes. « Synchroniser » runs NotificationService.syncNow per server.",
+                        + "check's counts, kept five minutes. « Synchroniser » runs NotificationService.syncNow per server. "
+                        + "The page at start (home, notes, chat, calendar, map or Services) replaces the bare « / » "
+                        + "before the first render (startPage.ts); a share, a link or a notification tap navigates over "
+                        + "it, and a received card opens from it as from the home page until the first input or navigation.",
                     fr: "Une valeur JSON de user_graphic_prefs (home_layout), lue au démarrage avant le premier rendu ; une "
                         + "valeur inconnue reprend son défaut, un raccourci absent s'ajoute à la fin. « Nouvelle » est "
                         + "masquée par défaut. La page déplace un raccourci par Monter / Descendre ou en glissant sa "
@@ -6831,7 +6834,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "le téléphone seulement, une fois la page dessinée (home_widgets.ts) : le cache du calendrier et "
                         + "les notes datées, les états de synchro et la dernière synchro de chaque serveur, les conversations "
                         + "en cache et, sur le téléphone, la batterie, le stockage et le décompte du bilan de l'appareil, "
-                        + "gardé cinq minutes. « Synchroniser » lance NotificationService.syncNow pour chaque serveur.",
+                        + "gardé cinq minutes. « Synchroniser » lance NotificationService.syncNow pour chaque serveur. "
+                        + "La page au démarrage (accueil, notes, clavardage, calendrier, carte ou Services) remplace le « / » "
+                        + "nu avant le premier rendu (startPage.ts) ; un partage, un lien ou le toucher d'une notification "
+                        + "s'ouvre par-dessus, et une carte reçue s'y ouvre comme depuis l'accueil jusqu'à la première saisie "
+                        + "ou navigation.",
                 },
                 status: "stable",
                 demo: { kind: "route", url: "/options/home" },
@@ -6842,9 +6849,14 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/homeTargets.test.ts",
                     "src/__tests__/homeWidgetReads.test.ts",
                     "src/__tests__/homeWidgets.test.ts",
+                    "src/__tests__/startPage.test.ts",
+                    "test-uiautomator/tests/test_home_custom.py",
+                    "test-uiautomator/scenarios/home_custom.py",
+                    "test-uiautomator/uia/home_custom.py",
                 ],
                 files: [
                     "src/models/homePrefs.ts",
+                    "src/js/startPage.ts",
                     "src/components/home/home_shortcuts.ts",
                     "src/components/home/home_targets.ts",
                     "src/utils/openOdooApplication.ts",
