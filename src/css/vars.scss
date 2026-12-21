@@ -4,10 +4,11 @@
 	--app-font-scale: 1;
 
 	// Text colour for buttons whose background is a saturated brand
-	// shade (blue / red / green). White is legible on every variant
-	// of those colours across all four themes — using var(--text)
-	// would pick up the theme's body-text colour, which is dark on
-	// the light themes and produced unreadable text on dark blue.
+	// shade (blue / red / green). var(--text) is dark on the light themes,
+	// hence unreadable on dark blue. White reaches 4.5:1 on every button
+	// fill of the themes themeCoverage.test.ts lists as STRICT. The older
+	// themes keep fills that carry it at less: the pale ones of Anthracite
+	// (dark-grey), the green of Nuit and of Clair.
 	--btn-on-color-text: #fff;
 }
 
@@ -35,6 +36,11 @@
 	--btn-red-hover-color: #780000;
 	--btn-blue-color: #2151d3;
 	--btn-blue-hover-color: #1c47bd;
+	// Blue text on the page or a card (a link, a running state, an outlined
+	// button): 4.5:1 or more on --background and --card-bg. --btn-blue-color
+	// is deep enough to carry white text, too deep to be read as text on a
+	// dark page.
+	--link: #6ea8ff;
 	--btn-green-color: #2f920d;
 	--btn-green-hover-color: #29830b;
 	--btn-grey-color: #404040;
@@ -79,7 +85,7 @@
 	--pulled-bg: #0e3a12;
 }
 
-// ─── Contraste (dark grey) — charcoal, vivid accents ─────────────────────────
+// ─── Anthracite (dark grey) — charcoal, vivid accents ────────────────────────
 :root[data-theme="dark-grey"] {
 	color-scheme: dark;
 	--text: #f2f2f2;
@@ -98,6 +104,7 @@
 	--btn-red-hover-color: #ef4444;
 	--btn-blue-color: #60a5fa;
 	--btn-blue-hover-color: #3b82f6;
+	--link: #60a5fa;
 	--btn-green-color: #4ade80;
 	--btn-green-hover-color: #22c55e;
 	--btn-grey-color: #525252;
@@ -161,6 +168,7 @@
 	--btn-red-hover-color: #991b1b;
 	--btn-blue-color: #1d4ed8;
 	--btn-blue-hover-color: #1e40af;
+	--link: #1d4ed8;
 	--btn-green-color: #15803d;
 	--btn-green-hover-color: #166534;
 	--btn-grey-color: #78350f;
@@ -224,6 +232,7 @@
 	--btn-red-hover-color: #b91c1c;
 	--btn-blue-color: #2563eb;
 	--btn-blue-hover-color: #1d4ed8;
+	--link: #1d4ed8;
 	--btn-green-color: #16a34a;
 	--btn-green-hover-color: #15803d;
 	--btn-grey-color: #6b7280;
@@ -266,4 +275,265 @@
 	--status-debug-bg: #f0fdf4;
 	// What a sync brought from Odoo, lit up in the open note; --text on it is at least 11:1
 	--pulled-bg: #c9efd5;
+}
+
+// ─── Sépia (light sepia) — aged paper, brown ink, for long reading ──────────
+// Darker and greyer than Coloré, with a brown accent instead of amber.
+:root[data-theme="light-sepia"] {
+	color-scheme: light;
+	--text: #33261a;
+	--text-greyed-out: #5e4a34;
+	--fill: #33261a;
+	--background: #f1e7d0;
+	--accent-color: #7a4419;
+	// Text and icons drawn on a fill of --accent-color, 4.5:1 or more.
+	--on-accent: #fff;
+
+	--surface-btn: #e4d4b1;
+	--surface-btn-active: #d8c49b;
+	--surface-subtle: #8f7653;
+
+	--btn-red-color: #9b2c22;
+	--btn-red-hover-color: #82231b;
+	--btn-blue-color: #2b4f7e;
+	--btn-blue-hover-color: #223f66;
+	--link: #2b4f7e;
+	--btn-green-color: #3b6524;
+	--btn-green-hover-color: #2f521c;
+	--btn-grey-color: #5e4a34;
+	--btn-grey-hover-color: #4d3c29;
+	--btn-back-color: #e4d4b1;
+	--btn-back-hover-color: #d8c49b;
+
+	--section-border-color: #c9b38a;
+	--nav-background-color: #ece0c5;
+	--nav-text-color: #5e4a34;
+	--nav-text-color-deselected-active: #5e4a34;
+	--nav-text-color-selected-active: #33261a;
+
+	--options__item__background-color: rgba(249, 242, 226, 0.98);
+	--options__item__color: #33261a;
+
+	// Active nav item
+	--nav-active-bg: #d8c49b;
+	--nav-active-subpath-bg: #e0cfa9;
+
+	// Icon filter — invert white SVGs to dark for light background
+	--icon-filter: invert(1);
+
+	// Surfaces
+	--card-bg: #f9f2e2;
+	--card-hover-bg: #efe2c6;
+
+	// Form inputs
+	--input-bg: #fbf7ec;
+	--input-border: #8f7653;
+
+	// Tags
+	--tag-bg: #e2cfa4;
+	--tag-color: #43301a;
+
+	// Status backgrounds, and the error text on the theme background
+	--status-error-bg: #f4dccf;
+	--status-error-text: #8f1d14;
+	--status-warning-bg: #f1e0b0;
+	--status-debug-bg: #dfe6c9;
+	// What a sync brought from Odoo, lit up in the open note; --text on it is at least 11:1
+	--pulled-bg: #f3e2bd;
+}
+
+// ─── Clair contraste élevé (light high contrast) — black on white ───────────
+// Body text and muted text reach 7:1 (WCAG AAA), borders are black.
+:root[data-theme="light-contrast"] {
+	color-scheme: light;
+	--text: #000;
+	--text-greyed-out: #333;
+	--fill: #000;
+	--background: #fff;
+	--accent-color: #003a8c;
+	// Text and icons drawn on a fill of --accent-color, 4.5:1 or more.
+	--on-accent: #fff;
+
+	--surface-btn: #e0e0e0;
+	--surface-btn-active: #c4c4c4;
+	--surface-subtle: #595959;
+
+	--btn-red-color: #9e0000;
+	--btn-red-hover-color: #7a0000;
+	--btn-blue-color: #003a8c;
+	--btn-blue-hover-color: #002a66;
+	--link: #003a8c;
+	--btn-green-color: #005a1c;
+	--btn-green-hover-color: #004514;
+	--btn-grey-color: #333;
+	--btn-grey-hover-color: #1f1f1f;
+	--btn-back-color: #e0e0e0;
+	--btn-back-hover-color: #c4c4c4;
+
+	--section-border-color: #000;
+	--nav-background-color: #fff;
+	--nav-text-color: #1f1f1f;
+	--nav-text-color-deselected-active: #333;
+	--nav-text-color-selected-active: #000;
+
+	--options__item__background-color: #fff;
+	--options__item__color: #000;
+
+	// Active nav item
+	--nav-active-bg: #d6d6d6;
+	--nav-active-subpath-bg: #e6e6e6;
+
+	// Icon filter — invert white SVGs to black for light background
+	--icon-filter: invert(1);
+
+	// Surfaces
+	--card-bg: #fff;
+	--card-hover-bg: #ebebeb;
+
+	// Form inputs
+	--input-bg: #fff;
+	--input-border: #000;
+
+	// Tags
+	--tag-bg: #1f1f1f;
+	--tag-color: #fff;
+
+	// Status backgrounds, and the error text on the theme background
+	--status-error-bg: #fff0f0;
+	--status-error-text: #9e0000;
+	--status-warning-bg: #fff5d1;
+	--status-debug-bg: #ebf7ec;
+	// What a sync brought from Odoo, lit up in the open note; --text on it is at least 11:1
+	--pulled-bg: #cfe6ff;
+}
+
+// ─── Noir OLED (dark OLED) — pure black surfaces, lit borders ───────────────
+// An OLED pixel showing #000 is off: page, cards, fields and the navigation
+// bar are black, grey borders draw the cards and fields on it, and a grey
+// surface marks the current tab.
+:root[data-theme="dark-oled"] {
+	color-scheme: dark;
+	--text: #f5f5f5;
+	--text-greyed-out: #a3a3a3;
+	--fill: #f5f5f5;
+	--background: #000;
+	--accent-color: #4cc9f0;
+	// Text and icons drawn on a fill of --accent-color, 4.5:1 or more.
+	--on-accent: #000;
+
+	--surface-btn: #1c1c1c;
+	--surface-btn-active: #303030;
+	--surface-subtle: #6b6b6b;
+
+	--btn-red-color: #b3261e;
+	--btn-red-hover-color: #9b1f18;
+	--btn-blue-color: #3166d8;
+	--btn-blue-hover-color: #2857bd;
+	--link: #6ea8ff;
+	--btn-green-color: #2a7a2f;
+	--btn-green-hover-color: #236a28;
+	--btn-grey-color: #3d3d3d;
+	--btn-grey-hover-color: #4a4a4a;
+	--btn-back-color: #1c1c1c;
+	--btn-back-hover-color: #262626;
+
+	--section-border-color: #5e5e5e;
+	--nav-background-color: #000;
+	--nav-text-color: #b3b3b3;
+	--nav-text-color-deselected-active: #919191;
+	--nav-text-color-selected-active: #fff;
+
+	--options__item__background-color: #000;
+	--options__item__color: #f5f5f5;
+
+	// Active nav item
+	--nav-active-bg: #262626;
+	--nav-active-subpath-bg: #1c1c1c;
+
+	// Icon filter
+	--icon-filter: none;
+
+	// Surfaces
+	--card-bg: #000;
+	--card-hover-bg: #141414;
+
+	// Form inputs
+	--input-bg: #000;
+	--input-border: #6b6b6b;
+
+	// Tags
+	--tag-bg: #16356e;
+	--tag-color: #e8eefc;
+
+	// Status backgrounds, and the error text on the theme background
+	--status-error-bg: #1f0000;
+	--status-error-text: #ff8a80;
+	--status-warning-bg: #1f1400;
+	--status-debug-bg: #00190c;
+	// What a sync brought from Odoo, lit up in the open note; --text on it is at least 11:1
+	--pulled-bg: #0b3a2c;
+}
+
+// ─── Bleu nuit (dark navy) — deep navy, gold accent ─────────────────────────
+:root[data-theme="dark-navy"] {
+	color-scheme: dark;
+	--text: #e8eef7;
+	--text-greyed-out: #a3b3cb;
+	--fill: #e8eef7;
+	--background: #0b1628;
+	--accent-color: #f5b942;
+	// Text and icons drawn on a fill of --accent-color, 4.5:1 or more.
+	--on-accent: #000;
+
+	--surface-btn: #1b2a44;
+	--surface-btn-active: #263a5c;
+	--surface-subtle: #5371a3;
+
+	--btn-red-color: #b3261e;
+	--btn-red-hover-color: #9b1f18;
+	--btn-blue-color: #2f5ccf;
+	--btn-blue-hover-color: #284fb3;
+	--link: #6ea8ff;
+	--btn-green-color: #2a7a2f;
+	--btn-green-hover-color: #236a28;
+	--btn-grey-color: #3a4d6e;
+	--btn-grey-hover-color: #455b80;
+	--btn-back-color: #15233a;
+	--btn-back-hover-color: #1b2a44;
+
+	--section-border-color: #2c4266;
+	--nav-background-color: #08111f;
+	--nav-text-color: #a9b8cf;
+	--nav-text-color-deselected-active: #8a9bb5;
+	--nav-text-color-selected-active: #fff;
+
+	--options__item__background-color: rgba(18, 32, 56, 0.98);
+	--options__item__color: #e8eef7;
+
+	// Active nav item
+	--nav-active-bg: #1b2a44;
+	--nav-active-subpath-bg: #13223a;
+
+	// Icon filter
+	--icon-filter: none;
+
+	// Surfaces
+	--card-bg: #13223a;
+	--card-hover-bg: #1a2b47;
+
+	// Form inputs
+	--input-bg: #0f1c31;
+	--input-border: #5a7299;
+
+	// Tags
+	--tag-bg: #2b4a85;
+	--tag-color: #eef3ff;
+
+	// Status backgrounds, and the error text on the theme background
+	--status-error-bg: #2a0d14;
+	--status-error-text: #ff9a8f;
+	--status-warning-bg: #2a2008;
+	--status-debug-bg: #0c2a1e;
+	// What a sync brought from Odoo, lit up in the open note; --text on it is at least 11:1
+	--pulled-bg: #142a4d;
 }

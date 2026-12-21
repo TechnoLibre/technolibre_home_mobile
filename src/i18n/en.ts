@@ -1121,9 +1121,13 @@ export const translations: Record<string, string> = {
 
   // Color theme labels
   "color_theme.dark": "Night",
-  "color_theme.dark_grey": "Contrast",
+  "color_theme.dark_grey": "Charcoal",
   "color_theme.light_warm": "Warm",
   "color_theme.light": "Light",
+  "color_theme.dark_oled": "OLED black",
+  "color_theme.dark_navy": "Navy",
+  "color_theme.light_sepia": "Sepia",
+  "color_theme.light_contrast": "High-contrast light",
 
   // Permission statuses
   "permission.granted": "✓ granted",

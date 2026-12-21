@@ -23,8 +23,12 @@ describe("theme controls", () => {
     it.each([
         ["dark", "dark"],
         ["dark-grey", "dark"],
+        ["dark-oled", "dark"],
+        ["dark-navy", "dark"],
         ["light-warm", "light"],
         ["light", "light"],
+        ["light-sepia", "light"],
+        ["light-contrast", "light"],
     ] as const)("theme %s declares color-scheme %s, the scheme of its background", (theme, scheme) => {
         const v = themeVars(theme);
         expect(v["color-scheme"]).toBe(scheme);

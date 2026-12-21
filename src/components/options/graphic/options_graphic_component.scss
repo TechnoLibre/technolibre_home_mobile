@@ -21,7 +21,7 @@
 
 // ─── Theme picker ─────────────────────────────────────────────────────────────
 
-// Four themes on two columns of the segmented choice.
+// The themes on two columns of the segmented choice.
 #options-component .options-segmented.options-graphic__theme-grid {
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));

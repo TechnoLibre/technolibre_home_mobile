@@ -86,7 +86,7 @@
         }
 
         .process-item--running & {
-            color: var(--btn-blue-color, #3b82f6);
+            color: var(--link);
         }
     }
 
@@ -110,7 +110,7 @@
 
         &:hover {
             border-color: var(--btn-blue-color, #3b82f6);
-            color: var(--btn-blue-color, #3b82f6);
+            color: var(--link);
         }
     }
 }
@@ -254,7 +254,7 @@
         background: transparent;
         border: 1.5px solid var(--btn-blue-color, #3b82f6);
         border-radius: 0.5rem;
-        color: var(--btn-blue-color, #3b82f6);
+        color: var(--link);
         cursor: pointer;
         font-size: 0.9rem;
         font-weight: 600;

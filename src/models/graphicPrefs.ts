@@ -1,7 +1,9 @@
 import { t } from "../i18n";
 
 export type FontFamily = "sans" | "serif" | "mono";
-export type ColorTheme = "dark" | "dark-grey" | "light-warm" | "light";
+export type ColorTheme =
+  | "dark" | "dark-grey" | "dark-oled" | "dark-navy"
+  | "light-warm" | "light" | "light-sepia" | "light-contrast";
 
 export interface GraphicPrefs {
   fontFamily: FontFamily;
@@ -49,11 +51,20 @@ export const FONT_SIZE_LABELS: string[] = [
 ];
 
 export const COLOR_THEME_LABELS: Record<ColorTheme, string> = {
-  get dark()         { return t("color_theme.dark"); },
-  get "dark-grey"()  { return t("color_theme.dark_grey"); },
-  get "light-warm"() { return t("color_theme.light_warm"); },
-  get light()        { return t("color_theme.light"); },
+  get dark()             { return t("color_theme.dark"); },
+  get "dark-grey"()      { return t("color_theme.dark_grey"); },
+  get "dark-oled"()      { return t("color_theme.dark_oled"); },
+  get "dark-navy"()      { return t("color_theme.dark_navy"); },
+  get "light-warm"()     { return t("color_theme.light_warm"); },
+  get light()            { return t("color_theme.light"); },
+  get "light-sepia"()    { return t("color_theme.light_sepia"); },
+  get "light-contrast"() { return t("color_theme.light_contrast"); },
 } as Record<ColorTheme, string>;
+
+/** Whether `value`, as read from storage, names a theme of COLOR_THEME_LABELS. */
+export function isColorTheme(value: string | null | undefined): value is ColorTheme {
+  return typeof value === "string" && Object.prototype.hasOwnProperty.call(COLOR_THEME_LABELS, value);
+}
 
 export function applyGraphicPrefs(prefs: GraphicPrefs): void {
   const root = document.documentElement;

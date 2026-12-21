@@ -7,7 +7,6 @@
     --accent-bg: var(--surface-btn);
     --row-selected-bg: var(--surface-btn);
     --text-secondary: var(--text-greyed-out);
-    --link: var(--btn-blue-color);
     --mono-font: monospace;
     --bg: var(--background);
     color: var(--text);
@@ -677,11 +676,4 @@
         white-space: pre-wrap;
         color: var(--text-secondary, #666);
     }
-}
-
-// --btn-blue-color of the default dark theme reads at 3.2:1 on its black
-// background: links there take a lighter blue.
-:root:not([data-theme]) #options-features,
-:root[data-theme="dark"] #options-features {
-    --link: #6ea8ff;
 }

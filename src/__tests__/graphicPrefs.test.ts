@@ -19,11 +19,27 @@ describe("GraphicPrefs constants", () => {
     expect(DEFAULT_GRAPHIC_PREFS.reduceMotion).toBe(false);
   });
 
-  it("COLOR_THEME_LABELS provides a label for all four themes", () => {
+  it("COLOR_THEME_LABELS provides a label for every theme", () => {
     expect(COLOR_THEME_LABELS.dark).toBeTruthy();
     expect(COLOR_THEME_LABELS["dark-grey"]).toBeTruthy();
+    expect(COLOR_THEME_LABELS["dark-oled"]).toBeTruthy();
+    expect(COLOR_THEME_LABELS["dark-navy"]).toBeTruthy();
     expect(COLOR_THEME_LABELS["light-warm"]).toBeTruthy();
     expect(COLOR_THEME_LABELS.light).toBeTruthy();
+    expect(COLOR_THEME_LABELS["light-sepia"]).toBeTruthy();
+    expect(COLOR_THEME_LABELS["light-contrast"]).toBeTruthy();
+  });
+
+  it("the new themes are named in both languages", async () => {
+    const en = (await import("../i18n/en")).translations;
+    const fr = (await import("../i18n/fr")).translations;
+    expect(fr["color_theme.light_sepia"]).toBe("Sépia");
+    expect(fr["color_theme.light_contrast"]).toBe("Clair contraste élevé");
+    expect(fr["color_theme.dark_oled"]).toBe("Noir OLED");
+    expect(fr["color_theme.dark_navy"]).toBe("Bleu nuit");
+    for (const key of ["color_theme.light_sepia", "color_theme.light_contrast", "color_theme.dark_oled", "color_theme.dark_navy"]) {
+      expect(en[key], key).toBeTruthy();
+    }
   });
 
   it("FONT_CSS_VALUES provides CSS strings for all three font families", () => {
@@ -108,6 +124,12 @@ describe("applyGraphicPrefs", () => {
     const { dataset } = makeDocStub();
     applyGraphicPrefs({ fontFamily: "sans", fontSizeScale: 1, colorTheme: "light-warm", reduceMotion: false });
     expect(dataset.theme).toBe("light-warm");
+  });
+
+  it.each(["dark-oled", "dark-navy", "light-sepia", "light-contrast"] as const)("%s theme sets data-theme=%s", (theme) => {
+    const { dataset } = makeDocStub();
+    applyGraphicPrefs({ fontFamily: "sans", fontSizeScale: 1, colorTheme: theme, reduceMotion: false });
+    expect(dataset.theme).toBe(theme);
   });
 
   it("applies all font families without error", () => {
