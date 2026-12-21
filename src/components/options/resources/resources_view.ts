@@ -22,6 +22,39 @@ export const DEFAULT_OPEN: Readonly<OpenSections> = {
     hardware: false,
 };
 
+/** The id of a section's element on the page. */
+export function sectionAnchor(id: SectionId): string {
+    return `res-${id}`;
+}
+
+/**
+ * Ids of the page's elements a link `/options/resources#<id>` scrolls to:
+ * the repair guide's checks name them. Batterie and Capteurs are sections,
+ * power the Alimentation line of Batterie, the others Matériel's cards.
+ */
+export const RESOURCE_ANCHORS = {
+    battery: "res-battery",
+    power: "res-battery-power",
+    sensors: "res-sensors",
+    cameras: "hw-cameras",
+    vibrator: "hw-vibrator",
+    audio: "hw-audio",
+} as const;
+
+export type ResourceAnchor = typeof RESOURCE_ANCHORS[keyof typeof RESOURCE_ANCHORS];
+
+/** Every anchor of RESOURCE_ANCHORS: the hashes the page follows. */
+export const RESOURCE_ANCHOR_IDS: readonly ResourceAnchor[] = Object.values(RESOURCE_ANCHORS);
+
+/**
+ * By anchor, the element placed while the anchor is missing: the
+ * Alimentation line exists only once the battery read has answered with
+ * data, so its section stands in while it reads and when it fails.
+ */
+export const RESOURCE_ANCHOR_FALLBACKS: Readonly<Partial<Record<ResourceAnchor, ResourceAnchor>>> = {
+    [RESOURCE_ANCHORS.power]: RESOURCE_ANCHORS.battery,
+};
+
 /** localStorage key of the open state, a JSON object by section id. */
 export const OPEN_SECTIONS_KEY = "options.resources.open_sections";
 

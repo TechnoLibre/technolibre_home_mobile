@@ -17,6 +17,7 @@ vi.mock("../services/openInBrowser", () => ({ openInBrowser: (url: string) => op
 import { mount } from "@odoo/owl";
 import { Capacitor, __clearPluginMocks, __setPluginMock } from "@capacitor/core";
 import {
+    checkAnchor,
     OptionsRepairGuideComponent,
     REPAIR_CHECKS,
     REPAIR_FIELDS,
@@ -25,8 +26,15 @@ import {
     SAFETY_POINTS,
 } from "../components/options/resources/guides/options_repair_guide_component";
 import { IFIXIT_HOME, ifixitSearchUrl, linkFailure } from "../components/options/resources/guides/guide_links";
+import { GUIDE_ICONS } from "../components/options/resources/guides/guide_icons";
 import { REPAIR_GUIDE_ROUTE, TORCH_ROUTE } from "../components/options/resources/hardware_view";
-import { DEFAULT_OPEN, loadOpenSections, OPEN_SECTIONS_KEY } from "../components/options/resources/resources_view";
+import {
+    DEFAULT_OPEN,
+    loadOpenSections,
+    OPEN_SECTIONS_KEY,
+    RESOURCE_ANCHORS,
+    sectionAnchor,
+} from "../components/options/resources/resources_view";
 import { OPTIONS_ROWS } from "../components/options/optionsRegistry";
 import { FEATURE_TREE, type FeatureNode } from "../data/featureCatalog";
 import { translations as fr } from "../i18n/fr";
@@ -76,6 +84,8 @@ afterEach(() => {
     app?.destroy();
     app = null;
     host.remove();
+    // « Vérifier » writes the check's hash on the current entry: the next mount starts without it
+    history.replaceState(null, "", "/");
     __clearPluginMocks();
     vi.restoreAllMocks();
 });
@@ -108,11 +118,25 @@ describe("guide texts", () => {
             ]),
             ...SAFETY_POINTS.map((p) => `guide.repair.safety.${p}`),
             ...REPAIR_FIELDS.map((f) => `guide.repair.fix.${f}`),
-            ...REPAIRS.flatMap((r) => [`guide.repair.fix.${r}.name`, ...REPAIR_FIELDS.map((f) => `guide.repair.fix.${r}.${f}`)]),
+            ...REPAIRS.flatMap((r) => [
+                `guide.repair.fix.${r}.name`,
+                `guide.repair.fix.${r}.level`,
+                `guide.repair.fix.${r}.difficulty`,
+                ...REPAIR_FIELDS.map((f) => `guide.repair.fix.${r}.${f}`),
+            ]),
+            "guide.repair.fix.level",
+            "guide.toc",
         ];
         for (const k of keys) {
             expect(fr[k], `fr ${k}`).toBeTruthy();
             expect(en[k], `en ${k}`).toBeTruthy();
+        }
+    });
+
+    it("writes each difficulty level in lower case, after « Difficulté : »", () => {
+        for (const r of REPAIRS) {
+            expect(fr[`guide.repair.fix.${r}.level`], `fr ${r}`).toMatch(/^\p{Ll}/u);
+            expect(en[`guide.repair.fix.${r}.level`], `en ${r}`).toMatch(/^\p{Ll}/u);
         }
     });
 
@@ -183,9 +207,10 @@ describe("OptionsRepairGuideComponent", () => {
     it("searches iFixit for the maker and model, in the system browser", async () => {
         await mountGuide();
         const label = t("guide.repair.links.ifixit", { model: "Example Phone X1" });
-        expect(ifixitButton().textContent!.replace(/\s+/g, " ").trim()).toBe(`${label} ↗`);
+        expect(ifixitButton().textContent!.replace(/\s+/g, " ").trim()).toBe(label);
         expect(ifixitButton().getAttribute("aria-label")).toBe(t("guide.opens_browser", { label }));
-        expect(ifixitButton().querySelector('[aria-hidden="true"]')!.textContent).toBe("↗");
+        // The « opens elsewhere » icon: drawn, never read
+        expect(ifixitButton().querySelector('.guide__link-icon svg[aria-hidden="true"] path')!.getAttribute("d")).toBe(GUIDE_ICONS.external);
         expect(host.textContent).toContain(t("guide.repair.links.maker", { maker: "Example" }));
         ifixitButton().click();
         await settle();
@@ -220,8 +245,70 @@ describe("OptionsRepairGuideComponent", () => {
         const battery = buttons().find((b) => b.getAttribute("aria-label")
             === t("guide.repair.diag.check_aria", { name: t("guide.repair.diag.battery.name") }))!;
         battery.click();
-        expect(urls).toEqual([RESOURCES_ROUTE]);
+        expect(urls).toEqual([`${RESOURCES_ROUTE}#res-battery`]);
         expect(loadOpenSections()).toEqual({ ...DEFAULT_OPEN, system: false, sensors: true, battery: true, hardware: true });
+    });
+
+    it.each([
+        ["battery", "res-battery"],
+        ["charge", "res-battery-power"],
+        ["vibrator", "hw-vibrator"],
+        ["cameras", "hw-cameras"],
+        ["audio", "hw-audio"],
+        ["sensors", "res-sensors"],
+    ])("Vérifier %s goes to Ressources at #%s", async (id, anchor) => {
+        await mountGuide();
+        const check = host.querySelectorAll(".guide__check")[REPAIR_CHECKS.findIndex((c) => c.id === id)];
+        check.querySelector("button")!.click();
+        expect(urls).toEqual([`${RESOURCES_ROUTE}#${anchor}`]);
+    });
+
+    it("Vérifier first gives the guide's entry the check's card as hash, its state kept", async () => {
+        history.replaceState({ k: 1 }, "", "/options/resources/hardware/repair");
+        try {
+            await mountGuide();
+            const checks = host.querySelectorAll(".guide__check");
+            checks[REPAIR_CHECKS.findIndex((c) => c.id === "vibrator")].querySelector("button")!.click();
+            expect(location.pathname + location.hash).toBe(`/options/resources/hardware/repair#${checkAnchor("vibrator")}`);
+            expect(history.state).toEqual({ k: 1 });
+            checks[REPAIR_CHECKS.findIndex((c) => c.id === "torch")].querySelector("button")!.click();
+            expect(location.hash).toBe(`#${checkAnchor("torch")}`);
+            expect(urls).toEqual([`${RESOURCES_ROUTE}#hw-vibrator`, TORCH_ROUTE]);
+        } finally {
+            history.replaceState(null, "", "/");
+        }
+    });
+
+    it("mounted at a check's hash, as Back lands, jumps to its card at once, outlines and focuses it", async () => {
+        const proto = Element.prototype as { scrollIntoView?: unknown };
+        const had = proto.scrollIntoView;
+        const scrolled: Array<{ el: Element; opts: ScrollIntoViewOptions }> = [];
+        proto.scrollIntoView = function (this: Element, opts: ScrollIntoViewOptions) { scrolled.push({ el: this, opts }); };
+        history.replaceState(null, "", `/options/resources/hardware/repair#${checkAnchor("audio")}`);
+        try {
+            await mountGuide();
+            const card = host.querySelector<HTMLElement>(`#${checkAnchor("audio")}`)!;
+            expect(card.classList.contains("guide__check")).toBe(true);
+            expect(scrolled[0]).toEqual({ el: card, opts: { behavior: "auto", block: "start" } });
+            expect(card.classList.contains("guide__check--flash")).toBe(true);
+            expect(document.activeElement).toBe(card);
+            expect(location.hash).toBe("");
+        } finally {
+            proto.scrollIntoView = had;
+            history.replaceState(null, "", "/");
+        }
+    });
+
+    it("gives every check's card its own id", async () => {
+        await mountGuide();
+        expect([...host.querySelectorAll(".guide__check")].map((c) => c.id)).toEqual(REPAIR_CHECKS.map((c) => checkAnchor(c.id)));
+    });
+
+    it("names its anchors through RESOURCE_ANCHORS, a section's as the page ids it", () => {
+        const anchors = REPAIR_CHECKS.flatMap((c) => (c.target && "anchor" in c.target ? [c.target.anchor] : []));
+        expect(anchors.every((a) => (Object.values(RESOURCE_ANCHORS) as string[]).includes(a))).toBe(true);
+        expect(RESOURCE_ANCHORS.battery).toBe(sectionAnchor("battery"));
+        expect(RESOURCE_ANCHORS.sensors).toBe(sectionAnchor("sensors"));
     });
 
     it("the flashlight check goes to its page; screen and buttons have no button", async () => {
@@ -263,17 +350,67 @@ describe("OptionsRepairGuideComponent", () => {
         expect(host.querySelectorAll(".guide__facts .guide__fact").length).toBe(5 + REPAIRS.length * REPAIR_FIELDS.length);
     });
 
-    it("Agrandir le texte enlarges the text and says it is pressed", async () => {
+    it("Agrandir le texte enlarges the text, then names the way back", async () => {
         await mountGuide();
-        const larger = byText(t("guide.larger"))!;
-        expect(larger.getAttribute("aria-pressed")).toBe("false");
-        larger.click();
+        const size = byText(t("guide.larger"))!;
+        expect(size.hasAttribute("aria-pressed")).toBe(false);
+        size.click();
         await settle();
-        expect(larger.getAttribute("aria-pressed")).toBe("true");
+        expect(size.textContent).toBe(t("guide.smaller"));
+        expect(size.hasAttribute("aria-pressed")).toBe(false);
+        expect(size.classList.contains("guide__size--on")).toBe(true);
         expect(host.querySelector(".guide__body")!.classList.contains("guide__body--large")).toBe(true);
-        larger.click();
+        size.click();
         await settle();
+        expect(size.textContent).toBe(t("guide.larger"));
+        expect(size.classList.contains("guide__size--on")).toBe(false);
         expect(host.querySelector(".guide__body")!.classList.contains("guide__body--large")).toBe(false);
+    });
+
+    it("Sur cette page lists the sections after the card and scrolls the column to each", async () => {
+        const scrolled: Array<{ el: Element; opts: ScrollIntoViewOptions }> = [];
+        const proto = Element.prototype as any;
+        const had = proto.scrollIntoView;
+        proto.scrollIntoView = function (opts: ScrollIntoViewOptions) { scrolled.push({ el: this, opts }); };
+        try {
+            await mountGuide();
+            const nav = host.querySelector("nav.guide__toc")!;
+            expect(nav.querySelector(`#${nav.getAttribute("aria-labelledby")}`)!.textContent).toBe(t("guide.toc"));
+            const links = [...nav.querySelectorAll<HTMLButtonElement>("button.guide__toc-link")];
+            const headings = [...host.querySelectorAll("section.guide__section > h2")];
+            expect(links.map((b) => b.textContent)).toEqual(headings.map((h) => h.textContent));
+            expect(links.map((b) => b.dataset.toc)).toEqual(headings.map((h) => h.id));
+            links[2].click();
+            const fixes = host.querySelector("#guide-repair-fixes")!;
+            expect(scrolled).toEqual([{ el: fixes.closest("section"), opts: { block: "start", behavior: "smooth" } }]);
+            expect(document.activeElement).toBe(fixes);
+            expect(fixes.getAttribute("tabindex")).toBe("-1");
+            document.documentElement.dataset.reduceMotion = "true";
+            links[0].click();
+            expect(scrolled[1].opts.behavior).toBe("auto");
+        } finally {
+            delete document.documentElement.dataset.reduceMotion;
+            proto.scrollIntoView = had;
+        }
+    });
+
+    it("draws each check's icon and each repair's difficulty in words", async () => {
+        await mountGuide();
+        const checks = [...host.querySelectorAll(".guide__check")];
+        expect(checks.map((c) => c.querySelector('.guide__tile svg[aria-hidden="true"] path')!.getAttribute("d")))
+            .toEqual(REPAIR_CHECKS.map((c) => GUIDE_ICONS[c.id as keyof typeof GUIDE_ICONS]));
+        expect(checks.filter((c) => c.querySelector("button")).every((c) => c.querySelector("button.guide__go"))).toBe(true);
+        expect([...host.querySelectorAll(".guide__fix .guide__badge")].map((b) => b.textContent)).toEqual(
+            REPAIRS.map((r) => t("guide.repair.fix.level", { level: t(`guide.repair.fix.${r}.level`) })),
+        );
+        // The badge's explanation follows it, with no second « Difficulté » label in the list
+        expect([...host.querySelectorAll(".guide__fix .guide__fix-why")].map((p) => p.textContent)).toEqual(
+            REPAIRS.map((r) => t(`guide.repair.fix.${r}.difficulty`)),
+        );
+        expect([...host.querySelectorAll(".guide__fix dt")].map((d) => d.textContent)).toEqual(
+            REPAIRS.flatMap(() => REPAIR_FIELDS.map((f) => t(`guide.repair.fix.${f}`))),
+        );
+        expect(host.querySelector('.guide__card svg path')!.getAttribute("d")).toBe(GUIDE_ICONS.phone);
     });
 
     it("leads back to Options and to Ressources", async () => {
@@ -295,6 +432,7 @@ describe("guide page sheet", () => {
 
     it("makes every button a 48 px target and the larger text larger", () => {
         expect(declsOf(CSS, ".guide__action")["min-height"]).toBe("3rem");
+        expect(declsOf(CSS, ".guide__toc-link")["min-height"]).toBe("3rem");
         expect(declsOf(CSS, ".guide__body--large")["font-size"]).toBe("1.125rem");
         expect(declsOf(CSS, ".guide__link")["text-decoration"]).toBe("underline");
     });
@@ -308,6 +446,17 @@ describe("guide page sheet", () => {
         expect(contrast(v("--text"), v("--background"))).toBeGreaterThanOrEqual(4.5);
         expect(contrast(v("--text"), v("--surface-btn"))).toBeGreaterThanOrEqual(4.5);
         expect(contrast(v("--text-greyed-out"), v("--background"))).toBeGreaterThanOrEqual(4.5);
+        // The cards, their labels and hints, and « Vérifier › » on the accent fill
+        for (const sel of [".guide__card", ".guide__check", ".guide__panel"]) {
+            expect(declsOf(CSS, sel).background).toBe("var(--card-bg)");
+        }
+        expect(contrast(v("--text"), v("--card-bg"))).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(v("--text-greyed-out"), v("--card-bg"))).toBeGreaterThanOrEqual(4.5);
+        expect(declsOf(CSS, ".guide__go").background).toBe("var(--accent-color)");
+        expect(declsOf(CSS, ".guide__go").color).toBe("var(--on-accent)");
+        expect(contrast(v("--on-accent"), v("--accent-color"))).toBeGreaterThanOrEqual(4.5);
+        // « Sur cette page » chips wear the buttons' filled face, not a bare outline
+        expect(declsOf(CSS, ".guide__toc-link").background).toBe("var(--surface-btn)");
     });
 });
 

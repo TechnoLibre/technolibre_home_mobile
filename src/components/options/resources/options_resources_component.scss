@@ -454,3 +454,45 @@
     font-weight: 600;
     cursor: pointer;
 }
+
+// ── Link targets ─────────────────────────────────────────────────────────────
+
+// A target of /options/resources#<id> (RESOURCE_ANCHORS) stops below the top edge.
+.devres__anchor {
+    scroll-margin-top: 0.75rem;
+}
+
+// A line target leaves room above it for its section's head and the rows
+// before it, so the reader sees which section the outlined line is in.
+.devres__row.devres__anchor {
+    scroll-margin-top: 8rem;
+}
+
+// The target just reached: an accent outline, with a ring that fades out.
+.devres__anchor--flash {
+    outline: 2px solid var(--accent-color);
+    outline-offset: 2px;
+    animation: devres-anchor-flash 2s ease-out;
+}
+
+@keyframes devres-anchor-flash {
+    0%,
+    30% {
+        box-shadow: 0 0 0 0.4rem var(--accent-color);
+    }
+
+    100% {
+        box-shadow: 0 0 0 0 transparent;
+    }
+}
+
+// Reduced motion: the outline alone, still.
+@media (prefers-reduced-motion: reduce) {
+    .devres__anchor--flash {
+        animation: none;
+    }
+}
+
+[data-reduce-motion="true"] .devres__anchor--flash {
+    animation: none;
+}

@@ -13,10 +13,8 @@ vi.mock("@capacitor/app", () => ({
 }));
 
 import { GUIDE_PREF_WAIT_MS, MapComponent } from "../components/map/map_component";
-import {
-    GesturesGuideComponent,
-    prefersStill,
-} from "../components/map/gestures_guide/gestures_guide_component";
+import { GesturesGuideComponent } from "../components/map/gestures_guide/gestures_guide_component";
+import { prefersStill } from "../utils/reducedMotion";
 import { GESTURE_CARDS, gestureArt } from "../components/map/gestures_guide/gestureCards";
 import { translations as en } from "../i18n/en";
 import { translations as fr } from "../i18n/fr";

@@ -2,24 +2,11 @@ import { markup, onMounted, useRef, useState, xml } from "@odoo/owl";
 
 import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { t } from "../../../i18n";
+import { prefersStill } from "../../../utils/reducedMotion";
 import { GESTURE_CARDS, GestureCard, gestureArt } from "./gestureCards";
 
 /** Focusable controls of the dialog, in the order Tab visits them. */
 const FOCUSABLE = "button:not([disabled])";
-
-/**
- * True when the system or the app's own setting (`data-reduce-motion` on
- * the root, see graphicPrefs) asks for reduced motion; false where neither
- * can be read.
- */
-export function prefersStill(): boolean {
-    const w = typeof window !== "undefined" ? window : undefined;
-    if (w && typeof w.matchMedia === "function" && w.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        return true;
-    }
-    const root = typeof document !== "undefined" ? document.documentElement : undefined;
-    return root?.dataset?.reduceMotion === "true";
-}
 
 interface GuideState {
     /** Index of the card shown, from 0 to `GESTURE_CARDS.length - 1`. */

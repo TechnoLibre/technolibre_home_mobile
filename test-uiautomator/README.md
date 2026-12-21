@@ -691,6 +691,9 @@ touché ; rien n'est supprimé.
 | `materiel` | Options › 📊 Ressources système, section Matériel ouverte si elle est repliée : au moins une carte « Caméra <id> · <orientation> », et soit la ligne « Capteur de profondeur (ToF / lidar) » d'une caméra, soit la ligne qui dit qu'aucun capteur de profondeur n'est ouvert aux applis ; les ids des caméras sont consignés |
 | `fiche` | la même section montre ses cartes Puce, Mémoire vive, Écran et Batterie, dans cet ordre, chacune répondue par sa première ligne (attendue 15 s tant qu'elle lit « … ») ; une carte absente, encore en lecture ou à « Non disponible » fait échouer ; les types de mémoire vive que la puce prend en charge sont consignés quand la carte les nomme |
 | `guide_reparation` | le bouton « Guide de réparation » de la carte Guides ouvre le guide : son titre, « Votre téléphone » et « Diagnostiquer avant d'ouvrir » ; le bouton iFixit, recherche du modèle ou page d'accueil, est consigné |
+| `guide_taille_texte` | dans le même guide, « Agrandir le texte » devient « Diminuer le texte » une fois touché, puis « Agrandir le texte » au second toucher ; la taille n'est pas gardée, la page reste comme elle s'est ouverte |
+| `guide_verifier` | le « Vérifier › » du vibreur, dans le même guide, ouvre Ressources avec le titre de la carte « Vibreur » entièrement à l'écran, sans aucun glissement : la page défile seule jusqu'à la carte |
+| `guide_retour` | le retour Android depuis là ramène au guide avec ce même « Vérifier › » entièrement à l'écran, sans aucun glissement : le guide revient à la carte vérifiée plutôt qu'en haut de page |
 | `guide_systeme_libre` | le bouton « Installer un système libre » ouvre le guide, dont la ligne « État du chargeur d'amorçage » se lit dans l'un des six états ; l'état et la ligne « Déverrouillage OEM » sont consignés |
 | `lampe` | la ligne Lampe des Options ouvre sa page, dont l'état se lit « Allumée », « Éteinte », « Indisponible : … » ou « Pas de lampe sur ce téléphone » ; l'état est consigné |
 
@@ -1124,7 +1127,10 @@ Python standard library only, nothing installed on the phone.
   cards, in that order, each answer with their first row (waited for
   15 s while « … »), the RAM types the chip supports logged when named;
   « Guide de réparation » opens the repair guide (title, phone card,
-  diagnosis section; the iFixit button's kind logged); « Installer un
+  diagnosis section; the iFixit button's kind logged); its « Agrandir le
+  texte » turns into « Diminuer le texte » when tapped and back on the
+  second tap; its vibrator « Vérifier › » opens Ressources with the
+  « Vibreur » card title wholly on screen, with no swipe; « Installer un
   système libre » opens the free system guide, whose bootloader line
   reads one of six states (logged, with the OEM unlock line); the
   Flashlight page reads one of its four states (logged). The torch

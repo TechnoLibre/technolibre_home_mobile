@@ -43,6 +43,7 @@ import {
     vibrateMode,
 } from "./hardware_view";
 import type { VibrateMode } from "./hardware_view";
+import { RESOURCE_ANCHORS } from "./resources_view";
 import {
     chipName,
     clusterWhat,
@@ -179,7 +180,7 @@ export class HardwareSectionComponent extends EnhancedComponent {
             </div>
 
             <!-- Caméras -->
-            <div class="devres__card">
+            <div class="devres__card devres__anchor" t-att-id="anchors.cameras">
                 <div class="devres__card-header">
                     <span class="devres__card-title" t-esc="t('resources.hw.cameras')"/>
                 </div>
@@ -206,7 +207,7 @@ export class HardwareSectionComponent extends EnhancedComponent {
             </div>
 
             <!-- Vibreur -->
-            <div class="devres__card">
+            <div class="devres__card devres__anchor" t-att-id="anchors.vibrator">
                 <div class="devres__card-header">
                     <span class="devres__card-title" t-esc="t('resources.hw.vibrator')"/>
                 </div>
@@ -257,7 +258,7 @@ export class HardwareSectionComponent extends EnhancedComponent {
             </div>
 
             <!-- Audio -->
-            <div class="devres__card">
+            <div class="devres__card devres__anchor" t-att-id="anchors.audio">
                 <div class="devres__card-header">
                     <span class="devres__card-title" t-esc="t('resources.hw.audio')"/>
                 </div>
@@ -679,6 +680,11 @@ export class HardwareSectionComponent extends EnhancedComponent {
 
     get na(): string {
         return this.t("resources.unavailable");
+    }
+
+    /** Ids of the cards a link to Ressources scrolls to. */
+    get anchors(): typeof RESOURCE_ANCHORS {
+        return RESOURCE_ANCHORS;
     }
 
     get amplitudeMax(): number {

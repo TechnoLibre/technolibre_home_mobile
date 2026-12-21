@@ -31,7 +31,7 @@ import { mount } from "@odoo/owl";
 import { Capacitor, __setPluginMock, __clearPluginMocks } from "@capacitor/core";
 import { Geolocation } from "@capacitor/geolocation";
 import { OptionsResourcesComponent } from "../components/options/resources/options_resources_component";
-import { OPEN_SECTIONS_KEY } from "../components/options/resources/resources_view";
+import { OPEN_SECTIONS_KEY, RESOURCE_ANCHOR_IDS, RESOURCE_ANCHORS } from "../components/options/resources/resources_view";
 import type { BatteryInfo, NetworksInfo, SensorInfo } from "../plugins/deviceStatsPlugin";
 import { t } from "../i18n";
 import { makeHardwareMock } from "./fixtures/hardwareMock";
@@ -573,6 +573,85 @@ describe("Options › Ressources page", () => {
         expect(host.textContent).toContain(t("resources.native_only"));
         expect(native.getStats).not.toHaveBeenCalled();
         expect(appListeners.size).toBe(0);
+    });
+});
+
+describe("Options › Ressources anchors", () => {
+    let scrolled: Element[];
+
+    beforeEach(() => {
+        scrolled = [];
+        Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this); };
+        localStorage.setItem(OPEN_SECTIONS_KEY, JSON.stringify({ battery: true, sensors: true, hardware: true }));
+    });
+
+    afterEach(() => {
+        delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+        history.replaceState(null, "", "/");
+    });
+
+    it("gives every anchor a guide names to one element of the page", async () => {
+        await mountPage();
+        for (const id of RESOURCE_ANCHOR_IDS) expect(host.querySelectorAll(`#${id}`)).toHaveLength(1);
+        expect(host.querySelector(`#${RESOURCE_ANCHORS.battery}`)).toBe(section("resources.section.battery"));
+        expect(host.querySelector(`#${RESOURCE_ANCHORS.sensors}`)).toBe(section("resources.section.sensors"));
+        expect(host.querySelector(`#${RESOURCE_ANCHORS.power} .devres__row-label`)!.textContent!.trim())
+            .toBe(t("resources.battery.power"));
+        for (const [anchor, title] of [
+            [RESOURCE_ANCHORS.cameras, "resources.hw.cameras"],
+            [RESOURCE_ANCHORS.vibrator, "resources.hw.vibrator"],
+            [RESOURCE_ANCHORS.audio, "resources.hw.audio"],
+        ]) {
+            expect(host.querySelector(`#${anchor} > .devres__card-header .devres__card-title`)!.textContent).toBe(t(title));
+        }
+        expect(host.querySelectorAll(".devres__row[id]")).toHaveLength(1);
+    });
+
+    it("mounted at #hw-audio, scrolls to the Audio card, highlights it and moves the focus there", async () => {
+        history.replaceState(null, "", `/options/resources#${RESOURCE_ANCHORS.audio}`);
+        await mountPage();
+        const card = host.querySelector<HTMLElement>(`#${RESOURCE_ANCHORS.audio}`)!;
+        expect(scrolled).toEqual([card]);
+        expect(card.classList.contains("devres__anchor--flash")).toBe(true);
+        expect(card.getAttribute("tabindex")).toBe("-1");
+        expect(document.activeElement).toBe(card);
+    });
+
+    it("mounted at the power line, scrolls to it once the battery is read", async () => {
+        history.replaceState(null, "", `/options/resources#${RESOURCE_ANCHORS.power}`);
+        await mountPage();
+        expect(scrolled).toEqual([host.querySelector(`#${RESOURCE_ANCHORS.power}`)]);
+    });
+
+    it("takes the hash off the history entry: a later mount there stays at the top", async () => {
+        history.replaceState({ k: 1 }, "", `/options/resources?x=1#${RESOURCE_ANCHORS.audio}`);
+        await mountPage();
+        expect(scrolled).toHaveLength(1);
+        expect(location.pathname + location.search + location.hash).toBe("/options/resources?x=1");
+        expect(history.state).toEqual({ k: 1 });
+        app?.destroy();
+        app = null;
+        host.innerHTML = "";
+        scrolled = [];
+        await mountPage();
+        expect(scrolled).toEqual([]);
+    });
+
+    it("mounted at the power line with a battery read that fails, scrolls to the Batterie section", async () => {
+        native.getBattery.mockRejectedValue(new Error("no battery"));
+        history.replaceState(null, "", `/options/resources#${RESOURCE_ANCHORS.power}`);
+        await mountPage();
+        const battery = section("resources.section.battery");
+        expect(host.querySelector(`#${RESOURCE_ANCHORS.power}`)).toBeNull();
+        expect(scrolled).toEqual([battery]);
+        expect(document.activeElement).toBe(battery);
+    });
+
+    it("leaves the page at its top for a hash no guide names", async () => {
+        history.replaceState(null, "", "/options/resources#res-networks");
+        await mountPage();
+        expect(host.querySelector("#res-networks")).not.toBeNull();
+        expect(scrolled).toEqual([]);
     });
 });
 

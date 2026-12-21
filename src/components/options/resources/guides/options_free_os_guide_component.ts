@@ -11,9 +11,13 @@ import { copyText } from "../../reader/readerText";
 import { phoneName } from "../hardware_info_view";
 import { hasCustomKeySlot, lk2ndChip, patchOverAYear, readBootFlags, readBootLock } from "./boot_state";
 import type { BootLock } from "./boot_state";
+import { GuideIconComponent } from "./guide_icons";
+import type { GuideIconName } from "./guide_icons";
 import { FREE_OS_LISTS, LINEAGE_DEVICES, NURA_DEVICES, lineageDeviceUrl, linkFailure, nuraSearchUrl } from "./guide_links";
 import type { LinkFailure } from "./guide_links";
 import { RESOURCES_ROUTE } from "./options_repair_guide_component";
+import { scrollToHeading } from "./guide_toc";
+import type { TocEntry } from "./guide_toc";
 
 /** The free systems, in reading order; their texts are guide.free_os.systems.<id>.name / .text. */
 export const FREE_SYSTEMS = ["lineage", "e_os", "nura", "ubuntu_touch", "replicant"] as const;
@@ -67,7 +71,18 @@ const LOCK_NOTE: Record<BootLock, string> = {
     unreadable: "guide.free_os.boot.note.check",
 };
 
-type Fact = { key: string; label: string; value: string; hint?: string };
+/** The icon beside the lock state, by state; the state's text says it in words. */
+const LOCK_ICON: Record<BootLock, GuideIconName> = {
+    locked_maker: "locked",
+    locked: "locked",
+    locked_user: "locked",
+    unlocked: "unlocked",
+    unknown: "unknown",
+    unreadable: "unknown",
+};
+
+/** One line of the phone card; `wide` spans the card's two columns. */
+type Fact = { key: string; label: string; value: string; hint?: string; wide?: boolean };
 
 /**
  * Options › Ressources › Matériel › Installer un système libre, read
@@ -89,26 +104,45 @@ type Fact = { key: string; label: string; value: string; hint?: string };
  * goes through openInBrowser (the system browser, never the WebView), and
  * a rejection leaves a line under its button until the next click on a
  * link, also said by the page's live region. « Copier » puts the command
- * on the clipboard and says so in the status line.
+ * on the clipboard and says so in the status line. « Sur cette page »
+ * brings a section to the top of the column and focuses its heading.
  */
 export class OptionsFreeOsGuideComponent extends EnhancedComponent {
     static template = xml`
     <div id="options-free-os-guide-component" class="guide">
       <HeadingComponent title="t('guide.free_os.title')" breadcrumbs="breadcrumbs"/>
       <div class="guide__body" t-att-class="{ 'guide__body--large': state.large }">
-        <p class="guide__lead" t-esc="t('guide.free_os.intro')"/>
-        <button type="button" class="guide__action" t-att-aria-pressed="state.large ? 'true' : 'false'"
-                t-on-click="() => this.toggleLarge()" t-esc="t('guide.larger')"/>
+        <div class="guide__header">
+          <p class="guide__lead" t-esc="t('guide.free_os.intro')"/>
+          <button type="button" class="guide__action guide__size" t-att-class="{ 'guide__size--on': state.large }"
+                  t-on-click="() => this.toggleLarge()" t-esc="t(state.large ? 'guide.smaller' : 'guide.larger')"/>
+          <nav class="guide__toc" aria-labelledby="guide-free-os-toc">
+            <p id="guide-free-os-toc" class="guide__toc-title" t-esc="t('guide.toc')"/>
+            <ul class="guide__toc-list">
+              <li t-foreach="toc" t-as="entry" t-key="entry.id">
+                <button type="button" class="guide__toc-link" t-att-data-toc="entry.id"
+                        t-on-click="() => this.goTo(entry.id)" t-esc="entry.label"/>
+              </li>
+            </ul>
+          </nav>
+        </div>
 
         <section t-if="showPhone" class="guide__card" aria-labelledby="guide-free-os-phone">
-          <h2 id="guide-free-os-phone" t-esc="t('guide.free_os.phone.title')"/>
+          <div class="guide__card-head">
+            <span class="guide__tile"><GuideIconComponent name="'phone'"/></span>
+            <h2 id="guide-free-os-phone" t-esc="t('guide.free_os.phone.title')"/>
+          </div>
           <p t-if="reading" class="guide__muted">…</p>
           <t t-else="">
-            <dl class="guide__facts">
+            <dl class="guide__facts guide__facts--grid">
               <t t-foreach="phoneFacts" t-as="fact" t-key="fact.key">
-                <div class="guide__fact" t-att-data-fact="fact.key">
+                <div class="guide__fact" t-att-class="{ 'guide__fact--wide': fact.wide }" t-att-data-fact="fact.key">
                   <dt t-esc="fact.label"/>
-                  <dd>
+                  <dd t-if="fact.key === 'lock'">
+                    <span class="guide__badge guide__lock" t-att-data-lock="lockState"><GuideIconComponent name="lockIcon"/><span t-esc="fact.value"/></span>
+                    <span t-if="fact.hint" class="guide__muted" t-esc="' (' + fact.hint + ')'"/>
+                  </dd>
+                  <dd t-else="">
                     <t t-esc="fact.value"/>
                     <span t-if="fact.hint" class="guide__muted" t-esc="' (' + fact.hint + ')'"/>
                   </dd>
@@ -123,7 +157,7 @@ export class OptionsFreeOsGuideComponent extends EnhancedComponent {
           <h2 id="guide-free-os-possible" t-esc="t('guide.free_os.possible.title')"/>
           <p t-esc="t('guide.free_os.possible.chain')"/>
           <p t-esc="t('guide.free_os.possible.unlock')"/>
-          <ul>
+          <ul class="guide__points">
             <li t-esc="t('guide.free_os.possible.lk2nd')"/>
             <li t-esc="t('guide.free_os.possible.uboot')"/>
           </ul>
@@ -134,9 +168,9 @@ export class OptionsFreeOsGuideComponent extends EnhancedComponent {
         <section class="guide__section" aria-labelledby="guide-free-os-systems">
           <h2 id="guide-free-os-systems" t-esc="t('guide.free_os.systems.title')"/>
           <ul class="guide__systems">
-            <li t-foreach="systems" t-as="system" t-key="system">
+            <li t-foreach="systems" t-as="system" t-key="system" class="guide__panel">
               <strong t-esc="t('guide.free_os.systems.' + system + '.name')"/>
-              <t t-esc="' — ' + t('guide.free_os.systems.' + system + '.text')"/>
+              <p t-esc="t('guide.free_os.systems.' + system + '.text')"/>
             </li>
           </ul>
           <p t-esc="t('guide.free_os.systems.firmware')"/>
@@ -144,11 +178,11 @@ export class OptionsFreeOsGuideComponent extends EnhancedComponent {
 
         <section class="guide__section" aria-labelledby="guide-free-os-before">
           <h2 id="guide-free-os-before" t-esc="t('guide.free_os.before.title')"/>
-          <div class="guide__warning" role="note">
+          <div class="guide__warning guide__callout" role="note">
             <p class="guide__warning-title">
-              <strong><span aria-hidden="true">⚠ </span><t t-esc="t('guide.warning')"/></strong>
+              <strong><span class="guide__warning-icon" aria-hidden="true">⚠ </span><t t-esc="t('guide.warning')"/></strong>
             </p>
-            <ul>
+            <ul class="guide__points">
               <li t-foreach="beforePoints" t-as="point" t-key="point" t-esc="t('guide.free_os.before.' + point)"/>
             </ul>
           </div>
@@ -163,7 +197,7 @@ export class OptionsFreeOsGuideComponent extends EnhancedComponent {
               <p t-esc="t('guide.free_os.steps.' + step.id)"/>
               <div t-if="step.command" class="guide__command">
                 <code class="guide__code" t-esc="step.command"/>
-                <button type="button" class="guide__action"
+                <button type="button" class="guide__action guide__copy"
                         t-att-aria-label="t('guide.free_os.steps.copy_aria', {command: step.command})"
                         t-on-click="() => this.copy(step.command)" t-esc="t('guide.free_os.steps.copy')"/>
               </div>
@@ -186,7 +220,8 @@ export class OptionsFreeOsGuideComponent extends EnhancedComponent {
             <button type="button" class="guide__action guide__link" t-att-data-link="link.id"
                     t-att-aria-label="t('guide.opens_browser', {label: link.label})"
                     t-on-click="() => this.openLink(link)">
-              <t t-esc="link.label"/> <span aria-hidden="true">↗</span>
+              <span class="guide__link-label" t-esc="link.label"/>
+              <span class="guide__link-icon"><GuideIconComponent name="'external'"/></span>
             </button>
             <p t-if="link.id === 'lineage'" class="guide__muted" t-esc="t('guide.free_os.links.lineage_note')"/>
             <p t-if="state.linkFailure and state.linkFailure.id === link.id" class="guide__error" t-esc="linkFailureText"/>
@@ -197,7 +232,7 @@ export class OptionsFreeOsGuideComponent extends EnhancedComponent {
     </div>
   `;
 
-    static components = { HeadingComponent };
+    static components = { HeadingComponent, GuideIconComponent };
 
     private unmounted = false;
     private removeResume: (() => void) | null = null;
@@ -332,7 +367,9 @@ export class OptionsFreeOsGuideComponent extends EnhancedComponent {
                     hint: this.patchOld ? this.t("guide.free_os.phone.patch_old") : undefined,
                 });
             }
-            if (c.bootloader) out.push({ key: "bootloader", label: this.t("guide.free_os.phone.bootloader"), value: c.bootloader });
+            if (c.bootloader) {
+                out.push({ key: "bootloader", label: this.t("guide.free_os.phone.bootloader"), value: c.bootloader, wide: true });
+            }
         }
         if (this.state.boot === undefined) return out;
         const b = this.boot;
@@ -342,6 +379,7 @@ export class OptionsFreeOsGuideComponent extends EnhancedComponent {
             label: this.t("guide.free_os.boot.title"),
             value: this.t(`guide.free_os.boot.${lock.lock}`, { value: lock.unknownValue ?? "" }),
             hint: lock.from ? this.t("guide.free_os.boot.from", { prop: lock.from }) : undefined,
+            wide: true,
         });
         if (!b) return out;
         const f = readBootFlags(b.props);
@@ -368,6 +406,18 @@ export class OptionsFreeOsGuideComponent extends EnhancedComponent {
                 : this.t(b.developerOptions ? "guide.free_os.dev_on" : "guide.free_os.dev_off"),
         });
         return out;
+    }
+
+    /** The lock state the card shows, null before the boot read answers. */
+    get lockState(): BootLock | null {
+        if (this.state.boot === undefined) return null;
+        const b = this.boot;
+        return readBootLock(b ? b.props : ({} as BootState["props"])).lock;
+    }
+
+    /** The icon of the lock state's badge. */
+    get lockIcon(): GuideIconName {
+        return LOCK_ICON[this.lockState ?? "unreadable"];
     }
 
     /** The notes under the card's lines, as dictionary keys: the boot state's, then the unlock and patch ones. */
@@ -467,6 +517,21 @@ export class OptionsFreeOsGuideComponent extends EnhancedComponent {
         this.state.status = result === "copied"
             ? this.t("guide.free_os.steps.copied", { command })
             : this.t("guide.free_os.steps.copy_failed");
+    }
+
+    /** « Sur cette page »: each section after the phone card, by its heading. */
+    get toc(): TocEntry[] {
+        return [
+            { id: "guide-free-os-possible", label: this.t("guide.free_os.possible.title") },
+            { id: "guide-free-os-systems", label: this.t("guide.free_os.systems.title") },
+            { id: "guide-free-os-before", label: this.t("guide.free_os.before.title") },
+            { id: "guide-free-os-steps", label: this.t("guide.free_os.steps.title") },
+            { id: "guide-free-os-links", label: this.t("guide.free_os.links.title") },
+        ];
+    }
+
+    goTo(id: string): void {
+        scrollToHeading(id);
     }
 
     toggleLarge(): void {

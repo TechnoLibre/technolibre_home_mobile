@@ -177,6 +177,13 @@ class GuidesTest(unittest.TestCase):
         self.assertEqual(hardware.REPAIR_DIAG, fr_value("guide.repair.diag.title"))
         self.assertEqual(hardware.LOCK_LABEL, fr_value("guide.free_os.boot.title"))
         self.assertEqual(hardware.OEM_LABEL, fr_value("guide.free_os.unlock.allowed"))
+        self.assertRegex(fr_value("guide.larger"), hardware.LARGER_RE)
+        self.assertRegex(fr_value("guide.smaller"), hardware.SMALLER_RE)
+        self.assertNotRegex(fr_value("guide.larger"), hardware.SMALLER_RE)
+        self.assertNotRegex(fr_value("guide.smaller"), hardware.LARGER_RE)
+        aria = fr_value("guide.repair.diag.check_aria").format(name=fr_value("guide.repair.diag.vibrator.name"))
+        self.assertRegex(aria, hardware.CHECK_VIBRATOR_RE)
+        self.assertEqual(hardware.VIBRATOR_TITLE, fr_value("resources.hw.vibrator"))
 
     def test_ifixit_kind(self):
         model = fr_value("guide.repair.links.ifixit").format(model="Exemple Phone 1")
@@ -210,6 +217,64 @@ class GuidesTest(unittest.TestCase):
         self.assertEqual(hardware.value_after(nodes, hardware.OEM_LABEL), "Non autorisé")
         self.assertIsNone(hardware.value_after(nodes, "Treble"))
         self.assertIsNone(hardware.value_after(page(hardware.OEM_LABEL), hardware.OEM_LABEL))
+
+
+def scroller(bounds="[0,200][1080,2200]"):
+    """The page's scrollable column: page_top reads its top edge."""
+    return node(bounds=bounds, extra='scrollable="true"')
+
+
+class VibratorShownTest(unittest.TestCase):
+    BOTTOM = 2100
+
+    def shown(self, *nodes: str) -> bool:
+        return hardware.vibrator_shown(parse_dump(dump(*nodes)), self.BOTTOM)
+
+    def test_title_wholly_on_the_page(self):
+        self.assertTrue(self.shown(scroller(), node(text="Vibreur", bounds="[40,260][400,320]")))
+
+    def test_title_off_screen_or_clipped(self):
+        # Below the screen, collapsed above it, cut by the page's top edge, under the bottom navigation.
+        for bounds in ("[0,0][0,0]", "[40,200][400,200]", "[40,180][400,240]", "[40,2080][400,2140]"):
+            self.assertFalse(self.shown(scroller(), node(text="Vibreur", bounds=bounds)), msg=bounds)
+
+    def test_guide_still_listed(self):
+        # The guide's own « Vibreur » heading, on screen while the guide is still the page.
+        self.assertFalse(
+            self.shown(scroller(), node(text=hardware.REPAIR_DIAG), node(text="Vibreur", bounds="[40,260][400,320]"))
+        )
+
+    def test_no_title(self):
+        self.assertFalse(self.shown(scroller(), node(text="Caméras", bounds="[40,260][400,320]")))
+
+    def test_wholly_on_page(self):
+        title = parse_dump(dump(node(text="Vibreur", bounds="[40,300][400,360]")))[0]
+        self.assertTrue(hardware.wholly_on_page(title, 300, 360))
+        self.assertFalse(hardware.wholly_on_page(title, 301, 2000))
+        self.assertFalse(hardware.wholly_on_page(title, 0, 359))
+
+
+class VibratorCheckShownTest(unittest.TestCase):
+    BOTTOM = 2100
+    CHECK = "Vérifier : Vibreur"
+
+    def shown(self, *nodes: str) -> bool:
+        return hardware.vibrator_check_shown(parse_dump(dump(*nodes)), self.BOTTOM)
+
+    def test_button_wholly_on_the_guide(self):
+        self.assertTrue(
+            self.shown(scroller(), node(text=hardware.REPAIR_DIAG), node(desc=self.CHECK, bounds="[40,900][400,1040]"))
+        )
+
+    def test_button_off_screen_or_clipped(self):
+        for bounds in ("[0,0][0,0]", "[40,150][400,290]", "[40,2050][400,2190]"):
+            self.assertFalse(
+                self.shown(scroller(), node(text=hardware.REPAIR_DIAG), node(desc=self.CHECK, bounds=bounds)), msg=bounds
+            )
+
+    def test_not_the_guide(self):
+        # Ressources, still on screen: no « Diagnostiquer avant d'ouvrir »
+        self.assertFalse(self.shown(scroller(), node(desc=self.CHECK, bounds="[40,900][400,1040]")))
 
 
 class RegistryTest(unittest.TestCase):
