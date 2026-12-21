@@ -18,7 +18,10 @@ Each check starts from the home screen, the Options page opened:
   status word;
 - ``serveurs``: the tool « Serveurs Odoo et TLS » opens the server check,
   which shows a « Vérifier › » button per server, or says that no server
-  is set up.
+  is set up;
+- ``appli``: the tool « Sécurité de l'appli ERPLibre » opens the app
+  check, which shows its score line, its first finding « Base de données
+  locale » and a status word.
 
 The buttons that open a screen (Options rows, Android's developer
 options, a finding's « Corriger » or « Vérifier ») are never touched, as
@@ -71,6 +74,9 @@ SERVER_CHECK_RE = re.compile(r"^\s*Vérifier(\s*:\s*\S+)?\s*›?\s*$")
 NO_SERVER = "Aucun serveur Odoo n'est configuré dans l'appli."  # security.servers.none
 #: What shows once the server check is read: a server's button, or the line that says there is none.
 SERVERS_READY = {"check": {"regex": SERVER_CHECK_RE}, "none": {"text": NO_SERVER}}
+#: The app check's tool: its title, alone or followed by its line (security.app.title, security.tools.app).
+APP_TOOL_RE = re.compile(r"^\s*Sécurité de l'appli ERPLibre(\s|$)")
+FIRST_APP_FINDING = "Base de données locale"  # security.app.database.title
 #: A status pill: its aria-hidden glyph may or may not reach the dump (security.status.*).
 STATUS_RE = re.compile(r"^\s*[✓⚠?]?\s*(OK|À corriger|Inconnu)\s*$")
 WAIT = 15
@@ -103,6 +109,10 @@ MANUAL = (
     (
         "dans Serveurs Odoo et TLS, « Vérifier » d'un serveur en https montre ses constats, puis les appareils appairés de chaque compte appairé ; « Ouvrir dans Odoo pour révoquer » ouvre la fiche de l'appareil dans le navigateur",
         "in Odoo servers and TLS, « Check » on an https server shows its findings, then the paired devices of each paired account; « Open in Odoo to revoke » opens the device's form in the browser",
+    ),
+    (
+        "dans Sécurité de l'appli ERPLibre, biométrie désactivée, « Ouvrir Biométrie › » mène à la ligne Biométrie des Options",
+        "in ERPLibre app security, with biometry off, « Open Biometry › » leads to the Biometry row of Options",
     ),
     (
         "sur Android 11 ou moins, « Autoriser la localisation » de la ligne « Wi-Fi courant » demande la permission, puis la ligne donne le type de sécurité",
@@ -208,6 +218,25 @@ def check_servers(ctx) -> None:
     d.wait_any(SERVERS_READY, timeout=WAIT)
 
 
+def app_ready(nodes: list[Node]) -> bool:
+    """Whether the dump is the app check read: its score line, its first finding and a status word."""
+    return (
+        bool(find_all(nodes, regex=SCORE_RE))
+        and bool(find_all(nodes, text=FIRST_APP_FINDING))
+        and bool(find_all(nodes, regex=STATUS_RE))
+    )
+
+
+def check_app(ctx) -> None:
+    """Opens the app check from its tool; asserts the score, the first finding and a status word."""
+    d = ctx.device
+    nodes = open_security(d)
+    app.tap_in_view(d, nodes=nodes, regex=APP_TOOL_RE)
+    nodes = d.wait_dump(timeout=WAIT, text=FIRST_APP_FINDING)
+    if not app_ready(nodes):
+        raise UiError(tr("le bilan de l'appli n'affiche pas son bilan chiffré et ses états", "the app check lacks its score and statuses"))
+
+
 def run(ctx) -> None:
     ctx.check("page", lambda: check_page(ctx))
     ctx.check("bonnes_pratiques", lambda: check_guide(ctx))
@@ -215,5 +244,6 @@ def run(ctx) -> None:
     ctx.check("bilan", lambda: check_device(ctx))
     ctx.check("reseau", lambda: check_network(ctx))
     ctx.check("serveurs", lambda: check_servers(ctx))
+    ctx.check("appli", lambda: check_app(ctx))
     for item in MANUAL:
         ctx.manual(tr(*item))

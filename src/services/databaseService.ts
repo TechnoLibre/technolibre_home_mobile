@@ -360,6 +360,20 @@ export class DatabaseService {
     step("initialize() terminé ✓");
   }
 
+  /**
+   * Whether the database file is encrypted (SQLCipher), as the SQLite
+   * plugin reads its header; null when the plugin cannot tell.
+   */
+  async isEncrypted(): Promise<boolean | null> {
+    try {
+      const r = await this.sqlite.isDatabaseEncrypted(DB_NAME);
+      return typeof r.result === "boolean" ? r.result : null;
+    } catch (e) {
+      console.warn("[db] encryption state unreadable:", e);
+      return null;
+    }
+  }
+
   private async getOrCreateEncryptionKey(): Promise<{ key: string; isNew: boolean }> {
     try {
       const result = await SecureStoragePlugin.get({

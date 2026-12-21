@@ -779,6 +779,7 @@ couleurs.
 | `bilan` | « Voir le bilan › » ouvre le Bilan de l'appareil, qui montre sa ligne « OK : n · À corriger : n · Inconnu : n », sa première ligne « Verrouillage de l'écran » et un état en mots |
 | `reseau` | l'outil « Réseau Wi-Fi courant » ouvre le bilan du réseau, qui montre sa ligne « OK : n · À corriger : n · Inconnu : n », sa première ligne « Wi-Fi courant » et un état en mots |
 | `serveurs` | l'outil « Serveurs Odoo et TLS » ouvre la vérification des serveurs, qui montre un bouton « Vérifier › » par serveur, ou dit qu'aucun serveur n'est configuré |
+| `appli` | l'outil « Sécurité de l'appli ERPLibre » ouvre le bilan de l'appli, qui montre sa ligne « OK : n · À corriger : n · Inconnu : n », sa première ligne « Base de données locale » et un état en mots |
 
 Les boutons qui ouvrent un écran (lignes d'Options, options pour les
 développeurs d'Android, « Corriger » et « Vérifier » des bilans) ne sont
@@ -1282,7 +1283,9 @@ Python standard library only, nothing installed on the phone.
   score line, its first finding and a status word; the « Réseau Wi-Fi
   courant » tool opens the network check, which shows the same; the
   « Serveurs Odoo et TLS » tool opens the server check, which shows a
-  « Vérifier › » per server or says no server is set up. The buttons that
+  « Vérifier › » per server or says no server is set up; the « Sécurité
+  de l'appli ERPLibre » tool opens the app check, which shows its score
+  line, its first finding and a status word. The buttons that
   open a screen (the guide's, a finding's « Corriger » or « Vérifier »),
   « Autoriser la localisation » and a server's « Vérifier », which would
   contact it, are never touched; they and the reading by TalkBack are

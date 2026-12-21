@@ -23,6 +23,9 @@ export const SECURITY_NETWORK_ROUTE = "/options/security/network";
 /** The check of the Odoo servers, opened from the tool list. */
 export const SECURITY_SERVERS_ROUTE = "/options/security/servers";
 
+/** The check of the app's own protections, opened from the tool list. */
+export const SECURITY_APP_ROUTE = "/options/security/app";
+
 /**
  * One entry of the page's tool list: the page it opens, its icon, its
  * title and the line under it, both dictionary keys.
@@ -64,6 +67,13 @@ export const SECURITY_TOOLS: readonly SecurityTool[] = [
         icon: "server",
         titleKey: "security.servers.title",
         textKey: "security.tools.servers",
+    },
+    {
+        id: "app",
+        url: SECURITY_APP_ROUTE,
+        icon: "shield",
+        titleKey: "security.app.title",
+        textKey: "security.tools.app",
     },
 ];
 

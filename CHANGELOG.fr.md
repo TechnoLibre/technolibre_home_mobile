@@ -1168,6 +1168,18 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   les en-têtes. Rien n'est envoyé sur un certificat que l'appli refuse.
   Puis les appareils appairés actifs de chaque compte appairé, lus avec sa
   clé, chacun ouvrant sa page dans Odoo pour le révoquer
+- **Sécurité de l'appli ERPLibre** — Options › Sécurité › Sécurité de
+  l'appli ERPLibre lit comment l'appli protège ce qu'elle garde : base
+  locale chiffrée ou non, verrouillage biométrique (désactivé, ou activé
+  sans biométrie enregistrée, à corriger), ce qu'Android peut sauvegarder,
+  sujets ntfy joints en http ou courts sans jeton, comptes qui se
+  connectent par mot de passe plutôt que par une clé d'appairage, et mode
+  développeur. Une ligne mène à la ligne d'Options, à la page du compte
+  ou à l'écran d'Android qui la change, quand il y en a un. Des règles
+  d'extraction des données gardent désormais chaque fichier de l'appli
+  hors du transfert d'un téléphone à l'autre que certains appareils
+  Android 12 font encore, sauvegarde désactivée : la base, et les fichiers
+  joints aux notes et au clavardage, que l'appli ne chiffre pas
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

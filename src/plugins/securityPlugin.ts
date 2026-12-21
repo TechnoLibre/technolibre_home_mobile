@@ -9,6 +9,10 @@ import { registerPlugin } from "@capacitor/core";
  * cannot read. A null field is one Android does not give on this phone or
  * this version.
  *
+ * getAppCheck reads this app's own Android settings: whether the manifest
+ * lets Android back its data up, and the API levels that decide what that
+ * flag covers.
+ *
  * probeServer probes one Odoo server's URL from the phone, sending no
  * cookie and no credential: its addresses, tried in turn until one answers,
  * all within a time budget; for https its certificate chain and whether
@@ -130,6 +134,13 @@ export interface NetworkCheck {
     app: { cleartext: boolean | null; trustsUserCa: boolean };
 }
 
+export interface AppCheck {
+    sdk: number;
+    targetSdk: number;
+    /** ApplicationInfo.FLAG_ALLOW_BACKUP: android:allowBackup of the manifest. */
+    allowBackup: boolean;
+}
+
 /** One certificate of a server's chain, as probeServer reads it. */
 export interface ProbeCertificate {
     /** Its CN, else its O, else its whole subject. */
@@ -199,6 +210,7 @@ export interface SecurityPluginInterface {
     getDeviceCheck(): Promise<DeviceCheck>;
     getNetworkCheck(): Promise<NetworkCheck>;
     probeServer(o: { url: string; timeoutMs?: number }): Promise<ServerProbe>;
+    getAppCheck(): Promise<AppCheck>;
     openSettings(o: { screen: SettingsScreen; packageName?: string }): Promise<void>;
 }
 

@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.net.Uri;
@@ -31,6 +32,10 @@ import java.util.concurrent.RejectedExecutionException;
  * getNetworkCheck reads the network the phone is on through
  * {@link NetworkSecurityReader}, without any permission either; it
  * rejects {@code read_failed} the same way.
+ *
+ * getAppCheck reads this app's own Android settings: {@code {sdk,
+ * targetSdk, allowBackup}}, allowBackup being FLAG_ALLOW_BACKUP of its
+ * ApplicationInfo, as the manifest set it.
  *
  * probeServer({url, timeoutMs?}) probes one Odoo server through
  * {@link ServerProbe}, each probe on a thread of its own, so a slow server
@@ -78,6 +83,16 @@ public class SecurityPlugin extends Plugin {
             call.reject("network check unreadable: " + e.getMessage(), "read_failed");
             return;
         }
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void getAppCheck(PluginCall call) {
+        ApplicationInfo ai = getContext().getApplicationInfo();
+        JSObject ret = new JSObject();
+        ret.put("sdk", Build.VERSION.SDK_INT);
+        ret.put("targetSdk", ai.targetSdkVersion);
+        ret.put("allowBackup", (ai.flags & ApplicationInfo.FLAG_ALLOW_BACKUP) != 0);
         call.resolve(ret);
     }
 

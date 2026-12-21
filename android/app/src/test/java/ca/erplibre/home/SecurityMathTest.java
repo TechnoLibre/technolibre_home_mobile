@@ -254,6 +254,14 @@ public class SecurityMathTest {
     }
 
     @Test
+    public void app_check_reads_the_backup_flag_of_the_app_itself() throws IOException {
+        String plugin = read("src/main/java/ca/erplibre/home/SecurityPlugin.java");
+        assertTrue(plugin.contains("getContext().getApplicationInfo()"));
+        assertTrue(plugin.contains("(ai.flags & ApplicationInfo.FLAG_ALLOW_BACKUP) != 0"));
+        assertTrue(plugin.contains("ai.targetSdkVersion"));
+    }
+
+    @Test
     public void reader_asks_no_permission_and_writes_no_setting() throws IOException {
         String reader = read("src/main/java/ca/erplibre/home/DeviceSecurityReader.java");
         assertFalse(reader.contains("Settings.Global.put"));

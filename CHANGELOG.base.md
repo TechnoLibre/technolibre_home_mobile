@@ -1036,6 +1036,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   over a certificate the app refuses. Then the active paired devices of
   each paired account, read with its key, each opening its page in Odoo
   to revoke it
+- **ERPLibre app security** — Options › Security › ERPLibre app security
+  reads how the app protects what it keeps: whether its local database is
+  encrypted, the biometric lock (off, or on without any enrolled
+  biometry, is to fix), what Android may back up, ntfy topics reached
+  over http or short without a token, the accounts that sign in with a
+  password rather than a paired key, and developer mode. A line leads to
+  the Options row, account page or Android screen that changes it when
+  there is one. Data extraction rules now keep every file of the app out
+  of the device-to-device transfer that some Android 12 devices still do
+  with backup off: the database, and the files attached to notes and
+  chat, which the app does not encrypt
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
@@ -2992,6 +3003,18 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   les en-têtes. Rien n'est envoyé sur un certificat que l'appli refuse.
   Puis les appareils appairés actifs de chaque compte appairé, lus avec sa
   clé, chacun ouvrant sa page dans Odoo pour le révoquer
+- **Sécurité de l'appli ERPLibre** — Options › Sécurité › Sécurité de
+  l'appli ERPLibre lit comment l'appli protège ce qu'elle garde : base
+  locale chiffrée ou non, verrouillage biométrique (désactivé, ou activé
+  sans biométrie enregistrée, à corriger), ce qu'Android peut sauvegarder,
+  sujets ntfy joints en http ou courts sans jeton, comptes qui se
+  connectent par mot de passe plutôt que par une clé d'appairage, et mode
+  développeur. Une ligne mène à la ligne d'Options, à la page du compte
+  ou à l'écran d'Android qui la change, quand il y en a un. Des règles
+  d'extraction des données gardent désormais chaque fichier de l'appli
+  hors du transfert d'un téléphone à l'autre que certains appareils
+  Android 12 font encore, sauvegarde désactivée : la base, et les fichiers
+  joints aux notes et au clavardage, que l'appli ne chiffre pas
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

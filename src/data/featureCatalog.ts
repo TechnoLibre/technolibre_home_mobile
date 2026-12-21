@@ -4410,6 +4410,50 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
             },
             {
+                id: "security.app",
+                label: { en: "ERPLibre app security", fr: "Sécurité de l'appli ERPLibre" },
+                description: {
+                    en: "Options › Security › ERPLibre app security: whether the local database is encrypted, the biometric lock, what Android may back up, the ntfy topics (http, short without a token), the accounts that sign in with a password rather than a paired key, and the app's developer mode; each with its status and the Options row, account page or Android screen that changes it.",
+                    fr: "Options › Sécurité › Sécurité de l'appli ERPLibre : base locale chiffrée ou non, verrouillage biométrique, ce qu'Android peut sauvegarder, sujets ntfy (http, courts sans jeton), comptes qui se connectent par mot de passe plutôt que par une clé d'appairage, et mode développeur de l'appli ; chacun avec son état et la ligne d'Options, la page du compte ou l'écran d'Android qui le change.",
+                },
+                dependsOn: ["security.page"],
+                status: "experimental",
+                howItWorks: {
+                    en: "app_check.ts reads each value on its own, an unreadable one giving unknown: "
+                        + "DatabaseService.isEncrypted (the SQLite plugin's isDatabaseEncrypted, which "
+                        + "tries the file without a key), BiometryUtils (the user's choice and the phone's "
+                        + "biometry), SecurityPlugin.getAppCheck (FLAG_ALLOW_BACKUP of the ApplicationInfo, "
+                        + "with the API levels where Android 12 changes what it covers), the applications "
+                        + "(ntfy URL, topic length against the 22 characters pairing draws, token, auth "
+                        + "mode) and readDevMode. security_findings_page.ts renders them. "
+                        + "res/xml/data_extraction_rules.xml excludes every domain from the cloud backup "
+                        + "and the device-to-device transfer, which the backup line states.",
+                    fr: "app_check.ts lit chaque valeur à part, une valeur illisible donnant inconnu : "
+                        + "DatabaseService.isEncrypted (isDatabaseEncrypted du plugin SQLite, qui essaie le "
+                        + "fichier sans clé), BiometryUtils (le choix de l'utilisateur et la biométrie du "
+                        + "téléphone), SecurityPlugin.getAppCheck (FLAG_ALLOW_BACKUP de l'ApplicationInfo, "
+                        + "avec les niveaux d'API où Android 12 change ce qu'il couvre), les applications "
+                        + "(URL ntfy, longueur du sujet comparée aux 22 caractères que tire l'appairage, "
+                        + "jeton, mode de connexion) et readDevMode. security_findings_page.ts les rend. "
+                        + "res/xml/data_extraction_rules.xml exclut chaque domaine de la sauvegarde dans le "
+                        + "nuage et du transfert d'un téléphone à l'autre, ce que dit la ligne Sauvegarde.",
+                },
+                demo: { kind: "route", url: "/options/security/app" },
+                files: [
+                    "src/components/options/security/options_security_app_component.ts",
+                    "src/components/options/security/app_check.ts",
+                    "src/components/options/security/security_findings_page.ts",
+                    "src/services/databaseService.ts",
+                    "src/plugins/securityPlugin.ts",
+                    "android/app/src/main/java/ca/erplibre/home/SecurityPlugin.java",
+                    "android/app/src/main/res/xml/data_extraction_rules.xml",
+                ],
+                tests: [
+                    "src/__tests__/securityAppCheck.test.ts",
+                    "test-uiautomator/scenarios/security.py",
+                ],
+            },
+            {
                 id: "security.biometry",
                 label: { en: "Biometric auth", fr: "Authentification biométrique" },
                 description: {

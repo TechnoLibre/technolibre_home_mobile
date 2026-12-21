@@ -121,6 +121,21 @@ class ServersReadyTest(unittest.TestCase):
         self.assertFalse(security.servers_ready(page("Sécurité", "Par où commencer", "Serveurs Odoo et TLS")))
 
 
+class AppReadyTest(unittest.TestCase):
+    def test_constants_follow_the_dictionary(self):
+        self.assertEqual(security.FIRST_APP_FINDING, fr_value("security.app.database.title"))
+        title = fr_value("security.app.title")
+        self.assertRegex(title, security.APP_TOOL_RE)
+        self.assertRegex(f"{title} {fr_value('security.tools.app')}", security.APP_TOOL_RE)
+
+    def test_score_finding_and_status(self):
+        self.assertTrue(security.app_ready(page(
+            "OK : 5 · À corriger : 1 · Inconnu : 0", "Base de données locale", "OK")))
+
+    def test_reading_is_not_ready(self):
+        self.assertFalse(security.app_ready(page("Sécurité de l'appli ERPLibre", "Lecture des réglages de l'appli…")))
+
+
 class RegistryTest(unittest.TestCase):
     def test_registered_and_default(self):
         self.assertIs(SCENARIOS["security"], security)
