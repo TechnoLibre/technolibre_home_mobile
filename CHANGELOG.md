@@ -1033,6 +1033,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   encrypted on this phone
 
 ### Fixed
+- **Workspace bundle under a git hook** — the build lists the files the
+  workspace tracks even when started from `git rebase --exec` or a hook,
+  which export `GIT_DIR`; it no longer reads that repository instead, and
+  its tests no longer write `core.bare` or index entries into it.
 - **Search in Options › Features** — the search now filters: a word must
   appear as is, case and accents aside, in a feature's id, label,
   description, files or how-it-works; letters scattered in order count
