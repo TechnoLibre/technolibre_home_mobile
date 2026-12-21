@@ -27,6 +27,13 @@ const native = vi.hoisted(() => ({
     openWriteSettings: vi.fn(),
     startScreenWatch: vi.fn(),
     stopScreenWatch: vi.fn(),
+    getSoundSettings: vi.fn(),
+    setStreamVolume: vi.fn(),
+    setRingerMode: vi.fn(),
+    setMicrophoneMute: vi.fn(),
+    openDndAccessSettings: vi.fn(),
+    startSoundWatch: vi.fn(),
+    stopSoundWatch: vi.fn(),
     addListener: vi.fn(),
 }));
 
@@ -45,7 +52,7 @@ import {
     BOOT_PROP_KEYS,
 } from "../plugins/hardwarePlugin";
 import type { HardwarePluginInterface } from "../plugins/hardwarePlugin";
-import { BATTERY_HW, CHIP, DISPLAY, MEMORY, SCREEN, bootState } from "./fixtures/hardwareMock";
+import { BATTERY_HW, CHIP, DISPLAY, MEMORY, SCREEN, SOUND, bootState } from "./fixtures/hardwareMock";
 
 describe("HardwarePlugin TS bridge", () => {
     beforeEach(() => {
@@ -204,5 +211,28 @@ describe("HardwarePlugin TS bridge", () => {
         await HardwarePlugin.stopScreenWatch({ owner: HARDWARE_SECTION_OWNER });
         expect(native.startScreenWatch).toHaveBeenCalledWith({ owner: "hardware-section" });
         expect(native.stopScreenWatch).toHaveBeenCalledWith({ owner: "hardware-section" });
+    });
+
+    it("reads the sound settings and passes each sound write and its rejections through", async () => {
+        native.getSoundSettings.mockResolvedValue(SOUND);
+        await expect(HardwarePlugin.getSoundSettings()).resolves.toEqual(SOUND);
+        native.setStreamVolume.mockResolvedValue(undefined);
+        await HardwarePlugin.setStreamVolume({ stream: "ring", value: 3 });
+        expect(native.setStreamVolume).toHaveBeenCalledWith({ stream: "ring", value: 3 });
+        native.setRingerMode.mockRejectedValue({ code: "dnd_denied" });
+        await expect(HardwarePlugin.setRingerMode({ mode: "silent" })).rejects.toEqual({ code: "dnd_denied" });
+        native.setMicrophoneMute.mockRejectedValue({ code: "not_applied" });
+        await expect(HardwarePlugin.setMicrophoneMute({ muted: true })).rejects.toEqual({ code: "not_applied" });
+        native.openDndAccessSettings.mockRejectedValue({ code: "no_settings" });
+        await expect(HardwarePlugin.openDndAccessSettings()).rejects.toEqual({ code: "no_settings" });
+    });
+
+    it("passes the sound watch's owner", async () => {
+        native.startSoundWatch.mockResolvedValue(undefined);
+        native.stopSoundWatch.mockResolvedValue(undefined);
+        await HardwarePlugin.startSoundWatch({ owner: HARDWARE_SECTION_OWNER });
+        await HardwarePlugin.stopSoundWatch({ owner: HARDWARE_SECTION_OWNER });
+        expect(native.startSoundWatch).toHaveBeenCalledWith({ owner: "hardware-section" });
+        expect(native.stopSoundWatch).toHaveBeenCalledWith({ owner: "hardware-section" });
     });
 });

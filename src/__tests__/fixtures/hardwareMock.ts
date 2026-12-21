@@ -14,6 +14,7 @@ import type {
     PresenceKey,
     PresencesResult,
     ScreenSettings,
+    SoundSettings,
     TorchInfo,
     VibratorInfo,
 } from "../../plugins/hardwarePlugin";
@@ -120,6 +121,24 @@ export const SCREEN: ScreenSettings = {
     lightSensor: true, canWrite: true,
 };
 
+export const SOUND: SoundSettings = {
+    streams: [
+        { key: "music", volume: 7, min: 0, max: 15, muted: false },
+        { key: "ring", volume: 5, min: 0, max: 7, muted: false },
+        { key: "alarm", volume: 6, min: 1, max: 7, muted: false },
+        { key: "notification", volume: 5, min: 0, max: 7, muted: false },
+        { key: "voice_call", volume: 4, min: 1, max: 5, muted: false },
+        { key: "system", volume: 0, min: 0, max: 7, muted: true },
+        { key: "accessibility", volume: 7, min: 1, max: 15, muted: false },
+    ],
+    ringerMode: "normal", interruptionFilter: "all", dndAccess: true, micMuted: false, volumeFixed: false,
+};
+
+/** A copy of SOUND whose streams can be changed without touching the fixture. */
+export function sound(over: Partial<SoundSettings> = {}): SoundSettings {
+    return { ...SOUND, streams: SOUND.streams.map((s) => ({ ...s })), ...over };
+}
+
 type Handle = { remove: Mock };
 
 export interface HardwareMock {
@@ -161,6 +180,13 @@ export function makeHardwareMock(): HardwareMock {
         openWriteSettings: vi.fn(async () => undefined),
         startScreenWatch: vi.fn(async () => undefined),
         stopScreenWatch: vi.fn(async () => undefined),
+        getSoundSettings: vi.fn(async () => sound()),
+        setStreamVolume: vi.fn(async () => undefined),
+        setRingerMode: vi.fn(async () => undefined),
+        setMicrophoneMute: vi.fn(async () => undefined),
+        openDndAccessSettings: vi.fn(async () => undefined),
+        startSoundWatch: vi.fn(async () => undefined),
+        stopSoundWatch: vi.fn(async () => undefined),
         addListener: vi.fn(async (name: string, fn: (e: unknown) => void) => {
             listeners.set(name, fn);
             const h: Handle = { remove: vi.fn(async () => undefined) };

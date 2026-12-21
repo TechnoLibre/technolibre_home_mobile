@@ -21,6 +21,7 @@ import { readGpuRenderer } from "./gpu_renderer";
 import { ResourceRowComponent } from "./resource_row_component";
 import { HardwareSectionComponent } from "./hardware_section_component";
 import { ScreenSettingsComponent } from "./screen_settings_component";
+import { SoundSettingsComponent } from "./sound_settings_component";
 import { hardwarePart } from "./hardware_view";
 import type { HardwarePart } from "./hardware_view";
 import { ResourceIconComponent } from "./resource_icons";
@@ -82,7 +83,8 @@ const ROW_SECTIONS: SectionId[] = ["battery", "networks", "storage", "sensors", 
  * Sensors and GNSS run only while their section is open. A section holding
  * HardwarePlugin cards mounts a HardwareSectionComponent for its part only
  * while open, which reads at mount and watches only while `state.active`;
- * Écran mounts a ScreenSettingsComponent the same way, above it.
+ * Écran mounts a ScreenSettingsComponent the same way, above it, and Son
+ * et micros a SoundSettingsComponent.
  * Polling, sensors, GNSS and the hardware watches all stop while the page
  * is hidden or the app paused, and when the page is left. A measure
  * needing a permission shows « Permission requise » with a button; missing
@@ -297,6 +299,7 @@ export class OptionsResourcesComponent extends EnhancedComponent {
                                     </t>
                                 </div>
                                 <ScreenSettingsComponent t-if="id === 'display'" active="state.active"/>
+                                <SoundSettingsComponent t-if="id === 'audio'" active="state.active"/>
                                 <HardwareSectionComponent t-if="hardwarePart(id)" part="hardwarePart(id)" active="state.active"/>
                             </div>
                         </section>
@@ -313,6 +316,7 @@ export class OptionsResourcesComponent extends EnhancedComponent {
         HardwareSectionComponent,
         ResourceIconComponent,
         ScreenSettingsComponent,
+        SoundSettingsComponent,
     };
 
     get breadcrumbs() { return BREADCRUMBS; }

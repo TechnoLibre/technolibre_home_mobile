@@ -227,6 +227,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the box are disabled, a note gives the reason and a button opens that
   setting. Moving the slider turns adaptive brightness off, as its note
   says
+- **Sound settings** — Options › System resources › Sound and
+  microphones opens on a Sound settings card: ringer mode (ring, vibrate,
+  silent), Do Not Disturb, a slider per volume (music, ringtone, alarms,
+  notifications, calls, system, accessibility) and a box that mutes the
+  microphone for the whole phone, all updated as they change, volume keys
+  included. Silent mode, and some volumes during Do Not Disturb, need
+  Android's Do Not Disturb access: a refusal says so and a button opens
+  that setting. A refusal, or a volume Android leaves as it was, shows
+  under the control it answers; the accessibility volume, which Android
+  keeps for accessibility services, shows without a way to change it
 - **QR codes** (Options › QR codes) — Read scans a QR code with the app's
   own camera screen, or reads one from a picture with « From an image… »,
   and shows it with the same views and actions as an NFC card: new note,
@@ -1990,6 +2000,17 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   curseur et la case sont désactivés, une note en donne la raison et un
   bouton ouvre ce réglage. Déplacer le curseur désactive la luminosité automatique, comme
   le dit sa note
+- **Réglages du son** — Options › Ressources système › Son et micros
+  s'ouvre sur une carte Réglages du son : le mode de sonnerie (sonnerie,
+  vibreur, silencieux), Ne pas déranger, un curseur par volume (musique,
+  sonnerie, alarmes, notifications, appels, système, accessibilité) et une
+  case qui coupe le micro pour tout le téléphone, le tout mis à jour à
+  chaque changement, touches de volume comprises. Le mode silencieux, et
+  certains volumes pendant Ne pas déranger, demandent l'accès « Ne pas
+  déranger » d'Android : un refus le dit et un bouton ouvre ce réglage.
+  Un refus, ou un volume qu'Android laisse tel quel, s'affiche sous la
+  commande qu'il concerne ; le volume d'accessibilité, qu'Android réserve
+  aux services d'accessibilité, s'affiche sans pouvoir être changé
 - **QR codes** (Options › QR code) — Lire scanne un QR code par l'écran
   caméra propre à l'app, ou en lit un dans une image avec « Depuis une
   image… », et le montre avec les mêmes vues et actions qu'une carte NFC :

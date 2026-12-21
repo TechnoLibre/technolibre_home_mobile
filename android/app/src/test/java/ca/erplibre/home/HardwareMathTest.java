@@ -512,4 +512,74 @@ public class HardwareMathTest {
         assertEquals(0, HardwareMath.lightDelayMs(5_000, 5_000 + HardwareMath.LIGHT_INTERVAL_MS));
         assertEquals(0, HardwareMath.lightDelayMs(5_000, 9_000));
     }
+
+    // ── Sound settings ───────────────────────────────────────────────────────
+
+    @Test
+    public void sound_streams_add_accessibility_from_api_26() {
+        assertArrayEquals(new int[] {3, 2, 4, 5, 0, 1}, HardwareMath.soundStreams(25));
+        assertArrayEquals(new int[] {3, 2, 4, 5, 0, 1, 10}, HardwareMath.soundStreams(26));
+        assertArrayEquals(new int[] {3, 2, 4, 5, 0, 1, 10}, HardwareMath.soundStreams(35));
+    }
+
+    @Test
+    public void stream_keys_go_both_ways() {
+        assertEquals("music", HardwareMath.streamKey(3));
+        assertEquals("ring", HardwareMath.streamKey(2));
+        assertEquals("voice_call", HardwareMath.streamKey(0));
+        assertEquals("accessibility", HardwareMath.streamKey(10));
+        assertNull(HardwareMath.streamKey(8));
+        for (int stream : HardwareMath.soundStreams(26)) {
+            assertEquals(Integer.valueOf(stream), HardwareMath.streamOf(HardwareMath.streamKey(stream), 26));
+        }
+        assertNull(HardwareMath.streamOf("accessibility", 25));
+        assertEquals(Integer.valueOf(1), HardwareMath.streamOf("system", 24));
+        assertNull(HardwareMath.streamOf("dtmf", 30));
+        assertNull(HardwareMath.streamOf(null, 30));
+    }
+
+    @Test
+    public void volume_write_dropped_in_silence_reads_back_unchanged() {
+        // Accessibility without its permission: 8 stays 8 when 3 is asked
+        assertFalse(HardwareMath.volumeApplied(8, 8, 3));
+        assertTrue(HardwareMath.volumeApplied(8, 3, 3));
+        // Already there, or moved elsewhere (a safe media volume caps it)
+        assertTrue(HardwareMath.volumeApplied(5, 5, 5));
+        assertTrue(HardwareMath.volumeApplied(5, 10, 12));
+        // Unread on either side: nothing to compare
+        assertTrue(HardwareMath.volumeApplied(null, 8, 3));
+        assertTrue(HardwareMath.volumeApplied(8, null, 3));
+    }
+
+    @Test
+    public void volume_to_write_is_rounded_and_clamped_to_the_stream() {
+        assertEquals(Integer.valueOf(7), HardwareMath.clampVolume(6.6, 0, 15));
+        assertEquals(Integer.valueOf(1), HardwareMath.clampVolume(0, 1, 7));
+        assertEquals(Integer.valueOf(15), HardwareMath.clampVolume(40, 0, 15));
+        assertNull(HardwareMath.clampVolume("5", 0, 15));
+        assertNull(HardwareMath.clampVolume(Double.NaN, 0, 15));
+        assertNull(HardwareMath.clampVolume(null, 0, 15));
+        assertNull(HardwareMath.clampVolume(3, 8, 7));
+        assertEquals(Integer.valueOf(0), HardwareMath.volumeIndex(0));
+        assertNull(HardwareMath.volumeIndex(-1));
+        assertNull(HardwareMath.volumeIndex(null));
+    }
+
+    @Test
+    public void ringer_mode_and_interruption_filter_are_named() {
+        assertEquals("silent", HardwareMath.ringerMode(0));
+        assertEquals("vibrate", HardwareMath.ringerMode(1));
+        assertEquals("normal", HardwareMath.ringerMode(2));
+        assertNull(HardwareMath.ringerMode(3));
+        for (int mode = 0; mode <= 2; mode++) {
+            assertEquals(Integer.valueOf(mode), HardwareMath.ringerModeValue(HardwareMath.ringerMode(mode)));
+        }
+        assertNull(HardwareMath.ringerModeValue("loud"));
+        assertNull(HardwareMath.ringerModeValue(null));
+        assertEquals("all", HardwareMath.interruptionFilter(1));
+        assertEquals("priority", HardwareMath.interruptionFilter(2));
+        assertEquals("none", HardwareMath.interruptionFilter(3));
+        assertEquals("alarms", HardwareMath.interruptionFilter(4));
+        assertNull(HardwareMath.interruptionFilter(0));
+    }
 }

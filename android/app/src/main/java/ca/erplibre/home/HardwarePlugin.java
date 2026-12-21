@@ -10,6 +10,7 @@ import android.hardware.camera2.CameraManager;
 import android.media.AudioDeviceCallback;
 import android.media.AudioManager;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
@@ -30,7 +31,8 @@ import java.util.function.Supplier;
 
 /**
  * The phone's hardware beyond DeviceStatsPlugin: the torch, the cameras,
- * the vibrator, the audio devices and the hardware present.
+ * the vibrator, the audio devices, the hardware present, and the screen
+ * and sound settings.
  *
  * Torch: getTorch describes the flash of the first camera that has one;
  * setTorch switches it, at a strength on API 33+ when the flash has more
@@ -95,6 +97,22 @@ import java.util.function.Supplier;
  * pause and resume; the watch sends {@code screenSettings} with the whole
  * reading when a shown setting changes, and {@code ambientLight}
  * {@code {lux}} from the light sensor.
+ *
+ * Sound: getSoundSettings reads {@link SoundSettings#read} like the
+ * device sheet. setStreamVolume({stream, value}) sets one stream, clamped
+ * to its bounds, without showing Android's volume panel;
+ * setRingerMode({mode}) sets normal, vibrate or silent;
+ * setMicrophoneMute({muted}) mutes the phone's microphone. They reject
+ * {@code missing_value} without a usable argument, {@code unknown_stream}
+ * for a stream this Android lacks, {@code dnd_denied} when the change
+ * would toggle Do Not Disturb without that access, {@code not_applied}
+ * when the microphone keeps its state and {@code write_failed} for any
+ * other refusal. openDndAccessSettings opens Android's list of the Do Not
+ * Disturb access (ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS) and rejects
+ * {@code no_settings} like openDeveloperSettings. startSoundWatch /
+ * stopSoundWatch follow the owner rule and the pause and resume of the
+ * other watches; the watch sends {@code soundSettings} with the whole
+ * reading after a change.
  */
 @CapacitorPlugin(
         name = "HardwarePlugin",
@@ -112,12 +130,14 @@ public class HardwarePlugin extends Plugin {
     private final HardwareMath.WatchSet torchOwners = new HardwareMath.WatchSet();
     private final HardwareMath.WatchSet audioOwners = new HardwareMath.WatchSet();
     private final HardwareMath.WatchSet screenOwners = new HardwareMath.WatchSet();
+    private final HardwareMath.WatchSet soundOwners = new HardwareMath.WatchSet();
     private final Handler handler = new Handler(Looper.getMainLooper());
 
     /** The registered torch callback, typed in HardwareReader; null when none. */
     private Object torchWatch;
     private AudioDeviceCallback audioWatch;
     private ScreenSettings.Watch screenWatch;
+    private SoundSettings.Watch soundWatch;
     private boolean paused;
 
     /** True from startVibration until its stop, its cap, a pulse or pattern, the pause or the destruction. */
@@ -480,6 +500,87 @@ public class HardwarePlugin extends Plugin {
         call.resolve();
     }
 
+    // ── Sound settings ───────────────────────────────────────────────────────
+
+    @PluginMethod
+    public void getSoundSettings(PluginCall call) {
+        resolveRead(call, "sound settings", () -> SoundSettings.read(getContext()));
+    }
+
+    @PluginMethod
+    public void setStreamVolume(PluginCall call) {
+        String key = call.getString("stream");
+        if (key == null || key.isEmpty()) {
+            call.reject("stream is required", "missing_value");
+            return;
+        }
+        Integer stream = HardwareMath.streamOf(key, Build.VERSION.SDK_INT);
+        if (stream == null) {
+            call.reject("unknown stream: " + key, "unknown_stream");
+            return;
+        }
+        settleWrite(call, "volume", SoundSettings.setVolume(getContext(), stream, call.getData().opt("value")));
+    }
+
+    @PluginMethod
+    public void setRingerMode(PluginCall call) {
+        Integer mode = HardwareMath.ringerModeValue(call.getString("mode"));
+        if (mode == null) {
+            call.reject("mode is normal, vibrate or silent", "missing_value");
+            return;
+        }
+        settleWrite(call, "ringer mode", SoundSettings.setRingerMode(getContext(), mode));
+    }
+
+    @PluginMethod
+    public void setMicrophoneMute(PluginCall call) {
+        Object raw = call.getData().opt("muted");
+        if (!(raw instanceof Boolean)) {
+            call.reject("muted is required", "missing_value");
+            return;
+        }
+        settleWrite(call, "microphone mute", SoundSettings.setMicMute(getContext(), (Boolean) raw));
+    }
+
+    /** Resolves a write that returned null, rejects with the code it returned otherwise. */
+    private static void settleWrite(PluginCall call, String what, String error) {
+        if (error == null) {
+            call.resolve();
+        } else {
+            call.reject(what + " not written: " + error, error);
+        }
+    }
+
+    @PluginMethod
+    public void openDndAccessSettings(PluginCall call) {
+        try {
+            startSettings(new Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS));
+            call.resolve();
+        } catch (ActivityNotFoundException e) {
+            call.reject("no_settings", "no_settings");
+        }
+    }
+
+    @PluginMethod
+    public void startSoundWatch(PluginCall call) {
+        String owner = owner(call);
+        if (owner == null) return;
+        synchronized (this) {
+            if (soundOwners.add(owner) && !paused) registerSound();
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void stopSoundWatch(PluginCall call) {
+        String owner = owner(call);
+        if (owner == null) return;
+        synchronized (this) {
+            if (soundOwners.remove(owner)) unregisterSound();
+        }
+        call.resolve();
+    }
+
     /** Resolves what {@code read} returns; null or a runtime exception rejects {@code read_failed}. */
     private static void resolveRead(PluginCall call, String what, Supplier<JSObject> read) {
         JSObject ret;
@@ -505,6 +606,7 @@ public class HardwarePlugin extends Plugin {
             unregisterTorch();
             unregisterAudio();
             unregisterScreen();
+            unregisterSound();
             endHold();
         }
         super.handleOnPause();
@@ -518,6 +620,7 @@ public class HardwarePlugin extends Plugin {
             if (!torchOwners.isEmpty()) registerTorch();
             if (!audioOwners.isEmpty()) registerAudio();
             if (!screenOwners.isEmpty()) registerScreen();
+            if (!soundOwners.isEmpty()) registerSound();
         }
     }
 
@@ -528,9 +631,11 @@ public class HardwarePlugin extends Plugin {
             torchOwners.clear();
             audioOwners.clear();
             screenOwners.clear();
+            soundOwners.clear();
             unregisterTorch();
             unregisterAudio();
             unregisterScreen();
+            unregisterSound();
             endHold();
         }
         super.handleOnDestroy();
@@ -606,6 +711,20 @@ public class HardwarePlugin extends Plugin {
         handler.post(watch::stop);
     }
 
+    private void registerSound() {
+        if (soundWatch != null) return;
+        soundWatch = new SoundSettings.Watch(getContext(), handler, this::emitSound);
+        // Registration posts to the main looper's handler, like the screen watch
+        handler.post(soundWatch::start);
+    }
+
+    private void unregisterSound() {
+        if (soundWatch == null) return;
+        SoundSettings.Watch watch = soundWatch;
+        soundWatch = null;
+        handler.post(watch::stop);
+    }
+
     // ── Events ───────────────────────────────────────────────────────────────
 
     private void emitTorch(String cameraId, String state, Integer level) {
@@ -625,6 +744,17 @@ public class HardwarePlugin extends Plugin {
             return;
         }
         notifyListeners("screenSettings", ev);
+    }
+
+    /** The whole reading after a change; a read that throws or finds no AudioManager sends nothing. */
+    private void emitSound() {
+        JSObject ev;
+        try {
+            ev = SoundSettings.read(getContext());
+        } catch (RuntimeException e) {
+            return;
+        }
+        if (ev != null) notifyListeners("soundSettings", ev);
     }
 
     private void emitAudio() {

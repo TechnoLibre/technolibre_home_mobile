@@ -381,4 +381,95 @@ public class HardwarePluginSourceTest {
             assertTrue(s, bridge.contains(s));
         }
     }
+
+    // ── Sound settings ───────────────────────────────────────────────────────
+
+    private static final Path SOUND =
+        Paths.get("src/main/java/ca/erplibre/home/SoundSettings.java");
+
+    @Test
+    public void sound_settings_read_and_write_through_their_class() throws IOException {
+        String get = body(PLUGIN, "public void getSoundSettings(PluginCall call)");
+        assertTrue(get.contains("resolveRead("));
+        assertTrue(get.contains("SoundSettings.read("));
+        String vol = body(PLUGIN, "public void setStreamVolume(PluginCall call)");
+        assertTrue(vol.contains("HardwareMath.streamOf("));
+        assertTrue(vol.contains("\"unknown_stream\""));
+        assertTrue(vol.contains("SoundSettings.setVolume("));
+        assertTrue(body(PLUGIN, "public void setRingerMode(PluginCall call)").contains("HardwareMath.ringerModeValue("));
+        assertTrue(body(PLUGIN, "public void setMicrophoneMute(PluginCall call)").contains("instanceof Boolean"));
+    }
+
+    @Test
+    public void sound_writes_turn_a_dnd_refusal_into_a_code() throws IOException {
+        String vol = body(SOUND, "static String setVolume(");
+        // Flag 0: no volume panel and no sound over the page
+        assertTrue(vol.contains("am.setStreamVolume(stream, value, 0)"));
+        assertTrue(vol.contains("HardwareMath.clampVolume("));
+        for (String sig : new String[] {"static String setVolume(", "static String setRingerMode("}) {
+            String b = body(SOUND, sig);
+            assertTrue(sig, b.contains("catch (SecurityException e)"));
+            assertTrue(sig, b.contains("return \"dnd_denied\""));
+            assertTrue(sig, b.indexOf("SecurityException") < b.indexOf("RuntimeException"));
+        }
+        String mic = body(SOUND, "static String setMicMute(");
+        assertTrue(mic.contains("am.isMicrophoneMute() == mute ? null : \"not_applied\""));
+        // A write Android drops in silence reads back unchanged
+        int write = vol.indexOf("am.setStreamVolume(");
+        assertTrue(vol.indexOf("am.getStreamVolume(stream)") < write);
+        assertTrue(vol.lastIndexOf("am.getStreamVolume(stream)") > write);
+        assertTrue(vol.contains("HardwareMath.volumeApplied(before, after, value) ? null : \"not_applied\""));
+    }
+
+    @Test
+    public void sound_reads_never_throw_and_keep_newer_apis_behind_sdk_checks() throws IOException {
+        assertTrue(body(SOUND, "private static Integer safeInt(").contains("catch (RuntimeException e)"));
+        assertTrue(body(SOUND, "private static Boolean safeBool(").contains("catch (RuntimeException e)"));
+        String min = body(SOUND, "private static Integer minVolume(");
+        assertTrue(min.indexOf("Build.VERSION_CODES.P") < min.indexOf("getStreamMinVolume"));
+        String emit = body(PLUGIN, "private void emitSound()");
+        assertTrue(emit.contains("catch (RuntimeException e)"));
+        assertTrue(emit.contains("if (ev != null)"));
+        assertTrue(read(MANIFEST).contains("android.permission.ACCESS_NOTIFICATION_POLICY"));
+        assertTrue(read(MANIFEST).contains("android.permission.MODIFY_AUDIO_SETTINGS"));
+    }
+
+    @Test
+    public void sound_watch_follows_owners_pause_resume_and_destroy() throws IOException {
+        assertTrue(body(PLUGIN, "public void startSoundWatch(PluginCall call)").contains("soundOwners.add(owner) && !paused"));
+        assertTrue(body(PLUGIN, "public void stopSoundWatch(PluginCall call)").contains("soundOwners.remove(owner)"));
+        assertTrue(body(PLUGIN, "protected void handleOnPause()").contains("unregisterSound()"));
+        assertTrue(body(PLUGIN, "protected void handleOnResume()").contains("soundOwners.isEmpty()"));
+        String destroy = body(PLUGIN, "protected void handleOnDestroy()");
+        assertTrue(destroy.contains("soundOwners.clear()"));
+        assertTrue(destroy.contains("unregisterSound()"));
+        String watch = body(SOUND, "        void start()");
+        for (String action : new String[] {"VOLUME_CHANGED", "STREAM_MUTE_CHANGED", "RINGER_MODE_CHANGED_ACTION",
+                "ACTION_INTERRUPTION_FILTER_CHANGED", "ACTION_NOTIFICATION_POLICY_ACCESS_GRANTED_CHANGED",
+                "MIC_MUTE_CHANGED", "Context.RECEIVER_NOT_EXPORTED", "unregisterReceiver(receiver)",
+                "removeCallbacks(settle)"}) {
+            assertTrue(action, watch.contains(action));
+        }
+    }
+
+    @Test
+    public void dnd_access_screen_rejects_no_settings_when_none_opens() throws IOException {
+        String open = body(PLUGIN, "public void openDndAccessSettings(PluginCall call)");
+        assertTrue(open.contains("Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS"));
+        assertTrue(open.contains("call.reject(\"no_settings\", \"no_settings\")"));
+    }
+
+    @Test
+    public void bridge_declares_the_sound_api() throws IOException {
+        String bridge = read(BRIDGE);
+        for (String s : new String[] {"getSoundSettings(): Promise<SoundSettings>;",
+                "setStreamVolume(o: { stream: SoundStreamKey; value: number }): Promise<void>;",
+                "setRingerMode(o: { mode: RingerMode }): Promise<void>;",
+                "setMicrophoneMute(o: { muted: boolean }): Promise<void>;",
+                "openDndAccessSettings(): Promise<void>;", "startSoundWatch(o: { owner: string }): Promise<void>;",
+                "stopSoundWatch(o: { owner: string }): Promise<void>;", "\"soundSettings\"",
+                "dndAccess: boolean | null;", "micMuted: boolean | null;"}) {
+            assertTrue(s, bridge.contains(s));
+        }
+    }
 }

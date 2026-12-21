@@ -26,6 +26,11 @@ they unfold. Each check may fail alone:
   disponible » (waited for while it reads « … »); the brightness in %,
   the delay, the ambient light line and whether the app may change the
   brightness are logged, nothing is touched;
+- ``son_reglages``: with « Son et micros » unfolded, the « Réglages du
+  son » card answers: its « Ne pas déranger » line reads a filter or
+  « Non disponible » (waited for while it reads « … »); that line, the
+  ringer mode, the music volume and the microphone box are logged,
+  nothing is touched;
 - ``guide_reparation``: the Options row « Guide de réparation », under
   « Sécurité & appareil », opens the guide: its title, « Votre téléphone »
   and « Diagnostiquer avant d'ouvrir »; whether the iFixit button
@@ -49,9 +54,10 @@ they unfold. Each check may fail alone:
   lampe sur ce téléphone »; the state is logged.
 
 Left to a person (MANUAL): everything that switches the torch, opens a
-preview, vibrates, moves the brightness, needs earphones plugged, opens
-a link or the settings, and the comparison of the device sheet with the
-maker's specs.
+preview, vibrates, moves the brightness or a volume, changes the ringer
+mode or the microphone mute, needs earphones plugged, opens a link or
+the settings, and the comparison of the device sheet with the maker's
+specs.
 """
 
 from __future__ import annotations
@@ -103,6 +109,16 @@ BRIGHTNESS_RE = re.compile(r"^\d{1,3} %$")
 TIMEOUT_RE = re.compile(r"^(après \d+(\.\d)? (s|min|h)|Jamais|Non disponible)$")
 #: The ambient light line's value: a reading (light_value), the wait (light_waiting) or no sensor (light_none).
 LIGHT_RE = re.compile(r"^(\d+(\.\d)? lx|En attente d'une mesure…|Aucun capteur de lumière)$")
+SOUND_TITLE = "Réglages du son"  # resources.sound.settings: the first card of « Son et micros »
+DND_LABEL = "Ne pas déranger"  # resources.sound.dnd
+MUSIC_LABEL = "Musique et médias"  # resources.sound.stream.music: its slider's label
+MIC_LABEL = "Couper le micro"  # resources.sound.mic: the microphone box's label
+#: The Do Not Disturb line's value (resources.sound.dnd.*), or « Non disponible ».
+DND_RE = re.compile(r"^(Désactivé|Prioritaires seulement|Alarmes seulement|Silence total|Non disponible)$")
+#: A slider's output: « N / M »; a muted stream says « coupé » after its label, hidden from the dump.
+VOLUME_RE = re.compile(r"^\d+ / \d+$")
+#: The ringer select's options (resources.sound.ringer.*); the select reads as the chosen one.
+RINGER_MODES = ("Sonnerie", "Vibreur", "Silencieux")
 READING = "…"  # a card's line while its read has not answered
 UNAVAILABLE = resources.UNAVAILABLE  # a card whose read failed
 #: How long the cards and the guides' phone card may read before the check fails.
@@ -251,6 +267,29 @@ MANUAL = (
         "the light sensor lowers « Lumière ambiante »; the dark theme toggled reads on return",
     ),
     (
+        "Son et micros › Réglages du son : le curseur « Musique et médias » change le volume sans afficher le "
+        "panneau de volume d'Android ; les touches de volume déplacent le curseur de leur flux ; TalkBack lit "
+        "« N sur M » ; un flux coupé se lit « coupé »",
+        "Sound › Sound settings: the « Musique et médias » slider changes the volume without Android's volume "
+        "panel; the volume keys move their stream's slider; TalkBack reads « N sur M »; a muted stream reads "
+        "« coupé »",
+    ),
+    (
+        "Son et micros › Réglages du son, accès « Ne pas déranger » non accordé : « Silencieux » est refusé "
+        "avec un message ; « Autoriser l'accès Ne pas déranger » ouvre la liste de cet accès, l'accorder puis "
+        "revenir : « Silencieux » passe et la ligne « Ne pas déranger » suit les réglages rapides",
+        "Sound › Sound settings, « Do Not Disturb » access not granted: « Silencieux » is refused with a "
+        "message; « Autoriser l'accès Ne pas déranger » opens that access list, grant it then return: "
+        "« Silencieux » applies and the « Ne pas déranger » line follows the quick settings",
+    ),
+    (
+        "Son et micros › Réglages du son : « Couper le micro » coupé, un enregistrement (Notes › micro) "
+        "n'entend rien ; la case décochée, il entend de nouveau, ou un message dit qu'Android n'a pas "
+        "changé l'état du micro",
+        "Sound › Sound settings: « Couper le micro » ticked, a recording (Notes › microphone) hears nothing; "
+        "unticked, it hears again, or a message says Android did not change the microphone state",
+    ),
+    (
         "Batterie et charge › Batterie : la capacité nominale correspond à la fiche du fabricant ou se lit « Non "
         "renseignée par le fabricant » ; « Relire » après une charge met à jour la capacité estimée",
         "Battery and charging › Battery: the design capacity matches the maker's sheet or reads « Non renseignée par "
@@ -382,6 +421,48 @@ def screen_answered(nodes: list[Node]) -> bool:
     """Whether the « Réglages » card is read: its « Mise en veille » line holds a TIMEOUT_RE value."""
     value = value_after(nodes, TIMEOUT_LABEL)
     return find_all(nodes, text=SCREEN_TITLE) != [] and value is not None and bool(TIMEOUT_RE.match(value))
+
+
+def sound_answered(nodes: list[Node]) -> bool:
+    """Whether the « Réglages du son » card is read: its « Ne pas déranger » line holds a DND_RE value."""
+    value = value_after(nodes, DND_LABEL)
+    return find_all(nodes, text=SOUND_TITLE) != [] and value is not None and bool(DND_RE.match(value))
+
+
+def sound_reading(nodes: list[Node]) -> dict[str, str | None]:
+    """What the « Réglages du son » card shows: Do Not Disturb, ringer mode, music volume, microphone.
+
+    dnd is the text after « Ne pas déranger »; ringer the first text after
+    the card title that names a RINGER_MODES option (None without the
+    select); music the first VOLUME_RE text among the two after « Musique
+    et médias » (None when its row reads « Non disponible »); mic "muted" or "live" from the
+    checkable node that holds « Couper le micro » or comes last before it
+    (None when the dump shows no such node). Raises UiError when the card's
+    title or its « Ne pas déranger » line is absent.
+    """
+    texts = _texts(nodes)
+    if SOUND_TITLE not in texts:
+        raise UiError(tr(f"carte « {SOUND_TITLE} » introuvable", f"the « {SOUND_TITLE} » card not found"))
+    dnd = value_after(nodes, DND_LABEL)
+    if dnd is None:
+        raise UiError(tr(f"ligne « {DND_LABEL} » introuvable", f"the « {DND_LABEL} » line not found"))
+    after_title = texts[texts.index(SOUND_TITLE) + 1 :]
+    ringer = next((t for t in after_title[:4] if t in RINGER_MODES), None)
+    music = None
+    if MUSIC_LABEL in texts:
+        at = texts.index(MUSIC_LABEL) + 1
+        # The slider may read as a text of its own before the output: two texts are looked at
+        music = next((t for t in texts[at : at + 2] if VOLUME_RE.match(t)), None)
+    mic = None
+    labels = find_all(nodes, text=MIC_LABEL)
+    if labels:
+        label = labels[0]
+        box = label if label.checkable else next(
+            (n for n in reversed(nodes) if n.checkable and n.index < label.index), None
+        )
+        if box is not None:
+            mic = "muted" if box.checked else "live"
+    return {"dnd": dnd, "ringer": ringer, "music": music, "mic": mic}
 
 
 def ifixit_kind(nodes: list[Node]) -> str:
@@ -583,6 +664,34 @@ def check_screen(ctx) -> None:
     )
 
 
+def check_sound(ctx) -> None:
+    """Asserts the « Réglages du son » card of « Son et micros » answered; logs what it reads. Nothing is touched.
+
+    The section is unfolded when its card title is absent, the page
+    scrolled to the « Ne pas déranger » line, which is then waited for
+    READ_WAIT seconds while it reads « … ».
+    """
+    d = ctx.device
+    resources.open_section(d, "audio", SOUND_TITLE, resources.open_resources(d))
+    d.scroll_to(text=DND_LABEL)
+    nodes = _dump_until(
+        d,
+        sound_answered,
+        (f"la ligne « {DND_LABEL} » ne se lit pas", f"the « {DND_LABEL} » line does not read"),
+    )
+    seen = sound_reading(nodes)
+    mic_fr = {"muted": "coupé", "live": "actif"}.get(seen["mic"] or "", "?")
+    mic_en = {"muted": "muted", "live": "live"}.get(seen["mic"] or "", "?")
+    ctx.log(
+        tr(
+            f"ne pas déranger {seen['dnd']}, sonnerie {seen['ringer'] or '?'}, "
+            f"musique {seen['music'] or '?'}, micro {mic_fr}",
+            f"do not disturb {seen['dnd']}, ringer {seen['ringer'] or '?'}, "
+            f"music {seen['music'] or '?'}, microphone {mic_en}",
+        )
+    )
+
+
 def open_guide(d, title: str) -> None:
     """Opens the guide titled title from its Options row, from anywhere."""
     options.open_page(d, app.reset_to_home(d))
@@ -699,6 +808,7 @@ def run(ctx) -> None:
     ctx.check("materiel", lambda: check_hardware(ctx))
     ctx.check("fiche", lambda: check_sheet(ctx))
     ctx.check("ecran_reglages", lambda: check_screen(ctx))
+    ctx.check("son_reglages", lambda: check_sound(ctx))
     ctx.check("guide_reparation", lambda: check_repair_guide(ctx))
     ctx.check("guide_taille_texte", lambda: check_text_size(ctx))
     ctx.check("guide_verifier", lambda: check_jump(ctx))

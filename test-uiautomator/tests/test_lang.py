@@ -114,6 +114,7 @@ class NoPairLeftTest(unittest.TestCase):
         ("uia/nfc.py", r"\d+( / \d+)? octets"),
         ("uia/note_share.py", "Imprimer / PDF"),
         ("scenarios/hardware.py", "Capteur de profondeur (ToF / lidar)"),
+        ("scenarios/hardware.py", r"^\d+ / \d+$"),
     }
 
     def literals(self, path: Path):

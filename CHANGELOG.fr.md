@@ -251,6 +251,17 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   curseur et la case sont désactivés, une note en donne la raison et un
   bouton ouvre ce réglage. Déplacer le curseur désactive la luminosité automatique, comme
   le dit sa note
+- **Réglages du son** — Options › Ressources système › Son et micros
+  s'ouvre sur une carte Réglages du son : le mode de sonnerie (sonnerie,
+  vibreur, silencieux), Ne pas déranger, un curseur par volume (musique,
+  sonnerie, alarmes, notifications, appels, système, accessibilité) et une
+  case qui coupe le micro pour tout le téléphone, le tout mis à jour à
+  chaque changement, touches de volume comprises. Le mode silencieux, et
+  certains volumes pendant Ne pas déranger, demandent l'accès « Ne pas
+  déranger » d'Android : un refus le dit et un bouton ouvre ce réglage.
+  Un refus, ou un volume qu'Android laisse tel quel, s'affiche sous la
+  commande qu'il concerne ; le volume d'accessibilité, qu'Android réserve
+  aux services d'accessibilité, s'affiche sans pouvoir être changé
 - **QR codes** (Options › QR code) — Lire scanne un QR code par l'écran
   caméra propre à l'app, ou en lit un dans une image avec « Depuis une
   image… », et le montre avec les mêmes vues et actions qu'une carte NFC :

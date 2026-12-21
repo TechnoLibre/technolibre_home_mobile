@@ -16,9 +16,10 @@ import java.util.TreeSet;
  * strength, vibration bounds and waveforms, audio device kinds, vendor
  * sensors, the features probed for presence, the owner set of a watch,
  * the device sheet read by DeviceInfoReader: display size and modes,
- * battery capacity, CPU cores, installed memory and boot properties, and
- * the screen settings of ScreenSettings: brightness, modes and ambient
- * light.
+ * battery capacity, CPU cores, installed memory and boot properties, the
+ * screen settings of ScreenSettings: brightness, modes and ambient light,
+ * and the sound settings of SoundSettings: streams, ringer mode and Do
+ * Not Disturb.
  *
  * No android.* class is touched: the Android constants these methods
  * decode are written as their numeric values, which the platform never
@@ -829,6 +830,108 @@ final class HardwareMath {
     static long lightDelayMs(long lastMs, long nowMs) {
         if (lastMs < 0) return 0;
         return Math.max(0, lastMs + LIGHT_INTERVAL_MS - nowMs);
+    }
+
+    // ── Sound settings ───────────────────────────────────────────────────────
+
+    /**
+     * The volume streams of the Son section, in its order, as
+     * {@code AudioManager.STREAM_*} values: music 3, ring 2, alarm 4,
+     * notification 5, voice call 0, system 1, accessibility 10.
+     */
+    private static final int[] STREAMS = {3, 2, 4, 5, 0, 1, 10};
+    /** Their keys on the bridge, index for index. */
+    private static final String[] STREAM_KEYS = {
+        "music", "ring", "alarm", "notification", "voice_call", "system", "accessibility",
+    };
+    /** {@code STREAM_ACCESSIBILITY} appears in API 26. */
+    private static final int ACCESSIBILITY_STREAM = 10;
+    private static final int ACCESSIBILITY_SDK = 26;
+
+    /** The streams the section shows on {@code sdk}: the accessibility one from API 26 only. */
+    static int[] soundStreams(int sdk) {
+        int n = sdk >= ACCESSIBILITY_SDK ? STREAMS.length : STREAMS.length - 1;
+        return Arrays.copyOf(STREAMS, n);
+    }
+
+    /** The bridge key of a stream; null for a stream the section does not show. */
+    static String streamKey(int stream) {
+        for (int i = 0; i < STREAMS.length; i++) {
+            if (STREAMS[i] == stream) return STREAM_KEYS[i];
+        }
+        return null;
+    }
+
+    /** The stream of a bridge key on {@code sdk}; null when unknown or absent on that version. */
+    static Integer streamOf(String key, int sdk) {
+        if (key == null) return null;
+        for (int i = 0; i < STREAM_KEYS.length; i++) {
+            if (!STREAM_KEYS[i].equals(key)) continue;
+            if (STREAMS[i] == ACCESSIBILITY_STREAM && sdk < ACCESSIBILITY_SDK) return null;
+            return STREAMS[i];
+        }
+        return null;
+    }
+
+    /**
+     * A volume index to write: a number rounded and clamped to
+     * {@code min..max}; null when not a number or when min exceeds max.
+     */
+    static Integer clampVolume(Object raw, int min, int max) {
+        if (!(raw instanceof Number) || min > max) return null;
+        double v = ((Number) raw).doubleValue();
+        if (Double.isNaN(v)) return null;
+        return (int) Math.max(min, Math.min(max, Math.round(v)));
+    }
+
+    /**
+     * False when a stream write was dropped: the index read after it is
+     * still the one read before and not the one asked. Android drops some
+     * writes without an error (the accessibility stream without
+     * CHANGE_ACCESSIBILITY_VOLUME, the voice call at 0 without
+     * MODIFY_PHONE_STATE). An index unread on either side, or one that
+     * moved at all (a safe media volume that caps it), counts as applied.
+     */
+    static boolean volumeApplied(Integer before, Integer after, int asked) {
+        return before == null || after == null || after == asked || !after.equals(before);
+    }
+
+    /** A volume index or bound read from AudioManager; null when unread or negative. */
+    static Integer volumeIndex(Integer raw) {
+        return raw == null || raw < 0 ? null : raw;
+    }
+
+    /** {@code AudioManager.getRingerMode()}: 0 silent, 1 vibrate, 2 normal; null for anything else. */
+    static String ringerMode(int mode) {
+        switch (mode) {
+            case 0: return "silent";
+            case 1: return "vibrate";
+            case 2: return "normal";
+            default: return null;
+        }
+    }
+
+    /** The {@code RINGER_MODE_*} value of a bridge mode; null when unknown. */
+    static Integer ringerModeValue(String mode) {
+        if ("silent".equals(mode)) return 0;
+        if ("vibrate".equals(mode)) return 1;
+        if ("normal".equals(mode)) return 2;
+        return null;
+    }
+
+    /**
+     * {@code NotificationManager.getCurrentInterruptionFilter()}: 1 all
+     * (Do Not Disturb off), 2 priority, 3 none, 4 alarms; null for 0
+     * (unknown) and anything else.
+     */
+    static String interruptionFilter(int filter) {
+        switch (filter) {
+            case 1: return "all";
+            case 2: return "priority";
+            case 3: return "none";
+            case 4: return "alarms";
+            default: return null;
+        }
     }
 
     private static boolean contains(int[] values, int wanted) {

@@ -394,12 +394,18 @@
          stays read-only. -->
     <uses-permission android:name="android.permission.WRITE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
+    <!-- HardwarePlugin: the ringer mode of Options › Resources › Son et micros.
+         Normal permission; it only lists the app in Android's Do Not
+         Disturb access screen, where the user grants the access that
+         silent mode needs. -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
 
     <!-- CapacitorVoiceRecorder Plugin -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Demonstration seulement : mettre l'appel sur haut-parleur
          pour que le microphone reprenne la melodie. Permission
-         normale, accordee a l'installation. -->
+         normale, accordee a l'installation. La case « Couper le micro »
+         de Ressources › Son et micros s'en sert aussi. -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
     <!-- CapacitorVideoPlayer Plugin (legacy, no-op on API 33+) -->

@@ -691,6 +691,7 @@ touché ; rien n'est supprimé.
 | `materiel` | Options › 📊 Ressources système, section Caméras et lampe ouverte si elle est repliée : au moins une carte « Caméra <id> · <orientation> », et soit la ligne « Capteur de profondeur (ToF / lidar) » d'une caméra, soit la ligne qui dit qu'aucun capteur de profondeur n'est ouvert aux applis ; les ids des caméras sont consignés |
 | `fiche` | sections Puce et mémoire, Batterie et charge et Écran ouvertes si elles sont repliées, la page montre les cartes Puce, Mémoire vive, Batterie et Caractéristiques, dans cet ordre, chacune répondue par sa première ligne (attendue 15 s tant qu'elle lit « … ») ; une carte absente, encore en lecture ou à « Non disponible » fait échouer ; les types de mémoire vive que la puce prend en charge sont consignés quand la carte les nomme |
 | `ecran_reglages` | section Écran ouverte si elle est repliée, la carte Réglages répond : sa ligne « Mise en veille » se lit en délai, « Jamais » ou « Non disponible » (attendue 15 s tant qu'elle lit « … ») ; la luminosité en %, le délai, la lumière ambiante et le droit de changer la luminosité sont consignés, rien n'est touché |
+| `son_reglages` | section Son et micros ouverte si elle est repliée, la carte Réglages du son répond : sa ligne « Ne pas déranger » se lit « Désactivé », « Prioritaires seulement », « Alarmes seulement », « Silence total » ou « Non disponible » (attendue 15 s tant qu'elle lit « … ») ; cette ligne, le mode de sonnerie, le volume de la musique et la case du micro sont consignés, rien n'est touché |
 | `guide_reparation` | la ligne « Guide de réparation » des Options, sous « Sécurité & appareil », ouvre le guide : son titre, « Votre téléphone » et « Diagnostiquer avant d'ouvrir » ; le bouton iFixit, recherche du modèle ou page d'accueil, est consigné |
 | `guide_taille_texte` | dans le même guide, « Agrandir le texte » devient « Diminuer le texte » une fois touché, puis « Agrandir le texte » au second toucher ; la taille n'est pas gardée, la page reste comme elle s'est ouverte |
 | `guide_verifier` | le « Vérifier › » du vibreur, dans le même guide, ouvre Ressources avec le titre de la carte « Vibreur » entièrement à l'écran, sans aucun glissement : la page défile seule jusqu'à la carte |
@@ -699,15 +700,17 @@ touché ; rien n'est supprimé.
 | `lampe` | la ligne Lampe des Options ouvre sa page, dont l'état se lit « Allumée », « Éteinte », « Indisponible : … » ou « Pas de lampe sur ce téléphone » ; l'état est consigné |
 
 Le scénario ne touche jamais l'interrupteur de la lampe, son curseur,
-le curseur de luminosité, sa case, « Autoriser la modification »,
-« Aperçu », « Tester », « Relire », un lien, « Copier » ni le bouton des
-options pour les développeurs : il laisserait le flash ou l'écran dans
-un état que le propriétaire n'a pas choisi, un aperçu demande la caméra,
-un lien quitte l'appli et une copie remplace le presse-papiers. Tout ce
-qui allume la lampe, ouvre un aperçu, fait vibrer, change la luminosité,
-demande des écouteurs branchés, ouvre un lien ou les réglages, et la
-comparaison de la fiche avec celle du fabricant sortent en lignes
-`À LA MAIN :`.
+le curseur de luminosité, sa case, « Autoriser la modification », les
+curseurs de volume, le mode de sonnerie, « Couper le micro »,
+« Autoriser l'accès Ne pas déranger », « Aperçu », « Tester »,
+« Relire », un lien, « Copier » ni le bouton des options pour les
+développeurs : il laisserait le flash, l'écran ou le son dans un état
+que le propriétaire n'a pas choisi, un aperçu demande la caméra, un lien
+quitte l'appli et une copie remplace le presse-papiers. Tout ce qui
+allume la lampe, ouvre un aperçu, fait vibrer, change la luminosité, un
+volume, le mode de sonnerie ou le micro, demande des écouteurs branchés,
+ouvre un lien ou les réglages, et la comparaison de la fiche avec celle
+du fabricant sortent en lignes `À LA MAIN :`.
 
 ### `keep_awake` — « Empêcher la mise en veille » : case et drapeau d'écran
 
@@ -1173,7 +1176,10 @@ Python standard library only, nothing installed on the phone.
   order, each answer with their first row (waited for 15 s while « … »),
   the RAM types the chip supports logged when named; the Display section's Settings card
   answers its « Mise en veille » line (brightness, timeout, light and
-  write access logged, nothing touched); the Options row « Guide de
+  write access logged, nothing touched); the Sound section's Sound
+  settings card answers its « Ne pas déranger » line (that line, the
+  ringer mode, the music volume and the microphone box logged, nothing
+  touched); the Options row « Guide de
   réparation » opens the repair guide (title, phone card, diagnosis
   section; the iFixit button's kind logged); its « Agrandir le texte »
   turns into « Diminuer le texte » when tapped and back on the second
@@ -1182,11 +1188,12 @@ Python standard library only, nothing installed on the phone.
   système libre » opens the free system guide, whose bootloader line
   reads one of six states (logged, with the OEM unlock line); the
   Flashlight page reads one of its four states (logged). The torch
-  switch, its slider, « Aperçu », « Tester », « Relire », links,
-  « Copier » and the developer options button are never touched;
-  switching the torch, previews, the vibrator, plugged earphones, links,
-  the settings and the comparison with the maker's sheets are MANUAL
-  lines.
+  switch, its slider, the volume sliders, the ringer mode, the
+  microphone box, « Aperçu », « Tester », « Relire », links, « Copier »
+  and the developer options button are never touched; switching the
+  torch, previews, the vibrator, volumes, the ringer mode, the
+  microphone mute, plugged earphones, links, the settings and the
+  comparison with the maker's sheets are MANUAL lines.
 - `keep_awake`: Options, the search « ecran », the row « Mise en
   veille » opened. The box and `KEEP_SCREEN_ON` on the app's window
   (`dumpsys window windows`) agree on opening and after each of six

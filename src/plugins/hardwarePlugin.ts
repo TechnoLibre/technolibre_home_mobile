@@ -3,7 +3,8 @@ import type { PluginListenerHandle } from "@capacitor/core";
 
 /**
  * Bridge to the native HardwarePlugin: the torch, the cameras, the
- * vibrator, the audio devices and the hardware present.
+ * vibrator, the audio devices, the hardware present, and the screen and
+ * sound settings.
  *
  * The torch state comes only from `torch` events, which Android sends at
  * the watch's start (current state and level) and at each change, whoever
@@ -37,6 +38,14 @@ import type { PluginListenerHandle } from "@capacitor/core";
  * screen watch, by owner like the others, sends `screenSettings` with the
  * whole reading after each change and `ambientLight` from the light
  * sensor, four times per second at most; it pauses with the app.
+ *
+ * The sound settings (getSoundSettings) read the same way: each volume
+ * stream, the ringer mode, Do Not Disturb, the microphone mute. The
+ * writes — setStreamVolume, setRingerMode, setMicrophoneMute — reject
+ * `dnd_denied` when Android asks for the Do Not Disturb access, which the
+ * user grants in the screen openDndAccessSettings opens. The sound watch,
+ * by owner, sends `soundSettings` with the whole reading after each
+ * change, whoever makes it (volume keys, quick settings, this page).
  */
 
 export type TorchState = "on" | "off" | "unavailable";
@@ -332,6 +341,51 @@ export function brightnessFailure(e: unknown): BrightnessFailure {
     return (e as { code?: unknown } | null)?.code === "no_permission" ? "no_permission" : "failed";
 }
 
+// ── Sound settings ──────────────────────────────────────────────────────────
+
+/** The volume streams, in the section's order; `accessibility` only from Android 8. */
+export const SOUND_STREAMS = ["music", "ring", "alarm", "notification", "voice_call", "system", "accessibility"] as const;
+export type SoundStreamKey = (typeof SOUND_STREAMS)[number];
+
+export interface SoundStream {
+    key: SoundStreamKey;
+    volume: number | null;
+    /** Lowest index, Android 9 and later; null below, where it is 0 for most streams. */
+    min: number | null;
+    max: number | null;
+    muted: boolean | null;
+}
+
+export const RINGER_MODES = ["normal", "vibrate", "silent"] as const;
+export type RingerMode = (typeof RINGER_MODES)[number];
+
+/** Do Not Disturb: off (all), priority only, alarms only, total silence (none). */
+export type InterruptionFilter = "all" | "priority" | "none" | "alarms";
+
+export interface SoundSettings {
+    /** The streams this Android has, in SOUND_STREAMS order. */
+    streams: SoundStream[];
+    ringerMode: RingerMode | null;
+    interruptionFilter: InterruptionFilter | null;
+    /** The app holds the Do Not Disturb access, which silent mode may need. */
+    dndAccess: boolean | null;
+    /** The phone's microphone is muted, for every app and calls. */
+    micMuted: boolean | null;
+    /** The phone has a fixed volume: no stream can be set. */
+    volumeFixed: boolean | null;
+}
+
+/** Why a sound write failed: the Do Not Disturb access is missing, Android kept the state, or refused. */
+export type SoundFailure = "dnd" | "not_applied" | "failed";
+
+/** Reads a sound write rejection: `dnd_denied` → dnd, `not_applied` stays, anything else is a refusal. */
+export function soundFailure(e: unknown): SoundFailure {
+    const code = (e as { code?: unknown } | null)?.code;
+    if (code === "dnd_denied") return "dnd";
+    if (code === "not_applied") return "not_applied";
+    return "failed";
+}
+
 /** Watch owner of the torch page. */
 export const TORCH_PAGE_OWNER = "torch-page";
 /** Watch owner of the hardware sections of Resources, whichever section is open. */
@@ -398,6 +452,23 @@ export interface HardwarePluginInterface {
     openWriteSettings(): Promise<void>;
     startScreenWatch(o: { owner: string }): Promise<void>;
     stopScreenWatch(o: { owner: string }): Promise<void>;
+    /** Rejects `read_failed` without an AudioManager. */
+    getSoundSettings(): Promise<SoundSettings>;
+    /**
+     * Sets one stream, clamped to its bounds, without Android's volume
+     * panel. Rejects `missing_value`, `unknown_stream`, `dnd_denied`,
+     * `not_applied` when the level reads back unchanged (Android drops
+     * some writes without an error) or `write_failed`.
+     */
+    setStreamVolume(o: { stream: SoundStreamKey; value: number }): Promise<void>;
+    /** Rejects `missing_value`, `dnd_denied` (silent mode without the access) or `write_failed`. */
+    setRingerMode(o: { mode: RingerMode }): Promise<void>;
+    /** Mutes the phone's microphone; rejects `not_applied` when Android keeps its state. */
+    setMicrophoneMute(o: { muted: boolean }): Promise<void>;
+    /** Opens Android's Do Not Disturb access list; rejects `no_settings`. */
+    openDndAccessSettings(): Promise<void>;
+    startSoundWatch(o: { owner: string }): Promise<void>;
+    stopSoundWatch(o: { owner: string }): Promise<void>;
     /**
      * Resolves when the preview screen is left; rejects `CAMERA_DENIED`,
      * `CAMERA_BLOCKED` or `UNAVAILABLE` (no id, or a camera CameraX cannot open).
@@ -413,6 +484,7 @@ export interface HardwarePluginInterface {
     ): Promise<PluginListenerHandle>;
     addListener(e: "screenSettings", l: (ev: ScreenSettings) => void): Promise<PluginListenerHandle>;
     addListener(e: "ambientLight", l: (ev: AmbientLightEvent) => void): Promise<PluginListenerHandle>;
+    addListener(e: "soundSettings", l: (ev: SoundSettings) => void): Promise<PluginListenerHandle>;
 }
 
 export const HardwarePlugin = registerPlugin<HardwarePluginInterface>("HardwarePlugin");

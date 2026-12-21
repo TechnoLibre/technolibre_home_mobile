@@ -4727,7 +4727,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "starts Android's developer options and rejects no_settings when no "
                         + "screen takes the intent. The screen settings (getScreenSettings, "
                         + "setScreenBrightness, openWriteSettings, the screen watch) live in "
-                        + "ScreenSettings.",
+                        + "ScreenSettings, the sound settings (getSoundSettings, setStreamVolume, "
+                        + "setRingerMode, setMicrophoneMute, openDndAccessSettings, the sound watch) "
+                        + "in SoundSettings.",
                     fr: "HardwarePlugin pilote le flash de la première caméra qui en a un par "
                         + "CameraManager, sans la permission CAMERA, à une intensité sur Android 13+ "
                         + "quand le flash a plus d'un niveau, et rejette torch_unavailable tant "
@@ -4770,7 +4772,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "options pour les développeurs d'Android et rejette no_settings quand "
                         + "aucun écran ne prend l'intention. Les réglages de l'écran "
                         + "(getScreenSettings, setScreenBrightness, openWriteSettings, le suivi de "
-                        + "l'écran) vivent dans ScreenSettings.",
+                        + "l'écran) vivent dans ScreenSettings, ceux du son (getSoundSettings, "
+                        + "setStreamVolume, setRingerMode, setMicrophoneMute, openDndAccessSettings, "
+                        + "le suivi du son) dans SoundSettings.",
                 },
                 demo: { kind: "route", url: "/options/resources" },
                 files: [
@@ -4779,6 +4783,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "android/app/src/main/java/ca/erplibre/home/HardwareMath.java",
                     "android/app/src/main/java/ca/erplibre/home/DeviceInfoReader.java",
                     "android/app/src/main/java/ca/erplibre/home/ScreenSettings.java",
+                    "android/app/src/main/java/ca/erplibre/home/SoundSettings.java",
                     "android/app/src/main/java/ca/erplibre/home/CameraPreviewActivity.java",
                     "android/app/src/main/res/layout/activity_camera_preview.xml",
                     "src/plugins/hardwarePlugin.ts",
@@ -4935,6 +4940,71 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
                 tests: [
                     "src/__tests__/screenSettings.test.ts",
+                ],
+            },
+            {
+                id: "system.device-sound",
+                label: { en: "Sound settings", fr: "Réglages du son" },
+                description: {
+                    en: "Options › Resources › Sound and microphones: ringer mode, Do Not Disturb, a slider per volume stream (music, ringtone, alarms, notifications, calls, system, accessibility) and the microphone mute, followed live.",
+                    fr: "Options › Ressources › Son et micros : mode de sonnerie, Ne pas déranger, un curseur par volume (musique, sonnerie, alarmes, notifications, appels, système, accessibilité) et la coupure du micro, suivis en direct.",
+                },
+                permissions: ["dnd_access", "audio_routing"],
+                dependsOn: ["system.hardware-measures", "system.device-resources"],
+                status: "experimental",
+                howItWorks: {
+                    en: "Son et micros mounts a SoundSettingsComponent above the Audio card, only "
+                        + "while the section is open. While the page runs (visible, app not paused) "
+                        + "a LiveFeed reads getSoundSettings, then follows the soundSettings events, which native sends 100 ms after the last of a "
+                        + "burst of volume, stream mute, ringer mode, interruption filter, Do Not "
+                        + "Disturb access and (Android 9+) microphone mute broadcasts, under the "
+                        + "hardware-section owner. Each stream gives its index and bounds (the lower "
+                        + "one from Android 9; the accessibility stream from Android 8). A slider "
+                        + "writes setStreamVolume without flag, so no volume panel shows; writes go "
+                        + "one at a time, the latest level of each stream winning. Native reads the "
+                        + "level back: one left as it was rejects not_applied, since AudioService "
+                        + "drops some writes without an error, and the accessibility stream, which "
+                        + "needs a system permission, shows disabled with the reason. Each refusal "
+                        + "shows under its own control. Android throws "
+                        + "SecurityException when a change would toggle Do Not Disturb without that "
+                        + "access (silent mode, a ringtone at 0): native rejects dnd_denied, the "
+                        + "card says so, reads again, and without the access a note and a button "
+                        + "open ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS, where "
+                        + "ACCESS_NOTIFICATION_POLICY lists the app. The microphone mute is the "
+                        + "phone's own (MODIFY_AUDIO_SETTINGS) and is read back: a state Android "
+                        + "keeps rejects not_applied.",
+                    fr: "Son et micros monte un SoundSettingsComponent au-dessus de la carte Audio, "
+                        + "seulement tant que la section est ouverte. Tant que la page tourne "
+                        + "(visible, application hors pause), un LiveFeed lit getSoundSettings, puis "
+                        + "suit les événements soundSettings, que le natif "
+                        + "envoie 100 ms après la dernière d'une rafale de diffusions de volume, de "
+                        + "coupure d'un flux, de mode de sonnerie, de filtre d'interruption, "
+                        + "d'accès Ne pas déranger et (Android 9+) de coupure du micro, sous le "
+                        + "propriétaire hardware-section. Chaque flux donne son niveau et ses "
+                        + "bornes (la basse depuis Android 9 ; le flux d'accessibilité depuis "
+                        + "Android 8). Un curseur écrit setStreamVolume sans drapeau, donc sans "
+                        + "panneau de volume ; les écritures partent une à la fois, le dernier "
+                        + "niveau de chaque flux l'emporte. Le natif relit le niveau : un niveau "
+                        + "resté tel quel rejette not_applied, car AudioService ignore certaines "
+                        + "écritures sans erreur, et le flux d'accessibilité, qui demande une "
+                        + "permission système, s'affiche désactivé avec la raison. Chaque refus "
+                        + "s'affiche sous sa commande. Android lève SecurityException quand un "
+                        + "changement basculerait Ne pas déranger sans cet accès (mode silencieux, "
+                        + "sonnerie à 0) : le natif rejette dnd_denied, la carte le dit et relit, "
+                        + "et sans l'accès une note et un bouton ouvrent "
+                        + "ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS, où ACCESS_NOTIFICATION_POLICY "
+                        + "fait paraître l'application. La coupure du micro est celle du téléphone "
+                        + "(MODIFY_AUDIO_SETTINGS) et se relit : un état qu'Android garde rejette "
+                        + "not_applied.",
+                },
+                demo: { kind: "route", url: "/options/resources" },
+                files: [
+                    "src/components/options/resources/sound_settings_component.ts",
+                    "src/components/options/resources/sound_settings_component.scss",
+                    "src/components/options/resources/sound_view.ts",
+                ],
+                tests: [
+                    "src/__tests__/soundSettings.test.ts",
                 ],
             },
             {

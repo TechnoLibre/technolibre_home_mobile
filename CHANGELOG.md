@@ -221,6 +221,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the box are disabled, a note gives the reason and a button opens that
   setting. Moving the slider turns adaptive brightness off, as its note
   says
+- **Sound settings** — Options › System resources › Sound and
+  microphones opens on a Sound settings card: ringer mode (ring, vibrate,
+  silent), Do Not Disturb, a slider per volume (music, ringtone, alarms,
+  notifications, calls, system, accessibility) and a box that mutes the
+  microphone for the whole phone, all updated as they change, volume keys
+  included. Silent mode, and some volumes during Do Not Disturb, need
+  Android's Do Not Disturb access: a refusal says so and a button opens
+  that setting. A refusal, or a volume Android leaves as it was, shows
+  under the control it answers; the accessibility volume, which Android
+  keeps for accessibility services, shows without a way to change it
 - **QR codes** (Options › QR codes) — Read scans a QR code with the app's
   own camera screen, or reads one from a picture with « From an image… »,
   and shows it with the same views and actions as an NFC card: new note,

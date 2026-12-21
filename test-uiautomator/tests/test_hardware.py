@@ -239,6 +239,86 @@ class ScreenReadingTest(unittest.TestCase):
         self.assertRegex(fr_value("resources.screen.light_none"), hardware.LIGHT_RE)
 
 
+class SoundReadingTest(unittest.TestCase):
+    CARD = (
+        "Son et micros",
+        "Réglages du son",
+        "Mode de sonnerie",
+        "Vibreur",
+        "Ne pas déranger",
+        "Prioritaires seulement",
+        "Volumes",
+        "Musique et médias",
+        "7 / 15",
+        "Sonnerie",
+        "0 / 7",
+        "Coupe le micro pour tout le téléphone, appels compris, jusqu'à ce que la case soit décochée.",
+        "Audio",
+    )
+
+    def nodes(self, texts, checked: bool | None = False):
+        """The card's dump, with the microphone checkbox (checked or not) before its label; none when None."""
+        at = texts.index("Coupe le micro pour tout le téléphone, appels compris, jusqu'à ce que la case soit décochée.")
+        parts = [node(text=t) for t in texts[:at]]
+        if checked is not None:
+            state = "true" if checked else "false"
+            parts.append(node(cls="android.widget.CheckBox", extra=f'checkable="true" checked="{state}"'))
+        parts.append(node(text=hardware.MIC_LABEL))
+        parts.extend(node(text=t) for t in texts[at:])
+        return parse_dump(dump(*parts))
+
+    def test_card_read(self):
+        nodes = self.nodes(self.CARD)
+        self.assertTrue(hardware.sound_answered(nodes))
+        self.assertEqual(
+            hardware.sound_reading(nodes),
+            {"dnd": "Prioritaires seulement", "ringer": "Vibreur", "music": "7 / 15", "mic": "live"},
+        )
+
+    def test_muted_microphone(self):
+        seen = hardware.sound_reading(self.nodes(self.CARD, checked=True))
+        self.assertEqual(seen["mic"], "muted")
+        self.assertEqual(seen["music"], "7 / 15")
+
+    def test_unread_controls_read_none(self):
+        # An unread ringer mode and music volume each read as a row « Non disponible »
+        texts = ["Non disponible" if t in ("Vibreur", "7 / 15") else t for t in self.CARD]
+        texts[texts.index("Prioritaires seulement")] = "Non disponible"
+        nodes = self.nodes(texts, checked=None)
+        self.assertTrue(hardware.sound_answered(nodes))
+        self.assertEqual(
+            hardware.sound_reading(nodes),
+            {"dnd": "Non disponible", "ringer": None, "music": None, "mic": None},
+        )
+
+    def test_waiting_card_is_not_answered(self):
+        self.assertFalse(hardware.sound_answered(page("Réglages du son", "Ne pas déranger", "…")))
+        self.assertFalse(hardware.sound_answered(page("Ne pas déranger", "Désactivé")))
+        for value in ("Désactivé", "Prioritaires seulement", "Alarmes seulement", "Silence total"):
+            self.assertTrue(hardware.sound_answered(page("Réglages du son", "Ne pas déranger", value)), msg=value)
+
+    def test_card_missing_raises(self):
+        with self.assertRaises(UiError):
+            hardware.sound_reading(page("Audio", "Haut-parleur"))
+        with self.assertRaises(UiError):
+            hardware.sound_reading(page("Réglages du son"))
+
+    def test_texts_are_the_app_texts(self):
+        self.assertEqual(hardware.SOUND_TITLE, fr_value("resources.sound.settings"))
+        self.assertEqual(hardware.DND_LABEL, fr_value("resources.sound.dnd"))
+        self.assertEqual(hardware.MUSIC_LABEL, fr_value("resources.sound.stream.music"))
+        self.assertEqual(hardware.MIC_LABEL, fr_value("resources.sound.mic"))
+        self.assertEqual(
+            hardware.RINGER_MODES,
+            tuple(fr_value(f"resources.sound.ringer.{m}") for m in ("normal", "vibrate", "silent")),
+        )
+        for f in ("all", "priority", "alarms", "none"):
+            self.assertRegex(fr_value(f"resources.sound.dnd.{f}"), hardware.DND_RE)
+        self.assertRegex(fr_value("resources.unavailable"), hardware.DND_RE)
+        self.assertRegex("7 / 15", hardware.VOLUME_RE)
+        self.assertNotRegex("7 / 15 · " + fr_value("resources.sound.muted"), hardware.VOLUME_RE)
+
+
 class MemoryNoteTest(unittest.TestCase):
     def test_note_read(self):
         note = fr_value("resources.hw.memory.chip_supports").format(chip="Snapdragon 000", types="LPDDR4 ou LPDDR4X")
