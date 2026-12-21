@@ -62,6 +62,27 @@ body {
 	font: inherit;
 }
 
+// ── Pressable controls never select their label ───────────────────────────────
+// A long press on a button selects its text and opens the WebView's copy
+// menu, which also cancels the press. Every pressable control — native
+// buttons, elements given role="button" or role="tab", input buttons and a
+// disclosure summary — keeps its label unselectable and shows no callout.
+// `:where()` keeps it at zero specificity; fields and editable text are not
+// matched, so text in them stays selectable.
+:where(
+	button,
+	[role="button"],
+	[role="tab"],
+	input[type="button"],
+	input[type="submit"],
+	input[type="reset"],
+	summary
+) {
+	-webkit-touch-callout: none;
+	-webkit-user-select: none;
+	user-select: none;
+}
+
 // ── Screen-reader-only utility ────────────────────────────────────────────────
 // Visually hidden but still reachable by screen readers and focus.
 .sr-only {

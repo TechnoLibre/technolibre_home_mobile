@@ -1256,6 +1256,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   note, sent again beside the track's own line at the next sync. It is now
   read as a line of the app, and the copies a note already holds are
   removed at its next sync
+- A long press on a button no longer selects its label nor opens the
+  copy menu, which also cancelled the press: every button, tab and
+  pressable element of the app keeps its text unselectable, while fields
+  and editable text stay selectable
 - The page no longer moves up out of reach when a row near the end of
   the content is brought into view, as « Activer mode dev » after
   developer mode is turned off: the header vanished, the page went black
@@ -2987,6 +2991,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   texte de la note, renvoyée à côté de la ligne de la trace à la synchro
   suivante. Elle est désormais lue comme une ligne de l'appli, et les
   copies qu'une note contient déjà sont retirées à sa synchro suivante
+- Un appui long sur un bouton ne sélectionne plus son libellé et
+  n'ouvre plus le menu de copie, qui annulait aussi l'appui : tout bouton,
+  onglet ou élément pressable de l'appli garde son texte non
+  sélectionnable, les champs et le texte modifiable restant sélectionnables
 - La page ne remonte plus hors d'atteinte quand une ligne proche de la fin
   du contenu est amenée à l'écran, comme « Activer mode dev » après la
   désactivation du mode développeur : l'en-tête disparaissait, la page

@@ -1418,6 +1418,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   texte de la note, renvoyée à côté de la ligne de la trace à la synchro
   suivante. Elle est désormais lue comme une ligne de l'appli, et les
   copies qu'une note contient déjà sont retirées à sa synchro suivante
+- Un appui long sur un bouton ne sélectionne plus son libellé et
+  n'ouvre plus le menu de copie, qui annulait aussi l'appui : tout bouton,
+  onglet ou élément pressable de l'appli garde son texte non
+  sélectionnable, les champs et le texte modifiable restant sélectionnables
 - La page ne remonte plus hors d'atteinte quand une ligne proche de la fin
   du contenu est amenée à l'écran, comme « Activer mode dev » après la
   désactivation du mode développeur : l'en-tête disparaissait, la page

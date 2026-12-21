@@ -1250,6 +1250,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   note, sent again beside the track's own line at the next sync. It is now
   read as a line of the app, and the copies a note already holds are
   removed at its next sync
+- A long press on a button no longer selects its label nor opens the
+  copy menu, which also cancelled the press: every button, tab and
+  pressable element of the app keeps its text unselectable, while fields
+  and editable text stay selectable
 - The page no longer moves up out of reach when a row near the end of
   the content is brought into view, as « Activer mode dev » after
   developer mode is turned off: the header vanished, the page went black
