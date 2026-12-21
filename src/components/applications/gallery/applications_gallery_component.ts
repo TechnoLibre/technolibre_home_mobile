@@ -114,7 +114,7 @@ export class ApplicationsGalleryComponent extends EnhancedComponent {
 
     static components = { HeadingComponent };
 
-    state!: State;
+    declare state: State;
     private _gallery!: GalleryService;
     /** Ref to the .gallery__viewer element so we can read its
      *  client dimensions when computing rotated-image box size. */

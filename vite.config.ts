@@ -1121,11 +1121,4 @@ export default defineConfig(({ mode }) => ({
     esbuild: {
         drop: mode === "production" ? ["console", "debugger"] : [],
     },
-    css: {
-        preprocessorOptions: {
-            scss: {
-                api: "modern",
-            },
-        },
-    },
 }));

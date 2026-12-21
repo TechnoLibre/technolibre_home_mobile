@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The suite's Owl stub renders nothing: this file mounts the records view on the real Owl.
-vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
+vi.mock("@odoo/owl", async () => await import("../testing/realOwl"));
 vi.mock("@capacitor/device", () => ({ Device: { getInfo: vi.fn() } }));
 // The @capacitor/core mock says "web": the view's Android actions show through this helper.
 vi.mock("../plugins/cardActionsPlugin", async (importOriginal) => ({
@@ -12,7 +12,7 @@ vi.mock("../plugins/cardActionsPlugin", async (importOriginal) => ({
 
 import { mount } from "@odoo/owl";
 import { Device } from "@capacitor/device";
-import { __clearPluginMocks, __setPluginMock } from "@capacitor/core";
+import { __clearPluginMocks, __setPluginMock } from "../__mocks__/@capacitor/core";
 import { NfcRecordsViewComponent } from "../components/options/nfc/nfc_records_view_component";
 import { translations as en } from "../i18n/en";
 import { cardActionsAvailable } from "../plugins/cardActionsPlugin";

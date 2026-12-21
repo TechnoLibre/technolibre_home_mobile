@@ -30,7 +30,8 @@ import { RepoNotEditableError } from "../services/editableRepoStore";
 function makeDb(editable = true) {
     return {
         run: vi.fn().mockResolvedValue(undefined),
-        all: vi.fn(async (_sql: string, params?: unknown[]) =>
+        // DbLike.all is generic over the row type: an untyped mock satisfies it
+        all: vi.fn().mockImplementation(async (_sql: string, params?: unknown[]) =>
             editable ? [{ slug: params?.[0] }] : []),
     };
 }

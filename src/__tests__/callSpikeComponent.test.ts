@@ -3,9 +3,9 @@
 // names, one class per kind of button, and the account option says which
 // user on which server. The level meter reads CallSpike's real audioLevels
 // over peers whose getStats is mocked.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 
-vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
+vi.mock("@odoo/owl", async () => await import("../testing/realOwl"));
 
 const plugin = vi.hoisted(() => ({
   addListener: vi.fn(async (): Promise<{ remove: () => Promise<void> }> => ({ remove: async () => {} })),
@@ -271,7 +271,7 @@ describe("call spike PiP layout", () => {
 });
 
 describe("call spike level meter", () => {
-  let log: ReturnType<typeof vi.spyOn>;
+  let log: MockInstance<typeof console.log>;
   let visibility: DocumentVisibilityState;
 
   beforeEach(() => {

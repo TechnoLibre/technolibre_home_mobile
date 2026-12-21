@@ -973,7 +973,7 @@ export class NoteComponent extends EnhancedComponent {
 
 	get syncTitle(): string {
 		if (this.state.isSyncing) return "Sync en cours…";
-		const cfg = this.state.syncConfigs.find((c) => c.id === this.state.syncConfigId);
+		const cfg = this.state.syncConfigs.find((c: SyncConfig) => c.id === this.state.syncConfigId);
 		const server = cfg ? ` — ${cfg.name || cfg.appUrl}` : "";
 		switch (this.state.syncStatus) {
 			case "synced":  return `Synchronisé${server}`;
@@ -986,7 +986,7 @@ export class NoteComponent extends EnhancedComponent {
 
 	get syncLabel(): string {
 		if (this.state.isSyncing) return "Sync…";
-		const cfg = this.state.syncConfigs.find((c) => c.id === this.state.syncConfigId);
+		const cfg = this.state.syncConfigs.find((c: SyncConfig) => c.id === this.state.syncConfigId);
 		switch (this.state.syncStatus) {
 			case "synced":  return serverShortName(cfg?.name || cfg?.appUrl || "") || "Synchronisé";
 			case "error":   return "Erreur";
@@ -1370,7 +1370,7 @@ export class NoteComponent extends EnhancedComponent {
 
 	private activityRow(configId: string, key: string): { section: ActivitySection; index: number } | null {
 		const section = this.state.activities[configId];
-		const index = section?.rows.findIndex((r) => r.key === key) ?? -1;
+		const index = section?.rows.findIndex((r: ActivityRow) => r.key === key) ?? -1;
 		return index >= 0 ? { section, index } : null;
 	}
 
@@ -1595,7 +1595,7 @@ export class NoteComponent extends EnhancedComponent {
 				this.state.selectedConfigIds = [...this.state.selectedConfigIds, id];
 			}
 		} else {
-			this.state.selectedConfigIds = this.state.selectedConfigIds.filter((x) => x !== id);
+			this.state.selectedConfigIds = this.state.selectedConfigIds.filter((x: string) => x !== id);
 		}
 	}
 
@@ -1606,9 +1606,9 @@ export class NoteComponent extends EnhancedComponent {
 	 */
 	async confirmConfigSelection() {
 		if (this.pickerLoading || this.state.confirming) return;
-		const selected = this.state.syncConfigs.filter((c) => this.state.selectedConfigIds.includes(c.id));
+		const selected = this.state.syncConfigs.filter((c: SyncConfig) => this.state.selectedConfigIds.includes(c.id));
 		if (selected.length === 0) return;
-		const ids = selected.map((c) => c.id);
+		const ids = selected.map((c: SyncConfig) => c.id);
 		this.state.confirming = true;
 		try {
 			const work = (id: string) => sectionHasWork(this.state.activities[id]);
@@ -2876,7 +2876,7 @@ export class NoteComponent extends EnhancedComponent {
 		await this.loadSyncNotices();
 		this.state.syncConfigs = await loadSyncConfigs(this.appService);
 		if (info.selectedSyncConfigIds && info.selectedSyncConfigIds.length > 0) {
-			const validIds = info.selectedSyncConfigIds.filter((id) => this.state.syncConfigs.some((c) => c.id === id));
+			const validIds = info.selectedSyncConfigIds.filter((id) => this.state.syncConfigs.some((c: SyncConfig) => c.id === id));
 			if (validIds.length > 0) this.state.selectedConfigIds = validIds;
 		}
 	}

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 
 // The suite's Owl stub renders nothing: this file mounts the page on the real Owl
-vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
+vi.mock("@odoo/owl", async () => await import("../testing/realOwl"));
 vi.mock("../components/heading/heading_component", async () => {
     const { Component, xml } = await import("@odoo/owl");
     class HeadingComponent extends Component {
@@ -15,7 +15,8 @@ const browser = vi.hoisted(() => ({ open: vi.fn(async (_url: string) => undefine
 vi.mock("../services/openInBrowser", () => ({ openInBrowser: browser.open }));
 
 import { mount } from "@odoo/owl";
-import { Capacitor, __clearPluginMocks, __setPluginMock } from "@capacitor/core";
+import { Capacitor } from "@capacitor/core";
+import { __clearPluginMocks, __setPluginMock } from "../__mocks__/@capacitor/core";
 import {
     addressScope,
     buildServerFindings,
@@ -260,7 +261,7 @@ describe("server check texts", () => {
         const certs = [leaf(), leaf({ selfSigned: true }), leaf({ notAfter: 0 }), leaf({ notBefore: NOW.getTime() + DAY }),
             leaf({ notBefore: NOW.getTime() - 80 * DAY, notAfter: NOW.getTime() + DAY }),
             leaf({ notBefore: NOW.getTime() - 380 * DAY, notAfter: NOW.getTime() + DAY })];
-        const heads = [{}, { "strict-transport-security": "max-age=0", server: "x/1" }, { "strict-transport-security": "y", server: "x" },
+        const heads: Record<string, string>[] = [{}, { "strict-transport-security": "max-age=0", server: "x/1" }, { "strict-transport-security": "y", server: "x" },
             { "strict-transport-security": "max-age=9" }];
         for (const chain of [[], ...certs.map((c) => [c])]) for (const trusted of [true, false, null]) {
             for (const match of [true, false, null]) for (const san of [[], ["odoo.example.org"], ["x.example.net"]]) {

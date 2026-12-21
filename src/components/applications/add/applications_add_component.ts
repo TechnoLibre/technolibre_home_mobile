@@ -224,7 +224,7 @@ export class ApplicationsAddComponent extends EnhancedComponent {
 		}
 	}
 
-	async onAppAddFormSubmit(event): Promise<void> {
+	async onAppAddFormSubmit(event: Pick<Event, "preventDefault">): Promise<void> {
 		event.preventDefault();
 
 		if (this.state.app.url === "" || this.state.app.username === "" || this.state.app.password === "") {

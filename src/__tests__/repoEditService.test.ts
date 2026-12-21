@@ -135,7 +135,7 @@ describe("RepoEditService", () => {
         };
         const extractor = { ensureExtracted: vi.fn() } as unknown as RepoExtractorService;
         const svc = new RepoEditService(extractor, db);
-        const sha = await svc.promoteToEditable("foo");
+        const sha = await svc.promoteToEditable("foo", "/repos/foo.tar.gz");
         expect(sha).toBe("old-sha");
         expect(extractor.ensureExtracted).not.toHaveBeenCalled();
         expect(mockGit.init).not.toHaveBeenCalled();

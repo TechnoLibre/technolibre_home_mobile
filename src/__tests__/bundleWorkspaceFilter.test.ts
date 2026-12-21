@@ -23,10 +23,17 @@ const write = (root: string, rel: string, text = "") => {
 	writeFileSync(join(root, rel), text);
 };
 
+/** What git tracks in ws, which a test has just made a repository. */
+const trackedIn = (ws: string): Set<string> => {
+	const tracked = gitTrackedPaths(ws);
+	if (tracked === null) throw new Error(`git lists nothing in ${ws}`);
+	return tracked;
+};
+
 const bundled = (ws: string, skip: (relBase: string, name: string) => boolean): string[] => {
 	const out = mkdtempSync(join(tmpdir(), "bundle-out-"));
 	try {
-		const index: { path: string; type: string }[] = [];
+		const index: { path: string; type: "file" | "dir" }[] = [];
 		copyDirToBundle(ws, "", out, index, skip);
 		return index.map((e) => e.path);
 	} finally {
@@ -54,7 +61,7 @@ describe("the workspace bundle", () => {
 	it("carries only the files git tracks", () => {
 		git("init", "-q", ws);
 		git("-C", ws, "add", ".gitignore", "script/outil.py", "doc/tasks/guide.md", "private/TODO.md");
-		const paths = bundled(ws, workspaceSkip(gitTrackedPaths(ws)));
+		const paths = bundled(ws, workspaceSkip(trackedIn(ws)));
 		expect(paths).toContain("script/outil.py");
 		expect(paths).toContain("doc/tasks/guide.md");
 		expect(paths).toContain(".gitignore");
@@ -130,7 +137,7 @@ describe("copyDirToBundle", () => {
 		symlinkSync(join(src, "absent"), join(src, "module", "lien"));
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		try {
-			const index: { path: string; type: string }[] = [];
+			const index: { path: string; type: "file" | "dir" }[] = [];
 			const stats = { copied: 0, skippedName: 0, skippedExclude: 0, skippedSize: 0, skippedLink: 0, errors: 0 };
 			copyDirToBundle(src, "", out, index, undefined, undefined, undefined, stats);
 			expect(index.map((e) => e.path).sort()).toEqual(["module", "module/__init__.py"]);

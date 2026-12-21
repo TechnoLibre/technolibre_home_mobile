@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
+import { SecureStoragePlugin } from "../__mocks__/capacitor-secure-storage-plugin";
 import { DatabaseService } from "../services/databaseService";
 import { getSchemaVersion, setSchemaVersion, runMigrations, versionToDisplay } from "../services/migrationService";
 import { APP_MIGRATIONS } from "../services/migrations";

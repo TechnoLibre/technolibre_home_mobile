@@ -78,7 +78,7 @@ export class GesturesGuideComponent extends EnhancedComponent {
 
     static props = { onClose: Function };
 
-    state!: GuideState;
+    declare state: GuideState;
     readonly cards = GESTURE_CARDS;
     private dialogRef: { el: HTMLElement | null } | null = null;
 

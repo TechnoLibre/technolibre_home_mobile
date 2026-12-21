@@ -17,11 +17,11 @@ import { GALLERY_PAGE } from "../services/chat/chatGallery";
 import { composeBody, type Mentions } from "../services/chat/chatCompose";
 import { emojiConversions } from "../services/chat/chatEmoji";
 import { createHash } from "node:crypto";
-import { setChatSettings } from "../services/chat/chatSettings";
+import { DEFAULT_CHAT_SETTINGS, setChatSettings } from "../services/chat/chatSettings";
 import { fakeChatPushNative } from "../__mocks__/chatPushNative";
 import { parseStore } from "../services/chat/chatStore";
 import type { BusNotification, OutgoingFile } from "../models/chat";
-import { memoryChatFiles, fakeChatHttp } from "../testing/chatFakes";
+import { memoryChatFiles, fakeChatHttp, uuidOf } from "../testing/chatFakes";
 import { MODULE_UPLOAD_ROUTE } from "../services/chat/chatTransfer";
 import { outgoingPath, originalPath } from "../services/chat/chatFiles";
 import { setAttachmentSettings } from "../services/attachmentService";
@@ -751,6 +751,18 @@ describe("ChatService", () => {
     expect(changes.at(-1)).toEqual([config, null]);
   });
 
+  it("a load whose Store carries a message without its thread tells the account, not an undefined channel", async () => {
+    const odoo = fakeOdoo();
+    // A thread-less record, as a bus Store carries {id, starred}
+    odoo.state.data["mail.message"].push({ id: 80, starred: true });
+    const changes: [string, number | null][] = [];
+    chat.onChange = (c, ch) => changes.push([c, ch]);
+    await chat.load(await source());
+    expect(changes.filter(([, ch]) => ch === undefined)).toEqual([]);
+    expect(changes).toContainEqual([config, CHAT]);
+    expect(changes).toContainEqual([config, null]);
+  });
+
   it("a load reads the global mute fresh and a newer bus change wins over a load that started earlier", async () => {
     fakeOdoo({ sessionMute: "9999-12-31 23:59:59" });
     const src = await source();
@@ -1056,7 +1068,7 @@ describe("ChatService", () => {
     const src = await source();
     await chat.load(src);
     const last = (await chat.repo.channel(config, CHAT))!.lastMessageId!;
-    setChatSettings({ sendRead: false, sendTyping: true });
+    setChatSettings({ ...DEFAULT_CHAT_SETTINGS, sendRead: false, sendTyping: true });
     offline();
     await chat.markUnread(src, CHAT, last);
     const shown = (await chat.repo.channel(config, CHAT))!;
@@ -1080,7 +1092,7 @@ describe("ChatService", () => {
     const odoo = fakeOdoo();
     const src = await source();
     await chat.load(src);
-    setChatSettings({ sendRead: false, sendTyping: true });
+    setChatSettings({ ...DEFAULT_CHAT_SETTINGS, sendRead: false, sendTyping: true });
     const before = odoo.calls.length;
     await chat.markRead(src, CHAT);
     expect(odoo.calls.length).toBe(before);
@@ -1097,7 +1109,7 @@ describe("ChatService", () => {
     expect((await chat.repo.channel(config, 15))!.isMember).toBe(false);
     await chat.typing(src, 15, true);
     expect(odoo.on("/discuss/channel/notify_typing")).toHaveLength(0);
-    setChatSettings({ sendRead: true, sendTyping: false });
+    setChatSettings({ ...DEFAULT_CHAT_SETTINGS, sendRead: true, sendTyping: false });
     await chat.typing(src, GROUP, true);
     expect(odoo.on("/discuss/channel/notify_typing")).toHaveLength(0);
   });
@@ -1481,7 +1493,7 @@ describe("ChatService", () => {
     expect(changes).toEqual([[config, QUIET]]);
     // on_top_first (default): the kept conversation leads even though read
     expect((await chat.conversations()).map((c) => c.channelId)).toEqual([QUIET, GENERAL, CHAT, GROUP, MUTED]);
-    setChatSettings({ sendRead: true, sendTyping: true, listOrder: "unread_first" } as any);
+    setChatSettings({ ...DEFAULT_CHAT_SETTINGS, sendRead: true, sendTyping: true, listOrder: "unread_first" });
     // unread_first: every counted unread conversation (MUTED counts) before the read one kept on top
     const ids = (await chat.conversations()).map((c) => c.channelId);
     expect(ids).toEqual([GENERAL, CHAT, GROUP, MUTED, QUIET]);
@@ -4409,7 +4421,7 @@ describe("ChatService", () => {
         // The op runs, is sent and fails between the tap's lookup and its cancel
         if (id === op.id && patch.params?.action === "remove" && !ran) {
           ran = true;
-          await update(id, { status: "failed", params: { ...patch.params, sentAt: clock.toISOString() } });
+          await update(id, { status: "failed", params: { ...patch.params, sentAt: clock.toISOString() }, updatedAt: clock.toISOString() });
         }
       });
       await chat.react(src, GROUP, sent(600), THUMBS, false);
@@ -5259,7 +5271,7 @@ describe("ChatService", () => {
       await chat.react(src, GROUP, sent(602), "\u{1F44D}", true);
       // The send may have reached the server: its answer was lost
       const [reaction] = await ops("chat.reaction");
-      await env.db.updateOutboxOp(reaction.id, { params: { ...reaction.params, sentAt: clock.toISOString() } });
+      await env.db.updateOutboxOp(reaction.id, { params: { ...reaction.params, sentAt: clock.toISOString() }, updatedAt: clock.toISOString() });
       odoo.state.onRoute = async () => ({ __error: "odoo.exceptions.AccessError" });
       await chat.deleteMessage(src, GROUP, sent(602));
       online();
@@ -5601,7 +5613,7 @@ describe("ChatService", () => {
         expect(posts()).toHaveLength(1);
         expect(await ops()).toEqual([]);
         searchPosted();
-        odoo.state.onPosted = async () => { odoo.state.onPosted = undefined; throw new TypeError("Failed to fetch"); };
+        odoo.state.onPosted = async () => { odoo.state.onPosted = null; throw new TypeError("Failed to fetch"); };
         await chat.send(src, GROUP, "doubt");
         expect(posts()).toHaveLength(2);
         const searched = mailSearches().length;
@@ -5734,7 +5746,7 @@ describe("ChatService", () => {
       const sent = posts();
       expect(sent).toHaveLength(1);
       expect(sent[0].params.post_data.attachment_ids).toEqual([900]);
-      const [row] = (await chat.repo.outgoingOf(config, (await chat.messages(config, GROUP)).at(-1)!.clientUuid));
+      const [row] = (await chat.repo.outgoingOf(config, uuidOf((await chat.messages(config, GROUP)).at(-1)!)));
       expect(row).toMatchObject({ localUuid: big.localUuid, state: "refused", error: "too_big" });
       expect(await chat.notices([config])).toEqual([expect.objectContaining({
         kind: "chat.file_refused", channelId: GROUP, file: { name: "big.jpg", reason: "too_big", limit: null },
@@ -5954,7 +5966,7 @@ describe("ChatService", () => {
       expect(server.http.calls.filter((c) => c.kind === "cancel").map((c) => c.id)).toEqual([server.uploads()[0].id]);
       expect(server.uploads()).toHaveLength(1);
       expect(posts()).toHaveLength(0);
-      expect((await chat.repo.outgoingOf(config, sent.clientUuid)).map((r) => [r.localUuid, r.state, r.error])).toEqual([
+      expect((await chat.repo.outgoingOf(config, uuidOf(sent))).map((r) => [r.localUuid, r.state, r.error])).toEqual([
         [a.localUuid, "refused", "left"], [b.localUuid, "refused", "left"],
       ]);
       expect((await chat.messages(config, GROUP)).find((m) => m.clientUuid === sent.clientUuid)).toMatchObject({ status: "failed" });
@@ -6039,7 +6051,7 @@ describe("ChatService", () => {
       const sent = await chat.send(src, GROUP, "with file", [stage("a.jpg")]);
       await idle();
       expect(await chat.notices([config])).toEqual([]);
-      expect((await chat.repo.outgoingOf(config, sent.clientUuid))[0]).toMatchObject({ state: "queued" });
+      expect((await chat.repo.outgoingOf(config, uuidOf(sent)))[0]).toMatchObject({ state: "queued" });
       expect(await ops("chat.upload")).toEqual([expect.objectContaining({ status: "failed" })]);
       probe.mockRestore();
       await chat.flushAll({ force: true });
@@ -6245,7 +6257,7 @@ describe("ChatService", () => {
       server.release();
       await idle();
       expect(await chat.notices([config])).toEqual([]);
-      expect((await chat.repo.outgoingOf(config, sent.clientUuid))[0]).toMatchObject({ state: "refused", error: "left" });
+      expect((await chat.repo.outgoingOf(config, uuidOf(sent)))[0]).toMatchObject({ state: "refused", error: "left" });
     });
 
     it("a refused file's notice is written blocked at once", async () => {

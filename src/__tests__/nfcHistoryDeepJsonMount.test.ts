@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 // The suite's Owl stub renders nothing: this file mounts the history on the real Owl,
 // where an error thrown while rendering destroys the root component.
-vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
+vi.mock("@odoo/owl", async () => await import("../testing/realOwl"));
 
 import { mount } from "@odoo/owl";
 import { NfcHistoryComponent } from "../components/options/nfc/nfc_history_component";
@@ -22,6 +22,9 @@ const READS: NfcRead[] = [
     uid: "04:0B:0C:0D:0E:0F:10",
     chip: "NTAG215",
     records: [toWire(mimeRecord(MIME_ERPLIBRE_JSON, DEEP)), toWire(textRecord("Salle 12", "fr"))],
+    medium: "nfc",
+    origin: "read",
+    masked: false,
   },
   {
     id: "badge",
@@ -29,6 +32,9 @@ const READS: NfcRead[] = [
     uid: "",
     chip: "NTAG213",
     records: [toWire(mimeRecord(MIME_ERPLIBRE_JSON, BADGE))],
+    medium: "nfc",
+    origin: "read",
+    masked: false,
   },
 ];
 

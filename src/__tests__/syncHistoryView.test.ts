@@ -5,7 +5,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // The suite's Owl stub renders nothing: this file mounts the view on the real Owl
-vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
+vi.mock("@odoo/owl", async () => await import("../testing/realOwl"));
 
 import { Dialog } from "@capacitor/dialog";
 import { EventBus, mount } from "@odoo/owl";

@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The suite's Owl stub renders nothing: this file mounts the section on the real Owl
-vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
+vi.mock("@odoo/owl", async () => await import("../testing/realOwl"));
 
 import { EventBus, mount } from "@odoo/owl";
 import { ACCENT_OPTIONS, OptionsGraphicComponent } from "../components/options/graphic/options_graphic_component";

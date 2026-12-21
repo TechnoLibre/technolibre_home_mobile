@@ -5,7 +5,8 @@ import { fileURLToPath } from "node:url";
 
 vi.mock("../services/repoFsFactory", () => ({ getRepoFs: vi.fn() }));
 
-import { Markup } from "@odoo/owl";
+// Owl exports the Markup class only at runtime; its typings expose markup() alone.
+import { Markup } from "../__mocks__/@odoo/owl";
 import { OptionsCodeComponent } from "../components/options/code/options_code_component";
 import { highlightLine, type FileLang } from "../components/options/code/syntax_highlight";
 import { renderMarkdown } from "../components/options/code/markdown";

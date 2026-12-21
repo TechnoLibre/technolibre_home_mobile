@@ -23,7 +23,7 @@ export class NoteBottomControlsComponent extends EnhancedComponent {
     addDateIcon = AddDateIcon;
     trackIcon = TrackIcon;
 
-    state!: { expanded: boolean };
+    declare state: { expanded: boolean };
 
     setup() {
         // Collapsed by default — only File and Text are reachable in

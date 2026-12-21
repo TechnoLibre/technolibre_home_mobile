@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
+import { SecureStoragePlugin } from "../__mocks__/capacitor-secure-storage-plugin";
 import { DatabaseService } from "../services/databaseService";
 import { OdooRpcClient, OdooRpcError, RequestNotSentError, SyncCredentials, syncSessionKey } from "../services/odoo/odooRpcClient";
 import { OutboxService } from "../services/outboxService";
@@ -11,8 +11,9 @@ import {
   bodyFingerprint, sameTarget,
   targetKey,
 } from "../services/chat/chatOutbox";
-import { memoryChatFiles } from "../testing/chatFakes";
+import { memoryChatFiles, uuidOf } from "../testing/chatFakes";
 import type { OutgoingFile } from "../models/chat";
+import type { StoreDelta } from "../services/chat/chatStore";
 import { chatMarker } from "../services/chat/chatBody";
 import { EMPTY_MENTIONS, composeBody, type Mentions } from "../services/chat/chatCompose";
 import { emojiConversions } from "../services/chat/chatEmoji";
@@ -748,7 +749,7 @@ describe("ChatOutbox", () => {
       expect(post).toMatchObject({ status: "queued", dependsOn: up2.id, params: { text: "", files: ["l1", "l2"], idempotentUpload: true } });
       // The tail of the channel is the post, never one of its uploads
       expect(ops.find((o) => o.params.text === "after")!.dependsOn).toBe(post.id);
-      expect((await repo.outgoingOf(CONFIG, m.clientUuid)).map((r) => [r.localUuid, r.seq, r.state, r.originalPath, r.channelId])).toEqual([
+      expect((await repo.outgoingOf(CONFIG, uuidOf(m))).map((r) => [r.localUuid, r.seq, r.state, r.originalPath, r.channelId])).toEqual([
         ["l1", 0, "queued", "chat/dir/out/l1/l1.jpg", CHANNEL], ["l2", 1, "queued", "chat/dir/out/l2/l2.jpg", CHANNEL],
       ]);
       expect(await chat.pendingUploadCount(CONFIG)).toBe(2);
@@ -782,7 +783,7 @@ describe("ChatOutbox", () => {
       const m = await chat.queuePost(CONFIG, CHANNEL, "x", false, { files: [file("l1")] });
       expect(m.status).toBe("failed");
       expect(await db.getOutboxOpsForConfig(CONFIG)).toEqual([]);
-      expect((await repo.outgoingOf(CONFIG, m.clientUuid)).map((r) => [r.state, r.error])).toEqual([["refused", "channel"]]);
+      expect((await repo.outgoingOf(CONFIG, uuidOf(m))).map((r) => [r.state, r.error])).toEqual([["refused", "channel"]]);
     });
 
     it("a post with files that cannot be stored leaves no op, row or file behind", async () => {
@@ -834,7 +835,7 @@ describe("ChatOutbox", () => {
       const lostUp = await outbox.enqueue({ noteId: CHAT_NOTE, configId: CONFIG, kind: CHAT_UPLOAD, params: { channelId: 8, localUuid: "g1" }, status: "incomplete" });
       await db.updateOutboxOp(lost.id, { dependsOn: lostUp.id, updatedAt: clock.toISOString() });
       const g1 = file("g1");
-      await repo.putOutgoing([{ ...(await repo.outgoingOf(CONFIG, kept.clientUuid))[0], channelId: 8, localUuid: "g1", postClientUuid: lost.clientUuid, originalPath: g1.path }]);
+      await repo.putOutgoing([{ ...(await repo.outgoingOf(CONFIG, uuidOf(kept)))[0], channelId: 8, localUuid: "g1", postClientUuid: lost.clientUuid, originalPath: g1.path }]);
       const orphan = await outbox.enqueue({ noteId: CHAT_NOTE, configId: CONFIG, kind: CHAT_UPLOAD, params: { channelId: 8, localUuid: "o1" }, status: "incomplete" });
       expect(await chat.recoverIncomplete()).toBe(1);
       const ops = await db.getOutboxOpsForConfig(CONFIG);
@@ -870,7 +871,7 @@ describe("ChatOutbox", () => {
         expect(touching.filter((q) => q.startsWith("UPDATE"))).toHaveLength(2);
         expect(touching.filter((q) => q.startsWith("DELETE"))).toEqual([]);
         expect(touching.filter((q) => q.startsWith("INSERT"))).toHaveLength(1);
-        expect((await repo.outgoingOf(CONFIG, m.clientUuid)).map((r) => [r.localUuid, r.seq, r.state, r.originalPath])).toEqual([
+        expect((await repo.outgoingOf(CONFIG, uuidOf(m))).map((r) => [r.localUuid, r.seq, r.state, r.originalPath])).toEqual([
           ["d2", 0, "queued", b.path], ["d1", 1, "queued", a.path], ["n1", 2, "queued", fresh.path],
         ]);
         expect(files.bytes(a.path)).toBeDefined();
@@ -921,7 +922,7 @@ describe("ChatOutbox", () => {
         expect(files.bytes(a.path)).toBeDefined();
         expect((await repo.draftOf(CONFIG, CHANNEL)).text).toBe("cut");
         const m = await chat.queuePost(CONFIG, CHANNEL, "again", false, { files: [a] });
-        expect((await repo.outgoingOf(CONFIG, m.clientUuid)).map((r) => [r.localUuid, r.state])).toEqual([["d1", "queued"]]);
+        expect((await repo.outgoingOf(CONFIG, uuidOf(m))).map((r) => [r.localUuid, r.state])).toEqual([["d1", "queued"]]);
       });
 
       it("a kill after the conversion, before the message, gives the files and the text back to the draft at startup", async () => {
@@ -1056,7 +1057,7 @@ describe("ChatOutbox", () => {
         const a = await drafted("d1");
         await repo.patchChannel(CONFIG, CHANNEL, { createFailed: true });
         const m = await chat.queuePost(CONFIG, CHANNEL, "x", false, { files: [a] });
-        expect((await repo.outgoingOf(CONFIG, m.clientUuid)).map((r) => [r.localUuid, r.state, r.error])).toEqual([["d1", "refused", "channel"]]);
+        expect((await repo.outgoingOf(CONFIG, uuidOf(m))).map((r) => [r.localUuid, r.state, r.error])).toEqual([["d1", "refused", "channel"]]);
         expect((await repo.draftOf(CONFIG, CHANNEL)).files).toEqual([]);
       });
     });
@@ -1435,7 +1436,7 @@ describe("ChatOutbox", () => {
     const flagged = async () => (await repo.message(CONFIG, 40))?.starred ?? false;
     const counter = async () => (await repo.sourceState(CONFIG)).starredCounter;
     const starOps = async () => (await db.getOutboxOpsForConfig(CONFIG)).filter((o) => o.kind === CHAT_STAR);
-    const delta = (p: Record<string, any>) => ({
+    const delta = (p: Record<string, any>): StoreDelta => ({
       channels: [], deletedChannelIds: [], members: [], deletedMemberIds: [], attachments: [], deletedAttachmentIds: [],
       partners: [], inboxCounter: null, selfPartnerId: null, messages: [], ...p,
     });
@@ -1579,10 +1580,11 @@ describe("ChatOutbox", () => {
       vi.spyOn(repo, "setStarred").mockImplementation(async (...args: Parameters<typeof repo.setStarred>) => {
         await setStarred(...args);
         load ??= chat.exclusive(CONFIG, async () => {
-          const d = delta({ messages: [{ messageId: 40, starred: false }], starredCounter: 2 });
+          const starredCounter = 2;
+          const d = delta({ messages: [{ messageId: 40, starred: false }], starredCounter });
           await chat.overlayMessages(CONFIG, d);
           await repo.applyDelta(CONFIG, d);
-          await repo.setSourceState({ configId: CONFIG, starredCounter: d.starredCounter });
+          await repo.setSourceState({ configId: CONFIG, starredCounter });
         });
       });
       expect(await chat.flush(CREDS)).toMatchObject({ blocked: 1 });

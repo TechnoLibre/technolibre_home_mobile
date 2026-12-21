@@ -24,7 +24,7 @@ const CALENDAR = sheet("components/activities/activity_calendar_component.scss")
 // The custom colour has no block in vars.scss: applyGraphicPrefs sets its
 // variables inline, and accentCustom.test.ts measures them.
 const ACCENT_OPTIONS_ALL: AccentId[] = ["theme", ...ACCENT_HUES];
-const HUES: string[] = [...ACCENT_HUES];
+const HUES: AccentId[] = [...ACCENT_HUES];
 const PAIR_VARS = ["--accent-color", "--accent-tint", "--accent-tint-border", "--on-accent"];
 
 /** The declarations of `:root[data-theme=<theme>][data-accent=<hue>]` in vars.scss. */

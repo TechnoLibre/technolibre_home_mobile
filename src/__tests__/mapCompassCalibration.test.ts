@@ -12,7 +12,7 @@ vi.mock("@capacitor/app", () => ({
 }));
 
 import { App } from "@capacitor/app";
-import { __clearPluginMocks, __setPluginMock } from "@capacitor/core";
+import { __clearPluginMocks, __setPluginMock } from "../__mocks__/@capacitor/core";
 import { accuracyLevel, HINT_DELAY_MS, MapCompassComponent } from "../components/map/compass/map_compass_component";
 
 /** The page as the screen reads it: `hidden` is flipped by the tests. */

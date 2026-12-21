@@ -72,7 +72,37 @@ describe("note card", () => {
         { type: "geolocation", text: "Parc", latitude: 45.5017, longitude: -73.5673 },
       ],
     });
-    expect(media).toEqual({ photo: 2, audio: 1, video: 0, file: 1 });
+    expect(media).toEqual({ photo: 2, audio: 1, video: 0, file: 1, track: 0 });
+  });
+
+  it("counts a GPS track among the media and lists it as left out", () => {
+    const note = fixture();
+    note.entries.push({
+      id: "e10",
+      type: "track",
+      params: {
+        name: "Walk",
+        state: "done",
+        startedAt: 1700000000000,
+        endedAt: 1700000600000,
+        distanceM: 1200,
+        elapsedS: 600,
+        movingS: 540,
+        pointCount: 120,
+        bbox: null,
+      },
+    });
+    expect(snapshotNote(note).media.track).toBe(1);
+
+    const d = noteWriter.newDraft(ctx);
+    fillNoteDraft(d, note, { odooId: null, odooUrl: null });
+    const track = noteWriter.parts(d, t).find((p) => p.key === "track");
+    expect(track).toMatchObject({
+      label: "GPS track",
+      detail: "1",
+      on: false,
+      disabledReason: "Too large for a card or a QR code",
+    });
   });
 
   it("writes the note envelope compact", () => {

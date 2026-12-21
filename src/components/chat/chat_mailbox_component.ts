@@ -116,7 +116,7 @@ interface MailboxState {
  * « Ouvrir mes préférences ». Every text is shown as text.
  */
 export class ChatMailboxComponent extends EnhancedComponent {
-    state!: MailboxState;
+    declare state: MailboxState;
 
     static components = { HeadingComponent, ChatRecordReplyComponent };
 

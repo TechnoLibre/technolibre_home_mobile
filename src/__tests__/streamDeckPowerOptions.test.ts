@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 // vitest.config.ts aliases @capacitor/core to src/__mocks__, whose
 // registerPlugin resolves each method against __setPluginMock.
-import { __setPluginMock, __clearPluginMocks } from "@capacitor/core";
+import { __setPluginMock, __clearPluginMocks } from "../__mocks__/@capacitor/core";
 import {
     DECK_POWER_DEFAULTS,
     loadDeckPowerOptions,

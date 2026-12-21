@@ -91,7 +91,7 @@ describe("ChatAvatars", () => {
     expect(files.bytes(svg!)).toEqual(SVG);
     const [call] = server.downloads();
     expect(call.url).toBe(`https://odoo.example.com${avatarUrlPath(8, KEY)}`);
-    expect(call.headers.Cookie).toBe("session_id=sid1");
+    expect(call.headers?.Cookie).toBe("session_id=sid1");
     expect(await chat.repo.avatars(config)).toEqual([
       { configId: config, partnerId: 8, uniqueKey: KEY, path: svg, bytes: SVG.length, fetchedAt: clock.toISOString() },
       { configId: config, partnerId: 9, uniqueKey: KEY, path: png, bytes: 5, fetchedAt: clock.toISOString() },

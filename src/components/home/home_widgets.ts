@@ -157,7 +157,9 @@ export interface UnreadCard {
 /** The chat reads the unread card needs. */
 export interface UnreadSource extends ChatTargetSource {
 	unreadTotal(): Promise<number>;
-	repo: ChatTargetSource["repo"] & {
+	// Omit drops the narrower sourceState: an intersection keeps both
+	// signatures as overloads, and the first one has no globalMuteUntil.
+	repo: Omit<ChatTargetSource["repo"], "sourceState"> & {
 		sourceState(configId: string): Promise<{ selfPartnerId: number | null; globalMuteUntil?: string | null }>;
 	};
 }

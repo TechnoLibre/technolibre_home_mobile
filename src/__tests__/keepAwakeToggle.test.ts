@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // vitest.config.ts aliases @capacitor/core to src/__mocks__, whose
 // registerPlugin resolves each method against __setPluginMock.
-import { __setPluginMock, __clearPluginMocks } from "@capacitor/core";
+import { __setPluginMock, __clearPluginMocks } from "../__mocks__/@capacitor/core";
 import { KEEP_AWAKE_STORAGE_KEY } from "../services/keepAwakePreference";
 import { OptionsKeepAwakeComponent } from "../components/options/keep_awake/options_keep_awake_component";
 

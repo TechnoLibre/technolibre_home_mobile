@@ -183,6 +183,12 @@ export interface SmsGatewayPlugin {
     requestDialerRole(): Promise<{ granted: boolean }>;
     /** Conduit à l'écran système où le rôle se rend. */
     releaseDialerRole(): Promise<void>;
+    /**
+     * Compose `number` depuis l'application, au toucher d'une personne : le
+     * clic-pour-appeler. Résout avec l'`uuid` de l'appel, celui passé s'il y
+     * en a un.
+     */
+    placeCall(options: { number: string; uuid?: string }): Promise<{ uuid: string }>;
     kick(): Promise<void>;
     clearLastError(): Promise<void>;
     journalEntries(query?: SmsJournalQuery): Promise<SmsJournalPage>;

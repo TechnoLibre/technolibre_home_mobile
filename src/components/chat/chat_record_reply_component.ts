@@ -106,7 +106,7 @@ export class ChatRecordReplyComponent extends EnhancedComponent {
       </div>
     </section>`;
 
-    state!: ReplyState;
+    declare state: ReplyState;
     /** The composer's picks, chips and voice message (ChatComposerAttachComponent shows them). */
     attachState!: ComposerAttachState;
     attach!: ComposerAttach;

@@ -772,11 +772,12 @@ export class ChatOutbox {
     const fresh = files.filter((f) => !drafts.has(f.localUuid));
     const channel = await this.repo.channel(configId, channelId);
     if (channel?.createFailed || (channelId < 0 && !channel?.createOpId) || (await this.leaving(configId, channelId))) {
+      const clientUuid = opts.clientUuid ?? uuidv4();
       const failed: ChatMessage = {
         configId,
         channelId,
         messageId: null,
-        clientUuid: opts.clientUuid ?? uuidv4(),
+        clientUuid,
         authorPartnerId: (await this.repo.sourceState(configId)).selfPartnerId,
         body,
         date: odooDate(this.now()),
@@ -787,7 +788,7 @@ export class ChatOutbox {
         ...parentFields,
       };
       await this.repo.putPending(failed);
-      if (files.length > 0) await this.storeFiles(configId, channelId, failed.clientUuid, files, drafts, "refused");
+      if (files.length > 0) await this.storeFiles(configId, channelId, clientUuid, files, drafts, "refused");
       await this.releaseDraftText(configId, channelId, opts.draftText, undefined, parent);
       return failed;
     }

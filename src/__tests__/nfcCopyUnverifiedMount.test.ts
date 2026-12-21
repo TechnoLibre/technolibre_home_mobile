@@ -3,11 +3,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 // The suite's Owl stub renders nothing: this file mounts the NFC tool screen
 // on the real Owl, to read the lines a serial copy shows.
-vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
+vi.mock("@odoo/owl", async () => await import("../testing/realOwl"));
 vi.mock("@capacitor/app", () => ({ App: { addListener: vi.fn(async () => ({ remove: vi.fn() })) } }));
 
 import { App, EventBus } from "@odoo/owl";
-import { Capacitor, __clearPluginMocks, __setPluginMock } from "@capacitor/core";
+import { Capacitor } from "@capacitor/core";
+import { __clearPluginMocks, __setPluginMock } from "../__mocks__/@capacitor/core";
 import { OptionsNfcComponent } from "../components/options/nfc/options_nfc_component";
 import { NfcStore } from "../services/nfc/nfcStore";
 import { textRecord, toWire } from "../services/nfc/ndef";

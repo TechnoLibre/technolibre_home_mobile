@@ -652,7 +652,7 @@ export class OptionsFeaturesComponent extends EnhancedComponent {
         </div>
     `;
 
-    state!: State;
+    declare state: State;
 
     private get allNodes(): FeatureNode[] {
         return flatten(FEATURE_TREE);

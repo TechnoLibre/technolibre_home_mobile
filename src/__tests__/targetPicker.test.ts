@@ -233,9 +233,9 @@ describe("picker flow", () => {
 
   it("refuses to push while a selected server is missing, loading, or has nothing checked", async () => {
     const source = fakeSource({});
-    const unchecked = { task: { ...taskTargetRow(choose(), list([]), null, true), checked: false }, lead: { ...leadTargetRow(choose(), found([]), null, true), checked: false } };
+    const unchecked = { task: { ...taskTargetRow(choose(), list([]), null, true), checked: false }, lead: { ...leadTargetRow(choose(), found([]), null, true), checked: false }, invoice: idleInvoice };
     await expect(applyTaskTargets(source, "n", ["a"], {})).rejects.toThrow();
-    await expect(applyTaskTargets(source, "n", ["a"], { a: { task: loadingRow("task"), lead: loadingRow("lead") } })).rejects.toThrow();
+    await expect(applyTaskTargets(source, "n", ["a"], { a: { task: loadingRow("task"), lead: loadingRow("lead"), invoice: loadingRow("invoice") } })).rejects.toThrow();
     await expect(applyTaskTargets(source, "n", ["a"], { a: unchecked })).rejects.toThrow();
     expect(source.setTarget).not.toHaveBeenCalled();
   });

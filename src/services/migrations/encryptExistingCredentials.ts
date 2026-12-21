@@ -5,9 +5,27 @@ import { encryptCredential, isEncrypted } from "../../utils/cryptoUtils";
 /**
  * Encrypts existing plaintext credentials in applications and servers tables
  * using AES-256-GCM secondary encryption.
+ *
+ * Returns one entity count, `encrypted`: `migrated` is the number of values
+ * encrypted, `skipped` the number of credential values left as they were
+ * (empty or already encrypted).
  */
 export async function encryptExistingCredentials(db: DatabaseService): Promise<MigrationResult> {
-  let encrypted = 0;
+  let migrated = 0;
+  let skipped = 0;
+
+  // Appends the SET clause and encrypted value of one column when its value is plaintext, else counts it skipped
+  const encryptColumn = async (
+    column: string, value: string | null, updates: string[], values: string[],
+  ): Promise<void> => {
+    if (value && !isEncrypted(value)) {
+      updates.push(`${column} = ?`);
+      values.push(await encryptCredential(value));
+      migrated++;
+    } else {
+      skipped++;
+    }
+  };
 
   // Encrypt application passwords and NTFY tokens
   const apps = await db.rawQuery("SELECT url, username, password, ntfy_token FROM applications");
@@ -15,16 +33,8 @@ export async function encryptExistingCredentials(db: DatabaseService): Promise<M
     const updates: string[] = [];
     const values: string[] = [];
 
-    if (row.password && !isEncrypted(row.password)) {
-      updates.push("password = ?");
-      values.push(await encryptCredential(row.password));
-      encrypted++;
-    }
-    if (row.ntfy_token && !isEncrypted(row.ntfy_token)) {
-      updates.push("ntfy_token = ?");
-      values.push(await encryptCredential(row.ntfy_token));
-      encrypted++;
-    }
+    await encryptColumn("password", row.password, updates, values);
+    await encryptColumn("ntfy_token", row.ntfy_token, updates, values);
 
     if (updates.length > 0) {
       values.push(row.url, row.username);
@@ -41,21 +51,9 @@ export async function encryptExistingCredentials(db: DatabaseService): Promise<M
     const updates: string[] = [];
     const values: string[] = [];
 
-    if (row.password && !isEncrypted(row.password)) {
-      updates.push("password = ?");
-      values.push(await encryptCredential(row.password));
-      encrypted++;
-    }
-    if (row.private_key && !isEncrypted(row.private_key)) {
-      updates.push("private_key = ?");
-      values.push(await encryptCredential(row.private_key));
-      encrypted++;
-    }
-    if (row.passphrase && !isEncrypted(row.passphrase)) {
-      updates.push("passphrase = ?");
-      values.push(await encryptCredential(row.passphrase));
-      encrypted++;
-    }
+    await encryptColumn("password", row.password, updates, values);
+    await encryptColumn("private_key", row.private_key, updates, values);
+    await encryptColumn("passphrase", row.passphrase, updates, values);
 
     if (updates.length > 0) {
       values.push(row.host, row.username);
@@ -66,5 +64,5 @@ export async function encryptExistingCredentials(db: DatabaseService): Promise<M
     }
   }
 
-  return { counts: { encrypted } };
+  return { counts: { encrypted: { migrated, skipped } } };
 }

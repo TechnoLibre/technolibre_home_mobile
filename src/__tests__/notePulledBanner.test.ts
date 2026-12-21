@@ -15,7 +15,7 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { Note, NoteEntry } from "../models/note";
+import type { Note, NoteEntry, NoteEntryTextParams } from "../models/note";
 import type { PulledChanges } from "../services/note/pullChanges";
 import { NoteComponent } from "../components/note/note_component";
 
@@ -228,7 +228,7 @@ describe("the open note after a pull", () => {
         expect(c.state.note.entries[0].params.text).toBe("Maman, typed");
         finish();
         await saved;
-        expect(editSince.mock.lastCall![1].entries[0].params.text).toBe("Maman, typed");
+        expect((editSince.mock.lastCall![1].entries[0].params as NoteEntryTextParams).text).toBe("Maman, typed");
     });
 
     it("tags the tag manager saved withdraw Annuler, other notes' do not", async () => {

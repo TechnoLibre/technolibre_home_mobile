@@ -15,7 +15,7 @@ vi.mock("@capacitor/app", () => ({
     App: { addListener: vi.fn(async () => ({ remove: vi.fn(async () => undefined) })) },
 }));
 
-import { __clearPluginMocks, __setPluginMock } from "@capacitor/core";
+import { __clearPluginMocks, __setPluginMock } from "../__mocks__/@capacitor/core";
 import {
     activeMap,
     forgetSourceStyle,

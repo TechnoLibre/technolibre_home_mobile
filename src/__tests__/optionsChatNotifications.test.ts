@@ -8,10 +8,11 @@ import { LocalNotifications } from "@capacitor/local-notifications";
 import { Camera } from "@capacitor/camera";
 import { Directory, Filesystem } from "@capacitor/filesystem";
 import { App } from "@capacitor/app";
-import { __clearPluginMocks, __setPluginMock } from "@capacitor/core";
+import { __clearPluginMocks, __setPluginMock } from "../__mocks__/@capacitor/core";
 
 import { OptionsChatNotificationsComponent, listeningTone } from "../components/options/chat_notifications/options_chat_notifications_component";
 import type { PushHealth } from "../plugins/chatPushPlugin";
+import type { ChatPush } from "../services/chat/chatPush";
 import { OptionsChatPushAccountComponent } from "../components/options/chat_notifications/options_chat_push_account_component";
 import { fakeChatPushNative, type FakeChatPushNative } from "../__mocks__/chatPushNative";
 import { CLIMB_RELEASE_MARGIN, chatSettings, setChatSettings, type BrowserMode, type ClimbThreshold, type NotifyLevel } from "../services/chat/chatSettings";
@@ -54,7 +55,7 @@ function setup(rows: any[] = [row(A), row(B, { ntfyUrl: "https://ntfy.exemple.te
     // The setters write the phone settings and the push rows as ChatPush does
     const push = {
         native,
-        applyLink: vi.fn(async (ids: string[], _l: any) => ({ ok: true, reason: null, registered: ids })),
+        applyLink: vi.fn(async (ids: string[], _l: any): ReturnType<ChatPush["applyLink"]> => ({ ok: true, reason: null, registered: ids })),
         removeNtfy: vi.fn(async () => {}),
         setOdooUrl: vi.fn(async () => {}),
         setLockScreen: vi.fn(async (id: string, mode: string) => { Object.assign(rowOf(id), { lockScreen: mode }); }),

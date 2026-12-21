@@ -47,7 +47,7 @@ describe("MapViewComponent position icon", () => {
         const map = {
             addSource: vi.fn(),
             addLayer: vi.fn(),
-            addImage: vi.fn((id: string) => images.add(id)),
+            addImage: vi.fn((id: string, _image: unknown, _options: { pixelRatio: number }) => images.add(id)),
             hasImage: (id: string) => images.has(id),
         };
         const c = make();

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
 import { TranslationModelMissingError, TranslationService } from "../services/translationService";
 import { DatabaseService } from "../services/databaseService";
-import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
+import { SecureStoragePlugin } from "../__mocks__/capacitor-secure-storage-plugin";
 import type { MarianModel } from "../plugins/marianPlugin";
 
 // vi.mock is hoisted to the top of the file, so the factory must not reference

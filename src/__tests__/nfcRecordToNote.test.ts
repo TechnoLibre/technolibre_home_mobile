@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
-import { __clearPluginMocks, __setPluginMock } from "@capacitor/core";
+import { __clearPluginMocks, __setPluginMock } from "../__mocks__/@capacitor/core";
 import { NfcRecordsViewComponent } from "../components/options/nfc/nfc_records_view_component";
 import { Events } from "../constants/events";
 import type { Note, NoteEntryGeolocationParams, NoteEntryTextParams } from "../models/note";
@@ -15,7 +15,7 @@ import {
   titleFromText,
   withoutWifiPassword,
 } from "../services/nfc/recordToNote";
-import { recordViews } from "../services/nfc/tagSummary";
+import { recordViews, type RecordView } from "../services/nfc/tagSummary";
 import { NoteService } from "../services/note/noteService";
 
 const TEXT = "\n   \nRendez-vous au quai 4\nApporter les clés";
@@ -40,6 +40,13 @@ const EDIT_FAILED = "The note could not be changed: try again.";
 
 function view(record: ReturnType<typeof toWire>) {
   return recordViews([record])[0];
+}
+
+/** The view of `record`, which must be of `kind`: the test fails on any other. */
+function viewOf<K extends RecordView["kind"]>(record: ReturnType<typeof toWire>, kind: K): Extract<RecordView, { kind: K }> {
+  const v = view(record);
+  if (v.kind !== kind) throw new Error(`expected a ${kind} view, got ${v.kind}`);
+  return v as Extract<RecordView, { kind: K }>;
 }
 
 function stubStorage() {
@@ -350,7 +357,7 @@ describe("recordToNote › a contact", () => {
   });
 
   it("writes one line per field, line breaks folded, with the labels given", () => {
-    const v = view(vcard(VCARD));
+    const v = viewOf(vcard(VCARD), "vcard");
     expect(contactText(v)).toBe(
       "fn: Ana Exemple\norg: Exemple inc.\ncell: +1 555 0199\nemail: ana@example.org\n"
         + "street: 1 rue Principale 2e étage\ncity: Villeneuve",
@@ -483,13 +490,13 @@ describe("NFC › a received contact to a note or the phone's Contacts", () => {
 
 describe("withoutWifiPassword", () => {
   it("empties P and keeps T", () => {
-    const wifi = view(toWire(textRecord("WIFI:T:WPA;S:Maison;P:secret123;;", "")));
+    const wifi = viewOf(toWire(textRecord("WIFI:T:WPA;S:Maison;P:secret123;;", "")), "wifi");
     expect(wifi.kind).toBe("wifi");
-    const out = withoutWifiPassword(wifi) as typeof wifi;
+    const out = withoutWifiPassword(wifi);
     expect(out.text).not.toContain("secret123");
     expect(out.text).toContain("T:WPA");
     expect(out.text).toContain("S:Maison");
-    expect((out as any).password).toBeNull();
+    expect(out.password).toBeNull();
   });
 
   it("returns any other view unchanged", () => {

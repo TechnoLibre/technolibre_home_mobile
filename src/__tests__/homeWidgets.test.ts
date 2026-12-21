@@ -6,12 +6,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The suite's Owl stub renders nothing: this file mounts the cards on the real Owl
-vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
+vi.mock("@odoo/owl", async () => await import("../testing/realOwl"));
 
 import { EventBus, mount } from "@odoo/owl";
-import { Capacitor, __clearPluginMocks, __setPluginMock } from "@capacitor/core";
+import { Capacitor } from "@capacitor/core";
+import { __clearPluginMocks, __setPluginMock } from "../__mocks__/@capacitor/core";
 // @ts-ignore: test helpers of the mock
-import { __resetNetwork, __setNetworkStatus } from "@capacitor/network";
+import { __resetNetwork, __setNetworkStatus } from "../__mocks__/@capacitor/network";
 import { HomeWidgetsComponent } from "../components/home/home_widgets_component";
 import { forgetDeviceCounts, rememberDeviceCounts } from "../components/options/security/device_check_cache";
 import { Events } from "../constants/events";

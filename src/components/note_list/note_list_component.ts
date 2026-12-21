@@ -301,7 +301,8 @@ export class NoteListComponent extends EnhancedComponent {
 	}
 
 	private onMounted() {
-		this.pinnedSortable = Sortable.create(this.pinnedRef.el, {
+		// The template renders both refs unconditionally: they are set once mounted.
+		this.pinnedSortable = Sortable.create(this.pinnedRef.el!, {
 			animation: 150,
 			easing: "cubic-bezier(0.37, 0, 0.63, 1)",
 			ghostClass: "sortable-ghost",
@@ -309,7 +310,7 @@ export class NoteListComponent extends EnhancedComponent {
 			onSort: this.onSort.bind(this, this.pinnedRef)
 		});
 
-		this.unpinnedSortable = Sortable.create(this.unpinnedRef.el, {
+		this.unpinnedSortable = Sortable.create(this.unpinnedRef.el!, {
 			animation: 150,
 			easing: "cubic-bezier(0.37, 0, 0.63, 1)",
 			ghostClass: "sortable-ghost",

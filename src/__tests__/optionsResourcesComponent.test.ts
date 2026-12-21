@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The suite's Owl stub renders nothing: this file mounts the page on the real Owl
-vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
+vi.mock("@odoo/owl", async () => await import("../testing/realOwl"));
 vi.mock("@capacitor/geolocation", () => ({
     Geolocation: { requestPermissions: vi.fn() },
 }));
@@ -28,7 +28,8 @@ vi.mock("../components/heading/heading_component", async () => {
 });
 
 import { mount } from "@odoo/owl";
-import { Capacitor, __setPluginMock, __clearPluginMocks } from "@capacitor/core";
+import { Capacitor } from "@capacitor/core";
+import { __setPluginMock, __clearPluginMocks } from "../__mocks__/@capacitor/core";
 import { Geolocation } from "@capacitor/geolocation";
 import { OptionsResourcesComponent } from "../components/options/resources/options_resources_component";
 import {

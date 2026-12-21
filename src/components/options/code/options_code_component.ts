@@ -5,6 +5,7 @@ import { CodeService, DirEntry, GitBranch, GitCommit } from "../../../services/c
 import { BundleCodeService } from "../../../services/bundleCodeService";
 import { RepoFs, getEditableRepoFs, getRepoFs } from "../../../services/repoFsFactory";
 import { isBaselineStale } from "../../../services/repoEditService";
+import type { ExtractProgress } from "../../../services/repoExtractorService";
 import { ManifestProject as ManifestProjectModel } from "../../../models/manifestProject";
 import {
     detectFileLang, imageMime, supportsHighlight, highlightLines, FileLang,
@@ -36,6 +37,7 @@ const MODE_PREF_KEY = "options.code.mode";
 type Phase = "setup" | "browser";
 type BrowserTab = "files" | "git";
 type FileViewMode = "code" | "markdown" | "image";
+type BundleTarget = "mobile" | "erplibre" | "test";
 
 /**
  * HTML that `t-out` inserts as markup instead of escaping it. Only
@@ -834,7 +836,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
      */
     get selectedProjectName(): string {
         if (!this.state.selectedSlug) return "";
-        const p = this.state.manifestProjects.find((m) => m.slug === this.state.selectedSlug);
+        const p = this.state.manifestProjects.find((m: ManifestProject) => m.slug === this.state.selectedSlug);
         return p ? p.name : this.selectedOrphan;
     }
 
@@ -853,7 +855,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
      */
     get selectedProjectVersion(): string {
         if (!this.state.selectedSlug) return "";
-        const p = this.state.manifestProjects.find((m) => m.slug === this.state.selectedSlug);
+        const p = this.state.manifestProjects.find((m: ManifestProject) => m.slug === this.state.selectedSlug);
         return p ? odooVersionOf(p.path) : "";
     }
 
@@ -928,7 +930,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
         // Auto: expand when this group holds the selection.
         if (this.state.selectedSlug) {
             const p = this.state.manifestProjects.find(
-                (m) => m.slug === this.state.selectedSlug,
+                (m: ManifestProject) => m.slug === this.state.selectedSlug,
             );
             if (p) {
                 const pKey = odooVersionOf(p.path) || "";
@@ -981,7 +983,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
             // Tracks which groups have been explicitly toggled by the user.
             // true = forced open, false = forced closed; absent = auto rule.
             expandedGroups: {} as Record<string, boolean>,
-            bundleTarget: "mobile" as "mobile" | "erplibre" | "test",
+            bundleTarget: "mobile" as BundleTarget,
 
             tab: "files" as BrowserTab,
             serverLabel: "",
@@ -1039,7 +1041,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
         });
 
         onWillDestroy(async () => { await this._codeService?.disconnect(); });
-        const offProgress = this.env.repoExtractorService?.onProgress((p) => {
+        const offProgress = this.env.repoExtractorService?.onProgress((p: ExtractProgress) => {
             this.state.extractProgress = { written: p.written, total: p.total ?? 0 };
         });
         onWillDestroy(() => offProgress?.());
@@ -1133,7 +1135,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
      * They stay reachable from the Git URL setup, so edit mode can be left.
      */
     private async _refreshOrphans(): Promise<void> {
-        const listed = new Set(this.state.manifestProjects.map((p) => p.slug));
+        const listed = new Set(this.state.manifestProjects.map((p: ManifestProject) => p.slug));
         try {
             const slugs: string[] = await this.env.repoEditService.listEditableSlugs();
             this.state.orphanSlugs = slugs.filter((s) => !listed.has(s));
@@ -1150,7 +1152,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
     private async _pruneUnlistedExtractions(): Promise<void> {
         try {
             await this.env.repoExtractorService?.pruneExcept(
-                this.state.manifestProjects.map((p) => p.slug),
+                this.state.manifestProjects.map((p: ManifestProject) => p.slug),
             );
         } catch (e) {
             console.warn("[code] Cache extractions not pruned:", e);
@@ -1192,9 +1194,9 @@ export class OptionsCodeComponent extends EnhancedComponent {
     }
 
     private async _connectBundle(): Promise<void> {
-        const target = this.state.bundleTarget;
-        // Une table plutôt qu'un ternaire imbriqué : la prochaine cible s'y
-        // ajoute sans relire la condition.
+        const target: BundleTarget = this.state.bundleTarget;
+        // A table rather than a nested ternary: the next target is added
+        // without rereading the condition.
         const BUNDLES = {
             mobile: { url: "/repo", label: "label.bundle_mobile_desc" },
             erplibre: { url: "/erplibre", label: "label.bundle_erplibre_desc" },
@@ -1216,10 +1218,10 @@ export class OptionsCodeComponent extends EnhancedComponent {
 
         if (this.state.selectedSlug) {
             // User picked a chip: resolve by slug, which is always unique.
-            project = this.state.manifestProjects.find((p) => p.slug === this.state.selectedSlug);
+            project = this.state.manifestProjects.find((p: ManifestProject) => p.slug === this.state.selectedSlug);
         } else {
             // User typed a URL manually.
-            const matches = this.state.manifestProjects.filter((p) => p.url === url);
+            const matches = this.state.manifestProjects.filter((p: ManifestProject) => p.url === url);
             if (matches.length > 1) {
                 // Several Odoo-version variants share this URL; the user must
                 // pick the desired version via the chip list.
@@ -1280,7 +1282,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
             );
             // Switch _repoFs to EditableCodeService for this slug.
             const project = this.state.manifestProjects.find(
-                (p) => p.slug === this.state.currentSlug,
+                (p: ManifestProject) => p.slug === this.state.currentSlug,
             );
             if (project) {
                 this._repoFs = await getRepoFs(
@@ -1309,7 +1311,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
         if (this.state.reextracting || this.state.promoting || this.state.isEditable) return;
         if (!this.state.currentSlug || !this.state.currentArchiveUrl) return;
         const project = this.state.manifestProjects.find(
-            (p) => p.slug === this.state.currentSlug,
+            (p: ManifestProject) => p.slug === this.state.currentSlug,
         );
         this.state.reextracting = true;
         this.state.error = "";
@@ -1441,7 +1443,7 @@ export class OptionsCodeComponent extends EnhancedComponent {
             await this._refreshBaselineStatus();
             this.state.tab = "files";
             const project = this.state.manifestProjects.find(
-                (p) => p.slug === this.state.currentSlug,
+                (p: ManifestProject) => p.slug === this.state.currentSlug,
             );
             if (!project) {
                 await this.onDisconnect();

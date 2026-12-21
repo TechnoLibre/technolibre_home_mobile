@@ -61,7 +61,7 @@ const FIXTURE_FILES: [string, string][] = [
     [".extracted", "a repository file"],
 ];
 
-function fixtureTar(): Uint8Array {
+function fixtureTar(): Uint8Array<ArrayBuffer> {
     const enc = new TextEncoder();
     return new Uint8Array([
         ...FIXTURE_FILES.flatMap(([name, text]) => [...makeTarFile(name, enc.encode(text))]),
@@ -69,7 +69,7 @@ function fixtureTar(): Uint8Array {
     ]);
 }
 
-function fixtureTarGz(): Uint8Array {
+function fixtureTarGz(): Uint8Array<ArrayBuffer> {
     return new Uint8Array(gzipSync(fixtureTar()));
 }
 

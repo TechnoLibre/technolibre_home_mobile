@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The suite's Owl stub renders nothing: this file mounts the sheet on the real Owl
-vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
+vi.mock("@odoo/owl", async () => await import("../testing/realOwl"));
 
 const shareMock = vi.hoisted(() => vi.fn());
 const stageMock = vi.hoisted(() => vi.fn());
@@ -508,7 +508,7 @@ describe("NoteShareSheetComponent mounted", () => {
                 { type: "geolocation", text: "", latitude: 45.5, longitude: -73.6 },
             ],
         });
-        expect(draft.media).toEqual({ photo: 1, audio: 0, video: 0, file: 0 });
+        expect(draft.media).toEqual({ photo: 1, audio: 0, video: 0, file: 0, track: 0 });
     });
 
     it("a second tap on As QR while the sheet leaves does nothing", async () => {

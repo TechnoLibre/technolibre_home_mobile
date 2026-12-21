@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
 import { EventBus } from "@odoo/owl";
-import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
+import { SecureStoragePlugin } from "../__mocks__/capacitor-secure-storage-plugin";
 import { DatabaseService } from "../services/databaseService";
 import { NoteService } from "../services/note/noteService";
 import { NoteEntryTrackParams } from "../models/note";
@@ -46,7 +46,7 @@ const zone = (overrides: Partial<MapZone> = {}): MapZone => ({
     maxZ: 12,
     parts: [
         { bbox: [20, 10, 20.1, 10.1], minZ: 0, maxZ: 12, tiles: 40, bytes: 1_200_000,
-          state: "pending", done: 0, failed: 0 },
+          layer: "openmaptiles", state: "pending", done: 0, failed: 0 },
     ],
     createdAt: "2026-01-02T03:04:05.000Z",
     ...overrides,

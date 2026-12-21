@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The suite's Owl stub renders nothing: this file mounts the dialog on the real Owl
-vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
+vi.mock("@odoo/owl", async () => await import("../testing/realOwl"));
 // The rules stay real: only the read of the local tables is stubbed.
 vi.mock("../services/dataMap", async (importOriginal) => ({
     ...(await importOriginal<typeof import("../services/dataMap")>()),
@@ -25,7 +25,7 @@ vi.mock("@capacitor/app", () => ({
 }));
 
 import { EventBus, mount } from "@odoo/owl";
-import { __resetNetwork, __setNetworkStatus } from "@capacitor/network";
+import { __resetNetwork, __setNetworkStatus } from "../__mocks__/@capacitor/network";
 import { Events } from "../constants/events";
 import { t } from "../i18n";
 import { NoteLink } from "../services/databaseService";

@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The suite's Owl stub renders nothing: this file mounts the note screen on the real Owl
-vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
+vi.mock("@odoo/owl", async () => await import("../testing/realOwl"));
 vi.mock("sortablejs", () => ({ Sortable: { create: vi.fn(() => ({})) } }));
 
 import { EventBus, mount, reactive, xml } from "@odoo/owl";
@@ -26,7 +26,6 @@ const flush = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r,
 /** The note screen with an empty template: its wiring only, without the children it renders. */
 class BareNoteComponent extends NoteComponent {
     static template = xml`<div/>`;
-    static components = {};
 }
 
 let host: HTMLElement;

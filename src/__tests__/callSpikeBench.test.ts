@@ -1,6 +1,6 @@
 // Call probe (phase 0): the launch join and the invite answer stay on the
 // bench_phone account.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 
 const plugin = vi.hoisted(() => ({
   addListener: vi.fn(async () => ({ remove: async () => {} })),
@@ -21,7 +21,7 @@ function chat(sources: ChatSource[]) {
   return { rtcSink: null, sources: vi.fn(async () => sources) };
 }
 
-function spikeLines(log: ReturnType<typeof vi.spyOn>): any[] {
+function spikeLines(log: MockInstance<typeof console.log>): any[] {
   return log.mock.calls
     .map((c) => String(c[0]))
     .filter((l) => l.startsWith("[spike] "))

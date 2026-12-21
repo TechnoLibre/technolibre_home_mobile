@@ -29,7 +29,7 @@ export const ME = "me";
 export const DEFAULT_TYPE = "";
 
 /** Model each kind of target of the note is, offered as a shortcut. */
-const KIND_MODELS: Record<TargetKind, string> = { task: "project.task", lead: "crm.lead" };
+const KIND_MODELS = { task: "project.task", lead: "crm.lead" } satisfies Partial<Record<TargetKind, string>>;
 
 export interface ModelOption {
   model: string;
@@ -178,9 +178,16 @@ function typeById(section: ActivitySection, value: string): ActivityTypeChoice |
   return value === DEFAULT_TYPE ? null : section.types.find((t) => String(t.id) === value) ?? null;
 }
 
+type LinkState = Extract<AttachedState, { state: "linked" | "done" | "deleted" }>;
+
+/** Whether the state is one with a link: linked, done or deleted. */
+function isLinkState(state: AttachedState): state is LinkState {
+  return state.state === "linked" || state.state === "done" || state.state === "deleted";
+}
+
 /** The row of one activity or message state. */
 function stateRow(section: ActivitySection, state: AttachedState): ActivityRow {
-  if (state.state === "linked" || state.state === "done" || state.state === "deleted") {
+  if (isLinkState(state)) {
     return baseRow(`link-${state.link.id}`, state.kind, state.state, state.target);
   }
   if (state.state === "queued") {
@@ -231,7 +238,7 @@ export async function buildActivitySection(
     const types = await source.activityTypes.list(c, { online });
     section.types = types.types;
     section.typesFromCache = types.fromCache;
-    for (const kind of Object.keys(KIND_MODELS) as TargetKind[]) {
+    for (const kind of Object.keys(KIND_MODELS) as (keyof typeof KIND_MODELS)[]) {
       const state = await source.targetState(noteId, configId, kind);
       if (state.state === "linked") section.shortcuts.push({ kind, model: KIND_MODELS[kind], resId: state.resId });
     }

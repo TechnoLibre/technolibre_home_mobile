@@ -169,7 +169,7 @@ export class ChatPeople {
   async accessGroups(
     src: ChatSource,
   ): Promise<{ groups: AccessGroup[]; defaultId: number | false; offline: boolean }> {
-    const defaultId = (await this.repo.sourceState(src.configId)).internalUserGroupId ?? false;
+    const defaultId: number | false = (await this.repo.sourceState(src.configId)).internalUserGroupId ?? false;
     const everyone: AccessGroup = { id: false, fullName: t("chat.access_everyone") };
     const internal: AccessGroup[] =
       defaultId === false ? [] : [{ id: defaultId, fullName: t("chat.access_internal") }];

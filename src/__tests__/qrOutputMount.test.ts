@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The suite's Owl stub renders nothing: this file mounts the QR screen on the real Owl.
-vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
+vi.mock("@odoo/owl", async () => await import("../testing/realOwl"));
 vi.mock("@capacitor/camera", () => ({
   Camera: { chooseFromGallery: vi.fn() },
   MediaTypeSelection: { Photo: 0, Video: 1, All: 2 },
@@ -43,7 +43,7 @@ vi.mock("../services/share/noteShareFiles", async (importOriginal) => ({
 }));
 
 import { App as OwlApp, mount } from "@odoo/owl";
-import { __clearPluginMocks, __setPluginMock } from "@capacitor/core";
+import { __clearPluginMocks, __setPluginMock } from "../__mocks__/@capacitor/core";
 import { Dialog } from "@capacitor/dialog";
 import { registerBuiltinWriters } from "../components/options/nfc/writers/builtin";
 import { OptionsQrComponent } from "../components/options/qr/options_qr_component";

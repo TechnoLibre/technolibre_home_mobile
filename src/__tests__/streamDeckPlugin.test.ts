@@ -39,7 +39,7 @@ describe("StreamDeckPlugin TS bridge", () => {
             rows: 3,
             cols: 5,
             keyCount: 15,
-            keyImage: { w: 72, h: 72, format: "jpeg" },
+            keyImage: { w: 72, h: 72, format: "jpeg", rotation: 0 },
             dialCount: 0,
             touchPoints: 0,
             firmwareVersion: "1.0",

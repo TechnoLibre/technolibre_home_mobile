@@ -70,7 +70,7 @@ export class ChatThreadSearchComponent extends EnhancedComponent {
       </div>
     </div>`;
 
-    state!: SearchState;
+    declare state: SearchState;
     private panel = useRef("panel");
     private input = useRef("input");
     private entry!: BackEntry;

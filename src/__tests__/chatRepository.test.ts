@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
+import { SecureStoragePlugin } from "../__mocks__/capacitor-secure-storage-plugin";
 import { DatabaseService } from "../services/databaseService";
 import { APP_MIGRATIONS } from "../services/migrations";
 import { addChatTables } from "../services/migrations/addChatTables";
@@ -1499,6 +1499,16 @@ describe("ChatRepository search text, pin and star", () => {
     expect((await repo.sourceState(A)).starredCounter).toBe(3);
     await repo.applyDelta(A, delta({ inboxCounter: 1 }));
     expect(await repo.sourceState(A)).toMatchObject({ starredCounter: 3, inboxCounter: 1 });
+  });
+
+  it("onMessagesStored gets null for a message the delta carries without its channel", async () => {
+    await repo.applyDelta(A, delta({ messages: [{ messageId: 60, channelId: 7, body: "<p>x</p>" }] }));
+    const told: (number | null)[][] = [];
+    // A bus Store carries {id, starred} without the thread
+    await repo.applyDelta(A, delta({ messages: [{ messageId: 60, starred: true }, { messageId: 61, channelId: 7 }] }), {
+      onMessagesStored: (ids) => told.push(ids),
+    });
+    expect(told).toEqual([[null, 7]]);
   });
 
   it("setStarred sets the flag of a cached message and leaves an uncached one alone", async () => {

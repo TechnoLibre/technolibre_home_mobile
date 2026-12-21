@@ -1,9 +1,12 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
+import { SecureStoragePlugin } from "../__mocks__/capacitor-secure-storage-plugin";
 import { DatabaseService } from "../services/databaseService";
 import { migrateFromSecureStorage } from "../services/dataMigration";
 import { Application } from "../models/application";
 import { Note } from "../models/note";
+
+/** An application as the SecureStorage format holds it: credentials only. */
+type LegacyApplication = Pick<Application, "url" | "username" | "password">;
 
 describe("Data migration from SecureStorage to SQLite", () => {
   let db: DatabaseService;
@@ -15,7 +18,7 @@ describe("Data migration from SecureStorage to SQLite", () => {
   });
 
   it("should migrate applications from SecureStorage to SQLite", async () => {
-    const apps: Application[] = [
+    const apps: LegacyApplication[] = [
       { url: "https://erp1.com", username: "admin", password: "pass1" },
       { url: "https://erp2.com", username: "user", password: "pass2" },
     ];
@@ -90,7 +93,7 @@ describe("Data migration from SecureStorage to SQLite", () => {
   });
 
   it("should not duplicate data if migration runs twice", async () => {
-    const apps: Application[] = [
+    const apps: LegacyApplication[] = [
       { url: "https://erp1.com", username: "admin", password: "pass1" },
     ];
     await SecureStoragePlugin.set({
@@ -106,7 +109,7 @@ describe("Data migration from SecureStorage to SQLite", () => {
   });
 
   it("should remove data from SecureStorage after migration", async () => {
-    const apps: Application[] = [
+    const apps: LegacyApplication[] = [
       { url: "https://erp1.com", username: "admin", password: "pass1" },
     ];
     await SecureStoragePlugin.set({

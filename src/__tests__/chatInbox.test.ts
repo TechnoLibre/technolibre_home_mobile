@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
-import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
+import { describe, it, expect, beforeEach, vi, type Mock } from "vitest";
+import { SecureStoragePlugin } from "../__mocks__/capacitor-secure-storage-plugin";
 import { DatabaseService, type NoteLink } from "../services/databaseService";
 import { addChatTables } from "../services/migrations/addChatTables";
 import { ChatRepository } from "../services/chat/chatRepository";
@@ -167,7 +167,7 @@ describe("ChatInbox", () => {
   });
 
   describe("openItem", () => {
-    let navigate: ReturnType<typeof vi.fn>;
+    let navigate: Mock<(url: string) => void>;
     const row = (messageId: number, p: Record<string, any>) => ({
       messageId, threadModel: "project.task", threadId: 5, recordName: "Tâche démo", needaction: true, ...p,
     });

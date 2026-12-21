@@ -124,3 +124,9 @@ export function fakeChatHttp(handlers: {
         },
     };
 }
+
+/** The client uuid of a post the app queues, which always carries one; throws when it is null. */
+export function uuidOf(message: { clientUuid: string | null }): string {
+    if (message.clientUuid === null) throw new Error("queued post without a client uuid");
+    return message.clientUuid;
+}

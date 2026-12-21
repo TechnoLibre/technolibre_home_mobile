@@ -109,13 +109,13 @@ describe("Code tool: resetting to a new baseline", () => {
     /** The promoted repo "foo", shipped again under a newer build_id. */
     async function drifted(opts: { dirty?: boolean; commits?: number; confirm?: boolean }) {
         const made = await make(opts);
-        Object.assign(made.repoEditService, {
+        const repoEditService = Object.assign(made.repoEditService, {
             promoteToEditable: vi.fn().mockResolvedValue(undefined),
             getEditableMeta: vi.fn().mockResolvedValue({ build_id: "new-build" }),
             getShippedBuildId: vi.fn().mockResolvedValue("new-build"),
         });
         Object.assign(made.c.state, { currentArchiveUrl: "/repos/foo.tar.gz", baselineMismatch: true });
-        return made;
+        return { ...made, repoEditService };
     }
 
     it("names the local commits it would delete, and keeps them on refusal", async () => {

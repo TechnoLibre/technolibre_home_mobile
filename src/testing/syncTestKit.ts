@@ -362,7 +362,8 @@ export function nodeChatHttp(files: MemoryChatFiles): ChatHttp {
 			}
 			const form = new FormData();
 			for (const [name, value] of Object.entries(r.fields)) form.append(name, value);
-			form.append("ufile", new Blob([bytes], { type: r.file.mimetype }), r.file.name);
+			// slice() copies onto a plain ArrayBuffer, the only backing a BlobPart takes
+			form.append("ufile", new Blob([bytes.slice()], { type: r.file.mimetype }), r.file.name);
 			const answer = await exchange(r.id, r.url, { method: "POST", headers: r.headers, body: form }, text);
 			progress(r.id, bytes.length);
 			return answer;
@@ -407,7 +408,7 @@ const DEFAULT_STAGE_LIMIT = 128 * 1024 * 1024;
 export async function stageChatFile(
 	env: SyncEnv,
 	src: ChatSource,
-	file: { name: string; bytes: Uint8Array; mimetype?: string },
+	file: { name: string; bytes: Uint8Array<ArrayBuffer>; mimetype?: string },
 ): Promise<OutgoingFile | StageRefusal> {
 	const capture = new ChatCapture({
 		files: env.chatFiles,

@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The suite's Owl stub renders nothing: this file mounts the page on the real Owl
-vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
+vi.mock("@odoo/owl", async () => await import("../testing/realOwl"));
 
 const sortableCreate = vi.hoisted(() => vi.fn((el: HTMLElement, opts: any) => ({ el, opts, destroy: vi.fn() })));
 vi.mock("sortablejs", () => ({ Sortable: { create: sortableCreate } }));

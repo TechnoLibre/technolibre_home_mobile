@@ -10,12 +10,15 @@ vi.mock("../utils/openRecordInApp", () => ({ openRecordInApp: vi.fn(async () => 
 import { ChatThreadComponent, NOTICE_MS, THREAD_PAGE, THREAD_WINDOW, formatRetryTime, isSquashed, typingLine } from "../components/chat/chat_thread_component";
 import { avatarHue } from "../services/chat/chatAvatars";
 import { EventBus } from "@odoo/owl";
+import type { OutboxOp } from "../services/databaseService";
+import type { ChatNotice } from "../models/chat";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Events } from "../constants/events";
-import { Capacitor, __clearPluginMocks, __setPluginMock } from "@capacitor/core";
-import { __emitKeyboard, __keyboardListeners, __resetKeyboard } from "@capacitor/keyboard";
+import { Capacitor } from "@capacitor/core";
+import { __clearPluginMocks, __setPluginMock } from "../__mocks__/@capacitor/core";
+import { __emitKeyboard, __keyboardListeners, __resetKeyboard } from "../__mocks__/@capacitor/keyboard";
 import { App } from "@capacitor/app";
 import { Dialog } from "@capacitor/dialog";
 import { LONG_PRESS_MS } from "../utils/longPress";
@@ -53,6 +56,9 @@ function cached(list: any[], opts: { beforeId?: number; limit?: number } = {}) {
     return opts.beforeId !== undefined ? sent : [...sent, ...list.filter((m) => m.messageId === null)];
 }
 
+/** The edit a resume hands to the screen for acceptance. */
+type ResumedEdit = NonNullable<ChatNotice["edit"]>;
+
 function fakeChat(messages: any[], members: any[] = [member(1), member(7)], ch: any = channel()) {
     return {
         sources: vi.fn().mockResolvedValue([{ configId: "a", label: "Srv", creds: {} }]),
@@ -80,7 +86,7 @@ function fakeChat(messages: any[], members: any[] = [member(1), member(7)], ch: 
         saveDraftEdit: vi.fn(async (_c: string, _ch: number, _e: any) => {}),
         saveDraftMentions: vi.fn(async (_c: string, _ch: number, _m: any) => {}),
         requestResume: vi.fn((_c: string, _id: string) => {}),
-        takeResume: vi.fn(async (_c: string, _ch: number): Promise<any> => null),
+        takeResume: vi.fn(async (_c: string, _ch: number, _accept?: (edit: ResumedEdit) => Promise<boolean>): Promise<any> => null),
         notices: vi.fn(async (_ids?: string[]): Promise<any[]> => []),
         dismissNotice: vi.fn(async (_c: string, _id: string) => {}),
         startDirect: vi.fn(async (_s: any, _p: number, _o?: any) => ({ configId: "a", channelId: 40 })),
@@ -107,7 +113,7 @@ function fakeChat(messages: any[], members: any[] = [member(1), member(7)], ch: 
             waitingWifi: vi.fn(() => false),
         },
         repo: {
-            attachmentsOf: vi.fn(async (): Promise<Map<string, any[]>> => new Map()),
+            attachmentsOf: vi.fn(async (_c: string, _ch: number, _ids: number[]): Promise<Map<string, any[]>> => new Map()),
             channel: vi.fn(async (_c?: string, _id?: number): Promise<any> => ch),
             messageOf: vi.fn(async (_c: string, _t: any): Promise<any> => null),
             members: vi.fn(async () => members),
@@ -339,7 +345,7 @@ describe("ChatThreadComponent", () => {
 
     it("a conversation created meanwhile moves the screen to the server's id", async () => {
         const chat = fakeChat([msg(30, { channelId: 40 })]);
-        chat.repo.channel.mockImplementation(async (_c: string, id: number) => (id === 40 ? channel({ channelId: 40 }) : null));
+        chat.repo.channel.mockImplementation(async (_c?: string, id?: number) => (id === 40 ? channel({ channelId: 40 }) : null));
         chat.realIdOf.mockImplementation(async () => 40);
         window.history.replaceState({}, "", "/chat/a/-7");
         const replace = vi.spyOn(window.history, "replaceState");
@@ -357,7 +363,7 @@ describe("ChatThreadComponent", () => {
 
     it("a screen no longer on the temporary route moves without touching the history", async () => {
         const chat = fakeChat([]);
-        chat.repo.channel.mockImplementation(async (_c: string, id: number) => (id === 40 ? channel({ channelId: 40 }) : null));
+        chat.repo.channel.mockImplementation(async (_c?: string, id?: number) => (id === 40 ? channel({ channelId: 40 }) : null));
         chat.realIdOf.mockImplementation(async () => 40);
         window.history.replaceState({}, "", "/chat");
         const replace = vi.spyOn(window.history, "replaceState");
@@ -1527,7 +1533,7 @@ describe("ChatThreadComponent", () => {
         const first = msg(null, { clientUuid: "P1", outboxOpId: "op1" });
         const second = msg(null, { clientUuid: "P2", outboxOpId: "op9" });
         const chat = fakeChat([first, second]);
-        const ops = [
+        const ops: Pick<OutboxOp, "id" | "kind" | "dependsOn" | "status" | "params">[] = [
             { id: "op9", kind: "chat.post", dependsOn: "op8", status: "queued", params: {} },
             { id: "op8", kind: "chat.upload", dependsOn: null, status: "queued", params: { localUuid: "lu1" } },
         ];

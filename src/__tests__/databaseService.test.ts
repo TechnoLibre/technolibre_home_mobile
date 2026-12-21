@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { DatabaseService } from "../services/databaseService";
 import { Application, ApplicationPairing, PASSWORD_MODE } from "../models/application";
 import { Note } from "../models/note";
-import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
+import { SecureStoragePlugin } from "../__mocks__/capacitor-secure-storage-plugin";
 import { StorageConstants } from "../constants/storage";
 
 describe("DatabaseService", () => {
@@ -493,7 +493,7 @@ describe("DatabaseService", () => {
       for (const url of ["https://erp.example.com", "https://erp1.example.com", "https://erp2.example.com"]) {
         await db.addApplication({
           url, username: "admin", password: "p", database: "db", odooVersion: "", autoSync: false,
-          pollIntervalMinutes: 5, ntfyUrl: "", ntfyTopic: "", ntfyToken: "",
+          pollIntervalMinutes: 5, ntfyUrl: "", ntfyTopic: "", ntfyToken: "", ...PASSWORD_MODE,
         });
       }
     });

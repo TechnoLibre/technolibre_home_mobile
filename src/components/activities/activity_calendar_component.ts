@@ -70,7 +70,7 @@ interface CalendarState {
  * reminders (see calendarReminders).
  */
 export class ActivityCalendarComponent extends EnhancedComponent {
-	state!: CalendarState;
+	declare state: CalendarState;
 
 	static template = xml`
 		<div id="activity-calendar-component">

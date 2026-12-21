@@ -205,7 +205,7 @@ export class MapSettingsComponent extends EnhancedComponent {
       </div>
     `;
 
-    state!: SettingsState;
+    declare state: SettingsState;
     icons = ICON_IDS;
     simplifyChoices = SIMPLIFY_CHOICES_M;
     breadcrumbs = [

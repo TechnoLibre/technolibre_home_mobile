@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, type Mock } from "vitest";
 
 const { mockFs } = vi.hoisted(() => ({ mockFs: { readdir: vi.fn(), deleteFile: vi.fn() } }));
 
@@ -96,8 +96,8 @@ function fakeCamera(state: string, answer = state) {
 
 describe("ChatCapture", () => {
     let files: ReturnType<typeof memoryChatFiles>;
-    let removeTemp: ReturnType<typeof vi.fn>;
-    let sweep: ReturnType<typeof vi.fn>;
+    let removeTemp: Mock<(name: string) => Promise<void>>;
+    let sweep: Mock<(before: number) => Promise<void>>;
 
     beforeEach(() => {
         files = memoryChatFiles();

@@ -18,7 +18,7 @@ interface TagManagerState {
 }
 
 export class TagManagerComponent extends EnhancedComponent {
-    state!: TagManagerState;
+    declare state: TagManagerState;
     tagManagerPopover = useRef("tag-manager-popover");
 
     static template = xml`

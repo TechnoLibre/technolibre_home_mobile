@@ -108,6 +108,8 @@ describe("note file entries", () => {
             newEntry: vi.fn(),
             thumbnail: vi.fn(async () => thumb),
             alert: vi.fn(async () => {}),
+            confirm: vi.fn(async () => false),
+            copyNow: vi.fn(async () => null),
             save: vi.fn(async () => {}),
         });
         const withThumb = { id: "n", title: "", done: false, archived: false, pinned: false, tags: [], entries: [video()] };

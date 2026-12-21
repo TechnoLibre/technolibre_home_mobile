@@ -68,7 +68,7 @@ export class NoteContentComponent extends EnhancedComponent {
 	entries = useRef("note-entries");
 	private didAutoFocus = false;
 	titleRef = useRef("note-title");
-	state!: { tagMap: Record<string, Tag> };
+	declare state: { tagMap: Record<string, Tag> };
 
 	resolvedTags(): Tag[] {
 		return this.props.note.tags
@@ -196,7 +196,8 @@ export class NoteContentComponent extends EnhancedComponent {
 	}
 
 	private onMounted() {
-		this.sortable = Sortable.create(this.entries.el, {
+		// The template renders the ref unconditionally: it is set once mounted.
+		this.sortable = Sortable.create(this.entries.el!, {
 			animation: 150,
 			easing: "cubic-bezier(0.37, 0, 0.63, 1)",
 			ghostClass: "sortable-ghost",
@@ -235,7 +236,9 @@ export class NoteContentComponent extends EnhancedComponent {
 		this.props.note.entries.sort(this.sortEntriesCallback.bind(this, entryIndexMap));
 	}
 
-	private sortEntriesCallback(entryIndexMap: Map<string, number>, entryOne: NoteEntry, entryTwo: NoteEntry) {
+	// Keys come from `dataset.id`, typed string | undefined even though the
+	// `[data-id]` selector only matches elements that carry one.
+	private sortEntriesCallback(entryIndexMap: Map<string | undefined, number>, entryOne: NoteEntry, entryTwo: NoteEntry) {
 		const indexOne = entryIndexMap.get(entryOne.id);
 		const indexTwo = entryIndexMap.get(entryTwo.id);
 

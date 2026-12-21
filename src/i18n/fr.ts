@@ -1527,6 +1527,7 @@ export const translations: Record<string, string> = {
   "nfc.part.audio": "Audio",
   "nfc.part.video": "Vidéo",
   "nfc.part.file": "Fichier",
+  "nfc.part.track": "Trace GPS",
   "nfc.note.paragraphs": "{count} paragraphe(s)",
   "nfc.note.points": "{count} position(s)",
   "nfc.note.media_reason": "Trop gros pour une carte ou un QR code",

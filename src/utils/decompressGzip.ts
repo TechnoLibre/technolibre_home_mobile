@@ -7,12 +7,12 @@
  */
 
 export function gunzipStream(
-    input: ReadableStream<Uint8Array>,
+    input: ReadableStream<BufferSource>,
 ): ReadableStream<Uint8Array> {
     return input.pipeThrough(new DecompressionStream("gzip"));
 }
 
-export async function gunzipBytes(input: Uint8Array): Promise<Uint8Array> {
+export async function gunzipBytes(input: Uint8Array<ArrayBuffer>): Promise<Uint8Array> {
     const stream = new Response(input).body;
     if (!stream) throw new Error("Response has no body — cannot gunzip");
     const out = stream.pipeThrough(new DecompressionStream("gzip"));

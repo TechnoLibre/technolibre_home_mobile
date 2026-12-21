@@ -3,7 +3,8 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { createHash } from "node:crypto";
 import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
-import { __setNetworkStatus, Network } from "@capacitor/network";
+import { Network } from "@capacitor/network";
+import { __setNetworkStatus } from "../__mocks__/@capacitor/network";
 import {
 	HARNESS_API, createSyncEnv, nodeTransport, installLocalStorage, memoryAttachmentIO, resetMocks,
 	restartSyncEnv, setOnline, setNetwork, chatTitle, memoryChatFiles, nodeChatHttp, stageChatFile, stageChatVoice,
@@ -16,6 +17,7 @@ import { isHttpAllowed } from "../services/odoo/httpPolicy";
 import { deviceAttachmentIO } from "../services/attachmentService";
 import { RequestNotSentError } from "../services/odoo/odooRpcClient";
 import { ChatTransferCancelledError, UPLOAD_SLACK_BYTES } from "../services/chat/chatTransfer";
+import type { PushSettingsMirror } from "../plugins/chatPushPlugin";
 
 const TARGET = { url: "http://odoo.test:8069", username: "admin", password: "admin", database: "db1" };
 
@@ -392,6 +394,11 @@ describe("syncTestKit", () => {
 		const events = new Map<string, string[]>();
 		const seen: { url: string; auth: string | undefined }[] = [];
 		const TOKEN = "tk_exempleexempleexempleexemple";
+		/** The settings mirror the app publishes, at level 3, with the defaults of chatSettings. */
+		const mirror = (allowHttp: boolean): PushSettingsMirror => ({
+			level: 3, allowHttp, strings: {}, accounts: [],
+			climb: { auto: true, oneBelow: 30, twoBelow: 15 }, browserMode: "wait",
+		});
 
 		beforeAll(async () => {
 			server = http.createServer((req, res) => {
@@ -425,7 +432,7 @@ describe("syncTestKit", () => {
 
 		it("pushNodeNative stores an ntfy only once its token reads <prefix>check", async () => {
 			const native = pushNodeNative();
-			await native.publishSettings({ level: 3, allowHttp: true, strings: {}, accounts: [] });
+			await native.publishSettings(mirror(true));
 			expect(await native.setNtfy({ url: base, token: TOKEN, prefix: "upab12cd34", cacheSeconds: 43200 }))
 				.toEqual({ ok: false, reason: "forbidden" });
 			expect(await native.setNtfy({ url: base, token: "tk_autre", prefix: "upab12cd34", cacheSeconds: 43200 }))
@@ -442,7 +449,7 @@ describe("syncTestKit", () => {
 		it("pushNodeNative subscribes with an R4 topic and a P-256 key pair, kept until renewed", async () => {
 			readable.add("upab12cd34check");
 			const native = pushNodeNative();
-			await native.publishSettings({ level: 3, allowHttp: true, strings: {}, accounts: [] });
+			await native.publishSettings(mirror(true));
 			await native.setNtfy({ url: base, token: TOKEN, prefix: "upab12cd34", cacheSeconds: 43200 });
 			const sub = await native.subscribe({ configId: "c", ntfyUrl: base, renew: false });
 			expect(sub.topic).toMatch(/^upab12cd34[a-z0-9]{22}$/);
@@ -466,10 +473,10 @@ describe("syncTestKit", () => {
 		it("pushNodeNative refuses an http ntfy until the mirror allows http", async () => {
 			readable.add("upab12cd34check");
 			const native = pushNodeNative();
-			await native.publishSettings({ level: 3, allowHttp: false, strings: {}, accounts: [] });
+			await native.publishSettings(mirror(false));
 			expect(await native.setNtfy({ url: base, token: TOKEN, prefix: "upab12cd34", cacheSeconds: 60 }))
 				.toEqual({ ok: false, reason: "http_refused" });
-			await native.publishSettings({ level: 3, allowHttp: true, strings: {}, accounts: [] });
+			await native.publishSettings(mirror(true));
 			expect((await native.setNtfy({ url: base, token: TOKEN, prefix: "upab12cd34", cacheSeconds: 60 })).ok).toBe(true);
 		});
 

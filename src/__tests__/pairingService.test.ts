@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
+import { SecureStoragePlugin } from "../__mocks__/capacitor-secure-storage-plugin";
 import { BiometricAuth } from "@aparajita/capacitor-biometric-auth";
 import { Application, PASSWORD_MODE } from "../models/application";
 import { AppService } from "../services/appService";
@@ -110,8 +110,8 @@ function keyRecord(over: Partial<Application> = {}): Application {
 
 function fakeClient() {
   return {
-    claim: vi.fn(async () => response()),
-    login: vi.fn(async () => response()),
+    claim: vi.fn<PairingClient["claim"]>(async () => response()),
+    login: vi.fn<PairingClient["login"]>(async () => response()),
     info: vi.fn(),
     mailCode: vi.fn(async () => {}),
   };

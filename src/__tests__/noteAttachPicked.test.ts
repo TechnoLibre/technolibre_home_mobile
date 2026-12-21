@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The suite's Owl stub renders nothing: the note screen's cases mount it on the real Owl
-vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
+vi.mock("@odoo/owl", async () => await import("../testing/realOwl"));
 vi.mock("@capacitor/camera", () => ({
     Camera: { getPhoto: vi.fn(), requestPermissions: vi.fn() },
     CameraResultType: { Uri: "uri" },
@@ -365,7 +365,6 @@ describe("sheetKinds", () => {
 /** The note screen with an empty template: its wiring only, without the children it renders. */
 class BareNoteComponent extends NoteComponent {
     static template = xml`<div/>`;
-    static components = {};
 }
 
 describe("note screen wiring", () => {

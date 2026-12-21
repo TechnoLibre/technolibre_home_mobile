@@ -14,6 +14,15 @@ import { recordViews, shortUid, summarizeTag } from "../services/nfc/tagSummary"
 import { toNdef } from "../services/card/nfcEncode";
 import { geoWriter } from "../services/card/writers/geo";
 import type { GeoDraft } from "../services/card/writers/geo";
+import type { WriterContext } from "../services/card/writer";
+
+const CTX: WriterContext = {
+  settings: { tool: true, copy: true, templates: true, history: true, multiContent: true, lock: true, odooSource: true },
+  apps: [],
+  lastTag: null,
+  locale: "fr",
+  medium: "nfc",
+};
 
 function tag(over: Partial<NfcWireTag> = {}): NfcWireTag {
   return {
@@ -139,7 +148,7 @@ describe("recordViews", () => {
 
   it("shows a map link written by the geo writer as a point opened through geo:", () => {
     for (const format of ["osm", "google"] as const) {
-      const draft = { ...geoWriter.newDraft(), format, lat: 46.813878, lon: -71.207981 } as GeoDraft;
+      const draft = { ...geoWriter.newDraft(CTX), format, lat: 46.813878, lon: -71.207981 } as GeoDraft;
       const composed = geoWriter.compose(draft);
       if (!composed.ok) throw new Error("compose failed");
       expect(recordViews(composed.contents.map(toNdef).map(toWire))).toEqual([

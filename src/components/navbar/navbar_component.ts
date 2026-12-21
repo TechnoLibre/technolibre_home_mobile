@@ -48,7 +48,7 @@ export class NavbarComponent extends EnhancedComponent {
 		});
 	}
 
-	onNavListItemClick(path) {
+	onNavListItemClick(path: string) {
 		this.eventBus.trigger(Events.ROUTER_NAVIGATION, { url: path });
 	}
 }

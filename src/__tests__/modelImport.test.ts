@@ -3,7 +3,8 @@ import { readFileSync } from "fs";
 import { dirname, resolve } from "path";
 import { fileURLToPath } from "url";
 
-import { Capacitor, __clearPluginMocks, __setPluginMock } from "@capacitor/core";
+import { Capacitor } from "@capacitor/core";
+import { __clearPluginMocks, __setPluginMock } from "../__mocks__/@capacitor/core";
 import { Dialog } from "@capacitor/dialog";
 import { t } from "../i18n";
 import { TranscriptionService } from "../services/transcriptionService";

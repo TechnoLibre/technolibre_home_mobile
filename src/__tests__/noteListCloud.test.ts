@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The suite's Owl stub renders nothing: this file mounts the list on the real Owl
-vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
+vi.mock("@odoo/owl", async () => await import("../testing/realOwl"));
 vi.mock("sortablejs", () => ({ Sortable: { create: vi.fn(() => ({})) } }));
 vi.mock("@capacitor/share", () => ({ Share: { share: vi.fn() } }));
 vi.mock("../services/share/noteShareSource", () => ({
@@ -11,7 +11,7 @@ vi.mock("../services/share/noteShareSource", () => ({
 }));
 // The sheet's own services are not under test here: a stub shows which note it is open on
 vi.mock("../components/note/sync_sheet/note_sync_sheet_component", async () => {
-    const { Component, xml } = await import("../../node_modules/@odoo/owl/dist/owl.es.js");
+    const { Component, xml } = await import("../testing/realOwl");
     class NoteSyncSheetComponent extends Component {
         static template = xml`<div class="sheet-stub" t-att-data-note="props.noteId"/>`;
         static props = ["*"];

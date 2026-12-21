@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { __emitKeyboard, __keyboardListeners, __resetKeyboard } from "@capacitor/keyboard";
+import { __emitKeyboard, __keyboardListeners, __resetKeyboard } from "../__mocks__/@capacitor/keyboard";
 import { Capacitor } from "@capacitor/core";
 import {
     IME_OVERLAP_EVENT, IME_OVERLAP_PROPERTY, KEYBOARD_INSET_VAR, KeyboardInset, coveredInset, overlapOf,

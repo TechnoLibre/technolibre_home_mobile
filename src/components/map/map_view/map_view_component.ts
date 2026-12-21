@@ -1,5 +1,6 @@
 import { onMounted, onPatched, onWillUnmount, useRef, useState, xml } from "@odoo/owl";
 import { Capacitor } from "@capacitor/core";
+import type * as GeoJSON from "geojson";
 import type { GeoJSONSource, Map as MapLibreMap, StyleSpecification } from "maplibre-gl";
 
 import { EnhancedComponent } from "../../../js/enhancedComponent";
@@ -67,8 +68,10 @@ export type MapViewGesture =
     | { kind: "tilt"; phase: "move" | "end"; pitch: number }
     | { kind: "recenter" };
 
+type TouchType = "touchstart" | "touchmove" | "touchend" | "touchcancel";
+
 /** Touch event types the view reads, with the recognizer's name for each. */
-const TOUCH_PHASES: Record<string, GestureEvent["type"]> = {
+const TOUCH_PHASES: Record<TouchType, GestureEvent["type"]> = {
     touchstart: "start",
     touchmove: "move",
     touchend: "end",
@@ -382,7 +385,7 @@ export class MapViewComponent extends EnhancedComponent {
      */
     private attachGestures(el: HTMLElement): void {
         this.gestureEl = el;
-        for (const type of Object.keys(TOUCH_PHASES)) {
+        for (const type of Object.keys(TOUCH_PHASES) as TouchType[]) {
             el.addEventListener(type, this.onTouch, { capture: true, passive: false });
         }
     }
@@ -391,7 +394,7 @@ export class MapViewComponent extends EnhancedComponent {
         const el = this.gestureEl;
         this.gestureEl = null;
         if (!el) return;
-        for (const type of Object.keys(TOUCH_PHASES)) {
+        for (const type of Object.keys(TOUCH_PHASES) as TouchType[]) {
             el.removeEventListener(type, this.onTouch, { capture: true });
         }
     }
@@ -430,7 +433,8 @@ export class MapViewComponent extends EnhancedComponent {
     private touch(e: TouchEvent): void {
         const map = this.map;
         const el = this.gestureEl;
-        const type = TOUCH_PHASES[e.type];
+        // Read by any event type: undefined for one the view does not listen to.
+        const type = (TOUCH_PHASES as Partial<Record<string, GestureEvent["type"]>>)[e.type];
         if (!map || !el || !type || this.cancelling) return;
         const touches = Array.from(e.touches)
             .filter((t) => el.contains(t.target as Node))

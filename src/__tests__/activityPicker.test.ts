@@ -6,6 +6,8 @@ import {
 } from "../services/activityPicker";
 import { applyTaskTargets, CHOOSE_LATER, loadingRow, needsTaskTarget, serverUsable } from "../services/targetPicker";
 import type { ActivityTypeChoice } from "../services/odoo/activityTypeService";
+import type { AttachedState } from "../services/syncService";
+import type { SyncCredentials } from "../services/odoo/odooRpcClient";
 
 const CREDS = { odooUrl: "https://odoo.example.com", username: "u", password: "p", database: "db" };
 
@@ -36,7 +38,7 @@ function source(over: Partial<ActivitySource> = {}): ActivitySource & { set: any
     dropAttached: async (_n: string, opId: string) => { dropped.push(opId); },
     targetState: async () => ({ kind: "activity", state: "choose", op: null, reason: null, target: null }),
     capabilities: {
-      ensure: async (_c, model) => ({ exists: true, hasActivities: model !== "project.project", hasChatter: model !== "res.partner" } as any),
+      ensure: async (_c: SyncCredentials, model: string) => ({ exists: true, hasActivities: model !== "project.project", hasChatter: model !== "res.partner" } as any),
     },
     activityTypes: {
       list: async () => ({ types: [type(), type({ id: 2, name: "Quote", resModel: "sale.order", delayCount: 3 })], fromCache: false, error: null }),
@@ -234,7 +236,7 @@ describe("activity picker after review", () => {
   });
 
   it("keeps an activity left for later as later while still offline", async () => {
-    const states = async () => [{ kind: "activity", state: "choose" as const, op: op("o1"), reason: "incomplete", target: target({ resId: null }) }];
+    const states = async (): Promise<AttachedState[]> => [{ kind: "activity", state: "choose", op: op("o1"), reason: "incomplete", target: target({ resId: null }) }];
     const offline = await build(source({ attachedStates: states }), false);
     expect(offline.rows[0].recordSelection).toBe(CHOOSE_LATER);
     expect(rowTarget(offline, offline.rows[0])).toMatchObject({ resId: null });

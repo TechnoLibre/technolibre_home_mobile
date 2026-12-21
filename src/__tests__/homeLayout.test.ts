@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The suite's Owl stub renders nothing: this file mounts the page on the real Owl
-vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
+vi.mock("@odoo/owl", async () => await import("../testing/realOwl"));
 vi.mock("../plugins/smsGatewayPlugin", () => ({
 	SmsGatewayPlugin: { getCapabilities: async () => ({ dialerRoleHeld: (globalThis as any).__dialer === true }) },
 }));
@@ -171,7 +171,7 @@ describe("home page from its preferences", () => {
 	});
 
 	it("with every shortcut hidden, offers the page that shows them again", async () => {
-		const p = { ...defaultHomePrefs(), shortcuts: defaultHomePrefs().shortcuts.map((s) => ({ ...s, visible: false })) };
+		const p = { ...defaultHomePrefs(), shortcuts: defaultHomePrefs().shortcuts.map((s) => (s.own === undefined ? { ...s, visible: false } : s)) };
 		await mountHome(p);
 		expect(host.querySelector("#home-actions")).toBeNull();
 		const button = host.querySelector<HTMLButtonElement>("#home-customize")!;

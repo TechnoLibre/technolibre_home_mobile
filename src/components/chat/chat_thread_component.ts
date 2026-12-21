@@ -381,7 +381,7 @@ export function typingLine(
  * bar from WIDE_QUERY, the width followed from setup to teardown.
  */
 export class ChatThreadComponent extends EnhancedComponent {
-    state!: ThreadState;
+    declare state: ThreadState;
     scroller!: { el: HTMLElement | null };
 
     static components = {

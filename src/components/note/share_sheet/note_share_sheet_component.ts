@@ -206,7 +206,7 @@ export class NoteShareSheetComponent extends EnhancedComponent {
 
     optionRows = OPTION_ROWS;
 
-    state!: SheetState;
+    declare state: SheetState;
 
     private panel = useRef("panel");
     private entry!: BackEntry;

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi, type Mock } from "vitest";
 
 import { HOLD_TO_CONFIRM_MS, HoldGesture } from "../utils/holdGesture";
 
@@ -6,7 +6,7 @@ import { HOLD_TO_CONFIRM_MS, HoldGesture } from "../utils/holdGesture";
 function fakeTimers(): {
     timers: { fn: () => void; ms: number }[];
     setTimer: (fn: () => void, ms: number) => unknown;
-    clearTimer: ReturnType<typeof vi.fn>;
+    clearTimer: Mock<(handle: unknown) => void>;
 } {
     const timers: { fn: () => void; ms: number }[] = [];
     return {
@@ -15,7 +15,7 @@ function fakeTimers(): {
             timers.push({ fn, ms });
             return timers.length;
         },
-        clearTimer: vi.fn(),
+        clearTimer: vi.fn<(handle: unknown) => void>(),
     };
 }
 

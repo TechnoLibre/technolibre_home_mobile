@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
+import { SecureStoragePlugin } from "../__mocks__/capacitor-secure-storage-plugin";
 import { DatabaseService } from "../services/databaseService";
 import { OutboxBlockedError, OutboxHeldError, OutboxRetryLaterError, OutboxService, RETRY_MAX_MS, dependencyOrder, retryDelayMs } from "../services/outboxService";
 import type { SyncCredentials } from "../services/odoo/odooRpcClient";

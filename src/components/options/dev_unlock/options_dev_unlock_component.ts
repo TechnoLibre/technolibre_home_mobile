@@ -40,7 +40,7 @@ export class OptionsDevUnlockComponent extends EnhancedComponent {
 
 	CLICKS_REQUIRED = CLICKS_REQUIRED;
 
-	state: any;
+	declare state: any;
 	_resetTimer: ReturnType<typeof setTimeout> | null = null;
 
 	setup() {

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { ProcessService } from "../services/processService";
 import { DatabaseService } from "../services/databaseService";
-import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
+import { SecureStoragePlugin } from "../__mocks__/capacitor-secure-storage-plugin";
 
 describe("ProcessService", () => {
     let db: DatabaseService;

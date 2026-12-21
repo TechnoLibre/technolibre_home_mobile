@@ -77,7 +77,7 @@ export class ChatImageViewerComponent extends EnhancedComponent {
       <button t-if="props.onJump" class="chat-viewer__jump" t-on-click="() => this.props.onJump()" t-esc="t('chat.gallery_goto')"/>
     </div>`;
 
-    state!: ViewerState;
+    declare state: ViewerState;
     private _poll: ReturnType<typeof setInterval> | null = null;
     private _closed = false;
     private entry!: BackEntry;

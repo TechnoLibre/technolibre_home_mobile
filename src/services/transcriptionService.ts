@@ -281,7 +281,7 @@ export class TranscriptionService {
         dbg: (msg: string) => void,
         link: FileInfo | null,
     ): Promise<string> {
-        let bytes: Uint8Array;
+        let bytes: Uint8Array<ArrayBuffer>;
         const filename = link
             ? groqFileName(link.name, link.mimeType)
             : audioPath.split("/").pop() ?? "audio.m4a";

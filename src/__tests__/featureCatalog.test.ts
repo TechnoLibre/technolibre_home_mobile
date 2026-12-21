@@ -148,6 +148,7 @@ describe("featureCatalog", () => {
     const ORPHAN_ALLOWLIST = new Set<string>([
         "src/__owl-precompiled__.ts",
         "src/vite-env.d.ts",
+        "src/types/sortablejs.d.ts",  // named ESM export missing from @types/sortablejs
         "src/css/components.scss",   // imports every component scss; meta
         "src/css/mixins.scss",
         "src/css/style.scss",
@@ -160,6 +161,7 @@ describe("featureCatalog", () => {
         "src/utils/debugUtils.ts",     // glue for the debug ⋮ menu
         "src/testing/syncTestKit.ts",  // test entry point of ERPLibre's integration tests
         "src/testing/deviceTestHook.ts", // test entry point of ERPLibre's device tests
+        "src/testing/realOwl.d.ts",    // types of the real Owl the mount tests load
     ]);
 
     it("every src/ file is referenced by some feature (or allow-listed)", () => {

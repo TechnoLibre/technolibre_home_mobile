@@ -3,7 +3,7 @@ import { Dialog } from "@capacitor/dialog";
 import { EnhancedComponent } from "../../../js/enhancedComponent";
 
 export class OptionsSQLiteTablesComponent extends EnhancedComponent {
-	state: any;
+	declare state: any;
 
 	setup() {
 		this.state = useState({ tables: [] as { name: string; count: number }[], loading: true });

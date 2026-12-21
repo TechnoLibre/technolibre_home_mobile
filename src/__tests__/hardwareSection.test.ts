@@ -2,12 +2,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The suite's Owl stub renders nothing: this file mounts the section on the real Owl
-vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
+vi.mock("@odoo/owl", async () => await import("../testing/realOwl"));
 // jsdom has no WebGL
 vi.mock("../components/options/resources/gpu_renderer", () => ({ readGpuRenderer: () => "Test GPU 1" }));
 
 import { Component, mount, useState, xml } from "@odoo/owl";
-import { __clearPluginMocks, __setPluginMock } from "@capacitor/core";
+import { __clearPluginMocks, __setPluginMock } from "../__mocks__/@capacitor/core";
 import { HardwareSectionComponent } from "../components/options/resources/hardware_section_component";
 import { HARDWARE_PARTS, TORCH_ROUTE } from "../components/options/resources/hardware_view";
 import type { HardwarePart } from "../components/options/resources/hardware_view";

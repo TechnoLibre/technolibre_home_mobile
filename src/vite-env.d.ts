@@ -1,3 +1,5 @@
+/// <reference types="vite/client" />
+
 declare module "*.png" {
     const value: string;
     export default value;
@@ -17,8 +19,6 @@ declare module "*.svg" {
     const value: string;
     export default value;
 }
-
-/// <reference types="vite/client" />
 
 interface ViteTypeOptions {
     // By adding this line, you can make the type of ImportMetaEnv strict
@@ -68,4 +68,10 @@ declare module "@call-probe/routes" {
 
 declare module "@call-probe/options" {
     export const CALL_PROBE_OPTIONS_ROWS: import("./components/options/optionsRegistry").OptionsRow[];
+}
+
+// owl-aot.ts imports the package by its file path to bypass the `@odoo/owl`
+// alias; that path carries the same API as the package entry.
+declare module "@odoo/owl/dist/owl.es.js" {
+    export * from "@odoo/owl";
 }

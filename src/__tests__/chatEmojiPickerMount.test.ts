@@ -2,7 +2,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 
 // The suite's Owl stub renders nothing: this file mounts the picker on the real Owl
-vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
+vi.mock("@odoo/owl", async () => await import("../testing/realOwl"));
 
 import { App, Component, mount, useState, xml } from "@odoo/owl";
 import { ChatEmojiPickerComponent } from "../components/chat/chat_emoji_picker_component";

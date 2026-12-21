@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { Capacitor } from "@capacitor/core";
 import { TranscriptionService } from "../services/transcriptionService";
 import { DatabaseService } from "../services/databaseService";
-import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
+import { SecureStoragePlugin } from "../__mocks__/capacitor-secure-storage-plugin";
 import { t } from "../i18n";
 
 // vi.mock is hoisted to the top of the file, so the factory must not reference

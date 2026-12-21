@@ -11,7 +11,7 @@ vi.hoisted(() => {
     (globalThis as { __CALL_SPIKE__?: boolean }).__CALL_SPIKE__ = true;
 });
 
-vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
+vi.mock("@odoo/owl", async () => await import("../testing/realOwl"));
 vi.mock("../components/heading/heading_component", async () => {
     const { Component, xml } = await import("@odoo/owl");
     class HeadingComponent extends Component {

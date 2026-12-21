@@ -604,7 +604,7 @@ export class ChatComposerAttachComponent extends EnhancedComponent {
       <p t-foreach="state.notices" t-as="line" t-key="line_index" class="chat-attach__notice" role="alert" t-esc="line"/>
     </div>`;
 
-    state!: ComposerAttachState;
+    declare state: ComposerAttachState;
     attach!: ComposerAttach;
     picker!: { el: HTMLInputElement | null };
 

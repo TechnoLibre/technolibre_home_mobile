@@ -117,7 +117,7 @@ export class ChatGalleryComponent extends EnhancedComponent {
                                 onJump="viewerTarget() ? jumpFromViewer : undefined"/>
     </div>`;
 
-    state!: GalleryState;
+    declare state: GalleryState;
     ta!: ThreadAttachments;
     private panel = useRef("panel");
     private entry!: BackEntry;

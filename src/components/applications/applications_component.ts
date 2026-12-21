@@ -250,7 +250,7 @@ export class ApplicationsComponent extends EnhancedComponent {
 
     async onAddScannedHostClick(event: MouseEvent) {
         const host  = (event.currentTarget as HTMLElement).dataset.host!;
-        const found = this.state.scannedHosts.find(h => h.host === host);
+        const found = this.state.scannedHosts.find((h: ScanResult) => h.host === host);
         if (!found) return;
 
         // Use hostname if available, otherwise fall back to the IP.
