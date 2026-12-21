@@ -4,13 +4,19 @@ import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { bundleWorkspace, copyDirToBundle, gitTrackedPaths, workspaceSkip } from "../../vite.config";
+import { bundleWorkspace, copyDirToBundle, gitEnvForDirectory, gitTrackedPaths, workspaceSkip } from "../../vite.config";
 
 // Le bundle de l'espace de travail (section 1b de vite.config.ts) part dans
 // l'APK : seuls les fichiers que git suit y vont. Les notes d'enquête
 // (tasks/, .superpowers/), une configuration locale ignorée ou un fichier
 // pas encore ajouté restent sur le poste. Sans git pour dire ce qu'il suit,
 // rien n'y va.
+
+// Les commandes git du test visent le dossier temporaire même lancées sous
+// `git rebase --exec`, qui exporte GIT_DIR : sans cela, `git init` et
+// `git add` écriraient dans le dépôt qui lance le rebase.
+const git = (...args: string[]): string =>
+	execFileSync("git", args, { env: gitEnvForDirectory(), encoding: "utf8" });
 
 const write = (root: string, rel: string, text = "") => {
 	mkdirSync(join(root, rel, ".."), { recursive: true });
@@ -46,8 +52,8 @@ describe("the workspace bundle", () => {
 	afterEach(() => rmSync(ws, { recursive: true, force: true }));
 
 	it("carries only the files git tracks", () => {
-		execFileSync("git", ["init", "-q", ws]);
-		execFileSync("git", ["-C", ws, "add", ".gitignore", "script/outil.py", "doc/tasks/guide.md", "private/TODO.md"]);
+		git("init", "-q", ws);
+		git("-C", ws, "add", ".gitignore", "script/outil.py", "doc/tasks/guide.md", "private/TODO.md");
 		const paths = bundled(ws, workspaceSkip(gitTrackedPaths(ws)));
 		expect(paths).toContain("script/outil.py");
 		expect(paths).toContain("doc/tasks/guide.md");
@@ -55,6 +61,34 @@ describe("the workspace bundle", () => {
 		for (const p of ["tasks", ".superpowers", "config.conf", "brouillon.txt", "private"]) {
 			expect(paths.filter((q) => q === p || q.startsWith(p + "/"))).toEqual([]);
 		}
+	});
+
+	it("lists the directory named, not the repository an inherited GIT_DIR names", () => {
+		const other = mkdtempSync(join(tmpdir(), "bundle-other-"));
+		const saved = { dir: process.env.GIT_DIR, index: process.env.GIT_INDEX_FILE };
+		try {
+			git("init", "-q", other);
+			write(other, "autre.txt", "x\n");
+			git("-C", other, "add", "autre.txt");
+			git("init", "-q", ws);
+			git("-C", ws, "add", "script/outil.py");
+			process.env.GIT_DIR = join(other, ".git");
+			process.env.GIT_INDEX_FILE = join(other, ".git", "index");
+			const tracked = gitTrackedPaths(ws);
+			expect(tracked?.has("script/outil.py")).toBe(true);
+			expect(tracked?.has("autre.txt")).toBe(false);
+		} finally {
+			if (saved.dir === undefined) delete process.env.GIT_DIR; else process.env.GIT_DIR = saved.dir;
+			if (saved.index === undefined) delete process.env.GIT_INDEX_FILE; else process.env.GIT_INDEX_FILE = saved.index;
+		}
+		expect(git("-C", other, "ls-files").trim()).toBe("autre.txt");
+		expect(git("config", "-f", join(other, ".git", "config"), "--default", "false", "--get", "core.bare").trim()).toBe("false");
+		rmSync(other, { recursive: true, force: true });
+	});
+
+	it("strips only the variables that locate a repository", () => {
+		const env = gitEnvForDirectory({ GIT_DIR: "/x", GIT_WORK_TREE: "/y", GIT_INDEX_FILE: "/z", GIT_AUTHOR_NAME: "A", PATH: "/bin" });
+		expect(env).toEqual({ GIT_AUTHOR_NAME: "A", PATH: "/bin" });
 	});
 
 	it("bundles nothing where git cannot list what it tracks", () => {
@@ -74,8 +108,8 @@ describe("the workspace bundle", () => {
 	});
 
 	it("bundles the tracked files into the output with their index", () => {
-		execFileSync("git", ["init", "-q", ws]);
-		execFileSync("git", ["-C", ws, "add", ".gitignore", "script/outil.py"]);
+		git("init", "-q", ws);
+		git("-C", ws, "add", ".gitignore", "script/outil.py");
 		const out = join(mkdtempSync(join(tmpdir(), "bundle-out-")), "erplibre");
 		try {
 			expect(bundleWorkspace(ws, out, new Set())?.copied).toBe(2);

@@ -1039,6 +1039,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   encrypted on this phone
 
 ### Fixed
+- **Workspace bundle under a git hook** — the build lists the files the
+  workspace tracks even when started from `git rebase --exec` or a hook,
+  which export `GIT_DIR`; it no longer reads that repository instead, and
+  its tests no longer write `core.bare` or index entries into it.
 - **Search in Options › Features** — the search now filters: a word must
   appear as is, case and accents aside, in a feature's id, label,
   description, files or how-it-works; letters scattered in order count
@@ -2818,6 +2822,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   est gardé chiffré sur ce téléphone
 
 ### Corrigé
+- **Bundle de l'espace de travail sous un hook git** — le build liste les
+  fichiers que suit l'espace de travail même lancé par `git rebase --exec`
+  ou un hook, qui exportent `GIT_DIR` ; il ne lit plus ce dépôt à la place,
+  et ses tests n'y écrivent plus `core.bare` ni d'entrées dans l'index.
 - **Recherche dans Options › Fonctionnalités** — la recherche filtre
   désormais : un mot doit figurer tel quel, casse et accents mis à part,
   dans l'id, le libellé, la description, les fichiers ou le

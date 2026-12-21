@@ -342,9 +342,27 @@ const SKIP_WS_DIRS = new Set([
 ]);
 
 /**
+ * Variables through which git picks its repository, index or work tree
+ * over the -C directory. `git rebase --exec` and git hooks export some of
+ * them, so a child git inheriting them reads, or writes, the repository
+ * that runs the hook instead of the directory named.
+ */
+const GIT_LOCATION_VARS = [
+    "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_PREFIX",
+] as const;
+
+/** process.env without GIT_LOCATION_VARS, so a git started with -C works on that directory. */
+export function gitEnvForDirectory(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+    const clean = { ...env };
+    for (const name of GIT_LOCATION_VARS) delete clean[name];
+    return clean;
+}
+
+/**
  * The paths git tracks under root (its index), with every directory that
  * holds one, relative to root with "/" separators; null when git cannot
- * answer (no repository, no git).
+ * answer (no repository, no git). An inherited GIT_DIR or index is ignored.
  */
 export function gitTrackedPaths(root: string): Set<string> | null {
     let listed: string;
@@ -353,6 +371,7 @@ export function gitTrackedPaths(root: string): Set<string> | null {
             encoding: "utf8",
             maxBuffer: 256 * 1024 * 1024,
             stdio: ["ignore", "pipe", "ignore"],
+            env: gitEnvForDirectory(),
         });
     } catch {
         return null;
