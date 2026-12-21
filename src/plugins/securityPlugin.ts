@@ -9,6 +9,14 @@ import { registerPlugin } from "@capacitor/core";
  * cannot read. A null field is one Android does not give on this phone or
  * this version.
  *
+ * probeServer probes one Odoo server's URL from the phone, sending no
+ * cookie and no credential: its addresses, tried in turn until one answers,
+ * all within a time budget; for https its certificate chain and whether
+ * this app trusts it, then the status and a few headers of its login page. It sends no request over a chain the app refuses, or to a
+ * host the certificate does not cover. It rejects `bad_url`, `unresolved`
+ * (no address for the host), `unreachable`, `timeout`, `tls_failed` (no
+ * certificate came) or `probe_failed`.
+ *
  * openSettings starts the first settings screen that opens for `screen`
  * and resolves once it is started, without waiting for the user to come
  * back; with `packageName`, the unknown sources screen opens on that app's
@@ -122,6 +130,58 @@ export interface NetworkCheck {
     app: { cleartext: boolean | null; trustsUserCa: boolean };
 }
 
+/** One certificate of a server's chain, as probeServer reads it. */
+export interface ProbeCertificate {
+    /** Its CN, else its O, else its whole subject. */
+    subject: string | null;
+    /** The issuer's CN and, when it differs, its O in parentheses. */
+    issuer: string | null;
+    /** Validity, in epoch milliseconds. */
+    notBefore: number;
+    notAfter: number;
+    /** It names itself as issuer and its own key signs it. */
+    selfSigned: boolean;
+}
+
+export interface ProbeTls {
+    /** The negotiated protocol ("TLSv1.3") and cipher suite; null when the handshake failed. */
+    protocol: string | null;
+    cipher: string | null;
+    /**
+     * This app's trust (its network security config) accepts the chain for
+     * the host; null when it accepted the chain and the handshake failed
+     * afterwards, a failure the trust did not cause.
+     */
+    trusted: boolean | null;
+    /** Why that trust refused it, as Android words it. */
+    trustError: string | null;
+    /** Android's default verifier: the certificate covers the host; null when the handshake failed. */
+    hostnameMatch: boolean | null;
+    /** Leaf first. */
+    chain: ProbeCertificate[];
+    /** The leaf's subjectAltName DNS names and IP addresses. */
+    san: string[];
+}
+
+export interface ServerProbe {
+    scheme: "http" | "https";
+    host: string;
+    port: number;
+    /** The host's addresses, as resolved by the phone. */
+    addresses: string[];
+    /** The address the probe reached: the first of `addresses` that answered. */
+    address?: string | null;
+    /** null for http. */
+    tls: ProbeTls | null;
+    /** The login page's answer: its status and the headers kept, lowercase names. */
+    http: { status: number | null; headers: Record<string, string> } | null;
+    /**
+     * Why no answer was read: "untrusted", "hostname" and "handshake_failed"
+     * (none asked), "timeout", "read_failed".
+     */
+    httpError: "untrusted" | "hostname" | "handshake_failed" | "timeout" | "read_failed" | null;
+}
+
 /** The settings screens openSettings accepts. */
 export type SettingsScreen =
     | "screen_lock"
@@ -138,6 +198,7 @@ export type SettingsScreen =
 export interface SecurityPluginInterface {
     getDeviceCheck(): Promise<DeviceCheck>;
     getNetworkCheck(): Promise<NetworkCheck>;
+    probeServer(o: { url: string; timeoutMs?: number }): Promise<ServerProbe>;
     openSettings(o: { screen: SettingsScreen; packageName?: string }): Promise<void>;
 }
 

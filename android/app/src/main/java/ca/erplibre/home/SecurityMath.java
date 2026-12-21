@@ -293,19 +293,26 @@ final class SecurityMath {
      */
     static String subjectLabel(String rfc2253) {
         if (rfc2253 == null || rfc2253.isEmpty()) return null;
-        String cn = null;
-        String o = null;
+        String cn = rdnValue(rfc2253, "CN");
+        if (cn != null) return cn;
+        String o = rdnValue(rfc2253, "O");
+        return o != null ? o : rfc2253;
+    }
+
+    /**
+     * The first non-empty value of attribute {@code type} (CN, O, …, any
+     * case) in an RFC 2253 name, without its escapes; null when absent.
+     */
+    static String rdnValue(String rfc2253, String type) {
+        if (rfc2253 == null) return null;
         for (String rdn : splitUnescaped(rfc2253)) {
             int eq = rdn.indexOf('=');
             if (eq <= 0) continue;
-            String type = rdn.substring(0, eq).trim().toUpperCase(Locale.ROOT);
+            if (!rdn.substring(0, eq).trim().equalsIgnoreCase(type)) continue;
             String value = unescape(rdn.substring(eq + 1).trim());
-            if (value.isEmpty()) continue;
-            if (cn == null && "CN".equals(type)) cn = value;
-            if (o == null && "O".equals(type)) o = value;
+            if (!value.isEmpty()) return value;
         }
-        if (cn != null) return cn;
-        return o != null ? o : rfc2253;
+        return null;
     }
 
     /** The parts of an RFC 2253 name between the commas that no backslash escapes. */

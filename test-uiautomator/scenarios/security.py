@@ -15,12 +15,16 @@ Each check starts from the home screen, the Options page opened:
   a status word (OK, À corriger or Inconnu);
 - ``reseau``: the tool « Réseau Wi-Fi courant » opens the network check,
   which shows its score line, its first finding « Wi-Fi courant » and a
-  status word.
+  status word;
+- ``serveurs``: the tool « Serveurs Odoo et TLS » opens the server check,
+  which shows a « Vérifier › » button per server, or says that no server
+  is set up.
 
 The buttons that open a screen (Options rows, Android's developer
 options, a finding's « Corriger » or « Vérifier ») are never touched, as
 the settings would leave the app; nor is « Autoriser la localisation »,
-which would grant a permission. They, and the reading of the pages by
+which would grant a permission, nor a server's « Vérifier », which would
+contact the server. They, and the reading of the pages by
 TalkBack, are MANUAL lines. Writes nothing: no note, no setting, nothing
 sent to a server.
 """
@@ -60,6 +64,13 @@ SCORE_RE = re.compile(r"^\s*OK : \d+ · À corriger : \d+ · Inconnu : \d+\s*$")
 #: The network check's tool: its title, alone or followed by its line (security.network.title, security.tools.network).
 NETWORK_TOOL_RE = re.compile(r"^\s*Réseau Wi-Fi courant(\s|$)")
 FIRST_NETWORK_FINDING = "Wi-Fi courant"  # security.network.wifi.title
+#: The server check's tool: its title, alone or followed by its line (security.servers.title, security.tools.servers).
+SERVERS_TOOL_RE = re.compile(r"^\s*Serveurs Odoo et TLS(\s|$)")
+#: A server's « Vérifier › » (security.servers.check), alone or with the host a screen reader hears after it.
+SERVER_CHECK_RE = re.compile(r"^\s*Vérifier(\s*:\s*\S+)?\s*›?\s*$")
+NO_SERVER = "Aucun serveur Odoo n'est configuré dans l'appli."  # security.servers.none
+#: What shows once the server check is read: a server's button, or the line that says there is none.
+SERVERS_READY = {"check": {"regex": SERVER_CHECK_RE}, "none": {"text": NO_SERVER}}
 #: A status pill: its aria-hidden glyph may or may not reach the dump (security.status.*).
 STATUS_RE = re.compile(r"^\s*[✓⚠?]?\s*(OK|À corriger|Inconnu)\s*$")
 WAIT = 15
@@ -88,6 +99,10 @@ MANUAL = (
     (
         "dans Réseau Wi-Fi courant, sur un Wi-Fi ouvert, la ligne « Wi-Fi courant » dit « À corriger » et « Corriger › » ouvre les réglages du Wi-Fi",
         "in Current Wi-Fi network, on an open Wi-Fi, the « Current Wi-Fi » line says « To fix » and « Fix › » opens the Wi-Fi settings",
+    ),
+    (
+        "dans Serveurs Odoo et TLS, « Vérifier » d'un serveur en https montre ses constats, puis les appareils appairés de chaque compte appairé ; « Ouvrir dans Odoo pour révoquer » ouvre la fiche de l'appareil dans le navigateur",
+        "in Odoo servers and TLS, « Check » on an https server shows its findings, then the paired devices of each paired account; « Open in Odoo to revoke » opens the device's form in the browser",
     ),
     (
         "sur Android 11 ou moins, « Autoriser la localisation » de la ligne « Wi-Fi courant » demande la permission, puis la ligne donne le type de sécurité",
@@ -180,11 +195,25 @@ def network_ready(nodes: list[Node]) -> bool:
     )
 
 
+def servers_ready(nodes: list[Node]) -> bool:
+    """Whether the dump is the server check: a server's « Vérifier › », or the line that says there is none."""
+    return any(find_all(nodes, **criteria) for criteria in SERVERS_READY.values())
+
+
+def check_servers(ctx) -> None:
+    """Opens the server check from its tool; waits for a server's « Vérifier › » or the no-server line, touching neither."""
+    d = ctx.device
+    nodes = open_security(d)
+    app.tap_in_view(d, nodes=nodes, regex=SERVERS_TOOL_RE)
+    d.wait_any(SERVERS_READY, timeout=WAIT)
+
+
 def run(ctx) -> None:
     ctx.check("page", lambda: check_page(ctx))
     ctx.check("bonnes_pratiques", lambda: check_guide(ctx))
     ctx.check("taille_texte", lambda: check_text_size(ctx))
     ctx.check("bilan", lambda: check_device(ctx))
     ctx.check("reseau", lambda: check_network(ctx))
+    ctx.check("serveurs", lambda: check_servers(ctx))
     for item in MANUAL:
         ctx.manual(tr(*item))

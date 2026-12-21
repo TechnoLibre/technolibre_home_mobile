@@ -1019,6 +1019,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   cleartext through, and the test bench build, which trusts user
   authorities, are flagged. Each line has its status in words and the
   Android settings screen that changes it
+- **Odoo servers and TLS** — Options › Security › Odoo servers and TLS
+  lists each server the app knows; « Check » probes it from the phone
+  without any cookie or credential: http on a local address is to fix, on
+  a public one an alert; over https, whether the app trusts the
+  certificate (self-signed told apart), the names it covers, its dates
+  (a short certificate in the last third of its lifetime, or a longer one
+  with less than a month left, is to renew), the TLS version, HSTS and a
+  software version in the headers. Nothing is sent
+  over a certificate the app refuses. Then the active paired devices of
+  each paired account, read with its key, each opening its page in Odoo
+  to revoke it
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared

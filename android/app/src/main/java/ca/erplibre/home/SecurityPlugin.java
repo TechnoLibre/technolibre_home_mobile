@@ -16,6 +16,9 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 
 /**
  * The phone's security settings, for Options › Sécurité.
@@ -28,6 +31,14 @@ import java.util.List;
  * getNetworkCheck reads the network the phone is on through
  * {@link NetworkSecurityReader}, without any permission either; it
  * rejects {@code read_failed} the same way.
+ *
+ * probeServer({url, timeoutMs?}) probes one Odoo server through
+ * {@link ServerProbe}, each probe on a thread of its own, so a slow server
+ * holds neither the other calls nor the probe of another server; each
+ * probe ends within its budget ({@link ServerProbeMath#budgetMs}). It
+ * resolves the probe's result and rejects with the code of
+ * {@link ServerProbe.Failure}, or {@code probe_failed} for an error the
+ * probe did not foresee.
  *
  * openSettings({screen, packageName?}) starts the settings screen of a
  * finding, from {@link SecurityMath#settingsActions}: the first action a
@@ -42,6 +53,9 @@ import java.util.List;
  */
 @CapacitorPlugin(name = "SecurityPlugin")
 public class SecurityPlugin extends Plugin {
+
+    /** The probes' threads: one per running probe; an idle thread ends after a minute. */
+    private final ExecutorService probes = Executors.newCachedThreadPool();
 
     @PluginMethod
     public void getDeviceCheck(PluginCall call) {
@@ -65,6 +79,31 @@ public class SecurityPlugin extends Plugin {
             return;
         }
         call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void probeServer(PluginCall call) {
+        String url = call.getString("url");
+        Integer timeoutMs = call.getInt("timeoutMs");
+        try {
+            probes.execute(() -> {
+                try {
+                    call.resolve(ServerProbe.probe(url, timeoutMs));
+                } catch (ServerProbe.Failure e) {
+                    call.reject(e.getMessage(), e.code);
+                } catch (RuntimeException e) {
+                    call.reject("probe failed: " + e.getMessage(), "probe_failed");
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            call.reject("probe not started", "probe_failed");
+        }
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        probes.shutdownNow();
+        super.handleOnDestroy();
     }
 
     @PluginMethod

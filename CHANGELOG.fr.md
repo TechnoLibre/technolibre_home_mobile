@@ -1157,6 +1157,17 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   le http en clair, et celle du banc d'essai, qui fait confiance aux
   autorités de l'utilisateur, sont signalées. Chaque ligne dit son état en
   mots et mène à l'écran de réglages d'Android qui la change
+- **Serveurs Odoo et TLS** — Options › Sécurité › Serveurs Odoo et TLS
+  liste chaque serveur que connaît l'appli ; « Vérifier » l'interroge
+  depuis le téléphone sans cookie ni identifiant : http sur une adresse
+  locale est à corriger, sur une adresse publique une alerte ; en https,
+  si l'appli fait confiance au certificat (auto-signé distingué), les noms
+  qu'il couvre, ses dates (un certificat court dans le dernier tiers de
+  sa durée, ou un plus long à moins d'un mois de son échéance, est à
+  renouveler), la version de TLS, HSTS et une version de logiciel dans
+  les en-têtes. Rien n'est envoyé sur un certificat que l'appli refuse.
+  Puis les appareils appairés actifs de chaque compte appairé, lus avec sa
+  clé, chacun ouvrant sa page dans Odoo pour le révoquer
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

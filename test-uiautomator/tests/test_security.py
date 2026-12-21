@@ -100,6 +100,27 @@ class NetworkReadyTest(unittest.TestCase):
         self.assertFalse(security.network_ready(page("Réseau Wi-Fi courant", "Lecture du réseau du téléphone…")))
 
 
+class ServersReadyTest(unittest.TestCase):
+    def test_constants_follow_the_dictionary(self):
+        self.assertEqual(security.NO_SERVER, fr_value("security.servers.none"))
+        check = fr_value("security.servers.check")
+        self.assertRegex(check, security.SERVER_CHECK_RE)
+        self.assertRegex(f"{check} : odoo.example.org ›", security.SERVER_CHECK_RE)
+        self.assertNotRegex(fr_value("security.servers.check_again"), security.SERVER_CHECK_RE)
+
+    def test_tool_read_alone_or_with_its_line(self):
+        title = fr_value("security.servers.title")
+        self.assertRegex(title, security.SERVERS_TOOL_RE)
+        self.assertRegex(f"{title} {fr_value('security.tools.servers')}", security.SERVERS_TOOL_RE)
+
+    def test_a_server_or_none(self):
+        self.assertTrue(security.servers_ready(page("Serveurs Odoo et TLS", "Vérifier : odoo.example.org ›")))
+        self.assertTrue(security.servers_ready(page("Serveurs Odoo et TLS", security.NO_SERVER)))
+
+    def test_the_security_page_is_not_ready(self):
+        self.assertFalse(security.servers_ready(page("Sécurité", "Par où commencer", "Serveurs Odoo et TLS")))
+
+
 class RegistryTest(unittest.TestCase):
     def test_registered_and_default(self):
         self.assertIs(SCENARIOS["security"], security)

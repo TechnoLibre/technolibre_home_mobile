@@ -7,21 +7,18 @@ import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { HeadingComponent } from "../../heading/heading_component";
 import { SecurityPlugin } from "../../../plugins/securityPlugin";
 import { countFindings } from "./findings";
-import type { CheckStatus, Finding } from "./findings";
+import type { Finding } from "./findings";
 import { SECURITY_ROUTE } from "./options_security_component";
+import { SecurityFindingCard } from "./security_finding_card";
 
-/** The glyph before a status word; aria-hidden, the word carries the meaning. */
-export const STATUS_ICONS: Record<CheckStatus, string> = { ok: "✓", fix: "⚠", unknown: "?" };
+export { STATUS_ICONS } from "./security_finding_card";
 
 /**
- * A page of findings under Options › Sécurité: one card per finding, each
- * with its title, its status as an icon and a word (OK, À corriger,
- * Inconnu), the text that explains it and its actions. « Corriger › »
- * opens the settings screen of a finding to fix, « Vérifier › » the screen
- * of an unknown finding or of an OK one marked `verify`; « Autoriser la
- * localisation › » asks for the permission a finding needs to be read,
- * then reads again. A finding may also link to an in-app guide. The score
- * line above the cards counts each status.
+ * A page of findings under Options › Sécurité: one SecurityFindingCard per
+ * finding, with its actions. « Corriger › » and « Vérifier › » open the
+ * finding's settings screen; « Autoriser la localisation › » asks for the
+ * permission a finding needs to be read, then reads again. The score line
+ * above the cards counts each status.
  *
  * A subclass names its dictionary prefix (title, intro, native_only,
  * reading, failed and each <id>.title under it), its root id, and
@@ -47,34 +44,9 @@ export abstract class SecurityFindingsPage extends EnhancedComponent {
         <t t-else="">
           <p class="security__score" t-esc="score"/>
           <ul class="guide__checks security__findings">
-            <li t-foreach="state.findings" t-as="f" t-key="f.id" class="guide__check security__finding"
-                t-att-data-finding="f.id" t-att-data-status="f.status" t-att-aria-labelledby="headingId(f)">
-              <h2 class="security__finding-title" t-att-id="headingId(f)" t-esc="title(f)"/>
-              <p class="guide__badge security__status" t-att-data-status="f.status">
-                <span class="security__status-icon" aria-hidden="true" t-esc="icon(f.status)"/>
-                <t t-esc="t('security.status.' + f.status)"/>
-              </p>
-              <p class="security__finding-text" t-esc="t(f.textKey, f.textParams)"/>
-              <button t-if="showFix(f)" type="button" class="guide__action security__fix"
-                      t-att-class="{ 'guide__go': f.status === 'fix' }" t-att-data-fix="f.id"
-                      t-on-click="() => this.fix(f)">
-                <t t-esc="t(f.status === 'fix' ? 'security.finding.fix' : 'security.finding.verify')"/>
-                <span class="sr-only" t-esc="' : ' + title(f)"/>
-                <span aria-hidden="true"> ›</span>
-              </button>
-              <p t-if="state.fixFailed === f.id" class="guide__error" t-esc="t('security.finding.fix_failed')"/>
-              <button t-if="f.grant" type="button" class="guide__action guide__go security__grant"
-                      t-att-data-grant="f.id" t-on-click="() => this.grant(f)">
-                <t t-esc="t('security.finding.grant_location')"/>
-                <span class="sr-only" t-esc="' : ' + title(f)"/>
-                <span aria-hidden="true"> ›</span>
-              </button>
-              <p t-if="state.grantFailed === f.id" class="guide__error" t-esc="t('security.finding.grant_failed')"/>
-              <button t-if="f.link" type="button" class="guide__action security__link" t-att-data-link="f.id"
-                      t-on-click="() => this.navigate(f.link.url)">
-                <t t-esc="t(f.link.labelKey)"/> <span aria-hidden="true">›</span>
-              </button>
-            </li>
+            <SecurityFindingCard t-foreach="state.findings" t-as="f" t-key="f.id" finding="f" title="title(f)"
+                                 fixFailed="state.fixFailed === f.id" grantFailed="state.grantFailed === f.id"
+                                 onFix.bind="fix" onGrant.bind="grant"/>
           </ul>
         </t>
         <p class="sr-only" role="status" t-esc="live"/>
@@ -82,7 +54,7 @@ export abstract class SecurityFindingsPage extends EnhancedComponent {
     </div>
   `;
 
-    static components = { HeadingComponent };
+    static components = { HeadingComponent, SecurityFindingCard };
 
     /** The dictionary prefix of the page's texts and of its findings' titles. */
     abstract get prefix(): string;
@@ -154,19 +126,6 @@ export abstract class SecurityFindingsPage extends EnhancedComponent {
 
     title(f: Finding): string {
         return this.t(`${this.prefix}.${f.id}.title`);
-    }
-
-    headingId(f: Finding): string {
-        return `security-finding-${f.id}`;
-    }
-
-    icon(status: CheckStatus): string {
-        return STATUS_ICONS[status];
-    }
-
-    /** A button for a finding with a settings screen that is not OK, or OK and marked `verify`. */
-    showFix(f: Finding): boolean {
-        return !!f.fix && (f.status !== "ok" || !!f.verify);
     }
 
     /** Opens the finding's settings screen; a refusal leaves a line under its button. */

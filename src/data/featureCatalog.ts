@@ -4292,6 +4292,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/components/options/security/options_security_device_component.ts",
                     "src/components/options/security/device_check.ts",
                     "src/components/options/security/security_findings_page.ts",
+                    "src/components/options/security/security_finding_card.ts",
                     "src/components/options/security/findings.ts",
                     "src/plugins/securityPlugin.ts",
                     "android/app/src/main/java/ca/erplibre/home/SecurityPlugin.java",
@@ -4342,6 +4343,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/components/options/security/options_security_network_component.ts",
                     "src/components/options/security/network_check.ts",
                     "src/components/options/security/security_findings_page.ts",
+                    "src/components/options/security/security_finding_card.ts",
                     "src/plugins/securityPlugin.ts",
                     "android/app/src/main/java/ca/erplibre/home/SecurityPlugin.java",
                     "android/app/src/main/java/ca/erplibre/home/NetworkSecurityReader.java",
@@ -4350,6 +4352,60 @@ export const FEATURE_TREE: FeatureNode[] = [
                 tests: [
                     "src/__tests__/securityNetworkCheck.test.ts",
                     "android/app/src/test/java/ca/erplibre/home/SecurityMathTest.java",
+                    "test-uiautomator/scenarios/security.py",
+                ],
+            },
+            {
+                id: "security.servers",
+                label: { en: "Odoo servers and TLS", fr: "Serveurs Odoo et TLS" },
+                description: {
+                    en: "Options › Security › Odoo servers and TLS: for each server the app knows, checked on demand, http or https (http on a local or a public address), the certificate (trusted, covering the host, days left), the TLS version, HSTS and the software the server names; then the active paired devices of each paired account, each opening its page in Odoo to revoke it, and a button to pair an account that signs in by password.",
+                    fr: "Options › Sécurité › Serveurs Odoo et TLS : pour chaque serveur que l'appli connaît, vérifié sur demande, http ou https (http sur une adresse locale ou publique), le certificat (fiable, couvrant l'hôte, jours restants), la version de TLS, HSTS et le logiciel que le serveur nomme ; puis les appareils appairés actifs de chaque compte appairé, chacun ouvrant sa page dans Odoo pour le révoquer, et un bouton pour appairer un compte à mot de passe.",
+                },
+                dependsOn: ["security.page"],
+                status: "experimental",
+                howItWorks: {
+                    en: "SecurityPlugin.probeServer (ServerProbe), one thread per probe and within a "
+                        + "budget of three steps, resolves the host, tries each address with a raw socket "
+                        + "and, for https, a TLS handshake whose trust manager keeps the chain and judges it "
+                        + "with X509TrustManagerExtensions and the host, as the app's network security "
+                        + "config does: a refused chain fails the handshake and nothing is sent. Over a "
+                        + "trusted chain that the default verifier matches to the host, it sends one GET "
+                        + "/web/login without cookie or credential and keeps the status and the "
+                        + "Strict-Transport-Security, Server, X-Powered-By and Location headers. "
+                        + "server_check.ts turns the result into findings (a short certificate in its last "
+                        + "third, or a longer one with less than 30 days left, is to renew; a chain "
+                        + "accepted before a failed handshake is unknown), bounded by a page-side timeout. The paired devices come from "
+                        + "erplibre.mobile.device by search_read with the account's key, its own active "
+                        + "devices only, and only after a probe that lets the app send the key.",
+                    fr: "SecurityPlugin.probeServer (ServerProbe), un fil par sonde et dans un budget "
+                        + "de trois étapes, résout l'hôte, essaie chaque adresse par une socket brute "
+                        + "et, en https, une négociation TLS dont le gestionnaire de confiance garde la "
+                        + "chaîne et la juge par X509TrustManagerExtensions avec l'hôte, comme la "
+                        + "configuration réseau de l'appli : une chaîne refusée fait échouer la négociation "
+                        + "et rien n'est envoyé. Sur une chaîne de confiance que le vérificateur par défaut "
+                        + "accorde à l'hôte, elle envoie un GET /web/login sans cookie ni identifiant et "
+                        + "garde l'état et les en-têtes Strict-Transport-Security, Server, X-Powered-By et "
+                        + "Location. server_check.ts en fait des constats (un certificat court dans son "
+                        + "dernier tiers, ou un plus long à moins de 30 jours, est à renouveler ; une chaîne "
+                        + "acceptée avant une négociation échouée est inconnue), bornés par un délai côté "
+                        + "page. Les appareils appairés viennent de erplibre.mobile.device par search_read avec la clé du compte, "
+                        + "ses seuls appareils actifs, et seulement après une sonde qui laisse l'appli "
+                        + "envoyer la clé.",
+                },
+                demo: { kind: "route", url: "/options/security/servers" },
+                files: [
+                    "src/components/options/security/options_security_servers_component.ts",
+                    "src/components/options/security/server_check.ts",
+                    "src/components/options/security/security_finding_card.ts",
+                    "src/plugins/securityPlugin.ts",
+                    "android/app/src/main/java/ca/erplibre/home/SecurityPlugin.java",
+                    "android/app/src/main/java/ca/erplibre/home/ServerProbe.java",
+                    "android/app/src/main/java/ca/erplibre/home/ServerProbeMath.java",
+                ],
+                tests: [
+                    "src/__tests__/securityServersCheck.test.ts",
+                    "android/app/src/test/java/ca/erplibre/home/ServerProbeMathTest.java",
                     "test-uiautomator/scenarios/security.py",
                 ],
             },

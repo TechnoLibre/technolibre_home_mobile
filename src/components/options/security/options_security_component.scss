@@ -92,3 +92,58 @@
 	min-width: 1em;
 	text-align: center;
 }
+
+// ─── The Odoo servers ───────────────────────────────────────────────────
+//
+// One card per server: its host, a line with its URL that wraps anywhere,
+// the « Vérifier » button, then its findings and, per paired account, a
+// list of devices, each a framed block with its name, a grey line and the
+// button that opens it in Odoo.
+
+.security__server-line {
+	overflow-wrap: anywhere;
+}
+
+.security__check[disabled] {
+	cursor: progress;
+}
+
+.security__devices {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+}
+
+.security__devices h3 {
+	font-size: 1em;
+	margin: 0;
+}
+
+.security__device-list {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.security__device {
+	border: 1px solid var(--section-border-color);
+	border-radius: 0.75rem;
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+	padding: 0.75rem 1rem;
+}
+
+.security__device-name {
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+
+// 4.5:1 on the card surface, as .guide__muted.
+.security__device-line {
+	color: var(--text-greyed-out);
+	font-size: 0.9375em;
+}

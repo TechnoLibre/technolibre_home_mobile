@@ -778,11 +778,13 @@ couleurs.
 | `taille_texte` | dans le guide, « Agrandir le texte » devient « Diminuer le texte » une fois touché, puis « Agrandir le texte » au second toucher ; la taille n'est pas gardée |
 | `bilan` | « Voir le bilan › » ouvre le Bilan de l'appareil, qui montre sa ligne « OK : n · À corriger : n · Inconnu : n », sa première ligne « Verrouillage de l'écran » et un état en mots |
 | `reseau` | l'outil « Réseau Wi-Fi courant » ouvre le bilan du réseau, qui montre sa ligne « OK : n · À corriger : n · Inconnu : n », sa première ligne « Wi-Fi courant » et un état en mots |
+| `serveurs` | l'outil « Serveurs Odoo et TLS » ouvre la vérification des serveurs, qui montre un bouton « Vérifier › » par serveur, ou dit qu'aucun serveur n'est configuré |
 
 Les boutons qui ouvrent un écran (lignes d'Options, options pour les
 développeurs d'Android, « Corriger » et « Vérifier » des bilans) ne sont
 jamais touchés : les réglages d'Android quitteraient l'appli. « Autoriser
-la localisation » non plus : il accorderait une permission. Eux, et la
+la localisation » non plus : il accorderait une permission ; ni le
+« Vérifier » d'un serveur, qui le contacterait. Eux, et la
 lecture des pages par TalkBack, sortent en lignes `À LA MAIN :`. N'écrit
 rien.
 
@@ -1278,10 +1280,13 @@ Python standard library only, nothing installed on the phone.
   le texte » turns into « Diminuer le texte » when tapped and back on the
   second tap; « Voir le bilan › » opens the device check, which shows its
   score line, its first finding and a status word; the « Réseau Wi-Fi
-  courant » tool opens the network check, which shows the same. The
-  buttons that open a screen (the guide's, a finding's « Corriger » or
-  « Vérifier ») and « Autoriser la localisation » are never touched; they
-  and the reading by TalkBack are MANUAL lines. Writes nothing.
+  courant » tool opens the network check, which shows the same; the
+  « Serveurs Odoo et TLS » tool opens the server check, which shows a
+  « Vérifier › » per server or says no server is set up. The buttons that
+  open a screen (the guide's, a finding's « Corriger » or « Vérifier »),
+  « Autoriser la localisation » and a server's « Vérifier », which would
+  contact it, are never touched; they and the reading by TalkBack are
+  MANUAL lines. Writes nothing.
 - `nfc_read_actions` (semi-automatic, `UIA_NFC_CARD`, nfc_card's prompts
   and waits): writes a Wi-Fi network `UIA-NFC-<stamp>` with an invented
   password on a test card (the secret warning accepted only when it names
