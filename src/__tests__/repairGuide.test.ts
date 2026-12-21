@@ -26,7 +26,13 @@ import {
 } from "../components/options/resources/guides/options_repair_guide_component";
 import { IFIXIT_HOME, ifixitSearchUrl, linkFailure } from "../components/options/resources/guides/guide_links";
 import { REPAIR_GUIDE_ROUTE, TORCH_ROUTE } from "../components/options/resources/hardware_view";
-import { DEFAULT_OPEN, loadOpenSections, OPEN_SECTIONS_KEY } from "../components/options/resources/resources_view";
+import {
+    DEFAULT_OPEN,
+    loadOpenSections,
+    OPEN_SECTIONS_KEY,
+    RESOURCE_ANCHORS,
+    sectionAnchor,
+} from "../components/options/resources/resources_view";
 import { OPTIONS_ROWS } from "../components/options/optionsRegistry";
 import { FEATURE_TREE, type FeatureNode } from "../data/featureCatalog";
 import { translations as fr } from "../i18n/fr";
@@ -220,8 +226,29 @@ describe("OptionsRepairGuideComponent", () => {
         const battery = buttons().find((b) => b.getAttribute("aria-label")
             === t("guide.repair.diag.check_aria", { name: t("guide.repair.diag.battery.name") }))!;
         battery.click();
-        expect(urls).toEqual([RESOURCES_ROUTE]);
+        expect(urls).toEqual([`${RESOURCES_ROUTE}#res-battery`]);
         expect(loadOpenSections()).toEqual({ ...DEFAULT_OPEN, system: false, sensors: true, battery: true, hardware: true });
+    });
+
+    it.each([
+        ["battery", "res-battery"],
+        ["charge", "res-battery-power"],
+        ["vibrator", "hw-vibrator"],
+        ["cameras", "hw-cameras"],
+        ["audio", "hw-audio"],
+        ["sensors", "res-sensors"],
+    ])("Vérifier %s goes to Ressources at #%s", async (id, anchor) => {
+        await mountGuide();
+        const check = host.querySelectorAll(".guide__check")[REPAIR_CHECKS.findIndex((c) => c.id === id)];
+        check.querySelector("button")!.click();
+        expect(urls).toEqual([`${RESOURCES_ROUTE}#${anchor}`]);
+    });
+
+    it("names its anchors through RESOURCE_ANCHORS, a section's as the page ids it", () => {
+        const anchors = REPAIR_CHECKS.flatMap((c) => (c.target && "anchor" in c.target ? [c.target.anchor] : []));
+        expect(anchors.every((a) => (Object.values(RESOURCE_ANCHORS) as string[]).includes(a))).toBe(true);
+        expect(RESOURCE_ANCHORS.battery).toBe(sectionAnchor("battery"));
+        expect(RESOURCE_ANCHORS.sensors).toBe(sectionAnchor("sensors"));
     });
 
     it("the flashlight check goes to its page; screen and buttons have no button", async () => {

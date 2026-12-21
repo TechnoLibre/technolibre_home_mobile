@@ -18,12 +18,15 @@ export interface ResourceRow {
     bars?: boolean[];
     /** The measure needs this permission: the row offers to ask for it. */
     grant?: Grant;
+    /** The row's element id, a target of a link to the page (RESOURCE_ANCHORS). */
+    anchor?: string;
 }
 
 /** Renders a ResourceRow; its permission button calls `onGrant` with the row's `grant`. */
 export class ResourceRowComponent extends Component {
     static template = xml`
-        <div class="devres__row" t-att-class="{'devres__row--head': props.row.head}">
+        <div class="devres__row" t-att-class="{'devres__row--head': props.row.head, 'devres__anchor': props.row.anchor}"
+             t-att-id="props.row.anchor">
             <span class="devres__row-label">
                 <t t-esc="props.row.label"/>
                 <span t-if="props.row.hint" class="devres__row-hint" t-esc="props.row.hint"/>

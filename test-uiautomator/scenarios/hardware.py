@@ -210,8 +210,10 @@ MANUAL = (
         "the clipboard and the status line says so",
     ),
     (
-        "Guide de réparation : chaque « Vérifier › » ouvre la page qu'il nomme",
-        "Repair guide: each « Vérifier › » opens the page it names",
+        "Guide de réparation : chaque « Vérifier › » ouvre la page qu'il nomme, Ressources défilée "
+        "jusqu'à la carte ou la ligne vérifiée, encadrée un instant ; TalkBack la lit",
+        "Repair guide: each « Vérifier › » opens the page it names, Ressources scrolled to the checked "
+        "card or line, outlined a moment; TalkBack reads it",
     ),
     (
         "les deux guides avec TalkBack : les avertissements se lisent « Attention : … », les liens disent "

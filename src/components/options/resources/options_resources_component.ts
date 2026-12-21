@@ -1,4 +1,4 @@
-import { onMounted, onWillDestroy, useState, xml } from "@odoo/owl";
+import { onMounted, onWillDestroy, useRef, useState, xml } from "@odoo/owl";
 import { Capacitor } from "@capacitor/core";
 import type { PluginListenerHandle } from "@capacitor/core";
 import { App } from "@capacitor/app";
@@ -15,6 +15,7 @@ import type {
     SensorReading,
     StorageInfo,
 } from "../../../plugins/deviceStatsPlugin";
+import { useAnchorScroll } from "../../../utils/anchorScroll";
 import { LiveFeed } from "./live_feed";
 import { readGpuRenderer } from "./gpu_renderer";
 import { ResourceRowComponent } from "./resource_row_component";
@@ -28,7 +29,11 @@ import {
     gnssFailure,
     isLocationServicesOff,
     loadOpenSections,
+    RESOURCE_ANCHOR_FALLBACKS,
+    RESOURCE_ANCHOR_IDS,
+    RESOURCE_ANCHORS,
     saveOpenSections,
+    sectionAnchor,
     signalBars,
 } from "./resources_view";
 import type { GnssFailure, OpenSections, SectionId } from "./resources_view";
@@ -69,7 +74,7 @@ const POLLED_SECTIONS: SectionId[] = ["system", "battery", "networks", "storage"
  */
 export class OptionsResourcesComponent extends EnhancedComponent {
     static template = xml`
-        <div id="options-resources-component">
+        <div id="options-resources-component" t-ref="root">
             <HeadingComponent title="t('heading.resources')" breadcrumbs="breadcrumbs" />
 
             <div class="devres__body">
@@ -234,7 +239,7 @@ export class OptionsResourcesComponent extends EnhancedComponent {
 
                     <!-- ── Batterie, Réseaux, Stockage, Capteurs, GPS, Matériel ─ -->
                     <t t-foreach="detailSections" t-as="id" t-key="id">
-                        <section class="devres__section">
+                        <section class="devres__section devres__anchor" t-att-id="sectionAnchor(id)">
                             <button type="button" class="devres__section-head"
                                     t-att-aria-expanded="state.open[id] ? 'true' : 'false'"
                                     t-on-click="() => this.toggleSection(id)">
@@ -343,6 +348,12 @@ export class OptionsResourcesComponent extends EnhancedComponent {
         });
 
         onWillDestroy(() => this.teardown());
+
+        const root = useRef("root");
+        useAnchorScroll(RESOURCE_ANCHOR_IDS, () => root.el, {
+            flashClass: "devres__anchor--flash",
+            fallbacks: RESOURCE_ANCHOR_FALLBACKS,
+        });
     }
 
     // ── Getters ───────────────────────────────────────────────────────────────
@@ -425,6 +436,10 @@ export class OptionsResourcesComponent extends EnhancedComponent {
     /** Opens Options › Ressources › Classements. */
     openTop(): void {
         this.navigate(TOP_ROUTE);
+    }
+
+    sectionAnchor(id: SectionId): string {
+        return sectionAnchor(id);
     }
 
     sectionTitle(id: SectionId): string {
@@ -735,6 +750,7 @@ export class OptionsResourcesComponent extends EnhancedComponent {
             },
             {
                 key: "power",
+                anchor: RESOURCE_ANCHORS.power,
                 label: this.t("resources.battery.power"),
                 value: b.charging
                     ? this.t("resources.battery.charging") + plugged

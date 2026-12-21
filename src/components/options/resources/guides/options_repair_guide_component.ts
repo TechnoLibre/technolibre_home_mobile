@@ -8,8 +8,8 @@ import type { BatteryHardware, ChipInfo } from "../../../../plugins/hardwarePlug
 import { openInBrowser } from "../../../../services/openInBrowser";
 import { phoneName } from "../hardware_info_view";
 import { TORCH_ROUTE } from "../hardware_view";
-import { loadOpenSections, saveOpenSections } from "../resources_view";
-import type { SectionId } from "../resources_view";
+import { loadOpenSections, RESOURCE_ANCHORS, saveOpenSections } from "../resources_view";
+import type { ResourceAnchor, SectionId } from "../resources_view";
 import { ifixitSearchUrl, linkFailure } from "./guide_links";
 import type { LinkFailure } from "./guide_links";
 
@@ -18,10 +18,11 @@ export const RESOURCES_ROUTE = "/options/resources";
 
 /**
  * Where a check's « Vérifier » button leads: Ressources with `sections`
- * opened, or the page at `route`. A check without a target has nothing in
- * the app to test with, and its text says so.
+ * opened, scrolled to the element `anchor`, or the page at `route`. A
+ * check without a target has nothing in the app to test with, and its
+ * text says so.
  */
-export type CheckTarget = { sections: SectionId[] } | { route: string };
+export type CheckTarget = { sections: SectionId[]; anchor: ResourceAnchor } | { route: string };
 
 /** One point of « Diagnostiquer avant d'ouvrir »; its texts are guide.repair.diag.<id>.*. */
 export interface RepairCheck {
@@ -33,13 +34,13 @@ export interface RepairCheck {
 
 /** The checks, in reading order. */
 export const REPAIR_CHECKS: readonly RepairCheck[] = [
-    { id: "battery", target: { sections: ["battery", "hardware"] }, warn: true },
-    { id: "charge", target: { sections: ["battery"] } },
+    { id: "battery", target: { sections: ["battery", "hardware"], anchor: RESOURCE_ANCHORS.battery }, warn: true },
+    { id: "charge", target: { sections: ["battery"], anchor: RESOURCE_ANCHORS.power } },
     { id: "torch", target: { route: TORCH_ROUTE } },
-    { id: "vibrator", target: { sections: ["hardware"] } },
-    { id: "cameras", target: { sections: ["hardware"] } },
-    { id: "audio", target: { sections: ["hardware"] } },
-    { id: "sensors", target: { sections: ["sensors"] } },
+    { id: "vibrator", target: { sections: ["hardware"], anchor: RESOURCE_ANCHORS.vibrator } },
+    { id: "cameras", target: { sections: ["hardware"], anchor: RESOURCE_ANCHORS.cameras } },
+    { id: "audio", target: { sections: ["hardware"], anchor: RESOURCE_ANCHORS.audio } },
+    { id: "sensors", target: { sections: ["sensors"], anchor: RESOURCE_ANCHORS.sensors } },
     { id: "screen", target: null },
 ];
 
@@ -67,7 +68,8 @@ export const REPAIR_FIELDS = ["symptoms", "difficulty", "part", "trap"] as const
  * gave them, iFixit's front page otherwise; it goes through openInBrowser
  * (the system browser, never the WebView), and a rejection leaves a line
  * under it until the next click. A check's « Vérifier » opens its
- * Ressources sections in the stored open state, then navigates there, or
+ * Ressources sections in the stored open state, then navigates there with
+ * the hash of the element it names, which Ressources scrolls to; or it
  * navigates to its page. « Agrandir le texte » turns the larger size on
  * and becomes « Diminuer le texte », which turns it off.
  */
@@ -298,7 +300,8 @@ export class OptionsRepairGuideComponent extends EnhancedComponent {
 
     /**
      * Opens the check's Ressources sections in the stored open state, the
-     * others as they were, then goes there; a check with a page goes to it.
+     * others as they were, then goes to `/options/resources#<anchor>`; a
+     * check with a page goes to it.
      */
     openCheck(check: RepairCheck): void {
         const target = check.target;
@@ -310,7 +313,7 @@ export class OptionsRepairGuideComponent extends EnhancedComponent {
         const open = loadOpenSections();
         for (const id of target.sections) open[id] = true;
         saveOpenSections(open);
-        this.navigate(RESOURCES_ROUTE);
+        this.navigate(`${RESOURCES_ROUTE}#${target.anchor}`);
     }
 
     toggleLarge(): void {

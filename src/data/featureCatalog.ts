@@ -4347,7 +4347,12 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "while the row still asks. Missing "
                         + "hardware or a failed read shows « Non disponible ». The GPU name "
                         + "comes from WebGL (WEBGL_debug_renderer_info), read once. A Système "
-                        + "button opens the rankings.",
+                        + "button opens the rankings. A hash naming a RESOURCE_ANCHORS id scrolls "
+                        + "to that element once rendered (useAnchorScroll, for 10 s at most, until "
+                        + "the user scrolls), outlines it a moment and gives it the focus; the "
+                        + "Alimentation line's section stands in for it until the battery is read "
+                        + "(RESOURCE_ANCHOR_FALLBACKS). The hash is then taken off the history entry, "
+                        + "so a Back to the page does not jump again.",
                     fr: "Chaque section ouverte est lue au rythme de 1/5/30 s choisi ; l'état "
                         + "ouvert de chaque section est gardé dans localStorage. Capteurs et GNSS "
                         + "passent par un LiveFeed, seulement tant que leur section est ouverte : "
@@ -4364,7 +4369,12 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "demande. Un matériel absent ou une lecture ratée affiche "
                         + "« Non disponible ». Le nom du GPU vient de WebGL "
                         + "(WEBGL_debug_renderer_info), lu une fois. Un bouton de Système "
-                        + "ouvre les classements.",
+                        + "ouvre les classements. Un hash qui nomme un id de RESOURCE_ANCHORS fait "
+                        + "défiler jusqu'à cet élément une fois rendu (useAnchorScroll, 10 s au plus, "
+                        + "jusqu'à ce que l'utilisateur défile), l'encadre un instant et lui donne "
+                        + "le focus ; la section de la ligne Alimentation la remplace tant que la "
+                        + "batterie n'est pas lue (RESOURCE_ANCHOR_FALLBACKS). Le hash est ensuite "
+                        + "retiré de l'entrée d'historique : un retour à la page ne saute plus.",
                 },
                 demo: { kind: "route", url: "/options/resources" },
                 files: [
@@ -4374,9 +4384,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/components/options/resources/resources_view.ts",
                     "src/components/options/resources/live_feed.ts",
                     "src/components/options/resources/gpu_renderer.ts",
+                    "src/utils/anchorScroll.ts",
                 ],
                 tests: [
                     "src/__tests__/optionsResourcesComponent.test.ts",
+                    "src/__tests__/anchorScroll.test.ts",
                     "src/__tests__/resourcesView.test.ts",
                     "src/__tests__/resourcesLiveFeed.test.ts",
                 ],
@@ -4630,7 +4642,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "model, code name, Android's battery health and the estimated health, and is "
                         + "left out when both reads fail or off Android. Each check's « Vérifier » saves "
                         + "its Ressources sections as open (saveOpenSections) then navigates to "
-                        + "/options/resources, or goes to the Flashlight page. The iFixit button searches "
+                        + "/options/resources#<anchor> (RESOURCE_ANCHORS), or goes to the Flashlight page. The iFixit button searches "
                         + "the maker and model through encodeURIComponent, iFixit's front page without "
                         + "them, and goes through openInBrowser, never the WebView; no_app or another "
                         + "rejection leaves a line under it. The text size button reads « Agrandir le "
@@ -4643,7 +4655,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "téléphone donne fabricant, modèle, nom de code, état de la batterie selon "
                         + "Android et santé estimée, et disparaît quand les deux lectures échouent ou "
                         + "hors Android. « Vérifier » enregistre les sections de Ressources du point "
-                        + "comme ouvertes (saveOpenSections) puis navigue vers /options/resources, ou "
+                        + "comme ouvertes (saveOpenSections) puis navigue vers "
+                        + "/options/resources#<ancre> (RESOURCE_ANCHORS), ou "
                         + "ouvre la page Lampe. Le bouton iFixit cherche fabricant et modèle passés par "
                         + "encodeURIComponent, la page d'accueil d'iFixit sans eux, et passe par "
                         + "openInBrowser, jamais la WebView ; no_app ou un autre rejet laisse une ligne "
