@@ -42,6 +42,16 @@ export type PerServerSyncStatus = "synced" | "error" | "pending" | "conflict";
 export type NoteLinkKind = "create" | "activity" | "message";
 
 /**
+ * When a note was created and last changed on this device, ISO 8601; null
+ * when unknown (a note stored before the columns existed). Kept outside
+ * the Note model: merges and shares never carry them.
+ */
+export interface NoteDates {
+  createdAt: string | null;
+  modifiedAt: string | null;
+}
+
+/**
  * One remote record a note is bound to. A remote id is only meaningful in
  * the database it came from, so a link is scoped to a sync config id
  * ("url|username|database", see syncConfigIdFor).
@@ -894,21 +904,60 @@ export class DatabaseService {
     await this.rawRunSet(set);
   }
 
-  async addNote(note: Note): Promise<void> {
+  /**
+   * Inserts note. Without dates, its creation and modification dates are
+   * both now (ISO 8601); given dates are written as they are, a null one
+   * by leaving its column out, so the row reads it as unknown. A note
+   * whose two dates are null is inserted without the date columns, which
+   * is how a migration that runs before addDatesToNotes adds one.
+   */
+  async addNote(note: Note, dates?: NoteDates): Promise<void> {
+    const now = new Date().toISOString();
+    const stamps = dates ?? { createdAt: now, modifiedAt: now };
+    const columns = ["id", "title", "date", "done", "archived", "pinned", "tags", "entries", "priority"];
+    const values: any[] = [
+      note.id,
+      note.title,
+      note.date ?? null,
+      note.done ? 1 : 0,
+      note.archived ? 1 : 0,
+      note.pinned ? 1 : 0,
+      JSON.stringify(note.tags),
+      JSON.stringify(note.entries),
+      note.priority ?? null,
+    ];
+    if (stamps.createdAt !== null) { columns.push("created_at"); values.push(stamps.createdAt); }
+    if (stamps.modifiedAt !== null) { columns.push("modified_at"); values.push(stamps.modifiedAt); }
     await this.db.run(
-      "INSERT INTO notes (id, title, date, done, archived, pinned, tags, entries, priority) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      [
-        note.id,
-        note.title,
-        note.date ?? null,
-        note.done ? 1 : 0,
-        note.archived ? 1 : 0,
-        note.pinned ? 1 : 0,
-        JSON.stringify(note.tags),
-        JSON.stringify(note.entries),
-        note.priority ?? null,
-      ]
+      `INSERT INTO notes (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
+      values
     );
+  }
+
+  /**
+   * Adds the created_at and modified_at columns (ISO 8601 text) to the
+   * notes table, once: the notes already there read both as null.
+   */
+  async addDatesToNotes(): Promise<void> {
+    const existing = await this.db.query("PRAGMA table_info(notes)");
+    const existingNames = (existing.values ?? []).map((r: any) => r.name as string);
+    for (const col of ["created_at", "modified_at"]) {
+      if (!existingNames.includes(col)) {
+        await this.db.execute(`ALTER TABLE notes ADD COLUMN ${col} TEXT`);
+      }
+    }
+  }
+
+  /** Sets the modification date of note id to at (ISO 8601); its creation date is left alone. */
+  async touchNoteModified(id: string, at: string): Promise<void> {
+    await this.db.run("UPDATE notes SET modified_at = ? WHERE id = ?", [at, id]);
+  }
+
+  /** The creation and modification dates of note id; null when unknown, or for a note not stored. */
+  async getNoteDates(id: string): Promise<NoteDates> {
+    const result = await this.db.query("SELECT created_at, modified_at FROM notes WHERE id = ?", [id]);
+    const row = result.values?.[0];
+    return { createdAt: row?.created_at ?? null, modifiedAt: row?.modified_at ?? null };
   }
 
   async deleteNote(id: string): Promise<void> {

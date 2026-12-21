@@ -2,6 +2,8 @@ import { xml } from "@odoo/owl";
 
 import { ConfirmResult, Dialog } from "@capacitor/dialog";
 import { EnhancedComponent } from "../../../js/enhancedComponent";
+import { getCurrentLocale } from "../../../i18n";
+import { deleteConfirmText } from "../../../services/note/noteFileCleanup";
 
 // @ts-ignore
 import DeleteIcon from "../../../assets/icon/delete.svg";
@@ -39,9 +41,21 @@ export class NoteEntryDeleteComponent extends EnhancedComponent {
 		</div>
 	`;
 
+	/**
+	 * Asks before deleting the entry. props.copyNotice(id), when given,
+	 * answers the app copies the deletion frees: the question then names
+	 * their size (deleteConfirmText); a count that fails asks the plain
+	 * question.
+	 */
 	async onNoteEntryDeleteClick() {
+		let freed = { count: 0, bytes: 0 };
+		try {
+			if (this.props.copyNotice) freed = await this.props.copyNotice(this.props.id);
+		} catch (e: unknown) {
+			console.warn("[note] copies freed unknown:", e);
+		}
 		const confirm: ConfirmResult = await Dialog.confirm({
-			message: `Supprimer cette entrée de ${ENV.LABEL_NOTE}?`,
+			message: deleteConfirmText("entry", `Supprimer cette entrée de ${ENV.LABEL_NOTE}?`, freed, getCurrentLocale()),
 			okButtonTitle: this.t("button.confirm"),
 			cancelButtonTitle: this.t("button.cancel"),
 		});

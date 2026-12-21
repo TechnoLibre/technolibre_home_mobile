@@ -3,6 +3,7 @@ import { Note } from "../../models/note";
 import type { PerServerSyncStatus } from "../databaseService";
 import { NoteService } from "./noteService";
 import { mergeLocalEdit } from "./noteEditMerge";
+import { cleanupRemovedEntries } from "./noteFileCleanup";
 
 /**
  * How far a deletion reaches: "local" removes the note from this phone
@@ -63,7 +64,26 @@ export class NoteCrudSubservice {
 	}
 
 	/**
-	 * Clears the list of notes, each deleted in mode "local".
+	 * Frees, once notes are deleted, what their entries held on the device
+	 * that no note left uses (see cleanupRemovedEntries). Never rejects.
+	 */
+	private async cleanupDeleted(notes: Note[]): Promise<void> {
+		try {
+			const left = await this._noteService.getNotes();
+			await cleanupRemovedEntries(
+				this._noteService.fileCleanup,
+				notes.flatMap((n) => n.entries ?? []),
+				left,
+				{ removedNoteIds: notes.map((n) => n.id) },
+			);
+		} catch (e) {
+			console.warn("[note] file cleanup failed:", e);
+		}
+	}
+
+	/**
+	 * Clears the list of notes, each deleted in mode "local", then frees
+	 * their files.
 	 */
 	public async clear(): Promise<boolean> {
 		const notes = await this._noteService.getNotes();
@@ -71,11 +91,12 @@ export class NoteCrudSubservice {
 			await this.runBeforeDelete(note, "local");
 			await this._noteService.db.deleteNote(note.id);
 		}
+		await this.cleanupDeleted(notes);
 		return true;
 	}
 
 	/**
-	 * Deletes a note.
+	 * Deletes a note, then frees its files that no other note uses.
 	 *
 	 * @param noteId - The id of the target note
 	 *
@@ -97,11 +118,13 @@ export class NoteCrudSubservice {
 
 		await this.runBeforeDelete(matchingNote, mode);
 		await this._noteService.db.deleteNote(matchingNote.id);
+		await this.cleanupDeleted([matchingNote]);
 		return true;
 	}
 
 	/**
-	 * Edits a note.
+	 * Edits a note. Its modification date moves to now when the note
+	 * written differs from the one stored (NoteService.touchIfChanged).
 	 *
 	 * @param noteId - The id of the target note
 	 *
@@ -139,6 +162,7 @@ export class NoteCrudSubservice {
 			// Sync tables not yet migrated: save the note alone
 			await db.updateNote(noteId, Object.assign({}, newNote));
 		}
+		await this._noteService.touchIfChanged(noteId, noteToEdit, newNote);
 
 		return true;
 	}
@@ -160,7 +184,8 @@ export class NoteCrudSubservice {
 	 * wherever the editor changed nothing. Marks the note pending on its
 	 * servers as edit does. Returns copies taken as it wrote: the editor's
 	 * note then (mine) and the note written (saved), which the editor may
-	 * have gone on changing since.
+	 * have gone on changing since. The modification date moves to now when
+	 * saved differs from the note stored until then.
 	 *
 	 * @throws NoNoteMatchError
 	 * Thrown if the note is not stored.
@@ -168,9 +193,11 @@ export class NoteCrudSubservice {
 	public async editSince(noteId: string, mine: Note, since: Note): Promise<{ mine: Note; saved: Note }> {
 		const db = this._noteService.db;
 		let result: { mine: Note; saved: Note } | null = null;
+		let before: Note | null = null;
 		const write = async () => {
 			const stored = await db.getNoteById(noteId);
 			if (!stored) throw new NoNoteMatchError();
+			before = stored;
 			const saved = mergeLocalEdit(since, mine, stored);
 			result = { mine: JSON.parse(JSON.stringify(mine)), saved: JSON.parse(JSON.stringify(saved)) };
 			await db.updateNote(noteId, Object.assign({}, saved));
@@ -187,6 +214,7 @@ export class NoteCrudSubservice {
 			// Sync tables not yet migrated: save the note alone
 			await write();
 		}
+		await this._noteService.touchIfChanged(noteId, before!, result!.saved);
 		return result!;
 	}
 }

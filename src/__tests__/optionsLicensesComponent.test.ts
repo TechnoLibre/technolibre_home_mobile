@@ -3,11 +3,18 @@ import { readFileSync } from "node:fs";
 
 import {
     copyrightOf,
+    NATIVE_GROUPS,
+    nativeCountLabel,
+    nativeGroupBySlug,
+    nativeGroupLabel,
+    nativeGroupSlug,
     OptionsLicensesComponent,
     paragraphsOf,
     THIRD_PARTY_NOTICES,
 } from "../components/options/licenses/options_licenses_component";
 import { FEATURE_TREE, type FeatureNode } from "../data/featureCatalog";
+import { t } from "../i18n";
+import { LICENCE_FAMILY_TEXTS, NATIVE_NOTICES, groupByLicence } from "../services/licences/nativeLicences";
 
 function make() {
     const c = new (OptionsLicensesComponent as any)();
@@ -117,7 +124,7 @@ describe("OptionsLicensesComponent", () => {
         for (const gone of ["<details", "<pre", "<summary", "paragraphs(", "licenseText", "authorsNotice", "<a "])
             expect(template).not.toContain(gone);
         expect(template).toContain(`<p class="options-fold__intro" t-esc="t('options.licenses_intro')"/>`);
-        expect(template).toContain('<span class="options-fold__status" t-esc="notices.length"/>');
+        expect(template).toContain('<span class="options-fold__status" t-esc="libraryCount"/>');
     });
 
     function lockedVersion(pkg: string): string {
@@ -260,6 +267,104 @@ describe("OptionsLicensesComponent", () => {
         const node = walk(FEATURE_TREE)!;
         expect(node.howItWorks!.en).toContain("paragraphsOf");
         expect(node.howItWorks!.fr).toContain("paragraphsOf");
-        expect(node.howItWorks!.en).not.toMatch(/licence/i);
+        // The file names nativeLicences.ts and native-licences.mjs keep their spelling.
+        const prose = node.howItWorks!.en.replace(/\bnativeLicences(Script)?(\.test)?\.ts\b|\bnative-licences\.(mjs|d\.mts)\b|src\/services\/licences\//g, "");
+        expect(prose).not.toMatch(/licence/i);
+        expect(node.howItWorks!.en).toContain("native-android.json");
+        expect(node.howItWorks!.fr).toContain("native-android.json");
+        expect(node.howItWorks!.en).toContain("/options/licenses/native/");
+        expect(node.howItWorks!.fr).toContain("/options/licenses/native/");
+        expect(node.howItWorks!.en).not.toMatch(/fold/i);
+        expect(node.howItWorks!.fr).not.toMatch(/repli/i);
+    });
+});
+
+describe("Android native licence rows", () => {
+    const source = readFileSync("src/components/options/licenses/options_licenses_component.ts", "utf8");
+    const template = source.match(/static template = xml`([\s\S]*?)`;/)![1];
+    const native = template.split("t('options.licenses_native')")[1];
+    const words = (s: string) => s.split(/\s+/).filter(Boolean);
+
+    it("groups the native libraries by licence, Google's terms and undeclared last", () => {
+        expect(NATIVE_GROUPS).toEqual(groupByLicence(NATIVE_NOTICES));
+        expect(make().nativeGroups).toBe(NATIVE_GROUPS);
+        // The header counts every library its body lists, native ones included.
+        expect(make().libraryCount).toBe(THIRD_PARTY_NOTICES.length + NATIVE_NOTICES.length);
+        const licenses = NATIVE_GROUPS.map((g) => g.license);
+        expect(licenses.slice(-2).every((l) => l.startsWith("LicenseRef-"))).toBe(true);
+        expect(licenses).toContain("Apache-2.0");
+    });
+
+    it("lists one › row per group under a heading and an intro, after the web rows", () => {
+        expect(template.indexOf("t('options.licenses_native')")).toBeGreaterThan(template.indexOf("this.openNotice(notice.id)"));
+        expect(template).toContain(`<p class="options-licenses__intro" t-esc="t('options.licenses_native_intro')"/>`);
+        const list = native.split('<ul class="options-licenses__list">')[1].split("</ul>")[0];
+        expect(list).toContain('t-foreach="nativeGroups" t-as="group" t-key="group.license"');
+        expect(list.match(/<button /g)).toHaveLength(1);
+        expect(list).toContain('<button type="button" class="options-licenses__row" t-on-click="() => this.openNativeGroup(group.license)">');
+        for (const shown of ["groupLabel(group.license)", "countLabel(group.notices.length)", "name=\"'next'\""])
+            expect(list).toContain(shown);
+    });
+
+    it("gives each group a distinct slug that finds it back", () => {
+        const slugs = NATIVE_GROUPS.map((g) => nativeGroupSlug(g.license));
+        expect(new Set(slugs).size).toBe(slugs.length);
+        for (const g of NATIVE_GROUPS) expect(nativeGroupBySlug(nativeGroupSlug(g.license))).toBe(g);
+        expect(nativeGroupSlug("Apache-2.0 WITH LLVM-exception")).toBe("apache-2.0-with-llvm-exception");
+        expect(nativeGroupSlug("LicenseRef-Google-Terms")).toBe("google-terms");
+        expect(nativeGroupSlug("(MIT OR Apache-2.0)")).toBe("mit-or-apache-2.0");
+        expect(nativeGroupBySlug("no-such-licence")).toBeUndefined();
+        expect(nativeGroupBySlug("")).toBeUndefined();
+    });
+
+    it("names a group by its licence, or by a sentence for Google's terms and an undeclared licence", () => {
+        expect(nativeGroupLabel("Apache-2.0", t)).toBe("Apache-2.0");
+        expect(nativeGroupLabel("LicenseRef-Google-Terms", t)).toBe(t("options.licenses_native_google"));
+        expect(nativeGroupLabel("LicenseRef-Undeclared", t)).toBe(t("options.licenses_native_undeclared"));
+        expect(nativeCountLabel(1, t)).toBe(t("options.licenses_native_count_one", { count: 1 }));
+        expect(nativeCountLabel(37, t)).toBe(t("options.licenses_native_count", { count: 37 }));
+    });
+
+    it("openNativeGroup replaces the entry with /options#licenses before navigating", () => {
+        const calls: string[] = [];
+        vi.stubGlobal("history", {
+            state: null,
+            replaceState: (_s: unknown, _t: string, url: string) => calls.push("replace " + url),
+        });
+        const c = new (OptionsLicensesComponent as any)();
+        c.navigate = (url: string) => calls.push("navigate " + url);
+        c.openNativeGroup("Apache-2.0 WITH LLVM-exception");
+        expect(calls).toEqual(["replace /options#licenses", "navigate /options/licenses/native/apache-2.0-with-llvm-exception"]);
+    });
+
+    it("keeps every word of every native text", () => {
+        const texts = [
+            ...NATIVE_NOTICES.map((n) => n.text).filter((x): x is string => !!x),
+            ...Object.values(LICENCE_FAMILY_TEXTS),
+        ];
+        expect(texts.length).toBeGreaterThan(0);
+        for (const text of texts)
+            expect(words(paragraphsOf(text).join(" "))).toEqual(words(text.replace(/^```\s*$/gm, "")));
+    });
+
+    it("the native strings exist in both languages", async () => {
+        const en = (await import("../i18n/en")).translations;
+        const fr = (await import("../i18n/fr")).translations;
+        expect(en["options.licenses_native"]).toBe("Android native libraries");
+        expect(fr["options.licenses_native"]).toBe("Bibliothèques natives Android");
+        expect(en["options.licenses_native_count"]).toBe("{count} libraries");
+        expect(fr["options.licenses_native_count"]).toBe("{count} bibliothèques");
+        expect(en["options.licenses_native_count_one"]).toBe("{count} library");
+        expect(fr["options.licenses_native_count_one"]).toBe("{count} bibliothèque");
+        for (const key of ["options.licenses_native_intro", "options.licenses_native_undeclared", "options.licenses_native_google",
+            "options.licenses_native_use", "options.licenses_native_use_google", "options.licenses_native_use_undeclared",
+            "options.licenses_native_tab_libraries", "options.licenses_native_own", "options.licenses_native_missing", "options.licenses_text"]) {
+            expect(en[key], key).toBeTruthy();
+            expect(fr[key], key).toBeTruthy();
+        }
+        expect(en["options.licenses_native_use"]).toContain("{license}");
+        expect(fr["options.licenses_native_use"]).toContain("{license}");
+        expect(en["options.licenses_native_group"]).toBeUndefined();
+        expect(en["options.licenses_native_text"]).toBeUndefined();
     });
 });

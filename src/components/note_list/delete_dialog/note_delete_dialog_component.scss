@@ -1,6 +1,7 @@
 // The note delete dialog lays its text and buttons in the global
 // .error-dialog box (note_component.scss); these rules add its title,
-// its list of what Odoo loses and its destructive button.
+// the line on the app copies freed, its list of what Odoo loses and its
+// destructive button.
 
 .note-delete-dialog__box {
 	overflow-y: auto;
@@ -23,6 +24,12 @@
 	p {
 		margin: 0;
 	}
+}
+
+.note-delete-dialog__copies {
+	font-size: 0.9rem;
+	line-height: 1.4;
+	margin: 0;
 }
 
 .note-delete-dialog__lines {

@@ -74,7 +74,8 @@ async function migrateNotes(db: DatabaseService): Promise<MigrationEntityCount> 
     if (alreadyExists) {
       skipped++;
     } else {
-      await db.addNote(note);
+      // Older than the date columns: both dates unknown
+      await db.addNote(note, { createdAt: null, modifiedAt: null });
       migrated++;
     }
   }

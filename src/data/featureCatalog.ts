@@ -407,9 +407,22 @@ export const FEATURE_TREE: FeatureNode[] = [
                                 + "the app up to 2^31-1 bytes (playsInApp), through « Open with… » "
                                 + "beyond; a file the probe finds gone shows the shared « File not "
                                 + "found » block. « Link again… » picks a video again for the same "
-                                + "entry, its thumbnail made again; the attachment the sync "
+                                + "entry, its thumbnail made again under the same name, and "
+                                + "thumbnailVersion (appended to the poster URL as ?v=) makes the "
+                                + "WebView read the new image; the attachment the sync "
                                 + "remembers for the entry keeps the old path, so the next sync "
-                                + "sends the new file.",
+                                + "sends the new file. A video shared to the app (newNoteWithVideo, "
+                                + "addVideoToNote) gets source \"gallery\", like a picked one: the "
+                                + "entry does not offer to record it again. The File sheet's Video "
+                                + "first lists the app's recordings no note points to "
+                                + "(orphanVideos.listOrphanVideos: VID_yyyyMMddHHmmss.mp4 in the "
+                                + "external files folder's root, archived notes and the open note "
+                                + "included, each fully probed, newest first, one without a "
+                                + "duration marked unreadable). With none it opens the picker; "
+                                + "otherwise one row per recording (date, duration, size) and "
+                                + "« Choose on the device… ». A tapped row becomes a camera video "
+                                + "entry at the recording's path, with its own thumbnail; nothing "
+                                + "is attached without a tap, and nothing is deleted.",
                             fr: "VideoCameraComponent enregistre par @capacitor-community/video-recorder, "
                                 + "piloté par VideoRecordSession : l'écran reste allumé pendant "
                                 + "l'enregistrement (KeepAwakePlugin, son état d'avant restauré) et "
@@ -425,9 +438,24 @@ export const FEATURE_TREE: FeatureNode[] = [
                                 + "sur place : l'entrée garde son URI content:// comme path, et "
                                 + "NoteFile.thumbnail écrit sa première image en thumb_<entryId>.jpg. "
                                 + "« Relier de nouveau… » choisit de nouveau une vidéo pour la même "
-                                + "entrée, sa miniature refaite ; la pièce jointe dont la sync se "
+                                + "entrée, sa miniature refaite sous le même nom, et thumbnailVersion "
+                                + "(ajouté à l'URL de l'affiche en ?v=) fait lire la nouvelle image "
+                                + "à la WebView ; la pièce jointe dont la sync se "
                                 + "souvient pour l'entrée garde l'ancien chemin, si bien que la "
-                                + "prochaine sync envoie le nouveau fichier.",
+                                + "prochaine sync envoie le nouveau fichier. Une vidéo partagée vers "
+                                + "l'app (newNoteWithVideo, addVideoToNote) reçoit la source "
+                                + "\"gallery\", comme une vidéo choisie : l'entrée ne propose pas "
+                                + "de l'enregistrer de nouveau. La Vidéo de la feuille Fichier liste "
+                                + "d'abord les enregistrements de l'app qu'aucune note ne pointe "
+                                + "(orphanVideos.listOrphanVideos : VID_yyyyMMddHHmmss.mp4 à la "
+                                + "racine du dossier de fichiers externe, notes archivées et note "
+                                + "ouverte comprises, chacun sondé entièrement, du plus récent au "
+                                + "plus ancien, celui sans durée marqué illisible). S'il n'y en a "
+                                + "aucun, elle ouvre le sélecteur ; sinon une ligne par "
+                                + "enregistrement (date, durée, taille) et « Choisir dans "
+                                + "l'appareil… ». Une ligne touchée devient une entrée vidéo caméra "
+                                + "au chemin de l'enregistrement, avec sa propre miniature ; rien "
+                                + "n'est rattaché sans un toucher, et rien n'est supprimé.",
                         },
                         dependsOn: ["notes.entries.framework"],
                         demo: { kind: "route", url: "/note/demo" },
@@ -438,6 +466,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                             "src/services/note/noteFileEntry.ts",
                             "src/utils/videoThumbnailUtils.ts",
                             "src/services/migrations/migrateVideoThumbnails.ts",
+                            "src/services/note/orphanVideos.ts",
                             "src/plugins/noteFilePlugin.ts",
                             "android/app/src/main/java/ca/erplibre/home/notefile/NoteFilePlugin.java",
                             "android/app/src/main/java/ca/erplibre/home/notefile/NoteFilePaths.java",
@@ -449,6 +478,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                             "src/__tests__/videoRecordSession.test.ts",
                             "src/__tests__/videoCameraRotation.test.ts",
                             "src/__tests__/noteFilePlugin.test.ts",
+                            "src/__tests__/orphanVideos.test.ts",
+                            "src/__tests__/noteFileSheetMount.test.ts",
                             "android/app/src/test/java/ca/erplibre/home/notefile/NoteFilePathsTest.java",
                             "android/app/src/test/java/ca/erplibre/home/notefile/NoteFileCopyTest.java",
                         ],
@@ -470,7 +501,12 @@ export const FEATURE_TREE: FeatureNode[] = [
                                 + "(probeFileEntries) without blocking the display; an entry whose "
                                 + "probe finds the file gone or its access removed shows the shared "
                                 + "NoteEntryMissingComponent, with « Link again… » (RELINK_ENTRY). "
-                                + "Without a probe (web, iOS, a rejected probe) entries display as before.",
+                                + "Without a probe (web, iOS, a rejected probe) entries display as before. "
+                                + "At app start, releaseUnusedGrants reads the persistable read "
+                                + "permissions held (NoteFile.persisted), then every note, and gives "
+                                + "back (NoteFile.release) each one no entry references as path or "
+                                + "originalUri: Android keeps a bounded number of them and drops the "
+                                + "oldest silently. A read that fails releases nothing.",
                             fr: "Une entrée `file` garde l'URI content:// du fichier choisi comme path, "
                                 + "avec son nom, son type MIME et sa taille. NoteEntryFileComponent "
                                 + "affiche une icône de la famille MIME (mimeFamily), le nom, la taille "
@@ -480,7 +516,13 @@ export const FEATURE_TREE: FeatureNode[] = [
                                 + "l'affichage ; une entrée dont la sonde trouve le fichier absent ou "
                                 + "son accès retiré affiche le NoteEntryMissingComponent commun, avec "
                                 + "« Relier de nouveau… » (RELINK_ENTRY). Sans sonde (web, iOS, sonde "
-                                + "rejetée), les entrées s'affichent comme avant.",
+                                + "rejetée), les entrées s'affichent comme avant. Au démarrage de "
+                                + "l'app, releaseUnusedGrants lit les permissions de lecture "
+                                + "persistantes détenues (NoteFile.persisted), puis toutes les notes, "
+                                + "et rend (NoteFile.release) chacune qu'aucune entrée ne référence "
+                                + "comme path ou originalUri : Android en garde un nombre borné et "
+                                + "retire les plus anciennes sans prévenir. Une lecture qui échoue "
+                                + "ne rend rien.",
                         },
                         dependsOn: ["notes.entries.framework"],
                         demo: { kind: "route", url: "/note/demo" },
@@ -488,12 +530,16 @@ export const FEATURE_TREE: FeatureNode[] = [
                             "src/components/note_entry/file/note_entry_file_component.ts",
                             "src/components/note_entry/missing/note_entry_missing_component.ts",
                             "src/services/note/noteFileEntry.ts",
+                            "src/services/note/noteFileGrants.ts",
+                            "src/services/note/noteFileCopy.ts",
                             "src/plugins/noteFilePlugin.ts",
                             "android/app/src/main/java/ca/erplibre/home/notefile/NoteFilePlugin.java",
                         ],
                         tests: [
                             "src/__tests__/noteFileEntry.test.ts",
                             "src/__tests__/noteEntryFileMount.test.ts",
+                            "src/__tests__/noteFileGrants.test.ts",
+                            "src/__tests__/noteFileCopy.test.ts",
                         ],
                     },
                     {
@@ -627,6 +673,145 @@ export const FEATURE_TREE: FeatureNode[] = [
                             "src/components/note_entry/delete/note_entry_delete_component.ts",
                         ],
                     },
+                ],
+            },
+            {
+                id: "notes.entry-info",
+                label: { en: "File information", fr: "Informations du fichier" },
+                description: {
+                    en: "The i button of a file entry in edit mode: facts, storage, Odoo state, copy into the app",
+                    fr: "Le bouton i d'une entrée fichier en mode édition : faits, stockage, état Odoo, copie dans l'app",
+                },
+                status: "experimental",
+                howItWorks: {
+                    en: "In edit mode, a photo, video, file or audio entry shows an « i » button "
+                        + "(OPEN_ENTRY_INFO). NoteComponent reads the note's links, then opens "
+                        + "NoteEntryInfoComponent, which runs a full NoteFile.probe on Android: "
+                        + "type, size, duration (formatDuration), resolution and rotation, bit "
+                        + "rate, capture and modification dates, storage (linked with or without "
+                        + "a lasting permission, or in the app with the copy date and original), "
+                        + "location with a clipboard button, date added and the Odoo state "
+                        + "(odooState: sent, too large, not found, not synced). A GPS position is "
+                        + "never shown. A file gone offers « Link again… »; « Open with… » is not "
+                        + "offered for audio. « Copy into the app » (a linked file only) opens "
+                        + "NoteFileCopyComponent: it reads NoteFile.freeSpace, refuses a copy that "
+                        + "would leave less than a 200 MB margin (copyVerdict), and otherwise names "
+                        + "the size and the free space before and after; Copy runs "
+                        + "copyEntryIntoApp under a fresh id with its copyProgress events and a "
+                        + "Cancel (NoteFile.cancel). Once the entry points at the copy and the "
+                        + "note is saved, the links that sent the original are retargeted, then "
+                        + "the original's permission is released if no other entry uses it. A "
+                        + "pick the provider grants no lasting permission for is offered the "
+                        + "same copy; the entry is added only once copied. Deleting an entry or a "
+                        + "note, or relinking an entry, frees what it held that no other entry of "
+                        + "any note uses (noteFileCleanup.cleanupPlan): the link's permission is "
+                        + "released, the app copy under notes/ is deleted (never an original, "
+                        + "never a content:// URI nor a path outside notes/), a video's "
+                        + "thumb_<id>.jpg goes, and a deleted note's notes/<id>/ folder. The "
+                        + "confirmation names the size of the copies freed; a relink asks before "
+                        + "deleting the former copy. NoteService.setNotes, which only reorders the "
+                        + "notes, frees nothing.",
+                    fr: "En mode édition, une entrée photo, vidéo, fichier ou audio montre un "
+                        + "bouton « i » (OPEN_ENTRY_INFO). NoteComponent lit les liens de la note, "
+                        + "puis ouvre NoteEntryInfoComponent, qui sonde entièrement le fichier "
+                        + "(NoteFile.probe) sur Android : type, taille, durée (formatDuration), "
+                        + "résolution et rotation, débit, dates de prise et de modification, "
+                        + "stockage (lié avec ou sans permission durable, ou dans l'app avec la "
+                        + "date de copie et l'original), emplacement avec un bouton qui le copie, "
+                        + "date d'ajout et état Odoo (odooState : envoyée, trop volumineuse, "
+                        + "introuvable, non synchronisée). La position GPS n'est jamais affichée. "
+                        + "Un fichier disparu propose « Relier de nouveau… » ; « Ouvrir avec… » "
+                        + "n'est pas offert pour l'audio. « Copier dans l'app » (fichier lié "
+                        + "seulement) ouvre NoteFileCopyComponent : il lit NoteFile.freeSpace, "
+                        + "refuse une copie qui laisserait moins de 200 Mo de marge (copyVerdict), "
+                        + "sinon nomme la taille et l'espace libre avant et après ; Copier lance "
+                        + "copyEntryIntoApp sous un identifiant neuf, avec ses événements "
+                        + "copyProgress et un Annuler (NoteFile.cancel). Une fois l'entrée "
+                        + "pointée sur la copie et la note sauvegardée, les liens qui ont envoyé "
+                        + "l'original sont repointés, puis la permission de l'original est "
+                        + "rendue si aucune autre entrée ne l'utilise. Un fichier choisi sans "
+                        + "permission durable se voit offrir la même copie ; l'entrée n'est "
+                        + "ajoutée qu'une fois copiée. Supprimer une entrée ou une note, ou "
+                        + "relier de nouveau une entrée, libère ce qu'elle tenait et qu'aucune "
+                        + "autre entrée d'aucune note n'utilise (noteFileCleanup.cleanupPlan) : "
+                        + "la permission du lien est rendue, la copie de l'app sous notes/ est "
+                        + "supprimée (jamais un original, jamais une URI content:// ni un chemin "
+                        + "hors de notes/), la vignette thumb_<id>.jpg d'une vidéo part, ainsi "
+                        + "que le dossier notes/<id>/ d'une note supprimée. La confirmation nomme "
+                        + "la taille des copies libérées ; un nouveau lien demande avant de "
+                        + "supprimer l'ancienne copie. NoteService.setNotes, qui ne fait que "
+                        + "réordonner les notes, ne libère rien.",
+                },
+                dependsOn: ["notes.entries.file"],
+                demo: { kind: "route", url: "/note/demo" },
+                files: [
+                    "src/components/note/entry_info/note_entry_info_component.ts",
+                    "src/components/note/entry_info/note_entry_info_component.scss",
+                    "src/components/note/file_copy/note_file_copy_component.ts",
+                    "src/components/note/file_copy/note_file_copy_component.scss",
+                    "src/services/note/noteFileCleanup.ts",
+                ],
+                tests: [
+                    "src/__tests__/noteEntryInfoMount.test.ts",
+                    "src/__tests__/noteFileCopyMount.test.ts",
+                    "src/__tests__/noteFileCleanup.test.ts",
+                    "src/__tests__/noteDeleteConfirm.test.ts",
+                ],
+            },
+            {
+                id: "notes.note-info",
+                label: { en: "Note information", fr: "Informations de la note" },
+                description: {
+                    en: "The i button of the top bar in edit mode: dates, entries, files, Odoo state",
+                    fr: "Le bouton i de la barre du haut en mode édition : dates, entrées, fichiers, état Odoo",
+                },
+                status: "experimental",
+                howItWorks: {
+                    en: "The notes table holds created_at and modified_at (migration addNoteDates, "
+                        + "ISO 8601 text); notes stored before it read both as unknown. addNote stamps "
+                        + "a new note with now, or writes the dates it is given; NoteService.setNotes "
+                        + "reorders rows with every column, so each note keeps its dates. "
+                        + "crud.edit, crud.editSince and the share intents that add an entry move "
+                        + "modified_at only when the note written differs from the one stored "
+                        + "(sameStoredNote); a pull and a migration never do. The dates stay out of "
+                        + "the Note model, so merges and shares never carry them. In edit mode the "
+                        + "top bar shows an « i » that opens NoteInfoComponent: it reads the dates, "
+                        + "the links and the sync info, and a light NoteFile.probe of each file "
+                        + "entry on Android, then noteInfoSummary gives the rows: created and "
+                        + "modified, entries by type, files with their sizes linked and in the app "
+                        + "(probed size, else the size remembered at pick time), those not found "
+                        + "and the links without a lasting permission, the last sync with its "
+                        + "number of servers and the files left out as too large, tags, priority "
+                        + "and pin.",
+                    fr: "La table notes porte created_at et modified_at (migration addNoteDates, "
+                        + "texte ISO 8601) ; les notes stockées avant elle lisent les deux comme "
+                        + "inconnues. addNote date une nouvelle note de maintenant, ou écrit les "
+                        + "dates qu'on lui donne ; NoteService.setNotes déplace les lignes avec toutes "
+                        + "leurs colonnes, si bien que chaque note garde ses dates. crud.edit, crud.editSince et les "
+                        + "partages qui ajoutent une entrée ne bougent modified_at que si la note "
+                        + "écrite diffère de celle stockée (sameStoredNote) ; une synchronisation "
+                        + "entrante et une migration ne le font jamais. Les dates restent hors du "
+                        + "modèle Note : fusions et partages ne les portent pas. En mode édition, la "
+                        + "barre du haut montre un « i » qui ouvre NoteInfoComponent : il lit les "
+                        + "dates, les liens et l'état de synchronisation, et sonde légèrement chaque "
+                        + "entrée fichier (NoteFile.probe) sur Android, puis noteInfoSummary donne "
+                        + "les lignes : création et modification, entrées par type, fichiers avec "
+                        + "leurs tailles liées et dans l'app (taille sondée, sinon celle retenue au "
+                        + "choix), ceux introuvables et les liens sans permission durable, la "
+                        + "dernière synchronisation avec son nombre de serveurs et les fichiers "
+                        + "laissés de côté car trop volumineux, étiquettes, priorité et épingle.",
+                },
+                dependsOn: ["notes.editor", "notes.entries.file"],
+                demo: { kind: "route", url: "/note/demo" },
+                files: [
+                    "src/components/note/note_info/note_info_component.ts",
+                    "src/components/note/note_info/note_info_component.scss",
+                    "src/services/note/noteInfo.ts",
+                    "src/services/migrations/addNoteDates.ts",
+                ],
+                tests: [
+                    "src/__tests__/noteInfo.test.ts",
+                    "src/__tests__/noteInfoMount.test.ts",
                 ],
             },
             {
@@ -2759,7 +2944,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "or a linked content:// file goes like any media, named and typed by "
                         + "its params, and its line reads 📎 Fichier. A link whose provider gives "
                         + "no size, and the light probe none either, is never read: its bytes "
-                        + "would cross the bridge blind.",
+                        + "would cross the bridge blind. Such a link reads « not found » when the "
+                        + "probe finds it gone (AttachmentIO.linkGone, exists: false), « size "
+                        + "unknown » otherwise.",
                     fr: "Après chaque création ou écriture de la tâche, de l'opportunité ou de la "
                         + "facture d'une note, et de chaque message qu'elle a posté, ses fichiers "
                         + "pas encore envoyés à ce record en deviennent des ir.attachment (un "
@@ -2778,7 +2965,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "part comme un média, nommé et typé par ses params, et sa ligne "
                         + "se lit 📎 Fichier. Un lien dont le fournisseur ne donne pas la taille, "
                         + "ni la sonde légère, n'est jamais lu : ses octets traverseraient le "
-                        + "pont à l'aveugle.",
+                        + "pont à l'aveugle. Un tel lien se lit « introuvable » quand la sonde le "
+                        + "trouve supprimé (AttachmentIO.linkGone, exists: false), « taille "
+                        + "inconnue » sinon.",
                 },
                 dependsOn: ["sync.task-project", "sync.message"],
                 demo: { kind: "options", sectionId: "sync" },
@@ -3889,8 +4078,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "ceiling. A link goes to Groq under its provider's name, given the "
                         + "extension of its MIME type when it has none, Groq telling the "
                         + "format by the extension. A finished transcription is stored in its "
-                        + "audio or video entry by a listener set at boot (persistEntryTranscription), "
-                        + "the note screen open or not. The service never blocks the UI — long jobs go "
+                        + "audio or video entry: a closed note by a listener set at boot "
+                        + "(persistEntryTranscription), a note open on a screen (NoteService.isOpen, "
+                        + "counted by markOpen / markClosed) by that screen's own listener, so the "
+                        + "stored copy never goes back over what the screen saved. The service never "
+                        + "blocks the UI — long jobs go "
                         + "through the processService queue and emit progress events.",
                     fr: "Surface TS autour de WhisperPlugin : isEnabled / setEnabled protègent "
                         + "la feature, getSelectedModel + isModelDownloaded pilotent l'UI "
@@ -3903,8 +4095,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "lien part vers Groq sous le nom donné par son fournisseur, complété de "
                         + "l'extension de son type MIME s'il n'en a pas, Groq reconnaissant le "
                         + "format à l'extension. Une transcription terminée est enregistrée dans son "
-                        + "entrée audio ou vidéo par un écouteur posé au démarrage "
-                        + "(persistEntryTranscription), l'écran de la note ouvert ou non. Le "
+                        + "entrée audio ou vidéo : une note fermée par un écouteur posé au "
+                        + "démarrage (persistEntryTranscription), une note ouverte à l'écran "
+                        + "(NoteService.isOpen, compté par markOpen / markClosed) par l'écouteur "
+                        + "de cet écran, si bien que la copie stockée ne repasse jamais sur ce que "
+                        + "l'écran a enregistré. Le "
                         + "service ne bloque jamais l'UI — les jobs longs passent par la queue "
                         + "processService et émettent des events de progression.",
                 },
@@ -3918,6 +4113,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/transcriptionService.test.ts",
                     "src/__tests__/whisperPlugin.test.ts",
                     "src/__tests__/transcriptionGroq.test.ts",
+                    "src/__tests__/transcriptionPersistence.test.ts",
                 ],
             },
             {
@@ -4146,7 +4342,15 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "(1) Empêcher la mise en veille — KeepAwakePlugin "
                         + "sets FLAG_KEEP_SCREEN_ON on the activity window, "
                         + "Android leaves the screen on, USB stays at full "
-                        + "power. (2) Garder le Stream Deck allumé en veille "
+                        + "power. setEnabled answers once the flag is set or "
+                        + "cleared on the UI thread (KeepAwakeSwitch), so the "
+                        + "answer is the state the window carries; the box, "
+                        + "and the stored choice, take that answer, and a "
+                        + "refused or failed change puts the box back. "
+                        + "App start (restoreKeepAwakeAtBoot, "
+                        + "keepAwakePreference) sets the flag again when the "
+                        + "stored choice is on; the Options row only shows "
+                        + "the stored choice. (2) Garder le Stream Deck allumé en veille "
                         + "— signals StreamDeckController to skip the "
                         + "brightness=0 dim on visibilitychange:hidden, AND "
                         + "calls StreamDeckPlugin.setWakeOnKeyPress(true) "
@@ -4180,7 +4384,16 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "(1) Empêcher la mise en veille — KeepAwakePlugin "
                         + "pose FLAG_KEEP_SCREEN_ON sur la window de "
                         + "l'activity, Android garde l'écran on, l'USB "
-                        + "reste à pleine puissance. (2) Garder le Stream "
+                        + "reste à pleine puissance. setEnabled répond une "
+                        + "fois le drapeau posé ou retiré sur le thread UI "
+                        + "(KeepAwakeSwitch) : la réponse est l'état que "
+                        + "porte la fenêtre ; la case et le choix enregistré "
+                        + "prennent cette réponse, et un changement refusé "
+                        + "ou en échec remet la case. Le démarrage de l'app "
+                        + "(restoreKeepAwakeAtBoot, keepAwakePreference) "
+                        + "repose le drapeau quand le choix enregistré est "
+                        + "activé ; la ligne d'Options ne fait qu'afficher "
+                        + "le choix enregistré. (2) Garder le Stream "
                         + "Deck allumé en veille — indique à "
                         + "StreamDeckController de sauter le dim "
                         + "brightness=0 sur visibilitychange:hidden, ET "
@@ -4215,6 +4428,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                 demo: { kind: "options", sectionId: "keep-awake" },
                 files: [
                     "android/app/src/main/java/ca/erplibre/home/KeepAwakePlugin.java",
+                    "android/app/src/main/java/ca/erplibre/home/KeepAwakeSwitch.java",
                     "android/app/src/main/java/ca/erplibre/home/streamdeck/StreamDeckPlugin.java",
                     "android/app/src/main/java/ca/erplibre/home/streamdeck/DeckSession.java",
                     "android/app/src/main/java/ca/erplibre/home/streamdeck/DeckPowerOptions.java",
@@ -4222,6 +4436,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/plugins/keepAwakePlugin.ts",
                     "src/services/streamDeckController.ts",
                     "src/services/deckSleepCoupling.ts",
+                    "src/services/keepAwakePreference.ts",
                     "src/components/options/keep_awake/options_keep_awake_component.ts",
                     "src/js/app.ts",
                 ],
@@ -4230,7 +4445,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/deckSleepCoupling.test.ts",
                     "src/__tests__/deckSleepPanels.test.ts",
                     "src/__tests__/sleepCameraPanelsI18n.test.ts",
+                    "src/__tests__/keepAwakeToggle.test.ts",
+                    "src/__tests__/keepAwakePreference.test.ts",
                     "android/app/src/test/java/ca/erplibre/home/streamdeck/DeckPowerOptionsTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/KeepAwakeSwitchTest.java",
                 ],
             },
             {
@@ -5866,7 +6084,22 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "authors' notice when not blank, the base license text when any (the GPL-3.0 "
                         + "under the LGPL-3.0). The open tab's text is reflowed by paragraphsOf, once "
                         + "per text, in monospace; « Copy the text » copies it raw (copyText), « Larger "
-                        + "text » enlarges it. The shipped files, bundled as text assets, stay unchanged.",
+                        + "text » enlarges it. The shipped files, bundled as text assets, stay unchanged. Below them, the Android native "
+                        + "libraries (nativeLicences.ts) come from native-android.json, which "
+                        + "scripts/native-licences.mjs writes from the Licensee report of the release "
+                        + "build, the Capacitor plugin projects and the C++ code kept in the .so files, "
+                        + "a Maven artifact under MIT or BSD terms with its own LICENSE from "
+                        + "src/assets/licenses/maven/ so its copyright notice is shown: one "
+                        + "› row per license group (NATIVE_GROUPS) with its number of libraries, Google's "
+                        + "terms and undeclared licenses last. A row opens "
+                        + "/options/licenses/native/<slug> (nativeGroupBySlug; an unknown slug says so "
+                        + "with a button back): a card, then tabs, the libraries (name, version, source "
+                        + "link, and a button to the library's page when it ships its own LICENSE) and "
+                        + "the license text (a .txt per SPDX identifier) when any. A library's page, "
+                        + "/options/licenses/native/<slug>/<name>, shows its own LICENSE and the license "
+                        + "text as tabs. Text tabs reflow, copy and enlarge as on the web libraries' page. "
+                        + "A drift test fails when a Gradle dependency, a plugin or a native "
+                        + "tag changes without the list.",
                     fr: "Une entrée dépliable des Options liste THIRD_PARTY_NOTICES en une ligne › par "
                         + "bibliothèque : l'encodeur MP3 @breezystack/lamejs (LGPL-3.0), les données "
                         + "d'émojis du clavardage (licence Unicode de CLDR, converties depuis le module web "
@@ -5882,7 +6115,24 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "LGPL-3.0). Le texte de l'onglet ouvert est remis en paragraphes par "
                         + "paragraphsOf, une fois par texte, en chasse fixe ; « Copier le texte » le copie "
                         + "brut (copyText), « Agrandir le texte » le grossit. Les fichiers livrés, "
-                        + "embarqués comme ressources texte, restent inchangés.",
+                        + "embarqués comme ressources texte, restent inchangés. Suivent les bibliothèques natives Android "
+                        + "(nativeLicences.ts), tirées de native-android.json, qu'écrit "
+                        + "scripts/native-licences.mjs à partir du rapport Licensee de la construction de "
+                        + "release, des greffons Capacitor et du code C++ gardé dans les .so, un artefact "
+                        + "Maven sous MIT ou BSD avec sa propre LICENSE tirée de src/assets/licenses/maven/ "
+                        + "pour que sa mention de copyright s'affiche : une ligne › "
+                        + "par groupe de licence (NATIVE_GROUPS) avec son nombre de bibliothèques, "
+                        + "conditions de Google et licences non déclarées en dernier. Une ligne ouvre "
+                        + "/options/licenses/native/<slug> (nativeGroupBySlug ; un slug inconnu le dit "
+                        + "avec un bouton de retour) : une carte, puis des onglets, les bibliothèques "
+                        + "(nom, version, lien vers le code source, et un bouton vers la page de la "
+                        + "bibliothèque quand elle livre sa propre LICENSE) et le texte de la licence (un "
+                        + ".txt par identifiant SPDX) s'il y en a un. La page d'une bibliothèque, "
+                        + "/options/licenses/native/<slug>/<nom>, montre sa LICENSE et le texte de la "
+                        + "licence en onglets. Les onglets de texte se remettent en paragraphes, se "
+                        + "copient et s'agrandissent comme sur la page des bibliothèques web. Un test de "
+                        + "dérive échoue quand une dépendance Gradle, un greffon ou une étiquette native "
+                        + "change sans la liste.",
                 },
                 demo: { kind: "options", sectionId: "licenses" },
                 files: [
@@ -5890,6 +6140,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/components/options/licenses/options_licenses_component.scss",
                     "src/components/options/licenses/options_license_reader_component.ts",
                     "src/components/options/licenses/options_license_reader_component.scss",
+                    "src/components/options/licenses/options_native_license_reader_component.ts",
+                    "src/components/options/licenses/options_native_license_reader_component.scss",
                     "src/components/options/reader/readerText.ts",
                     "src/assets/licenses/breezystack-lamejs.LICENSE.txt",
                     "src/assets/licenses/LGPL-3.0.txt",
@@ -5897,8 +6149,25 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/assets/licenses/unicode-cldr.LICENSE.txt",
                     "src/assets/licenses/qrcode.LICENSE.txt",
                     "src/assets/licenses/dijkstrajs.LICENSE.txt",
+                    "src/services/licences/nativeLicences.ts",
+                    "scripts/native-licences.mjs",
+                    "scripts/native-licences.d.mts",
+                    "src/assets/licenses/native-android.json",
+                    "src/assets/licenses/Apache-2.0.txt",
+                    "src/assets/licenses/Apache-2.0-WITH-LLVM-exception.txt",
+                    "src/assets/licenses/BSD-2-Clause.txt",
+                    "src/assets/licenses/BSD-3-Clause.txt",
+                    "src/assets/licenses/EPL-1.0.txt",
+                    "src/assets/licenses/MIT.txt",
+                    "src/assets/licenses/MPL-2.0.txt",
                 ],
-                tests: ["src/__tests__/optionsLicensesComponent.test.ts", "src/__tests__/optionsLicenseReader.test.ts"],
+                tests: [
+                    "src/__tests__/optionsLicensesComponent.test.ts",
+                    "src/__tests__/optionsLicenseReader.test.ts",
+                    "src/__tests__/nativeLicencesScript.test.ts",
+                    "src/__tests__/nativeLicences.test.ts",
+                    "src/__tests__/optionsNativeLicenseReader.test.ts",
+                ],
             },
             {
                 id: "meta.erplibre",
@@ -8582,7 +8851,7 @@ export const FEATURE_TREE: FeatureNode[] = [
         demo: { kind: "route", url: "/options/nfc" },
         permissions: ["nfc"],
         files: ["src/services/nfc/erplibreJson.ts", "src/services/nfc/vcard.ts", "src/services/nfc/geo.ts", "src/services/card/writer.ts", "src/services/card/writerRegistry.ts", "src/services/nfc/gauge.ts", "src/services/nfc/approach.ts", "src/services/card/writers/contact.ts", "src/services/card/writers/text.ts", "src/services/card/writers/link.ts", "src/services/card/writers/json.ts", "src/services/nfc/noteCard.ts", "src/services/card/writers/note.ts", "src/services/card/writers/geo.ts", "src/services/nfc/geoFix.ts", "src/services/nfc/ndef.ts", "src/services/nfc/nfcStore.ts", "src/services/nfc/nfcSettings.ts", "src/services/migrations/addNfcTables.ts", "src/plugins/nfcPlugin.ts", "android/app/src/main/java/ca/erplibre/home/nfc/NfcPlugin.java", "android/app/src/main/java/ca/erplibre/home/nfc/NfcChipGuess.java", "android/app/src/main/java/ca/erplibre/home/nfc/NfcLaunchGuard.java"],
-        tests: ["src/__tests__/nfcErplibreJson.test.ts", "src/__tests__/nfcVcard.test.ts", "src/__tests__/nfcGeo.test.ts", "src/__tests__/nfcWriterRegistry.test.ts", "src/__tests__/nfcGauge.test.ts", "src/__tests__/nfcApproach.test.ts", "src/__tests__/nfcWritersBasic.test.ts", "src/__tests__/nfcNoteCard.test.ts", "src/__tests__/nfcGeoWriter.test.ts", "src/__tests__/nfcNdef.test.ts", "src/__tests__/nfcStore.test.ts", "src/__tests__/nfcSettings.test.ts", "android/app/src/test/java/ca/erplibre/home/nfc/NfcChipGuessTest.java", "android/app/src/test/java/ca/erplibre/home/nfc/NfcLaunchGuardTest.java"],
+        tests: ["src/__tests__/nfcErplibreJson.test.ts", "src/__tests__/nfcVcard.test.ts", "src/__tests__/nfcGeo.test.ts", "src/__tests__/nfcWriterRegistry.test.ts", "src/__tests__/nfcGauge.test.ts", "src/__tests__/nfcApproach.test.ts", "src/__tests__/nfcWritersBasic.test.ts", "src/__tests__/nfcNoteCard.test.ts", "src/__tests__/nfcGeoWriter.test.ts", "src/__tests__/nfcNdef.test.ts", "src/__tests__/nfcStore.test.ts", "src/__tests__/nfcSettings.test.ts", "src/__tests__/nfcThemeContrast.test.ts", "android/app/src/test/java/ca/erplibre/home/nfc/NfcChipGuessTest.java", "android/app/src/test/java/ca/erplibre/home/nfc/NfcLaunchGuardTest.java"],
         children: [
             {
                 id: "nfc.read",

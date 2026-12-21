@@ -12,6 +12,13 @@ import PinNoteIcon from "../../../assets/icon/pin.svg";
 import ShareIcon from "../../../assets/icon/share.svg";
 import TagIcon from "../../../assets/icon/tag.svg";
 
+/**
+ * The note's top bar: edit mode, sync (tap, or long press for the server
+ * picker), the options toggle and, with options open, tags, share,
+ * archive, pin, done, open in app and priority. In edit mode (editMode)
+ * an « i » button calls onInfoClick, which opens the note's information
+ * panel.
+ */
 export class NoteTopControlsComponent extends EnhancedComponent {
     // Module-level constants exposed to the static template so the xml`...`
     // literal stays interpolation-free and AOT-precompilable.
@@ -73,6 +80,17 @@ export class NoteTopControlsComponent extends EnhancedComponent {
 		>
 			<img t-att-src="editNoteIcon" alt="" aria-hidden="true"/>
 			<p t-esc="t('button.edit_mode')"/>
+		</a>
+		<a
+			id="note__control__info"
+			class="note__control"
+			href="#"
+			role="button"
+			t-att-aria-label="t('aria.note_info')"
+			t-on-click.stop.prevent="() => this.props.onInfoClick()"
+			t-if="props.editMode"
+		>
+			<span class="note__control__info-icon" aria-hidden="true">ℹ</span>
 		</a>
 		<a
 			t-if="props.showSync"

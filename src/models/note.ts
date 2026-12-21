@@ -66,6 +66,8 @@ export interface NoteEntryVideoParams extends NoteFileRef {
 	/** Where the video came from: the camera or a picked file. */
 	source?: "camera" | "gallery";
 	thumbnailPath?: string;
+	/** Epoch ms of the last thumbnail write, appended to the poster URL as ?v= so the WebView reads the new image. */
+	thumbnailVersion?: number;
 	/** Text produced by Whisper transcription, stored on the entry itself. */
 	transcription?: string;
 	/** Translation of the transcription text. */

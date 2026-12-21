@@ -1,14 +1,17 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { NoteEntrySubservice } from "../services/note/noteEntrySubservice";
 import {
     fileRefFromPicked,
     fileState,
+    formatDuration,
     isFileGone,
     mimeFamily,
+    odooState,
     photoExists,
     pickKindOf,
     playsInApp,
     probeFileEntries,
+    relinkFromPicker,
     relinkParams,
     setAppFilePath,
 } from "../services/note/noteFileEntry";
@@ -92,6 +95,29 @@ describe("note file entries", () => {
         expect(p.copiedAt).toBeUndefined();
         expect(p.originalUri).toBeUndefined();
         expect((p as any).thumbnailPath).toBeUndefined();
+    });
+
+    it("a relinked video records when its thumbnail was written", async () => {
+        const video = () => ({
+            id: "v",
+            type: "video" as const,
+            params: { path: "content://com.example.docs/document/7", linked: true, source: "gallery" as const, thumbnailVersion: 1 },
+        });
+        const deps = (thumb: string | undefined) => ({
+            pick: vi.fn(async () => picked),
+            newEntry: vi.fn(),
+            thumbnail: vi.fn(async () => thumb),
+            alert: vi.fn(async () => {}),
+            save: vi.fn(async () => {}),
+        });
+        const withThumb = { id: "n", title: "", done: false, archived: false, pinned: false, tags: [], entries: [video()] };
+        await relinkFromPicker(() => withThumb, "v", deps("file:///storage/x/files/thumb_v.jpg"), now);
+        expect((withThumb.entries[0].params as any).thumbnailVersion).toBe(now.getTime());
+
+        const without = { id: "n", title: "", done: false, archived: false, pinned: false, tags: [], entries: [video()] };
+        await relinkFromPicker(() => without, "v", deps(undefined), now);
+        expect(without.entries[0].params).not.toHaveProperty("thumbnailVersion");
+        expect(without.entries[0].params).not.toHaveProperty("thumbnailPath");
     });
 
     it("reads the probe state", () => {
@@ -200,5 +226,23 @@ describe("note file entries", () => {
                 throw new Error("sync");
             })("p"),
         ).toBe(true);
+    });
+});
+
+describe("entry information", () => {
+    it("formats a duration in seconds, minutes, hours", () => {
+        expect(formatDuration(45_000)).toBe("45 s");
+        expect(formatDuration(708_000)).toBe("11 min 48 s");
+        expect(formatDuration(3_720_000)).toBe("1 h 02 min");
+        expect(formatDuration(0)).toBe("0 s");
+    });
+
+    it("reads the Odoo state of an entry from the note's links", () => {
+        const link = (params: Record<string, any>) => ({ id: "l", params }) as any;
+        expect(odooState("e1", [link({ attachmentsSkipped: { e1: 1_632_000_000 } })])).toBe("too_big");
+        expect(odooState("e1", [link({ attachmentsSkipped: { e1: "missing" } })])).toBe("missing");
+        expect(odooState("e1", [link({}), link({ attachments: { e1: { id: 7, path: "x" } } })])).toBe("sent");
+        expect(odooState("e1", [link({ attachments: { e2: { id: 7, path: "x" } } })])).toBe("none");
+        expect(odooState("e1", [])).toBe("none");
     });
 });

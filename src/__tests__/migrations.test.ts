@@ -52,6 +52,7 @@ import { addNotePulledChanges } from "../services/migrations/addNotePulledChange
 import { addSyncHistoryTable } from "../services/migrations/addSyncHistoryTable";
 import { enableApplicationAutoSync } from "../services/migrations/enableApplicationAutoSync";
 import { addApplicationServerSync } from "../services/migrations/addApplicationServerSync";
+import { addNoteDates } from "../services/migrations/addNoteDates";
 
 // Each migration is a thin wrapper that delegates to one DatabaseService
 // method and returns { counts: {} }. The contract under test is that
@@ -106,6 +107,7 @@ const cases: Array<{
     { name: "addSyncHistoryTable",        migration: addSyncHistoryTable,        method: "createSyncHistoryTable" },
     { name: "enableApplicationAutoSync",  migration: enableApplicationAutoSync,  method: "enableAutoSyncByDefault" },
     { name: "addApplicationServerSync",   migration: addApplicationServerSync,   method: "addServerSyncColumnsToApplications" },
+    { name: "addNoteDates",               migration: addNoteDates,               method: "addDatesToNotes" },
 ];
 
 describe("schema migrations (one-method wrappers)", () => {
@@ -126,6 +128,26 @@ describe("schema migrations (one-method wrappers)", () => {
             });
         });
     }
+});
+
+describe("2026122101 note dates", () => {
+    it("is the last migration, after 2026122002, and adds the two date columns, twice without loss", async () => {
+        const versions = APP_MIGRATIONS.map((m) => m.version);
+        expect(versions[versions.length - 1]).toBe(2026122101);
+        expect(versions[versions.indexOf(2026122101) - 1]).toBe(2026122002);
+        expect(new Set(versions).size).toBe(versions.length);
+        const migration = APP_MIGRATIONS.find((m) => m.version === 2026122101)!;
+        expect(migration.description).toBe("Notes : dates de création et de modification");
+        SecureStoragePlugin._store.clear();
+        const db = new DatabaseService();
+        await db.initialize();
+        await db.rawRun("INSERT INTO notes (id, title, tags, entries) VALUES (?, ?, ?, ?)", ["old", "Old", "[]", "[]"]);
+        await migration.run(db);
+        await migration.run(db);
+        const cols = (await db.rawQuery("PRAGMA table_info(notes)")).map((c: any) => c.name);
+        expect(cols.filter((c: string) => c === "created_at" || c === "modified_at")).toEqual(["created_at", "modified_at"]);
+        expect(await db.getNoteDates("old")).toEqual({ createdAt: null, modifiedAt: null });
+    });
 });
 
 describe("2026103001 push preferences", () => {
@@ -362,10 +384,10 @@ describe("enableApplicationAutoSync in the app's migrations", () => {
 });
 
 describe("addApplicationServerSync in the app's migrations", () => {
-    it("2026122002 is the last migration, above every other", () => {
+    it("2026122002 is followed by 2026122101, above every other before it", () => {
         const versions = APP_MIGRATIONS.map((m) => m.version);
-        expect(versions[versions.length - 1]).toBe(2026122002);
-        for (const v of versions.slice(0, -1)) expect(v).toBeLessThan(2026122002);
+        expect(versions[versions.indexOf(2026122002) + 1]).toBe(2026122101);
+        for (const v of versions.slice(0, versions.indexOf(2026122002))) expect(v).toBeLessThan(2026122002);
         expect(new Set(versions).size).toBe(versions.length);
         const migration = APP_MIGRATIONS.find((m) => m.version === 2026122002)!;
         expect(migration.run).toBe(addApplicationServerSync);

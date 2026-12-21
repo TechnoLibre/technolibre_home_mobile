@@ -12,7 +12,8 @@ import { EnhancedComponent } from "../../js/enhancedComponent";
 import { ErrorMessages } from "../../constants/errorMessages";
 import { NoNoteEntryMatchError, NoNoteMatchError, NoteKeyNotFoundError, UndefinedNoteListError } from "../../js/errors";
 import { Events } from "../../constants/events";
-import { Note, NoteEntry, NoteEntryAudioParams, NoteEntryDateParams, NoteEntryPhotoParams, NoteEntryTextParams, NoteEntryTrackParams, NoteEntryVideoParams } from "../../models/note";
+import { Note, NoteEntry, NoteFileRef, NoteEntryAudioParams, NoteEntryDateParams, NoteEntryPhotoParams, NoteEntryTextParams, NoteEntryTrackParams, NoteEntryVideoParams } from "../../models/note";
+import type { NoteLink } from "../../services/databaseService";
 import { TrackRecorder } from "../../plugins/trackRecorderPlugin";
 import { discardTrack, ownTrack } from "../../services/map/trackReconcile";
 import { requestTrackPermissions, trackTitle, TrackPermissionError } from "../map/map_component";
@@ -113,6 +114,14 @@ import { NoteFileSheetComponent } from "./file_sheet/note_file_sheet_component";
 import { NoteSyncSheetComponent } from "./sync_sheet/note_sync_sheet_component";
 import { NoteConflictSheetComponent } from "./conflict_sheet/note_conflict_sheet_component";
 import { DataWhereDialogComponent, DataWhereTarget } from "../options/sync_data/data_where_dialog_component";
+import { NoteEntryInfoComponent } from "./entry_info/note_entry_info_component";
+import { NoteFileCopyComponent } from "./file_copy/note_file_copy_component";
+import { NoteInfoComponent } from "./note_info/note_info_component";
+import { listOrphanVideos, orphanEntry, type OrphanIO, type OrphanVideo } from "../../services/note/orphanVideos";
+import { copyEntryIntoApp, copyPickedIntoApp, withNote } from "../../services/note/noteFileCopy";
+import { cleanupRemovedEntries, copiesFreed } from "../../services/note/noteFileCleanup";
+import { formatBytes } from "../../utils/formatBytes";
+import type { CopyIO } from "../../services/note/noteFileCopy";
 import { TagManagerComponent } from "./tag_manager/tag_manager_component";
 import { recordName, serverShortName } from "../../utils/syncLabels";
 
@@ -641,6 +650,8 @@ export class NoteComponent extends EnhancedComponent {
 			onOpenInAppClick.bind="onOpenInAppClick"
 			openRecordLabel="state.openRecordLabel"
 			onPriorityClick.bind="onPriorityClick"
+			editMode="state.editMode"
+			onInfoClick.bind="openNoteInfo"
 			/>
 			<p t-if="state.skippedFiles.length" class="note__sync-warning" role="status" t-esc="skippedFilesText"/>
 			<p t-if="state.waitingFiles.length" class="note__sync-warning" role="status" t-esc="waitingFilesText"/>
@@ -680,6 +691,7 @@ export class NoteComponent extends EnhancedComponent {
 				saveNoteData.bind="saveNoteData"
 				addText.bind="addText"
 				deleteEntry.bind="deleteEntry"
+				copyNotice.bind="copyNotice"
 			/>
 			<NoteBottomControlsComponent
 				addAudio.bind="addAudio"
@@ -794,10 +806,13 @@ export class NoteComponent extends EnhancedComponent {
 			</div>
 		</div>
 		<NoteShareSheetComponent t-if="state.shareNotes" notes="state.shareNotes" onClose.bind="closeShareSheet"/>
-		<NoteFileSheetComponent t-if="state.fileSheet" kinds="fileSheetKinds" onChoose.bind="onFileKind" onClose.bind="closeFileSheet"/>
+		<NoteFileSheetComponent t-if="state.fileSheet" kinds="fileSheetKinds" onChoose.bind="onFileKind" onClose.bind="closeFileSheet" loadOrphans.bind="loadOrphans" onAttachOrphan.bind="attachOrphan"/>
 		<DataWhereDialogComponent t-if="state.whereTarget" target="state.whereTarget" onClose.bind="closeWhere"/>
 		<NoteSyncSheetComponent t-if="state.noteSyncSheet" noteId="state.noteId" onClose.bind="closeNoteSyncSheet" onChanged.bind="refreshSyncStatusFromDb" onResolve.bind="resolveAfterSyncSheet"/>
 		<NoteConflictSheetComponent t-if="state.conflictSheet" noteId="state.noteId" onClose.bind="closeConflictSheet" onResolved.bind="onConflictResolved"/>
+		<NoteInfoComponent t-if="state.noteInfo" note="state.note" onClose.bind="closeNoteInfo"/>
+		<NoteEntryInfoComponent t-if="entryInfoEntry" t-key="entryInfoEntry.id" note="state.note" entry="entryInfoEntry" links="state.entryInfoLinks" onClose.bind="closeEntryInfo" onCopy.bind="copyEntryInfo"/>
+		<NoteFileCopyComponent t-if="state.fileCopy" name="state.fileCopy.name" size="state.fileCopy.size" run.bind="runCopy" onDone.bind="copyDone" onClose.bind="copyClosed"/>
 	`;
 
 	static components = {
@@ -809,6 +824,9 @@ export class NoteComponent extends EnhancedComponent {
 		NoteFileSheetComponent,
 		NoteConflictSheetComponent,
 		NoteSyncSheetComponent,
+		NoteEntryInfoComponent,
+		NoteFileCopyComponent,
+		NoteInfoComponent,
 		NoteTopControlsComponent,
 		TagManagerComponent
 	};
@@ -880,6 +898,14 @@ export class NoteComponent extends EnhancedComponent {
 			pulledGlowTitle: false,
 			/** Said once « Annuler » restored the note, for PULLED_BANNER_MS. */
 			pulledNotice: "",
+			/** The entry whose « i » panel is open; null while it is closed. */
+			entryInfo: null as string | null,
+			/** The note's links, read when the « i » panel opens, for its Odoo row. */
+			entryInfoLinks: [] as NoteLink[],
+			/** The file the copy dialog is open on; null while it is closed. */
+			fileCopy: null as { name: string; size: number | null } | null,
+			/** The note's « i » panel is open. */
+			noteInfo: false,
 		});
 		this.setParams();
 		const resolveAsked = this.takeResolveParam();
@@ -2357,6 +2383,54 @@ export class NoteComponent extends EnhancedComponent {
 		else if (kind === "image") await this.pickImage();
 	}
 
+	/**
+	 * The app's recordings no note holds, for the « File » sheet's Video
+	 * (listOrphanVideos): the root of the external files folder, the
+	 * stored notes plus this one as the screen holds it, and the full
+	 * probe. None off Android.
+	 */
+	async loadOrphans(): Promise<OrphanVideo[]> {
+		if (!noteFileAvailable()) return [];
+		const io: OrphanIO = {
+			list: async () => (await Filesystem.readdir({ path: "", directory: Directory.External })).files
+				.filter((f) => f.type === "file")
+				.map((f) => ({ name: f.name, uri: f.uri })),
+			notes: () => this.notesInUse(),
+			probe: (path) => NoteFile.probe({ path }),
+		};
+		return listOrphanVideos(io);
+	}
+
+	/**
+	 * Attaches the orphan the user tapped in the « File » sheet: a new
+	 * camera video entry at the recording's path (orphanEntry), saved; then
+	 * a native thumbnail of it (linkedThumbnail) is set on the entry the
+	 * note still holds under that id, with thumbnailVersion now, and saved
+	 * again. A video without a thumbnail stays as it is. Nothing is
+	 * deleted.
+	 */
+	async attachOrphan(orphan: OrphanVideo): Promise<void> {
+		const now = new Date();
+		const entry = orphanEntry(this.noteService.entry.getNewVideoEntry("camera"), orphan, now);
+		this.state.note.entries.push(entry);
+		await this.saveNoteData();
+		this.scrollToLastEntry();
+		let thumb: string | undefined;
+		try {
+			thumb = await this.linkedThumbnail(entry.id, orphan.path);
+		} catch {
+			thumb = undefined;
+		}
+		const held = (this.state.note as Note).entries.find((e) => e.id === entry.id);
+		if (thumb && held) {
+			const params = held.params as NoteEntryVideoParams;
+			params.thumbnailPath = thumb;
+			params.thumbnailVersion = now.getTime();
+			await this.saveNoteData();
+		}
+		await this.refreshFileInfo();
+	}
+
 	/** What attachFromPicker and relinkFromPicker use here: the native picker, this note's save. */
 	private fileDeps(): AttachDeps {
 		return {
@@ -2364,6 +2438,12 @@ export class NoteComponent extends EnhancedComponent {
 			newEntry: (kind, picked) => this.noteService.entry.getNewLinkedEntry(kind, picked),
 			thumbnail: (entryId, path) => this.linkedThumbnail(entryId, path),
 			alert: async (message) => { await Dialog.alert({ message }); },
+			confirm: async (message) => (await Dialog.confirm({
+				message,
+				okButtonTitle: this.t("note_file.copy_into_app"),
+				cancelButtonTitle: this.t("button.cancel"),
+			})).value,
+			copyNow: (entry) => this.copyNow(entry),
 			save: () => this.saveNoteData(),
 		};
 	}
@@ -2390,15 +2470,170 @@ export class NoteComponent extends EnhancedComponent {
 	/**
 	 * Points the entry at a file picked again (RELINK_ENTRY), then probes
 	 * the note's files again, so the entry drops the probe of the file it
-	 * no longer uses. A picker failure shows in an alert.
+	 * no longer uses, and frees what the former file held (dropFormerFile).
+	 * A picker failure shows in an alert.
 	 */
 	async relinkEntry(entryId: string): Promise<void> {
+		let relinked: { before: NoteEntry; after: NoteEntry } | null;
 		try {
-			const relinked = await relinkFromPicker(() => this.state.note, entryId, this.fileDeps());
-			if (relinked) await this.refreshFileInfo();
+			relinked = await relinkFromPicker(() => this.state.note, entryId, this.fileDeps());
 		} catch (e: unknown) {
 			await this.pickFailed(e);
+			return;
 		}
+		if (!relinked) return;
+		await this.refreshFileInfo();
+		await this.dropFormerFile(relinked.before);
+	}
+
+	/**
+	 * What a relinked entry's former file held: its permission is released
+	 * when no entry uses it; its app copy, when no entry uses it, is
+	 * deleted only if the user says so (note_file.relink_drop_copy, with
+	 * its size). Never rejects.
+	 */
+	private async dropFormerFile(before: NoteEntry): Promise<void> {
+		try {
+			const io = this.noteService.fileCleanup;
+			const freed = await copiesFreed(io, [before], await this.notesInUse());
+			let keepCopies = false;
+			if (freed.count > 0) {
+				const { value } = await Dialog.confirm({
+					message: this.t("note_file.relink_drop_copy", { size: formatBytes(freed.bytes, getCurrentLocale()) }),
+					okButtonTitle: this.t("button.confirm"),
+					cancelButtonTitle: this.t("button.cancel"),
+				});
+				keepCopies = !value;
+			}
+			await this.cleanupEntries([before], { keepCopies });
+		} catch (e: unknown) {
+			console.warn("[note] former file not freed:", e);
+		}
+	}
+
+	/**
+	 * Opens the « i » panel of entryId (OPEN_ENTRY_INFO) once the note's
+	 * links are read; a read that fails gives the panel no link.
+	 */
+	async openEntryInfo(entryId: string): Promise<void> {
+		this.state.entryInfoLinks = await this.databaseService.getNoteLinks(this.state.noteId).catch(() => []);
+		this.state.entryInfo = entryId;
+	}
+
+	closeEntryInfo(): void {
+		this.state.entryInfo = null;
+	}
+
+	/** Opens the note's « i » panel (the top bar's « i », in edit mode). */
+	openNoteInfo(): void {
+		this.state.noteInfo = true;
+	}
+
+	closeNoteInfo(): void {
+		this.state.noteInfo = false;
+	}
+
+	/** What the copy dialog runs and whom it answers; null while it is closed. */
+	private _copyJob: { run(copyId: string): Promise<NoteFileRef>; done(params: NoteFileRef | null): void } | null = null;
+
+	/** Opens the copy dialog on the file of params; done gets the copied params, or null once it closes. */
+	private openCopy(
+		entryId: string,
+		params: NoteFileRef,
+		run: (copyId: string) => Promise<NoteFileRef>,
+		done: (params: NoteFileRef | null) => void,
+	): void {
+		this._copyJob?.done(null);
+		this._copyJob = { run, done };
+		this.state.fileCopy = {
+			name: params.name || params.path.split("/").pop() || this.t("label.file"),
+			size: this.state.files[entryId]?.size ?? params.size ?? null,
+		};
+	}
+
+	runCopy(copyId: string): Promise<NoteFileRef> {
+		if (!this._copyJob) return Promise.reject(new Error("no copy"));
+		return this._copyJob.run(copyId);
+	}
+
+	/** Closes the copy dialog and answers its job. */
+	private endCopy(params: NoteFileRef | null): void {
+		const job = this._copyJob;
+		this._copyJob = null;
+		this.state.fileCopy = null;
+		job?.done(params);
+	}
+
+	copyDone(params: NoteFileRef): void {
+		this.endCopy(params);
+	}
+
+	copyClosed(): void {
+		this.endCopy(null);
+	}
+
+	/**
+	 * The panel's « Copy into the app »: the panel closes and the copy
+	 * dialog runs copyEntryIntoApp on the entry; once copied, the note's
+	 * files are probed again.
+	 */
+	copyEntryInfo(): void {
+		const entry = this.entryInfoEntry;
+		if (!entry) return;
+		this.closeEntryInfo();
+		this.openCopy(
+			entry.id,
+			entry.params as NoteFileRef,
+			(copyId) => copyEntryIntoApp(this.deviceCopyIO(), this.state.note, entry, copyId),
+			(params) => { if (params) void this.refreshFileInfo(); },
+		);
+	}
+
+	/** A picked file without a lasting permission: the copy dialog copies it for the entry not yet added. */
+	copyNow(entry: NoteEntry): Promise<NoteFileRef | null> {
+		return new Promise((resolve) => this.openCopy(
+			entry.id,
+			entry.params as NoteFileRef,
+			(copyId) => copyPickedIntoApp((o) => NoteFile.copyIn(o), this.state.note.id, entry, copyId),
+			resolve,
+		));
+	}
+
+	/**
+	 * What copyEntryIntoApp uses here: saveEntry writes the copy's fields
+	 * (path, linked, copiedAt, originalUri) on the entry this note holds
+	 * under the id, if still there, and saves. The params it gets are a
+	 * snapshot from the copy's start: a reload during the copy may hold a
+	 * new params object carrying a transcription or a pulled change, which
+	 * writing the whole snapshot would overwrite.
+	 */
+	private deviceCopyIO(): CopyIO {
+		return {
+			copyIn: (o) => NoteFile.copyIn(o),
+			saveEntry: async (entryId, params) => {
+				const held = this.state.note.entries.find((e: NoteEntry) => e.id === entryId);
+				if (held) {
+					held.params = {
+						...held.params,
+						path: params.path,
+						linked: false,
+						copiedAt: params.copiedAt,
+						originalUri: params.originalUri,
+					} as NoteEntry["params"];
+				}
+				await this.saveNoteData();
+			},
+			release: (uri) => NoteFile.release({ uri }),
+			allNotes: () => this.noteService.getNotes(),
+			noteLinks: (noteId) => this.databaseService.getNoteLinks(noteId),
+			setNoteLinkParams: (linkId, params) => this.databaseService.setNoteLinkParams(linkId, params),
+		};
+	}
+
+	/** The entry the « i » panel describes, while the note still holds it. */
+	get entryInfoEntry(): NoteEntry | null {
+		if (!this.state.entryInfo) return null;
+		return this.state.note.entries.find((e: NoteEntry) => e.id === this.state.entryInfo) ?? null;
 	}
 
 	/** The thumbnail of a linked video, written natively as thumb_<entryId>.jpg; undefined when none can be made. */
@@ -2465,11 +2700,46 @@ export class NoteComponent extends EnhancedComponent {
 		}
 
 		const [removed] = entries.splice(entryIndex, 1);
-		this.saveNoteData();
+		const saved = this.saveNoteData();
 		if (removed.type === "track") {
 			discardTrack(entryId, { recorder: TrackRecorder, store: this.trackStore })
 				.catch((e) => console.warn("[note] track points not discarded:", e));
 		}
+		// Once the note no longer holds the entry: its copy and link are freed if nothing else uses them
+		await saved;
+		await this.cleanupEntries([removed]);
+	}
+
+	/**
+	 * The notes whose entries keep a file: the stored notes AND this note's
+	 * in-memory state. An entry the save did not remove from the stored
+	 * note (a failed save) still keeps its file, and so does one added
+	 * here and not saved yet.
+	 */
+	private async notesInUse(): Promise<Note[]> {
+		return [...(await this.noteService.getNotes()), this.state.note];
+	}
+
+	/** Frees what removed held on the device that no note uses (cleanupRemovedEntries); never rejects. */
+	private async cleanupEntries(removed: NoteEntry[], opts: { keepCopies?: boolean } = {}): Promise<void> {
+		try {
+			await cleanupRemovedEntries(this.noteService.fileCleanup, removed, await this.notesInUse(), opts);
+		} catch (e: unknown) {
+			console.warn("[note] file cleanup failed:", e);
+		}
+	}
+
+	/**
+	 * The app copies deleting entryId would delete, and their size, for the
+	 * entry's delete confirmation: compared with the stored notes and this
+	 * note without the entry.
+	 */
+	async copyNotice(entryId: string): Promise<{ count: number; bytes: number }> {
+		const note = this.state.note as Note;
+		const entry = note.entries.find((e) => e.id === entryId);
+		if (!entry) return { count: 0, bytes: 0 };
+		const without: Note = { ...note, entries: note.entries.filter((e) => e.id !== entryId) };
+		return copiesFreed(this.noteService.fileCleanup, [entry], withNote(await this.noteService.getNotes(), without));
 	}
 
 	toggleEditMode() {
@@ -2873,12 +3143,19 @@ export class NoteComponent extends EnhancedComponent {
 			if (!d?.entryId || d.fromNoteId !== this.state.noteId) return;
 			this.state.note.entries = this.state.note.entries.filter((entry: NoteEntry) => entry.id !== d.entryId);
 		};
+		// The « i » button of a file entry in edit mode
+		const onEntryInfo       = (e: any) => {
+			if (e?.detail?.entryId) void this.openEntryInfo(e.detail.entryId);
+		};
 
 		this.eventBus.addEventListener(Events.SET_AUDIO_RECORDING,    onAudio);
 		this.eventBus.addEventListener(Events.SET_VIDEO_RECORDING,    onVideo);
 		this.eventBus.addEventListener(Events.SET_PHOTO,              onPhoto);
 		this.eventBus.addEventListener(Events.ADD_TRANSCRIPTION_TEXT, onTranscription);
 		this.eventBus.addEventListener(Events.SET_ENTRY_TRANSCRIPTION, onSetTranscript);
+		// While this listener stores the note's transcriptions, the boot writer leaves the note alone
+		const openNoteId = this.state.noteId;
+		this.noteService.markOpen(openNoteId);
 		this.eventBus.addEventListener(Events.SET_ENTRY_TRANSLATION,   onSetTranslation);
 		this.eventBus.addEventListener(Events.NOTE_TAGS_UPDATED,       onTagsUpdated);
 		this.eventBus.addEventListener(Events.NOTE_PULLED,             onNotePulled);
@@ -2890,6 +3167,7 @@ export class NoteComponent extends EnhancedComponent {
 		this.eventBus.addEventListener(Events.RELINK_ENTRY,            onRelink);
 		this.eventBus.addEventListener(Events.OPEN_DATA_WHERE,         onOpenWhere);
 		this.eventBus.addEventListener(Events.TRACK_ENTRY_MOVED,       onTrackMoved);
+		this.eventBus.addEventListener(Events.OPEN_ENTRY_INFO,         onEntryInfo);
 
 		// Tell the StreamDeckController this page is mounted so it
 		// paints keys 1-3. The matching false fires on willDestroy.
@@ -2901,6 +3179,7 @@ export class NoteComponent extends EnhancedComponent {
 			this.eventBus.removeEventListener(Events.SET_PHOTO,              onPhoto);
 			this.eventBus.removeEventListener(Events.ADD_TRANSCRIPTION_TEXT, onTranscription);
 			this.eventBus.removeEventListener(Events.SET_ENTRY_TRANSCRIPTION, onSetTranscript);
+			this.noteService.markClosed(openNoteId);
 			this.eventBus.removeEventListener(Events.SET_ENTRY_TRANSLATION,   onSetTranslation);
 			this.eventBus.removeEventListener(Events.NOTE_TAGS_UPDATED,       onTagsUpdated);
 			this.eventBus.removeEventListener(Events.NOTE_PULLED,             onNotePulled);
@@ -2912,6 +3191,7 @@ export class NoteComponent extends EnhancedComponent {
 			this.eventBus.removeEventListener(Events.RELINK_ENTRY,            onRelink);
 			this.eventBus.removeEventListener(Events.OPEN_DATA_WHERE,         onOpenWhere);
 			this.eventBus.removeEventListener(Events.TRACK_ENTRY_MOVED,       onTrackMoved);
+			this.eventBus.removeEventListener(Events.OPEN_ENTRY_INFO,         onEntryInfo);
 			this.eventBus.trigger(Events.STREAMDECK_NOTE_PAGE_ACTIVE, { active: false });
 		});
 	}

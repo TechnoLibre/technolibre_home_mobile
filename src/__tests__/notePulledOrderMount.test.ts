@@ -67,6 +67,8 @@ describe("a note open while a pull moves its entries", () => {
                 getMatch: async () => JSON.parse(JSON.stringify(stored)),
                 getNotes: async () => [stored],
                 isValidId: () => true,
+                markOpen: vi.fn(),
+                markClosed: vi.fn(),
                 crud: { editSince },
             },
             databaseService: {

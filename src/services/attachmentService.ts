@@ -91,6 +91,8 @@ export interface AttachmentIO {
   read(path: string): Promise<string>;
   /** Whether the device is on Wi-Fi now. */
   onWifi(): Promise<boolean>;
+  /** Whether a content:// link is known gone (its probe answers exists: false); absent or false → its size stays unknown. */
+  linkGone?(path: string): Promise<boolean>;
 }
 
 /**
@@ -148,6 +150,8 @@ export const deviceAttachmentIO: AttachmentIO = {
   async onWifi() {
     return (await networkService.status()).connectionType === "wifi";
   },
+  // A removed permission (exists: true, readable: false) or no probe is not « gone »
+  linkGone: async (path) => (await probeLink(path))?.exists === false,
 };
 
 async function blobToBase64(blob: Blob): Promise<string> {
@@ -159,9 +163,11 @@ async function blobToBase64(blob: Blob): Promise<string> {
 
 /**
  * Whether a file goes now: "send"; "wait" (Wi-Fi only and not on Wi-Fi:
- * the next push tries again); "missing" (the file cannot be found);
- * "unknown" (a content:// link of unknown size: never read, since its
- * bytes would cross the bridge blind; the next push tries again);
+ * the next push tries again); "missing" (the file cannot be found: a local
+ * file without a size, or a content:// link io.linkGone knows gone);
+ * "unknown" (a content:// link of unknown size not known gone: never
+ * read, since its bytes would cross the bridge blind; the next push tries
+ * again);
  * "too_big" (over the size limit, or MAX_ATTACHMENT_BYTES: left out until
  * the limit changes).
  */
@@ -172,7 +178,11 @@ export async function fileVerdict(
 ): Promise<{ verdict: "send" | "wait" | "missing" | "unknown" | "too_big"; size: number | null }> {
   if (settings.wifiOnly && !(await io.onWifi())) return { verdict: "wait", size: null };
   const size = await io.size(file.path);
-  if (size === null) return { verdict: file.path.startsWith("content://") ? "unknown" : "missing", size: null };
+  if (size === null) {
+    if (!file.path.startsWith("content://")) return { verdict: "missing", size: null };
+    const gone = (await io.linkGone?.(file.path)) === true;
+    return { verdict: gone ? "missing" : "unknown", size: null };
+  }
   const limit = Math.min(MAX_ATTACHMENT_BYTES, settings.maxMb !== null ? settings.maxMb * 1024 * 1024 : Infinity);
   if (size > limit) return { verdict: "too_big", size };
   return { verdict: "send", size };

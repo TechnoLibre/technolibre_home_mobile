@@ -4,7 +4,7 @@ import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
 import { StorageConstants } from "../constants/storage";
 import { StorageUtils } from "../utils/storageUtils";
 import { LAST_SYNC_RUN_KEY } from "../services/lastSyncRun";
-import { KEEP_AWAKE_STORAGE_KEY } from "../components/options/keep_awake/options_keep_awake_component";
+import { KEEP_AWAKE_STORAGE_KEY } from "../services/keepAwakePreference";
 import {
     biometryStatus,
     keepAwakeStatus,

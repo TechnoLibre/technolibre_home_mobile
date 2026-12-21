@@ -62,6 +62,26 @@ elle.
 | `npm run bsr` | Build + Capacitor sync + run Android |
 | `npm run gencomp <nom>` | Générer un nouveau composant Owl |
 | `npm test` | Lancer les tests unitaires (Vitest) |
+| `npm run licences:native` | Régénérer la liste des licences natives Android |
+
+### Liste des licences natives
+
+Options › Licences tierces liste les bibliothèques natives Android tirées
+de `src/assets/licenses/native-android.json`, générée à partir de la
+construction : le rapport Licensee des dépendances de release, les
+greffons Capacitor et le code C++ gardé dans les `.so`.
+`nativeLicences.test.ts` échoue après le changement d'une dépendance
+native, d'un greffon ou de `WHISPER_TAG` / `SPM_TAG` dans
+`install-android.sh`, jusqu'à ce que `npm run licences:native` régénère la
+liste. Lancez-la avec les deux clones aux tags d'`install-android.sh` et
+après une compilation native, dont le répertoire CMake contient les
+sources que récupère SentencePiece : le script avertit quand un clone est
+à une autre version ou qu'un texte de licence manque, et journalise chaque
+dépendance qui ne déclare aucune licence. Un artefact Maven sous MIT ou BSD
+prend sa propre LICENSE, mention de copyright comprise, dans
+`src/assets/licenses/maven/<groupId>.<artifactId>.txt` : le test échoue
+aussi pour un nouvel artefact tant que ce fichier n'est pas copié depuis
+son jar, ou depuis son dépôt à cette version quand le jar n'en porte pas.
 
 ## Tests
 

@@ -1,0 +1,16 @@
+WINDOW MANAGER WINDOWS (dumpsys window windows)
+  Window #6 Window{5c3e7a1 u0 ca.erplibre.home/ca.erplibre.home.MainActivity}:
+    mDisplayId=0 rootTaskId=17 mSession=Session{3f1b2c4 4242:u0a00142} mClient=android.os.BinderProxy@7a2c9e0
+    mOwnerUid=10142 showForAllUsers=false package=ca.erplibre.home appop=NONE
+    mAttrs={(0,0)(fillxfill) sim={adjust=resize forwardNavigation} ty=BASE_APPLICATION fmt=TRANSPARENT wanim=0x1030001
+      fl=LAYOUT_IN_SCREEN LAYOUT_INSET_DECOR SPLIT_TOUCH HARDWARE_ACCELERATED DRAWS_SYSTEM_BAR_BACKGROUNDS
+      pfl=NO_MOVE_ANIMATION FORCE_DRAW_STATUS_BAR_BACKGROUND USE_BLAST FIT_INSETS_CONTROLLED
+      vsysui=LAYOUT_STABLE LAYOUT_FULLSCREEN
+      bhv=DEFAULT
+      fitTypes=STATUS_BARS NAVIGATION_BARS CAPTION_BAR}
+    Requested w=1080 h=2400 mLayoutSeq=318
+    mBaseLayer=21000 mSubLayer=0    mToken=ActivityRecord{6d0f4b8 u0 ca.erplibre.home/.MainActivity t17}
+    mActivityRecord=ActivityRecord{6d0f4b8 u0 ca.erplibre.home/.MainActivity t17}
+    mViewVisibility=0x0 mHaveFrame=true mObscured=false
+    isOnScreen=true
+    isVisible=true

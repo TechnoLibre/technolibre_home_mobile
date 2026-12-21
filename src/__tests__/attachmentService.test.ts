@@ -81,6 +81,24 @@ describe("attachment settings and files", () => {
     expect(await fileVerdict(file, { wifiOnly: false, maxMb: null }, io({ size: null }))).toEqual({ verdict: "unknown", size: null });
   });
 
+  it("a deleted content URI is left out as missing", async () => {
+    const file = { entryId: "f", path: "content://com.example.docs/document/43", name: "devis.pdf", mimetype: "application/pdf" };
+    const linkGone = vi.fn(async () => true);
+    expect(await fileVerdict(file, { wifiOnly: false, maxMb: null }, { ...io({ size: null }), linkGone }))
+      .toEqual({ verdict: "missing", size: null });
+    expect(linkGone).toHaveBeenCalledWith(file.path);
+    // A link not known gone stays of unknown size
+    expect(await fileVerdict(file, { wifiOnly: false, maxMb: null }, { ...io({ size: null }), linkGone: async () => false }))
+      .toEqual({ verdict: "unknown", size: null });
+  });
+
+  it("asks nothing of a local file, which is missing without a probe", async () => {
+    const file = { entryId: "p", path: "file:///storage/x/files/gone.jpg", name: "gone.jpg", mimetype: "image/jpeg" };
+    const linkGone = vi.fn(async () => false);
+    expect((await fileVerdict(file, { wifiOnly: false, maxMb: null }, { ...io({ size: null }), linkGone })).verdict).toBe("missing");
+    expect(linkGone).not.toHaveBeenCalled();
+  });
+
   it("sends, holds for Wi-Fi, and leaves out a missing file or one over the limits", async () => {
     const file = { entryId: "p", path: "x", name: "x.jpg", mimetype: "image/jpeg" };
     expect((await fileVerdict(file, { wifiOnly: false, maxMb: null }, io())).verdict).toBe("send");
@@ -135,6 +153,18 @@ describe("device file size", () => {
     vi.mocked(Filesystem.stat).mockRejectedValue(new Error("no file"));
     expect(await deviceAttachmentIO.size("file:///storage/x/files/gone.jpg")).toBeNull();
     expect(NoteFile.probe).not.toHaveBeenCalled();
+  });
+
+  it("a content URI the probe finds gone is missing on the device", async () => {
+    vi.mocked(Filesystem.stat).mockRejectedValue(new Error("no stat"));
+    vi.mocked(NoteFile.probe).mockResolvedValue({ exists: false, readable: false });
+    expect(await fileVerdict(file, any, deviceAttachmentIO)).toEqual({ verdict: "missing", size: null });
+    // Access removed is not gone: the link may come back with a new permission
+    vi.mocked(NoteFile.probe).mockResolvedValue({ exists: true, readable: false });
+    expect(await fileVerdict(file, any, deviceAttachmentIO)).toEqual({ verdict: "unknown", size: null });
+    // A probe that rejects tells nothing
+    vi.mocked(NoteFile.probe).mockRejectedValue(new Error("bridge"));
+    expect(await fileVerdict(file, any, deviceAttachmentIO)).toEqual({ verdict: "unknown", size: null });
   });
 
   it("an unsized content URI is of unknown size when the probe is absent or rejects", async () => {

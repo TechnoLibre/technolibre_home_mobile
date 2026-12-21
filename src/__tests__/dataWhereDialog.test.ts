@@ -287,7 +287,7 @@ describe("the inspector's entry points", () => {
     const eventBus = new EventBus();
     const c = new (NoteComponent as any)();
     c.state = { noteId: "n1", note: note("n1", "Visite", [track("e1")]), whereTarget: null };
-    c.env = { eventBus };
+    c.env = { eventBus, noteService: { markOpen: vi.fn(), markClosed: vi.fn() } };
     c.listenForEvents();
     eventBus.trigger(Events.OPEN_DATA_WHERE, { kind: "track", entryId: "e9" });
     expect(c.state.whereTarget).toBeNull();

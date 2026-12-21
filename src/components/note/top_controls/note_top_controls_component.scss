@@ -49,3 +49,10 @@
 #note-component #note__control__share {
 	grid-area: share;
 }
+
+// The « i » of the note information panel: a glyph the size of the other controls' icons.
+#note-component #note__control__info .note__control__info-icon {
+	font-size: 1.25rem;
+	font-weight: 600;
+	line-height: 1;
+}

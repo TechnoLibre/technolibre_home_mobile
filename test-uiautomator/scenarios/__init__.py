@@ -11,6 +11,7 @@ from . import (
     create_and_sync,
     data_map,
     hardware,
+    keep_awake,
     maps,
     migration_history,
     nfc_card,
@@ -43,6 +44,7 @@ SCENARIOS = {
         data_map,
         resources,
         hardware,
+        keep_awake,
     )
 }
 

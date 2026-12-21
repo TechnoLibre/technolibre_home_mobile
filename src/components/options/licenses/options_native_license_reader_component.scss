@@ -1,0 +1,74 @@
+// The reading pages of the Android native libraries take the license-reader
+// classes of the web libraries' page; this file adds the page column and
+// the library list of a licence group.
+
+#options-native-license-reader-component {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+}
+
+// A library's page is titled with its package or group:artifact name, one
+// word that would otherwise run under the heading's ⋮ button.
+#options-native-license-reader-component h1.page-heading {
+	overflow-wrap: anywhere;
+}
+
+// The libraries of a group: one item each, separated by a rule, its name
+// and version on the first line, then its source link (44 px) and the
+// 48 px button to its own licence, as present.
+.native-licenses__list {
+	display: flex;
+	flex-direction: column;
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.native-licenses__item {
+	align-items: flex-start;
+	border-bottom: 1px solid var(--section-border-color);
+	display: flex;
+	flex-direction: column;
+	gap: 0.125rem;
+	padding: 0.5rem 0;
+
+	p {
+		margin: 0;
+	}
+}
+
+.native-licenses__item:last-child {
+	border-bottom: none;
+}
+
+.native-licenses__name {
+	align-items: baseline;
+	display: flex;
+	flex-wrap: wrap;
+	font-weight: 600;
+	gap: 0.25rem 0.5rem;
+	overflow-wrap: anywhere;
+}
+
+.native-licenses__open {
+	align-items: center;
+	background: var(--surface-btn);
+	border: 1px solid var(--section-border-color);
+	border-radius: 0.5rem;
+	color: var(--text);
+	cursor: pointer;
+	display: inline-flex;
+	gap: 0.5rem;
+	min-height: 3rem;
+	overflow-wrap: anywhere;
+	padding: 0.25rem 0.75rem;
+	text-align: left;
+	white-space: normal;
+}
+
+.native-licenses__go {
+	color: var(--text-greyed-out);
+	display: flex;
+	flex: none;
+}

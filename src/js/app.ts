@@ -8,6 +8,8 @@ import { SimpleRouter } from "./router";
 import { AppService } from "../services/appService";
 import { IntentService } from "../services/intentService";
 import { NoteService } from "../services/note/noteService";
+import { releaseUnusedGrants } from "../services/note/noteFileGrants";
+import { NoteFile, noteFileAvailable } from "../plugins/noteFilePlugin";
 import { DatabaseService } from "../services/databaseService";
 import { runMigrations } from "../services/migrationService";
 import { APP_MIGRATIONS } from "../services/migrations";
@@ -27,7 +29,9 @@ import {
 	permissionDeniedText,
 } from "../services/streamDeckEventLog";
 import { StreamDeckPlugin } from "../plugins/streamDeckPlugin";
+import { KeepAwakePlugin } from "../plugins/keepAwakePlugin";
 import { restoreDeckSleepAtBoot } from "../services/deckSleepCoupling";
+import { restoreKeepAwakeAtBoot } from "../services/keepAwakePreference";
 import { NfcPlugin } from "../plugins/nfcPlugin";
 import { getNfcSettings } from "../services/nfc/nfcSettings";
 import { receiveLaunchTag } from "../services/nfc/received";
@@ -192,6 +196,14 @@ async function startApp() {
 	const appService = new AppService(db);
 	const tagService = new TagService(db);
 	const noteService = new NoteService(eventBus, db);
+	// Gives back the link permissions no note references, off the boot path
+	if (noteFileAvailable()) {
+		releaseUnusedGrants({
+			persisted: () => NoteFile.persisted(),
+			notes: () => db.getAllNotes(),
+			release: (o) => NoteFile.release(o),
+		}).catch((e) => console.warn("[boot] releaseUnusedGrants failed:", e));
+	}
 	const intentService = new IntentService(eventBus);
 	const syncService = new SyncService(db);
 	syncService.onNotePulled = (noteId) => eventBus.trigger(Events.NOTE_PULLED, { noteId });
@@ -253,8 +265,9 @@ async function startApp() {
 	// The transcription service fires SET_ENTRY_TRANSCRIPTION when a job
 	// ends; this listener lives as long as the app, so the text of an
 	// audio or video entry is stored even once the note screen, or the
-	// entry's component, is unmounted. NoteComponent's own listener
-	// updates the open note's in-memory state.
+	// entry's component, is unmounted. A note open on a screen
+	// (noteService.isOpen) is left to NoteComponent's own listener, which
+	// stores the text through the copy the screen holds.
 	eventBus.addEventListener(Events.SET_ENTRY_TRANSCRIPTION, (e: any) => {
 		persistEntryTranscription(noteService, e?.detail).catch((err) =>
 			console.warn("[boot] persist transcription failed:", err),
@@ -271,6 +284,11 @@ async function startApp() {
 	const streamDeckController = new StreamDeckController(eventBus, noteService);
 	streamDeckController.start().catch((e) =>
 		console.warn("[boot] StreamDeckController.start failed:", e),
+	);
+	// The window starts without FLAG_KEEP_SCREEN_ON: set it again when
+	// the stored « prevent sleep » choice is on.
+	restoreKeepAwakeAtBoot(KeepAwakePlugin).catch((e) =>
+		console.warn("[boot] restoreKeepAwakeAtBoot failed:", e),
 	);
 	// After the controller exists: it follows the restored deck-lit
 	// option through STREAMDECK_KEEP_AWAKE.

@@ -285,6 +285,21 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   La transcription Groq refuse un fichier de plus de 25 Mo, ou de taille
   inconnue, avant tout envoi et renvoie à Whisper local, qui lit un
   fichier lié directement
+- **Fichiers d'une note : copies, informations, enregistrements** — un
+  fichier lié peut être copié dans l'app sur demande : la confirmation
+  nomme sa taille et l'espace libre avant et après, refuse une copie qui
+  laisserait moins de 200 Mo, et la copie montre sa progression et
+  s'annule ; un fournisseur qui ne donne pas de permission durable se voit
+  offrir la même copie. Le « i » d'une entrée fichier, en mode édition,
+  donne son type, sa taille, sa durée, sa résolution, ses dates, son
+  stockage et son état Odoo, et propose la copie ; le « i » de la barre du
+  haut donne les dates de création et de modification de la note
+  (« inconnue » pour les notes plus anciennes), ses entrées, ses fichiers
+  et son état Odoo. Migration 2026122101. Les vidéos enregistrées par l'app
+  qu'aucune note ne tient sont listées sous Fichier › Vidéo et rattachées
+  d'un toucher, jamais d'elles-mêmes. Supprimer une entrée ou une note
+  retire ses copies dans l'app, jamais un original, et rend les
+  permissions qu'aucune note n'utilise plus
 - **Appariement par clé API** — un code QR affiché par le serveur, ou une
   connexion par mot de passe et code TOTP facultatif, donne au téléphone
   sa propre clé API Odoo, stockée chiffrée et envoyée comme identifiant de
@@ -1010,6 +1025,13 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   web dit qu'elle ne s'ouvre pas, et un téléphone sans navigateur le dit.
   L'adresse est un bouton d'au moins 44 px, et le bouton d'ouverture
   ouvre toujours l'application
+- **Licences natives** — Options › Licences tierces liste les
+  bibliothèques natives Android (Maven, greffons Capacitor, whisper.cpp,
+  sentencepiece et les bibliothèques C++ liées avec lui, les bibliothèques
+  d'exécution de la NDK) par licence, une ligne par licence qui ouvre ses
+  bibliothèques, leurs liens vers le code source et les textes de
+  licence ; la liste est générée à partir de la construction, et un test
+  échoue quand la construction change sans elle
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un
@@ -1307,6 +1329,20 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Réordonner les notes garde leurs liens Odoo** — glisser une note
   dans la liste n'oublie plus la tâche, l'opportunité et la
   synchronisation en attente de chaque note.
+- **Écrans NFC et QR lisibles en thème sombre** — les notes, indications,
+  lignes d'historique et erreurs de l'outil NFC, de ses paramètres, de
+  l'écran de carte reçue et de l'écran QR prennent le gris atténué et la
+  couleur d'erreur du thème ; l'assistant d'écriture et les cartes
+  blanches gardent leur palette claire
+- **« Empêcher la mise en veille » garde son état** — la case, le choix
+  enregistré et le drapeau d'écran ne divergent plus quand la page
+  Options est rouverte, et le choix s'applique au démarrage de l'app
+- **Fichiers liés des notes** — une vidéo partagée vers l'app est traitée
+  comme choisie ; une vidéo reliée montre sa nouvelle affiche ; un fichier
+  lié supprimé se lit « introuvable » sur la ligne de synchro ; une
+  transcription terminée ne remet plus une copie plus ancienne d'une note
+  ouverte ; les permissions de lien qu'aucune note n'utilise sont
+  relâchées au démarrage de l'app
 - **Les appels natifs n'attendent plus derrière une requête à un serveur
   injoignable** — chaque requête à Odoo occupait le seul fil que
   Capacitor partage entre les plugins natifs jusqu'à ses délais de 30 s

@@ -10,6 +10,7 @@ import gplText from "../../../assets/licenses/GPL-3.0.txt?raw";
 import unicodeLicense from "../../../assets/licenses/unicode-cldr.LICENSE.txt?raw";
 import qrcodeLicense from "../../../assets/licenses/qrcode.LICENSE.txt?raw";
 import dijkstrajsLicense from "../../../assets/licenses/dijkstrajs.LICENSE.txt?raw";
+import { NATIVE_NOTICES, groupByLicence, type NativeLicenceGroup } from "../../../services/licences/nativeLicences";
 
 /** One bundled third-party library or data set whose licence asks to be named in the app. */
 export interface ThirdPartyNotice {
@@ -145,11 +146,53 @@ export function noticeById(id: string): ThirdPartyNotice | undefined {
     return THIRD_PARTY_NOTICES.find((n) => n.id === id);
 }
 
+/** The Android native libraries by licence, as groupByLicence orders them; fixed at build time. */
+export const NATIVE_GROUPS: NativeLicenceGroup[] = groupByLicence(NATIVE_NOTICES);
+
+/**
+ * A licence group's key in its reading page's address,
+ * /options/licenses/native/<slug>: the licence string in lower case, each
+ * run of characters other than a letter, a digit or a dot turned into one
+ * « - », the « licenseref- » prefix dropped (« Apache-2.0 WITH
+ * LLVM-exception » → « apache-2.0-with-llvm-exception »,
+ * « LicenseRef-Google-Terms » → « google-terms »).
+ */
+export function nativeGroupSlug(license: string): string {
+    return license
+        .toLowerCase()
+        .replace(/[^a-z0-9.]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .replace(/^licenseref-/, "");
+}
+
+/** The native licence group whose slug is `slug`, or undefined for a slug no group carries. */
+export function nativeGroupBySlug(slug: string): NativeLicenceGroup | undefined {
+    return NATIVE_GROUPS.find((g) => nativeGroupSlug(g.license) === slug);
+}
+
+/** The translation function, as `t` of src/i18n. */
+type Translate = (key: string, params?: Record<string, string | number>) => string;
+
+/** The name a licence group is shown under: the licence string, or a sentence for Google's terms and for an undeclared licence. */
+export function nativeGroupLabel(license: string, t: Translate): string {
+    if (license === "LicenseRef-Google-Terms") return t("options.licenses_native_google");
+    if (license === "LicenseRef-Undeclared") return t("options.licenses_native_undeclared");
+    return license;
+}
+
+/** « 1 bibliothèque », « 37 bibliothèques »: the number of libraries of a group, singular for one. */
+export function nativeCountLabel(count: number, t: Translate): string {
+    return t(count === 1 ? "options.licenses_native_count_one" : "options.licenses_native_count", { count });
+}
+
 /**
  * The Options entry that lists the bundled third-party libraries, one row
  * each: name, version, licence badge and purpose line, then a ›. A row opens
  * the library's reading page (OptionsLicenseReaderComponent), which holds
- * the long texts, so the list stays short whatever their length.
+ * the long texts, so the list stays short whatever their length. Below
+ * them come the Android native libraries, one row per licence group with
+ * its number of libraries, which opens the group's reading page
+ * (OptionsNativeLicenseReaderComponent).
  */
 export class OptionsLicensesComponent extends EnhancedComponent {
     static template = xml`
@@ -159,7 +202,7 @@ export class OptionsLicensesComponent extends EnhancedComponent {
            t-on-click="() => this.fold.toggle()" t-on-keydown="(ev) => this.fold.onKey(ev)">
         <t t-slot="icon"/>
         <span class="options-fold__title" t-esc="t('options.licenses')"/>
-        <span class="options-fold__status" t-esc="notices.length"/>
+        <span class="options-fold__status" t-esc="libraryCount"/>
         <span class="options-fold__chevron" aria-hidden="true"><OptionsIconComponent name="'chevron'"/></span>
       </div>
       <t t-slot="aside"/>
@@ -180,6 +223,19 @@ export class OptionsLicensesComponent extends EnhancedComponent {
             </button>
           </li>
         </ul>
+        <h4 class="options-licenses__section" t-esc="t('options.licenses_native')"/>
+        <p class="options-licenses__intro" t-esc="t('options.licenses_native_intro')"/>
+        <ul class="options-licenses__list">
+          <li t-foreach="nativeGroups" t-as="group" t-key="group.license">
+            <button type="button" class="options-licenses__row" t-on-click="() => this.openNativeGroup(group.license)">
+              <span class="options-licenses__main">
+                <span class="options-licenses__name" t-esc="groupLabel(group.license)"/>
+                <span class="options-licenses__purpose" t-esc="countLabel(group.notices.length)"/>
+              </span>
+              <span class="options-licenses__go" aria-hidden="true"><OptionsIconComponent name="'next'"/></span>
+            </button>
+          </li>
+        </ul>
       </div>
     </li>
   `;
@@ -188,6 +244,9 @@ export class OptionsLicensesComponent extends EnhancedComponent {
 
     fold!: OptionsFold;
 
+    /** The Android native libraries, by licence. */
+    nativeGroups: NativeLicenceGroup[] = NATIVE_GROUPS;
+
     setup() {
         this.state = useState({ expanded: false });
         this.fold = useOptionsFold("licenses", {
@@ -195,6 +254,11 @@ export class OptionsLicensesComponent extends EnhancedComponent {
             setOpen: (open) => { this.state.expanded = open; },
         });
         useFeatureSection("licenses", () => this.fold.open(false));
+    }
+
+    /** Every library the entry lists, web and Android native: the number its header shows. */
+    get libraryCount(): number {
+        return THIRD_PARTY_NOTICES.length + NATIVE_NOTICES.length;
     }
 
     get notices(): ThirdPartyNotice[] {
@@ -209,6 +273,23 @@ export class OptionsLicensesComponent extends EnhancedComponent {
     openNotice(id: string): void {
         returnToOptionsAt("licenses");
         this.navigate("/options/licenses/" + id);
+    }
+
+    /**
+     * Opens the reading page of the native licence group `license`, after
+     * the same returnToOptionsAt as openNotice.
+     */
+    openNativeGroup(license: string): void {
+        returnToOptionsAt("licenses");
+        this.navigate("/options/licenses/native/" + nativeGroupSlug(license));
+    }
+
+    groupLabel(license: string): string {
+        return nativeGroupLabel(license, this.t);
+    }
+
+    countLabel(count: number): string {
+        return nativeCountLabel(count, this.t);
     }
 
     toggleExpanded(): void {

@@ -706,6 +706,24 @@ allume la lampe, ouvre un aperçu, fait vibrer, demande des écouteurs
 branchés, ouvre un lien ou les réglages, et la comparaison de la fiche
 avec celle du fabricant sortent en lignes `À LA MAIN :`.
 
+### `keep_awake` — « Empêcher la mise en veille » : case et drapeau d'écran
+
+Options, la recherche « ecran », la ligne « Mise en veille » ouverte. La
+case se lit dans le DOM (APK de débogage, lecture rapide active) ; un
+`uiautomator dump` n'en donne pas l'état, et les deux vérifications sont
+alors ignorées. Le drapeau est `KEEP_SCREEN_ON` sur la fenêtre de l'app,
+lu par `dumpsys window windows` :
+
+| Vérification | Ce qui est prouvé |
+|--------------|-------------------|
+| `six_touchers` | à l'ouverture, la case et le drapeau s'accordent ; la case est touchée six fois, et après chaque toucher les deux passent à l'autre état en 2 s au plus |
+| `revisite` | retour à l'accueil, la ligne rouverte : la case montre l'état laissé par le dernier toucher, et le drapeau s'accorde. La case lit alors le choix enregistré, que la réponse du plugin a écrit : une app dont le plugin répond l'état d'avant l'appel échoue ici |
+
+Six touchers ramènent la case à son état de départ ; un échec en cours de
+route la retouche jusqu'à cet état, sinon une ligne `À LA MAIN :` le dit.
+Écrit : le choix « Empêcher la mise en veille », remis. Aucune note, aucun
+autre réglage, rien vers un serveur.
+
 ### Ce que les tests ne touchent jamais
 
 Supprimer, archiver, désinstaller, `pm clear`, « Réinitialiser
@@ -779,7 +797,11 @@ favori, le mode et les épinglages remis après un échec, « Ranger » puis
 guide, les compteurs par serveur et du téléphone lus hors de la barre de
 navigation, l'état attendu tant que la page n'a pas lu ses tables, l'état refusé sans ses neuf
 compteurs, le titre de la note tapable, les lignes du seul dialogue de
-l'inspecteur et son absence citée avec l'écran ; pour `nfc_read_actions`, la clé, l'ordre des étapes,
+l'inspecteur et son absence citée avec l'écran ; pour `keep_awake`, le drapeau
+`KEEP_SCREEN_ON` lu dans `dumpsys window windows` (noms ou hexadécimal, la
+fenêtre de l'app seule, `pfl=` écarté), la case trouvée par son libellé
+ou à défaut la première de la ligne, son état inconnu sans le DOM, et
+l'attente de l'accord entre case et drapeau ; pour `nfc_read_actions`, la clé, l'ordre des étapes,
 la lecture reconnue hors du champ caché, l'avertissement de secret
 accepté seulement s'il ne nomme que le mot de passe Wi-Fi, les actions de
 la lecture et le générateur rempli. Les fixtures de `tests/fixtures/`
@@ -1138,6 +1160,13 @@ Python standard library only, nothing installed on the phone.
   and the developer options button are never touched; switching the
   torch, previews, the vibrator, plugged earphones, links, the settings
   and the comparison with the maker's sheets are MANUAL lines.
+- `keep_awake`: Options, the search « ecran », the row « Mise en
+  veille » opened. The box and `KEEP_SCREEN_ON` on the app's window
+  (`dumpsys window windows`) agree on opening and after each of six
+  touches, within 2 s; back home, the row opened again shows the state
+  the last touch left, and the flag agrees. The box's state needs the
+  DOM read (debug APK): both checks skip without it. Six touches bring
+  the box back to its starting state.
 - `nfc_read_actions` (semi-automatic, `UIA_NFC_CARD`, nfc_card's prompts
   and waits): writes a Wi-Fi network `UIA-NFC-<stamp>` with an invented
   password on a test card (the secret warning accepted only when it names

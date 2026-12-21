@@ -22,6 +22,19 @@
   --nfc-body-font: Inter, var(--app-font-family);
 }
 
+// Secondary and error text on the light palette. The screen roots bind
+// --text-secondary and --text-danger to the theme, whose dark-theme values
+// are light; a white card keeps the palette's muted and danger colours
+// whatever screen holds it. A .nfc-card outside a palette root reads an
+// invalid custom property here and falls back to the #6b6b6b / #b3261e of
+// each rule.
+.nfc-wizard,
+.nfc-palette,
+.nfc-card {
+  --text-secondary: var(--nfc-muted);
+  --text-danger: var(--nfc-danger);
+}
+
 // A light surface inside a dark theme declares its own scheme: the WebView
 // then draws the fields and checkboxes it leaves unstyled (the note picker's
 // search, the editors' radios) light, under the ink they inherit. The
@@ -1069,7 +1082,6 @@
 .nfc-palette {
   color-scheme: light;
   --text-primary: var(--nfc-ink);
-  --text-secondary: var(--nfc-muted);
   --surface-raised: var(--nfc-ground);
   --border-color: var(--nfc-line);
   --accent-color: var(--nfc-accent);

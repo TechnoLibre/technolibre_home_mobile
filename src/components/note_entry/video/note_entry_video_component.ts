@@ -86,7 +86,7 @@ export class NoteEntryVideoComponent extends EnhancedComponent {
 						t-on-click.stop.prevent="onClickOpenVideo"
 					>
 						<img t-att-src="playIcon" />
-						<span>Lire</span>
+						<span t-esc="t('button.play')"/>
 					</button>
 					<button
 						type="button"
@@ -367,10 +367,17 @@ export class NoteEntryVideoComponent extends EnhancedComponent {
 		this.state.videoSrc = "";
 	}
 
+	/**
+	 * The poster's URL. A relinked video's thumbnail is written to the same
+	 * file, which the WebView serves from its cache under the same URL:
+	 * thumbnailVersion, appended as ?v=, makes the URL change with it.
+	 */
 	getThumbnailSrc(): string | undefined {
 		const params = this.props.params as NoteEntryVideoParams;
 		if (!params.thumbnailPath) return undefined;
-		return Capacitor.convertFileSrc(params.thumbnailPath);
+		const src = Capacitor.convertFileSrc(params.thumbnailPath);
+		if (params.thumbnailVersion === undefined) return src;
+		return `${src}${src.includes("?") ? "&" : "?"}v=${params.thumbnailVersion}`;
 	}
 
 	/**
@@ -409,8 +416,9 @@ export class NoteEntryVideoComponent extends EnhancedComponent {
 
 		try {
 			// Given the entry id, the service fires SET_ENTRY_TRANSCRIPTION on
-			// success, and the app's boot listener stores the text in the note,
-			// whether or not this component is still mounted.
+			// success, whether or not this component is still mounted: the
+			// note screen's listener stores the text while the note is open,
+			// the app's boot listener once it is closed.
 			await this.transcriptionService.transcribe(path, "fr", noteId, this.props.id, rawPath);
 		} catch (e: unknown) {
 			const msg = e instanceof Error ? e.message : String(e);

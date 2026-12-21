@@ -71,7 +71,7 @@ describe("migration 2026122001: automatic sync on by default, a setting off the 
         const at = versions.indexOf(MIGRATION);
         expect(APP_MIGRATIONS[at].run).toBe(enableApplicationAutoSync);
         for (const v of versions.slice(0, at)) expect(v).toBeLessThan(MIGRATION);
-        expect(versions.slice(at + 1)).toEqual([2026122002]);
+        expect(versions[at + 1]).toBe(2026122002);
     });
 
     it("an app still off at 5 min turns on at 5 min; the others keep their settings and are marked local", async () => {

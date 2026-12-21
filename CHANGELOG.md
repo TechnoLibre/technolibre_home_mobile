@@ -249,6 +249,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   is unknown, and names it on the note. Groq transcription refuses a file
   over 25 MB, or of unknown size, before sending anything and points to
   local Whisper, which reads a linked file directly
+- **Files in a note: copies, information, recordings** — a linked file
+  can be copied into the app on request: the confirmation names its size
+  and the free space before and after, refuses a copy that would leave
+  less than 200 MB, and the copy shows its progress and can be cancelled;
+  a provider that gives no lasting permission is offered the same copy.
+  The « i » of a file entry, in edit mode, gives its type, size, duration,
+  resolution, dates, storage and Odoo state, and offers the copy; the
+  « i » of the top bar gives the note's creation and edit dates
+  (« unknown » for older notes), its entries, files and Odoo state.
+  Migration 2026122101. Videos the app recorded that no note holds are
+  listed under File › Video and attached by a tap, never by themselves.
+  Deleting an entry or a note removes its copies in the app, never an
+  original, and gives back the permissions no note uses any more
 - **Pairing by API key** — a QR code shown by the server, or a login with
   a password and optional TOTP code, gives the phone its own Odoo API key,
   stored encrypted and sent as the credential of every JSON-RPC call of a
@@ -887,6 +900,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   not a web address says it cannot open, and a phone with no browser says
   so. The address is a button of at least 44 px, and the open button
   still opens the application
+- **Native licences** — Options › Third-party licences lists the Android
+  native libraries (Maven, Capacitor plugins, whisper.cpp, sentencepiece
+  and the C++ libraries linked with it, the NDK runtime) by licence, one
+  row per licence that opens its libraries, their source links and
+  licence texts; the list is generated from the build, and a test fails
+  when the build changes without it
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
@@ -1146,6 +1165,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   pending saves
 - **Reordering notes keeps their Odoo links** — dragging a note in the
   list no longer forgets every note's task, opportunity and pending sync.
+- **NFC and QR screens readable on the dark themes** — notes, hints,
+  history lines and errors of the NFC tool, its settings, the
+  received-card screen and the QR screen take the theme's greyed-out and
+  error colours; the write wizard and the white cards keep their light
+  palette
+- **« Prevent sleep » keeps its state** — the box, the stored choice and
+  the screen flag no longer disagree after the Options page is opened
+  again, and the choice applies at app start
+- **Linked note files** — a video shared to the app is treated as picked;
+  a relinked video shows its new poster; a deleted linked file reads « not
+  found » in the sync line; a finished transcription no longer puts an
+  older copy of an open note back; link permissions no note uses are
+  released at app start
 - **Native calls no longer wait behind a request to an unreachable
   server** — every request to Odoo held the one thread Capacitor shares
   between native plugins for up to its 30 s connect and 30 s read

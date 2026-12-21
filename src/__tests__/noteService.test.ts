@@ -1,8 +1,8 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { EventBus } from "@odoo/owl";
 import { NoteService } from "../services/note/noteService";
 import { DatabaseService } from "../services/databaseService";
-import { Note } from "../models/note";
+import { Note, NoteEntryVideoParams } from "../models/note";
 import { NoNoteMatchError } from "../js/errors";
 import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
 import { OutboxService } from "../services/outboxService";
@@ -88,6 +88,21 @@ describe("NoteService with SQLite", () => {
 
   describe("setNotes", () => {
     const CONFIG_ID = "https://odoo.example.com|admin|mydb";
+
+    it("setNotes cleans nothing up", async () => {
+      const cleanup = {
+        appRoot: vi.fn(async () => "file:///storage/x/files/"),
+        release: vi.fn(async () => {}),
+        deleteFile: vi.fn(async () => {}),
+        rmdir: vi.fn(async () => {}),
+        size: vi.fn(async () => null),
+      };
+      noteService.fileCleanup = cleanup;
+      const notes = [makeNote({ entries: [{ id: "e1", type: "video", params: { path: "content://com.example.docs/document/42", linked: true } as NoteEntryVideoParams }] })];
+      await noteService.crud.add(notes[0]);
+      await noteService.setNotes(notes);
+      for (const fn of Object.values(cleanup)) expect(fn).not.toHaveBeenCalled();
+    });
 
     it("writes the notes in the order given, new ones added, others kept", async () => {
       await db.addNote(makeNote({ id: "old" }));
@@ -224,6 +239,67 @@ describe("NoteService with SQLite", () => {
       expect(modes).toEqual(["local", "local"]);
     });
 
+    it("deleting a note cleans its files up", async () => {
+      const root = "file:///storage/x/files/";
+      const copy = root + "notes/note-1/e2-VID_20260101120000.mp4";
+      const calls: string[] = [];
+      noteService.fileCleanup = {
+        appRoot: async () => root,
+        release: async (uri) => { calls.push("release " + uri); },
+        deleteFile: async (path) => { calls.push("deleteFile " + path); },
+        rmdir: async (path) => { calls.push("rmdir " + path); },
+        size: async () => null,
+      };
+      await noteService.crud.add(makeNote({
+        entries: [
+          { id: "e1", type: "video", params: { path: "content://com.example.docs/document/42", linked: true } as NoteEntryVideoParams },
+          { id: "e2", type: "video", params: { path: copy, copiedAt: "2026-01-01T00:00:00Z", thumbnailPath: root + "thumb_e2.jpg" } as NoteEntryVideoParams },
+        ],
+      }));
+      await noteService.crud.add(makeNote({
+        id: "note-2",
+        entries: [{ id: "e9", type: "video", params: { path: "content://com.example.docs/document/7", linked: true } as NoteEntryVideoParams }],
+      }));
+      await noteService.crud.delete("note-1");
+      expect(calls).toEqual([
+        "release content://com.example.docs/document/42",
+        "deleteFile " + copy,
+        "deleteFile " + root + "thumb_e2.jpg",
+        "rmdir " + root + "notes/note-1/",
+      ]);
+    });
+
+    it("a URI another note still links is kept", async () => {
+      const calls: string[] = [];
+      noteService.fileCleanup = {
+        appRoot: async () => "file:///storage/x/files/",
+        release: async (uri) => { calls.push("release " + uri); },
+        deleteFile: async () => {},
+        rmdir: async () => {},
+        size: async () => null,
+      };
+      const uri = "content://com.example.docs/document/42";
+      await noteService.crud.add(makeNote({ entries: [{ id: "e1", type: "file", params: { path: uri, linked: true, name: "a", mimeType: "x" } }] }));
+      await noteService.crud.add(makeNote({ id: "note-2", entries: [{ id: "e1", type: "file", params: { path: uri, linked: true, name: "a", mimeType: "x" } }] }));
+      await noteService.crud.delete("note-1");
+      expect(calls).toEqual([]);
+    });
+
+    it("copiesFreedBy counts the note's unshared copies", async () => {
+      const root = "file:///storage/x/files/";
+      const copy = root + "notes/note-1/e2-a.pdf";
+      noteService.fileCleanup = {
+        appRoot: async () => root,
+        release: async () => {},
+        deleteFile: async () => {},
+        rmdir: async () => {},
+        size: async (path) => (path === copy ? 2048 : null),
+      };
+      await noteService.crud.add(makeNote({ entries: [{ id: "e2", type: "file", params: { path: copy, copiedAt: "t", name: "a.pdf", mimeType: "application/pdf" } }] }));
+      expect(await noteService.copiesFreedBy("note-1")).toEqual({ count: 1, bytes: 2048 });
+      expect(await noteService.copiesFreedBy("nonexistent")).toEqual({ count: 0, bytes: 0 });
+    });
+
     it("should throw NoNoteMatchError if not found", async () => {
       try {
         await noteService.crud.delete("nonexistent");
@@ -326,6 +402,27 @@ describe("NoteService with SQLite", () => {
       expect(seen.sort()).toEqual(["n1", "n2"]);
     });
 
+    it("clear cleans every note's files up", async () => {
+      const root = "file:///storage/x/files/";
+      const calls: string[] = [];
+      noteService.fileCleanup = {
+        appRoot: async () => root,
+        release: async (uri) => { calls.push("release " + uri); },
+        deleteFile: async (path) => { calls.push("deleteFile " + path); },
+        rmdir: async (path) => { calls.push("rmdir " + path); },
+        size: async () => null,
+      };
+      await noteService.crud.add(makeNote({ id: "n1", entries: [{ id: "e1", type: "file", params: { path: "content://com.example.docs/document/42", linked: true, name: "a", mimeType: "x" } }] }));
+      await noteService.crud.add(makeNote({ id: "n2", entries: [{ id: "e2", type: "file", params: { path: root + "notes/n2/e2-a", copiedAt: "t", name: "a", mimeType: "x" } }] }));
+      await noteService.crud.clear();
+      expect(calls.sort()).toEqual([
+        "deleteFile " + root + "notes/n2/e2-a",
+        "release content://com.example.docs/document/42",
+        "rmdir " + root + "notes/n1/",
+        "rmdir " + root + "notes/n2/",
+      ]);
+    });
+
     it("should remove all notes", async () => {
       await noteService.crud.add(makeNote({ id: "n1" }));
       await noteService.crud.add(makeNote({ id: "n2" }));
@@ -382,6 +479,96 @@ describe("NoteService with SQLite", () => {
       expect(notes).toHaveLength(1);
       expect(notes[0].entries).toHaveLength(1);
       expect(notes[0].entries[0].type).toBe("video");
+    });
+
+    it("a shared video is a picked video", async () => {
+      const id = await noteService.intent.newNoteWithVideo({ url: "content://com.example.docs/document/42" });
+      await noteService.intent.addVideoToNote(id, { url: "content://com.example.docs/document/77" });
+      const [note] = await noteService.getNotes();
+      expect(note.entries).toHaveLength(2);
+      expect(note.entries.map((e) => (e.params as NoteEntryVideoParams).source)).toEqual(["gallery", "gallery"]);
+    });
+  });
+
+  // ── Creation and modification dates ───────────────────────────────────────
+
+  describe("note dates", () => {
+    const T0 = "2026-01-01T10:00:00.000Z";
+    const T1 = "2026-01-02T11:30:00.000Z";
+    const text = (value: string) => ({ id: "e", type: "text", params: { text: value, readonly: false } } as any);
+
+    beforeEach(async () => {
+      await db.addDatesToNotes();
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date(T0));
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("setNotes keeps every note's dates", async () => {
+      await noteService.crud.add(makeNote({ id: "a" }));
+      await noteService.crud.add(makeNote({ id: "b" }));
+      vi.setSystemTime(new Date(T1));
+      const reordered = [...(await noteService.getNotes())].reverse();
+      await noteService.setNotes(reordered);
+      expect(await db.getNoteDates("a")).toEqual({ createdAt: T0, modifiedAt: T0 });
+      expect(await db.getNoteDates("b")).toEqual({ createdAt: T0, modifiedAt: T0 });
+    });
+
+    it("setNotes keeps a note's unknown dates unknown", async () => {
+      await db.addNote(makeNote({ id: "old" }), { createdAt: null, modifiedAt: null });
+      vi.setSystemTime(new Date(T1));
+      await noteService.setNotes(await noteService.getNotes());
+      expect(await db.getNoteDates("old")).toEqual({ createdAt: null, modifiedAt: null });
+    });
+
+    it("a local edit moves modified_at", async () => {
+      const since = makeNote({ entries: [text("Typed")] });
+      await noteService.crud.add(since);
+      vi.setSystemTime(new Date(T1));
+      await noteService.crud.editSince("note-1", makeNote({ entries: [text("Typed more")] }), since);
+      expect(await db.getNoteDates("note-1")).toEqual({ createdAt: T0, modifiedAt: T1 });
+    });
+
+    it("a tag change moves modified_at", async () => {
+      await noteService.crud.add(makeNote());
+      vi.setSystemTime(new Date(T1));
+      await noteService.crud.edit("note-1", makeNote({ tags: ["t1"] }));
+      expect(await db.getNoteDates("note-1")).toEqual({ createdAt: T0, modifiedAt: T1 });
+    });
+
+    it("a save that changes nothing keeps modified_at", async () => {
+      const stored = makeNote({ entries: [text("Same")] });
+      await noteService.crud.add(stored);
+      vi.setSystemTime(new Date(T1));
+      await noteService.crud.editSince("note-1", makeNote({ entries: [text("Same")] }), stored);
+      await noteService.crud.edit("note-1", makeNote({ entries: [text("Same")] }));
+      expect(await db.getNoteDates("note-1")).toEqual({ createdAt: T0, modifiedAt: T0 });
+    });
+
+    it("a pull's updateNote keeps modified_at", async () => {
+      await noteService.crud.add(makeNote());
+      vi.setSystemTime(new Date(T1));
+      await db.updateNote("note-1", makeNote({ title: "Pulled" }));
+      expect(await db.getNoteDates("note-1")).toEqual({ createdAt: T0, modifiedAt: T0 });
+    });
+
+    it("a shared text, image or video added to a note moves modified_at", async () => {
+      const id = await noteService.intent.newNoteWithText({ text: "Hello" });
+      expect(await db.getNoteDates(id)).toEqual({ createdAt: T0, modifiedAt: T0 });
+      vi.setSystemTime(new Date(T1));
+      await noteService.intent.addTextToNote(id, { text: "More" });
+      expect(await db.getNoteDates(id)).toEqual({ createdAt: T0, modifiedAt: T1 });
+      const later = "2026-01-03T08:00:00.000Z";
+      vi.setSystemTime(new Date(later));
+      await noteService.intent.addImageToNote(id, { url: "/path/to/img.jpg" });
+      expect((await db.getNoteDates(id)).modifiedAt).toBe(later);
+      const last = "2026-01-04T08:00:00.000Z";
+      vi.setSystemTime(new Date(last));
+      await noteService.intent.addVideoToNote(id, { url: "content://com.example.docs/document/42" });
+      expect((await db.getNoteDates(id)).modifiedAt).toBe(last);
     });
   });
 

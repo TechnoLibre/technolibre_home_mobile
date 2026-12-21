@@ -6,6 +6,27 @@ import { NoteIntentSubservice } from "./noteIntentSubservice";
 import { NoteEntrySubservice } from "./noteEntrySubservice";
 import { NoteCrudSubservice } from "./noteCrudSubservice";
 import { DatabaseService } from "../databaseService";
+import { copiesFreed, deviceCleanupIO, type CleanupIO } from "./noteFileCleanup";
+
+/** JSON of value with every object's keys sorted, so two equal notes give the same text whatever their key order. */
+function canonicalJson(value: unknown): string {
+	return JSON.stringify(value, (_key, v) =>
+		v && typeof v === "object" && !Array.isArray(v)
+			? Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]]))
+			: v);
+}
+
+/**
+ * Whether a and b store the same row: the fields updateNote writes, an
+ * absent date or priority being the same as null and the flags compared
+ * as booleans.
+ */
+export function sameStoredNote(a: Note, b: Note): boolean {
+	const row = (n: Note) => canonicalJson([
+		n.title, n.date ?? null, !!n.done, !!n.archived, !!n.pinned, n.tags, n.entries, n.priority ?? null,
+	]);
+	return row(a) === row(b);
+}
 
 export interface GetNoteListResult {
 	noteList: Array<Note>;
@@ -21,6 +42,14 @@ export class NoteService {
 	private _intent: NoteIntentSubservice;
 	private _entry: NoteEntrySubservice;
 	private _crud: NoteCrudSubservice;
+	/** Per note id, the note screens holding it open (markOpen minus markClosed). */
+	private _open = new Map<string, number>();
+	/**
+	 * What crud.delete and crud.clear use to free a deleted note's files
+	 * (cleanupRemovedEntries); setNotes, which only reorders the notes,
+	 * frees nothing.
+	 */
+	public fileCleanup: CleanupIO = deviceCleanupIO;
 
 	constructor(newEventBus: EventBus, db: DatabaseService) {
 		this._db = db;
@@ -65,7 +94,8 @@ export class NoteService {
 	 * (DatabaseService.reorderNotes). Nothing is deleted: notes left out of
 	 * the list keep their place ahead of the listed ones, each note keeps its
 	 * links, queued sync operations and stored content, and no before-delete
-	 * hook runs.
+	 * hook runs. A note new to the list is stamped now (addNote); a
+	 * reordered row keeps every column, its dates included.
 	 *
 	 * @param newNotes - The notes in the order the list shows them
 	 */
@@ -76,6 +106,22 @@ export class NoteService {
 		}
 		await this._db.reorderNotes(newNotes.map((n) => n.id));
 		return true;
+	}
+
+	/**
+	 * Moves the modification date of noteId to now when after, the note just
+	 * written, differs from before, the note stored until then
+	 * (sameStoredNote). A local save calls it; a pull and a migration
+	 * write through the database alone and never move it. A failure is
+	 * logged: the note itself is saved already.
+	 */
+	public async touchIfChanged(noteId: string, before: Note, after: Note): Promise<void> {
+		if (sameStoredNote(before, after)) return;
+		try {
+			await this._db.touchNoteModified(noteId, new Date().toISOString());
+		} catch (e) {
+			console.warn("[note] modification date not written:", e);
+		}
 	}
 
 	/**
@@ -108,6 +154,39 @@ export class NoteService {
 		}
 
 		return matches[0];
+	}
+
+	/**
+	 * The app copies deleting noteId would delete, and their size: those no
+	 * other note points to. Nothing for a note not stored.
+	 */
+	public async copiesFreedBy(noteId: string): Promise<{ count: number; bytes: number }> {
+		const notes = await this.getNotes();
+		const note = notes.find((n) => n.id === noteId);
+		if (!note) return { count: 0, bytes: 0 };
+		return copiesFreed(this.fileCleanup, note.entries ?? [], notes.filter((n) => n.id !== noteId));
+	}
+
+	/**
+	 * Counts a note screen holding noteId open. The screen calls it where it
+	 * starts listening for SET_ENTRY_TRANSCRIPTION, and markClosed where it
+	 * stops: while the count is above zero, isOpen answers true and the boot
+	 * transcription writer leaves the note to that screen.
+	 */
+	public markOpen(noteId: string): void {
+		this._open.set(noteId, (this._open.get(noteId) ?? 0) + 1);
+	}
+
+	/** Undoes one markOpen of noteId; a note with no screen left is forgotten. */
+	public markClosed(noteId: string): void {
+		const count = (this._open.get(noteId) ?? 0) - 1;
+		if (count > 0) this._open.set(noteId, count);
+		else this._open.delete(noteId);
+	}
+
+	/** Whether a note screen holds noteId open: more markOpen than markClosed. */
+	public isOpen(noteId: string): boolean {
+		return (this._open.get(noteId) ?? 0) > 0;
 	}
 
 	/**

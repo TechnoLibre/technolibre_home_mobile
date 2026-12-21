@@ -21,6 +21,10 @@ import com.getcapacitor.annotation.CapacitorPlugin;
  * screen back the system brightness. It applies to this window only, so
  * leaving the app also leaves the brightness to the system.
  *
+ * setEnabled({ enabled }) resolves { enabled } only once the flag is set
+ * or cleared on the window (KeepAwakeSwitch), so the answer is the state
+ * the screen carries; isEnabled() answers the last state applied.
+ *
  * Window changes run through getActivity().runOnUiThread(): WindowManager
  * rejects updates from other threads, whatever thread Capacitor delivers
  * the call on.
@@ -28,7 +32,7 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 @CapacitorPlugin(name = "KeepAwakePlugin")
 public class KeepAwakePlugin extends Plugin {
 
-    private volatile boolean enabled = false;
+    private final KeepAwakeSwitch toggle = new KeepAwakeSwitch();
 
     @PluginMethod
     public void setEnabled(PluginCall call) {
@@ -37,16 +41,33 @@ public class KeepAwakePlugin extends Plugin {
             call.reject("missing_enabled");
             return;
         }
-        applyFlag(want);
-        JSObject ret = new JSObject();
-        ret.put("enabled", enabled);
-        call.resolve(ret);
+        Activity act = getActivity();
+        if (act == null) {
+            call.reject("no_activity");
+            return;
+        }
+        toggle.set(
+            want,
+            act::runOnUiThread,
+            on -> {
+                if (on) {
+                    act.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                } else {
+                    act.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                }
+            },
+            on -> {
+                JSObject ret = new JSObject();
+                ret.put("enabled", on);
+                call.resolve(ret);
+            }
+        );
     }
 
     @PluginMethod
     public void isEnabled(PluginCall call) {
         JSObject ret = new JSObject();
-        ret.put("enabled", enabled);
+        ret.put("enabled", toggle.isEnabled());
         call.resolve(ret);
     }
 
@@ -70,19 +91,6 @@ public class KeepAwakePlugin extends Plugin {
             attrs.screenBrightness = value;
             act.getWindow().setAttributes(attrs);
             call.resolve();
-        });
-    }
-
-    private void applyFlag(boolean want) {
-        Activity act = getActivity();
-        if (act == null) return;
-        act.runOnUiThread(() -> {
-            if (want) {
-                act.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-            } else {
-                act.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-            }
-            enabled = want;
         });
     }
 }

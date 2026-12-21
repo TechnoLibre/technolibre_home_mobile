@@ -55,6 +55,7 @@ export class NoteContentComponent extends EnhancedComponent {
 						noteId="props.note.id"
 						noteTitle="props.note.title"
 						pulled="!!(props.pulledIds and props.pulledIds.includes(entry.id))"
+						copyNotice="props.copyNotice"
 					/>
 				</div>
 			</section>

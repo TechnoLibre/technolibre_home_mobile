@@ -1,22 +1,17 @@
 /**
- * Regression test for the "transcription completes but the note never
- * shows it" bug.
- *
- * Repro on device: tap T on an audio entry, navigate to the processes
- * panel before whisper.cpp finishes, come back to the note. The
- * processes row reports success and contains the text, but the audio
- * entry stays empty because the audio component fired
- * SET_ENTRY_TRANSCRIPTION itself — and that listener was torn down
- * with the parent NoteComponent the moment the user navigated away.
- *
- * Fix: TranscriptionService receives an eventBus and an entryId, and
- * fires SET_ENTRY_TRANSCRIPTION itself on success. A boot-time
- * listener on app.ts persists the text into the matching entry. This
- * test pins the service-side contract.
+ * The contract of a finished transcription. TranscriptionService, given
+ * an entry id and an eventBus, fires SET_ENTRY_TRANSCRIPTION with the
+ * payload once the text is ready, whatever its caller has become. The
+ * boot writer (persistEntryTranscription, listening for the app's whole
+ * life) stores the text into a closed note; a note open on a screen is
+ * left to that screen's own listener, which stores it through the copy it
+ * holds, so the boot writer never puts an older stored copy over it.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { persistEntryTranscription, TranscriptionService } from "../services/transcriptionService";
 import { DatabaseService } from "../services/databaseService";
+import { NoteService } from "../services/note/noteService";
+import { EventBus } from "@odoo/owl";
 import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
 import { Capacitor } from "@capacitor/core";
 import { Events } from "../constants/events";
@@ -89,17 +84,12 @@ describe("TranscriptionService — persistence on completion", () => {
     });
 
     it("survives the audio component being torn down — payload still flies", async () => {
-        // The original code path fired SET_ENTRY_TRANSCRIPTION from the
-        // audio component AFTER awaiting transcribe(). If the user
-        // navigates away mid-await, the await still resolves but the
-        // bus listener is gone and the text is dropped. Pin that the
-        // service-side fire doesn't depend on any caller liveness:
-        // we don't even await the call.
+        // The service fires the event itself: the text reaches the boot
+        // writer even when the component that asked is unmounted before
+        // the job ends. The caller's promise is left dangling here.
         const trigger = vi.fn();
         const service = new TranscriptionService(db, undefined, { trigger });
         const promise = service.transcribe("a.m4a", "fr", "n1", "e1");
-        // Pretend the caller navigated away — the promise dangles.
-        // It still resolves and fires the event.
         await promise;
         expect(trigger).toHaveBeenCalledTimes(1);
     });
@@ -108,8 +98,49 @@ describe("TranscriptionService — persistence on completion", () => {
 describe("persistEntryTranscription — the boot listener's write", () => {
     function notes(entries: any[]) {
         const note: any = { id: "n1", title: "", done: false, archived: false, pinned: false, tags: [], entries };
-        return { note, store: { getMatch: vi.fn(async () => note), crud: { edit: vi.fn(async () => true) } } };
+        return {
+            note,
+            store: {
+                getMatch: vi.fn(async () => note),
+                crud: { edit: vi.fn(async () => true) },
+                isOpen: vi.fn(() => false),
+            },
+        };
     }
+
+    it("the boot writer leaves an open note to its screen", async () => {
+        const { note, store } = notes([{ id: "e1", type: "audio", params: { path: "audio/n1/e1.m4a" } }]);
+        store.isOpen.mockReturnValue(true);
+        expect(await persistEntryTranscription(store, { noteId: "n1", entryId: "e1", text: "Bonjour" })).toBe(false);
+        expect(store.isOpen).toHaveBeenCalledWith("n1");
+        expect(store.getMatch).not.toHaveBeenCalled();
+        expect(store.crud.edit).not.toHaveBeenCalled();
+        expect(note.entries[0].params.transcription).toBeUndefined();
+    });
+
+    it("writes a closed note", async () => {
+        const { note, store } = notes([{ id: "e1", type: "video", params: { path: "content://com.example.docs/document/42" } }]);
+        expect(await persistEntryTranscription(store, { noteId: "n1", entryId: "e1", text: "Bonjour" })).toBe(true);
+        expect(store.isOpen).toHaveBeenCalledWith("n1");
+        expect(store.crud.edit).toHaveBeenCalledWith("n1", note);
+        expect(note.entries[0].params.transcription).toBe("Bonjour");
+    });
+
+    it("a note opened twice stays open until both screens close", () => {
+        const service = new NoteService(new EventBus(), {} as DatabaseService);
+        expect(service.isOpen("n1")).toBe(false);
+        service.markOpen("n1");
+        service.markOpen("n1");
+        service.markClosed("n1");
+        expect(service.isOpen("n1")).toBe(true);
+        expect(service.isOpen("n2")).toBe(false);
+        service.markClosed("n1");
+        expect(service.isOpen("n1")).toBe(false);
+        // A close with no open left does not go below zero
+        service.markClosed("n1");
+        service.markOpen("n1");
+        expect(service.isOpen("n1")).toBe(true);
+    });
 
     it("stores the text of an audio or a video entry", async () => {
         for (const type of ["audio", "video"]) {

@@ -28,4 +28,14 @@ describe("NoteFile TS bridge", () => {
         expect(answer).toEqual(info);
         expect(probe).toHaveBeenCalledWith({ path: "content://com.example.docs/document/42", light: true });
     });
+
+    it("persisted forwards to the plugin", async () => {
+        const persisted = vi.fn(async () => ({ uris: ["content://com.example.docs/document/42"] }));
+        __setPluginMock("NoteFile", { persisted });
+
+        const answer = await NoteFile.persisted();
+
+        expect(answer).toEqual({ uris: ["content://com.example.docs/document/42"] });
+        expect(persisted).toHaveBeenCalledTimes(1);
+    });
 });

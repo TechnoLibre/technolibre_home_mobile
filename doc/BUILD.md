@@ -59,6 +59,25 @@ versions and do not fit.
 | `npm run bsr` | Build + Capacitor sync + run Android |
 | `npm run gencomp <name>` | Generate a new Owl component |
 | `npm test` | Run the unit tests (Vitest) |
+| `npm run licences:native` | Regenerate the Android native licence list |
+
+### Native licence list
+
+Options › Third-party licences lists the Android native libraries from
+`src/assets/licenses/native-android.json`, generated from the build: the
+Licensee report of the release dependencies, the Capacitor plugin projects
+and the C++ code kept in the `.so` files. `nativeLicences.test.ts` fails
+after a change of a native dependency, a plugin or `WHISPER_TAG` /
+`SPM_TAG` in `install-android.sh` until `npm run licences:native`
+regenerates the list. Run it with the two clones at the tags of
+`install-android.sh` and after one native build, whose CMake directory
+holds the sources SentencePiece fetches: the script warns when a clone is
+at another version or a licence text is missing, and logs each dependency
+that declares no licence. A Maven artifact under MIT or BSD terms takes its
+own LICENSE, copyright notice included, from
+`src/assets/licenses/maven/<groupId>.<artifactId>.txt`: the test also fails
+for a new one until that file is copied from the artifact's jar, or from
+its repository at that version when the jar carries none.
 
 ## Tests
 

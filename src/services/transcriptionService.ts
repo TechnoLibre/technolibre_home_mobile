@@ -85,13 +85,18 @@ export function groqFileName(name: string | undefined, mimeType: string | undefi
 export interface TranscriptionNotes {
     getMatch(noteId: string): Promise<Note>;
     crud: { edit(noteId: string, note: Note): Promise<unknown> };
+    /** Whether a note screen holding noteId listens for SET_ENTRY_TRANSCRIPTION (NoteService.markOpen). */
+    isOpen(noteId: string): boolean;
 }
 
 /**
  * Writes a finished transcription (a SET_ENTRY_TRANSCRIPTION payload) into
- * the audio or video entry it belongs to, and stores the note. Runs at
- * boot level, so the text is kept whether or not the note screen is still
- * open. Returns whether the note was stored: false without a note id, an
+ * the audio or video entry of a closed note, and stores the note. Runs at
+ * boot level, so the text is kept once the note screen is gone. A note
+ * open on a screen is left to that screen's listener, which stores the
+ * text through the copy it holds: writing the stored copy here as well
+ * could put it back over what the screen saved in between. Returns whether
+ * the note was stored: false for an open note, without a note id, an
  * entry id or a text, for an entry gone or of another type, or a text the
  * entry already holds. A note that cannot be found rejects.
  */
@@ -100,6 +105,7 @@ export async function persistEntryTranscription(
     detail: { noteId?: string; entryId?: string; text?: string } | undefined,
 ): Promise<boolean> {
     if (!detail?.entryId || !detail.text || !detail.noteId) return false;
+    if (notes.isOpen(detail.noteId)) return false;
     const note = await notes.getMatch(detail.noteId);
     const entry = note.entries.find((e) => e.id === detail.entryId);
     if (!entry || (entry.type !== "audio" && entry.type !== "video")) return false;

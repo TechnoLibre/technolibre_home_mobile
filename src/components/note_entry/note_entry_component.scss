@@ -39,3 +39,24 @@
 	flex-grow: 1;
 	min-width: 0;
 }
+
+// The « i » of a file-bearing entry in edit mode, next to the delete button.
+.note-entry__info {
+	@include mixins.flex--center;
+	background-color: var(--surface-btn);
+	border: 1px solid var(--text);
+	border-radius: 0.25rem;
+	color: var(--text);
+	cursor: pointer;
+	flex-shrink: 0;
+	font-family: serif;
+	font-size: 1.1rem;
+	font-style: italic;
+	font-weight: 700;
+	height: 2rem;
+	margin-right: 0.75rem;
+	width: 2rem;
+	&:hover {
+		background-color: var(--surface-btn-active, var(--surface-btn));
+	}
+}
