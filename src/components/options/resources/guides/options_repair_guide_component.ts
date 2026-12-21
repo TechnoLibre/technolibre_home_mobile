@@ -10,8 +10,11 @@ import { phoneName } from "../hardware_info_view";
 import { TORCH_ROUTE } from "../hardware_view";
 import { loadOpenSections, RESOURCE_ANCHORS, saveOpenSections } from "../resources_view";
 import type { ResourceAnchor, SectionId } from "../resources_view";
+import { GuideIconComponent } from "./guide_icons";
 import { ifixitSearchUrl, linkFailure } from "./guide_links";
 import type { LinkFailure } from "./guide_links";
+import { scrollToHeading } from "./guide_toc";
+import type { TocEntry } from "./guide_toc";
 
 /** Options › Ressources, where a check opens its sections. */
 export const RESOURCES_ROUTE = "/options/resources";
@@ -50,8 +53,11 @@ export const SAFETY_POINTS = ["backup", "discharge", "puncture", "swollen", "con
 /** The common repairs, in reading order; their texts are guide.repair.fix.<id>.<field>. */
 export const REPAIRS = ["battery", "screen", "port", "cameras", "buttons"] as const;
 
-/** What each common repair says, in that order. */
-export const REPAIR_FIELDS = ["symptoms", "difficulty", "part", "trap"] as const;
+/**
+ * What each common repair lists, in that order, under its difficulty
+ * badge and the line that explains it (guide.repair.fix.<id>.difficulty).
+ */
+export const REPAIR_FIELDS = ["symptoms", "part", "trap"] as const;
 
 /**
  * Options › Ressources › Matériel › Guide de réparation, read offline: the
@@ -71,23 +77,38 @@ export const REPAIR_FIELDS = ["symptoms", "difficulty", "part", "trap"] as const
  * Ressources sections in the stored open state, then navigates there with
  * the hash of the element it names, which Ressources scrolls to; or it
  * navigates to its page. « Agrandir le texte » turns the larger size on
- * and becomes « Diminuer le texte », which turns it off.
+ * and becomes « Diminuer le texte », which turns it off. « Sur cette page »
+ * brings a section to the top of the column and focuses its heading.
  */
 export class OptionsRepairGuideComponent extends EnhancedComponent {
     static template = xml`
     <div id="options-repair-guide-component" class="guide">
       <HeadingComponent title="t('guide.repair.title')" breadcrumbs="breadcrumbs"/>
       <div class="guide__body" t-att-class="{ 'guide__body--large': state.large }">
-        <p class="guide__lead" t-esc="t('guide.repair.intro')"/>
-        <button type="button" class="guide__action guide__size" t-att-class="{ 'guide__size--on': state.large }"
-                t-on-click="() => this.toggleLarge()" t-esc="t(state.large ? 'guide.smaller' : 'guide.larger')"/>
+        <div class="guide__header">
+          <p class="guide__lead" t-esc="t('guide.repair.intro')"/>
+          <button type="button" class="guide__action guide__size" t-att-class="{ 'guide__size--on': state.large }"
+                  t-on-click="() => this.toggleLarge()" t-esc="t(state.large ? 'guide.smaller' : 'guide.larger')"/>
+          <nav class="guide__toc" aria-labelledby="guide-repair-toc">
+            <p id="guide-repair-toc" class="guide__toc-title" t-esc="t('guide.toc')"/>
+            <ul class="guide__toc-list">
+              <li t-foreach="toc" t-as="entry" t-key="entry.id">
+                <button type="button" class="guide__toc-link" t-att-data-toc="entry.id"
+                        t-on-click="() => this.goTo(entry.id)" t-esc="entry.label"/>
+              </li>
+            </ul>
+          </nav>
+        </div>
 
         <section t-if="showPhone" class="guide__card" aria-labelledby="guide-repair-phone">
-          <h2 id="guide-repair-phone" t-esc="t('guide.repair.phone.title')"/>
+          <div class="guide__card-head">
+            <span class="guide__tile"><GuideIconComponent name="'phone'"/></span>
+            <h2 id="guide-repair-phone" t-esc="t('guide.repair.phone.title')"/>
+          </div>
           <p t-if="reading" class="guide__muted">…</p>
-          <dl t-else="" class="guide__facts">
+          <dl t-else="" class="guide__facts guide__facts--grid">
             <t t-foreach="phoneFacts" t-as="fact" t-key="fact.key">
-              <div class="guide__fact">
+              <div class="guide__fact" t-att-class="{ 'guide__fact--wide': fact.key === 'health-estimate' }">
                 <dt t-esc="fact.label"/>
                 <dd>
                   <t t-esc="fact.value"/>
@@ -103,13 +124,16 @@ export class OptionsRepairGuideComponent extends EnhancedComponent {
           <p t-esc="t('guide.repair.diag.intro')"/>
           <ul class="guide__checks">
             <li t-foreach="checks" t-as="check" t-key="check.id" class="guide__check">
-              <h3 t-esc="t('guide.repair.diag.' + check.id + '.name')"/>
+              <div class="guide__check-head">
+                <span class="guide__tile"><GuideIconComponent name="check.id"/></span>
+                <h3 t-esc="t('guide.repair.diag.' + check.id + '.name')"/>
+              </div>
               <p t-esc="t('guide.repair.diag.' + check.id + '.text')"/>
               <p t-if="check.warn" class="guide__warning" role="note">
-                <strong><span aria-hidden="true">⚠ </span><t t-esc="t('guide.warning')"/></strong>
+                <strong><span class="guide__warning-icon" aria-hidden="true">⚠ </span><t t-esc="t('guide.warning')"/></strong>
                 <t t-esc="' ' + t('guide.repair.diag.' + check.id + '.warn')"/>
               </p>
-              <button t-if="check.target" type="button" class="guide__action"
+              <button t-if="check.target" type="button" class="guide__action guide__go"
                       t-att-aria-label="t('guide.repair.diag.check_aria', {name: t('guide.repair.diag.' + check.id + '.name')})"
                       t-on-click="() => this.openCheck(check)">
                 <t t-esc="t('guide.repair.diag.check')"/> <span aria-hidden="true">›</span>
@@ -120,11 +144,11 @@ export class OptionsRepairGuideComponent extends EnhancedComponent {
 
         <section class="guide__section" aria-labelledby="guide-repair-safety">
           <h2 id="guide-repair-safety" t-esc="t('guide.repair.safety.title')"/>
-          <div class="guide__warning" role="note">
+          <div class="guide__warning guide__callout" role="note">
             <p class="guide__warning-title">
-              <strong><span aria-hidden="true">⚠ </span><t t-esc="t('guide.warning')"/></strong>
+              <strong><span class="guide__warning-icon" aria-hidden="true">⚠ </span><t t-esc="t('guide.warning')"/></strong>
             </p>
-            <ul>
+            <ul class="guide__points">
               <li t-foreach="safetyPoints" t-as="point" t-key="point" t-esc="t('guide.repair.safety.' + point)"/>
             </ul>
           </div>
@@ -133,16 +157,20 @@ export class OptionsRepairGuideComponent extends EnhancedComponent {
         <section class="guide__section" aria-labelledby="guide-repair-fixes">
           <h2 id="guide-repair-fixes" t-esc="t('guide.repair.fix.title')"/>
           <p t-esc="t('guide.repair.fix.intro')"/>
-          <t t-foreach="repairs" t-as="fix" t-key="fix">
-            <h3 t-esc="t('guide.repair.fix.' + fix + '.name')"/>
+          <div t-foreach="repairs" t-as="fix" t-key="fix" class="guide__panel guide__fix" t-att-data-fix="fix">
+            <div class="guide__fix-head">
+              <h3 t-esc="t('guide.repair.fix.' + fix + '.name')"/>
+              <p class="guide__badge" t-esc="t('guide.repair.fix.level', {level: t('guide.repair.fix.' + fix + '.level')})"/>
+            </div>
+            <p class="guide__fix-why" t-esc="t('guide.repair.fix.' + fix + '.difficulty')"/>
             <dl class="guide__facts">
               <div t-foreach="repairFields" t-as="field" t-key="field" class="guide__fact">
                 <dt t-esc="t('guide.repair.fix.' + field)"/>
                 <dd t-esc="t('guide.repair.fix.' + fix + '.' + field)"/>
               </div>
             </dl>
-          </t>
-          <p t-esc="t('guide.repair.fix.seal')"/>
+          </div>
+          <p class="guide__note" t-esc="t('guide.repair.fix.seal')"/>
         </section>
 
         <section class="guide__section" aria-labelledby="guide-repair-links">
@@ -151,7 +179,8 @@ export class OptionsRepairGuideComponent extends EnhancedComponent {
           <button type="button" class="guide__action guide__link"
                   t-att-aria-label="t('guide.opens_browser', {label: ifixitLabel})"
                   t-on-click="() => this.openIfixit()">
-            <t t-esc="ifixitLabel"/> <span aria-hidden="true">↗</span>
+            <span class="guide__link-label" t-esc="ifixitLabel"/>
+            <span class="guide__link-icon"><GuideIconComponent name="'external'"/></span>
           </button>
           <p t-if="state.linkFailure" class="guide__error" t-esc="linkFailureText"/>
           <p class="sr-only" role="status" t-esc="state.linkFailure ? linkFailureText : ''"/>
@@ -167,7 +196,7 @@ export class OptionsRepairGuideComponent extends EnhancedComponent {
     </div>
   `;
 
-    static components = { HeadingComponent };
+    static components = { HeadingComponent, GuideIconComponent };
 
     private unmounted = false;
 
@@ -314,6 +343,21 @@ export class OptionsRepairGuideComponent extends EnhancedComponent {
         for (const id of target.sections) open[id] = true;
         saveOpenSections(open);
         this.navigate(`${RESOURCES_ROUTE}#${target.anchor}`);
+    }
+
+    /** « Sur cette page »: each section after the phone card, by its heading. */
+    get toc(): TocEntry[] {
+        return [
+            { id: "guide-repair-diag", label: this.t("guide.repair.diag.title") },
+            { id: "guide-repair-safety", label: this.t("guide.repair.safety.title") },
+            { id: "guide-repair-fixes", label: this.t("guide.repair.fix.title") },
+            { id: "guide-repair-links", label: this.t("guide.repair.links.title") },
+            { id: "guide-repair-rights", label: this.t("guide.repair.rights.title") },
+        ];
+    }
+
+    goTo(id: string): void {
+        scrollToHeading(id);
     }
 
     toggleLarge(): void {

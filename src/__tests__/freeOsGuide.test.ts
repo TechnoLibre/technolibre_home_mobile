@@ -50,6 +50,7 @@ import {
     FREE_OS_LISTS, LINEAGE_DEVICES, NURA_DEVICES, lineageDeviceUrl, nuraSearchUrl,
 } from "../components/options/resources/guides/guide_links";
 import { FREE_OS_GUIDE_ROUTE } from "../components/options/resources/hardware_view";
+import { GUIDE_ICONS } from "../components/options/resources/guides/guide_icons";
 import { OPTIONS_ROWS } from "../components/options/optionsRegistry";
 import { FEATURE_TREE, type FeatureNode } from "../data/featureCatalog";
 import { BOOT_PROP_KEYS } from "../plugins/hardwarePlugin";
@@ -101,6 +102,11 @@ const fact = (key: string) => host.querySelector(`.guide__card [data-fact="${key
 const cardNotes = () => [...host.querySelectorAll(".guide__card .guide__note")].map((n) => n.textContent);
 const link = (id: string) => host.querySelector<HTMLButtonElement>(`[data-link="${id}"]`);
 const linkIds = () => [...host.querySelectorAll("[data-link]")].map((b) => b.getAttribute("data-link"));
+/** The lock state's badge: its data-lock and the d of its icon. */
+const lockBadge = () => {
+    const b = host.querySelector('.guide__card [data-fact="lock"] .guide__lock')!;
+    return { lock: b.getAttribute("data-lock"), icon: b.querySelector('svg[aria-hidden="true"] path')!.getAttribute("d") };
+};
 const devButton = () => host.querySelector<HTMLButtonElement>(".guide__dev-settings");
 const status = () => host.querySelector('[role="status"]')!.textContent;
 
@@ -236,10 +242,18 @@ describe("free-system guide texts", () => {
             ...locks.map((l) => `guide.free_os.boot.${l}`),
             "guide.free_os.boot.note.locked", "guide.free_os.boot.note.locked_user",
             "guide.free_os.boot.note.unlocked", "guide.free_os.boot.note.unknown", "guide.free_os.boot.note.check",
+            "guide.toc",
         ];
         for (const k of keys) {
             expect(fr[k], `fr ${k}`).toBeTruthy();
             expect(en[k], `en ${k}`).toBeTruthy();
+        }
+    });
+
+    it("writes each free system's text as a sentence of its own, under the name", () => {
+        for (const s of FREE_SYSTEMS) {
+            expect(fr[`guide.free_os.systems.${s}.text`], `fr ${s}`).toMatch(/^\p{Lu}/u);
+            expect(en[`guide.free_os.systems.${s}.text`], `en ${s}`).toMatch(/^\p{Lu}/u);
         }
     });
 
@@ -283,6 +297,9 @@ describe("OptionsFreeOsGuideComponent", () => {
             `${t("guide.free_os.dev_options")}: ${t("guide.free_os.dev_off")}`,
         ]);
         expect(cardNotes()).toEqual([t("guide.free_os.boot.note.locked")]);
+        expect(lockBadge()).toEqual({ lock: "locked_maker", icon: GUIDE_ICONS.locked });
+        expect(host.querySelector('[data-fact="lock"]')!.classList.contains("guide__fact--wide")).toBe(true);
+        expect(host.querySelector('[data-fact="model"]')!.classList.contains("guide__fact--wide")).toBe(false);
     });
 
     it("reads the flags, the unlocked state, and says when unlocking is not announced", async () => {
@@ -302,6 +319,7 @@ describe("OptionsFreeOsGuideComponent", () => {
         expect(fact("dynamic")).toBe(t("resources.hw.yes"));
         expect(fact("dev-options")).toBe(t("guide.free_os.dev_on"));
         expect(cardNotes()).toEqual([t("guide.free_os.boot.note.unlocked"), t("guide.free_os.unlock.not_supported_note")]);
+        expect(lockBadge()).toEqual({ lock: "unlocked", icon: GUIDE_ICONS.unlocked });
         expect(host.textContent).not.toContain(t("guide.free_os.steps.dev_settings_off"));
     });
 
@@ -310,6 +328,7 @@ describe("OptionsFreeOsGuideComponent", () => {
         await mountGuide();
         expect(fact("lock")).toBe(`${t("guide.free_os.boot.unknown", { value: "red" })} (${t("guide.free_os.boot.from", { prop: "ro.boot.verifiedbootstate" })})`);
         expect(cardNotes()).toEqual([t("guide.free_os.boot.note.unknown")]);
+        expect(lockBadge()).toEqual({ lock: "unknown", icon: GUIDE_ICONS.unknown });
     });
 
     it("flags a security patch over a year old, in the card and in a note", async () => {
@@ -452,9 +471,10 @@ describe("OptionsFreeOsGuideComponent", () => {
         await mountGuide();
         expect(linkIds()).toEqual(["lineage", "nura", ...FREE_OS_LISTS.map((l) => l.id)]);
         const label = t("guide.free_os.links.lineage", { device: "x1" });
-        expect(link("lineage")!.textContent!.replace(/\s+/g, " ").trim()).toBe(`${label} ↗`);
+        expect(link("lineage")!.textContent!.replace(/\s+/g, " ").trim()).toBe(label);
         expect(link("lineage")!.getAttribute("aria-label")).toBe(t("guide.opens_browser", { label }));
-        expect(link("lineage")!.querySelector('[aria-hidden="true"]')!.textContent).toBe("↗");
+        // The « opens elsewhere » icon: drawn, never read
+        expect(link("lineage")!.querySelector('.guide__link-icon svg[aria-hidden="true"] path')!.getAttribute("d")).toBe(GUIDE_ICONS.external);
         expect(host.textContent).not.toContain(t("guide.free_os.links.no_codename"));
         link("lineage")!.click();
         await settle();
@@ -532,6 +552,35 @@ describe("OptionsFreeOsGuideComponent", () => {
         expect(host.querySelector(".guide__body")!.classList.contains("guide__body--large")).toBe(false);
     });
 
+    it("Sur cette page lists the sections after the card and scrolls the column to each", async () => {
+        const scrolled: Element[] = [];
+        const proto = Element.prototype as any;
+        const had = proto.scrollIntoView;
+        proto.scrollIntoView = function () { scrolled.push(this); };
+        try {
+            await mountGuide();
+            const nav = host.querySelector("nav.guide__toc")!;
+            expect(nav.querySelector(`#${nav.getAttribute("aria-labelledby")}`)!.textContent).toBe(t("guide.toc"));
+            const links = [...nav.querySelectorAll<HTMLButtonElement>("button.guide__toc-link")];
+            const headings = [...host.querySelectorAll("section.guide__section > h2")];
+            expect(links.map((b) => b.textContent)).toEqual(headings.map((h) => h.textContent));
+            expect(links.map((b) => b.dataset.toc)).toEqual(headings.map((h) => h.id));
+            links[3].click();
+            const steps = host.querySelector("#guide-free-os-steps")!;
+            expect(scrolled).toEqual([steps.closest("section")]);
+            expect(document.activeElement).toBe(steps);
+        } finally {
+            proto.scrollIntoView = had;
+        }
+    });
+
+    it("shows each free system as its name over its text", async () => {
+        await mountGuide();
+        const items = [...host.querySelectorAll(".guide__systems > li")];
+        expect(items.map((li) => li.querySelector("p")!.textContent))
+            .toEqual(FREE_SYSTEMS.map((s) => t(`guide.free_os.systems.${s}.text`)));
+    });
+
     it("leads back to Options and to Ressources", () => {
         const c = new (OptionsFreeOsGuideComponent as any)();
         expect(c.breadcrumbs).toEqual([
@@ -552,6 +601,17 @@ describe("free-system guide sheet", () => {
         expect(code["overflow-wrap"]).toBe("anywhere");
         expect(declsOf(CSS, ".guide__command")["flex-wrap"]).toBe("wrap");
         expect(declsOf(CSS, ".guide__note")["border-left"]).toBe("3px solid var(--section-border-color)");
+    });
+
+    it("numbers the steps in discs on the accent fill, the prompt kept out of the copied text", () => {
+        expect(declsOf(CSS, ".guide__body .guide__steps")["counter-reset"]).toBe("guide-step");
+        expect(declsOf(CSS, ".guide__step")["counter-increment"]).toBe("guide-step");
+        const disc = declsOf(CSS, ".guide__step::before");
+        expect(disc.content).toBe("counter(guide-step)");
+        expect(disc.background).toBe("var(--accent-color)");
+        expect(disc.color).toBe("var(--on-accent)");
+        // The alternative text after « / » is empty: a screen reader skips the prompt
+        expect(declsOf(CSS, ".guide__code::before").content).toBe('"$ "/""');
     });
 });
 
