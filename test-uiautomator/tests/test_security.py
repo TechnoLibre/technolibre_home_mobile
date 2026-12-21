@@ -1,0 +1,86 @@
+"""Offline tests of the security scenario's readers: no phone, no adb."""
+
+from __future__ import annotations
+
+import os
+import re
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+os.environ["UIA_LANG"] = "fr"
+
+from test_bench_setup import dump, node  # noqa: E402
+
+from scenarios import DEFAULT, SCENARIOS  # noqa: E402
+from scenarios import security  # noqa: E402
+from uia.nodes import parse_dump  # noqa: E402
+
+FR = (Path(__file__).resolve().parents[2] / "src/i18n/fr.ts").read_text(encoding="utf-8")
+
+
+def fr_value(key: str) -> str:
+    """The French text of key in src/i18n/fr.ts; fails the test when the key is absent."""
+    m = re.search(rf'^\s*"{re.escape(key)}": "((?:[^"\\]|\\.)*)",?$', FR, re.MULTILINE)
+    if m is None:
+        raise AssertionError(f"{key} absent from fr.ts")
+    return m.group(1)
+
+
+def page(*texts: str):
+    return parse_dump(dump(*(node(text=t) for t in texts)))
+
+
+class TextsTest(unittest.TestCase):
+    def test_constants_follow_the_dictionary(self):
+        self.assertEqual(security.ROW_TITLE, fr_value("security.title"))
+        self.assertEqual(security.SUMMARY_TITLE, fr_value("security.summary.title"))
+        self.assertEqual(security.GUIDE_TITLE, fr_value("security.practices.title"))
+        self.assertEqual(security.FIRST_TOPIC, fr_value("security.practices.account.title"))
+        self.assertEqual(security.LAST_TOPIC, fr_value("security.practices.lost.title"))
+        self.assertRegex(fr_value("security.summary.read") + " ›", security.READ_RE)
+        self.assertRegex(fr_value("security.summary.read"), security.READ_RE)
+        self.assertRegex(fr_value("guide.larger"), security.LARGER_RE)
+        self.assertRegex(fr_value("guide.smaller"), security.SMALLER_RE)
+
+    def test_tool_read_alone_or_with_its_line(self):
+        title = fr_value("security.practices.title")
+        self.assertRegex(title, security.TOOL_RE)
+        self.assertRegex(f"{title} {fr_value('security.tools.practices')}", security.TOOL_RE)
+        self.assertNotRegex(f"{title}X", security.TOOL_RE)
+
+
+class PageReadyTest(unittest.TestCase):
+    def test_summary_and_tool(self):
+        self.assertTrue(security.page_ready(page("Sécurité", "Par où commencer", "Bonnes pratiques")))
+
+    def test_options_page_is_not_the_security_page(self):
+        self.assertFalse(security.page_ready(page("Sécurité", "Biométrie", "Permissions")))
+
+    def test_summary_without_tool(self):
+        self.assertFalse(security.page_ready(page("Par où commencer")))
+
+
+class RegistryTest(unittest.TestCase):
+    def test_registered_and_default(self):
+        self.assertIs(SCENARIOS["security"], security)
+        self.assertIn("security", DEFAULT)
+        self.assertTrue(security.__doc__ and callable(security.run))
+
+    def test_runs_just_before_graphic(self):
+        # graphic, which switches the theme and the font, stays the last one
+        self.assertEqual(list(SCENARIOS)[-2:], ["security", "graphic"])
+
+    def test_manual_pairs(self):
+        self.assertTrue(security.MANUAL)
+        for item in security.MANUAL:
+            self.assertEqual(len(item), 2)
+            for text in item:
+                self.assertTrue(text.strip())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,57 @@
+// The security page: it reads like a guide (guide_page.scss gives its
+// column, lead, card and sections) and adds the list of tools. A tool is a
+// whole-width button of 48 px at least, on the theme's card surface: its
+// icon, its title over a line in the theme's grey, then a ›. Every colour
+// is a theme variable; sizes are in em so the larger font scale grows
+// them.
+
+.security__tools {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.security__tool {
+	align-items: center;
+	background: var(--card-bg);
+	border: 1px solid var(--section-border-color);
+	border-radius: 0.75rem;
+	box-sizing: border-box;
+	color: var(--text);
+	cursor: pointer;
+	display: flex;
+	font: inherit;
+	gap: 0.75rem;
+	min-height: 3rem;
+	padding: 0.75rem 1rem;
+	text-align: left;
+	width: 100%;
+}
+
+.security__tool-text {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: 0.125rem;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.security__tool-title {
+	font-weight: 600;
+}
+
+// 4.5:1 on the card surface, as .guide__muted.
+.security__tool-line {
+	color: var(--text-greyed-out);
+	font-size: 0.9375em;
+}
+
+.security__tool-next {
+	color: var(--text-greyed-out);
+	display: inline-flex;
+	flex: none;
+}

@@ -988,6 +988,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `test-uiautomator` checks that the eight themes and six fonts are
   offered, chooses each new theme and font in turn, saves a screenshot of
   each, and puts the user's theme and font back
+- **Security page and good practices** — Options › Security & device opens
+  with a Security row: a page with a « Where to start » card and the list
+  of security tools and guides. Its first guide, Good practices, reads
+  offline: the ERPLibre account (unique password, two-factor
+  authentication, the email code), pairing a phone and revoking it, https
+  servers, secret ntfy topics, the app lock, the phone's lock and updates,
+  backups, public Wi-Fi, phishing, sharing notes, developer mode and the
+  lost phone. Its buttons open the Options row concerned or, on the
+  phone, Android's developer options; a table of contents and the text
+  size button work as in the hardware guides
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared

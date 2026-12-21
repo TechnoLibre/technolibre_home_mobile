@@ -4185,11 +4185,77 @@ export const FEATURE_TREE: FeatureNode[] = [
         id: "security",
         label: { en: "🔒 Security", fr: "🔒 Sécurité" },
         description: {
-            en: "Biometry, secure storage, dev-mode unlock.",
-            fr: "Biométrie, secure storage, déverrouillage dev.",
+            en: "Security page and its guides, biometry, secure storage, dev-mode unlock.",
+            fr: "Page Sécurité et ses guides, biométrie, secure storage, déverrouillage dev.",
         },
         demo: { kind: "route", url: "/options" },
         children: [
+            {
+                id: "security.page",
+                label: { en: "Security page", fr: "Page Sécurité" },
+                description: {
+                    en: "Options › Security & device › Security: a summary card and the list of security tools and guides.",
+                    fr: "Options › Sécurité & appareil › Sécurité : une carte de bilan et la liste des outils et guides de sécurité.",
+                },
+                status: "experimental",
+                howItWorks: {
+                    en: "OptionsSecurityComponent, at /options/security, opened from the first row of "
+                        + "the Security & device section. It reads nothing: the summary card sends to the "
+                        + "good-practices guide, and each entry of SECURITY_TOOLS is one button whose text "
+                        + "is its title then its line, so a screen reader reads both. The page reuses the "
+                        + "guides' stylesheet for its column, card and sections.",
+                    fr: "OptionsSecurityComponent, à /options/security, ouvert depuis la première ligne "
+                        + "de la section Sécurité & appareil. Il ne lit rien : la carte de bilan mène au "
+                        + "guide des bonnes pratiques, et chaque entrée de SECURITY_TOOLS est un bouton dont "
+                        + "le texte est son titre puis sa ligne, lus tous deux par un lecteur d'écran. La "
+                        + "page reprend la feuille de style des guides pour sa colonne, sa carte et ses sections.",
+                },
+                demo: { kind: "route", url: "/options/security" },
+                files: [
+                    "src/components/options/security/options_security_component.ts",
+                    "src/components/options/security/options_security_component.scss",
+                ],
+                tests: [
+                    "src/__tests__/securityPage.test.ts",
+                    "test-uiautomator/scenarios/security.py",
+                ],
+            },
+            {
+                id: "security.practices",
+                label: { en: "Good practices guide", fr: "Guide « Bonnes pratiques »" },
+                description: {
+                    en: "Options › Security › Good practices: account, pairing and revocation, https, ntfy topics, app lock, phone lock and updates, backups, public Wi-Fi, phishing, sharing, developer mode, lost phone, offline.",
+                    fr: "Options › Sécurité › Bonnes pratiques : compte, appairage et révocation, https, sujets ntfy, verrouillage de l'appli, verrouillage et mises à jour du téléphone, sauvegardes, Wi-Fi public, hameçonnage, partage, mode développeur, téléphone perdu, hors ligne.",
+                },
+                dependsOn: ["security.page"],
+                status: "experimental",
+                howItWorks: {
+                    en: "OptionsSecurityPracticesComponent, at /options/security/practices, renders one "
+                        + "section per PRACTICE_TOPICS entry from the dictionaries and fetches nothing. A "
+                        + "topic's buttons navigate to the Options row or page concerned; the developer "
+                        + "options button shows on a native platform only and calls openDeveloperSettings, "
+                        + "a rejection leaving a line under it and in a live region. « Sur cette page » "
+                        + "and the text size button work as in the hardware guides (guide_toc.ts, "
+                        + "guide_page.scss).",
+                    fr: "OptionsSecurityPracticesComponent, à /options/security/practices, rend une "
+                        + "section par entrée de PRACTICE_TOPICS depuis les dictionnaires et ne télécharge "
+                        + "rien. Les boutons d'un sujet mènent à la ligne ou à la page d'Options concernée ; "
+                        + "le bouton des options pour les développeurs ne s'affiche que sur une plateforme "
+                        + "native et appelle openDeveloperSettings, un rejet laissant une ligne sous lui et "
+                        + "dans une région annoncée. « Sur cette page » et le bouton de taille du texte "
+                        + "fonctionnent comme dans les guides du matériel (guide_toc.ts, guide_page.scss).",
+                },
+                demo: { kind: "route", url: "/options/security/practices" },
+                files: [
+                    "src/components/options/security/options_security_practices_component.ts",
+                    "src/components/options/guides/guide_page.scss",
+                    "src/components/options/guides/guide_toc.ts",
+                ],
+                tests: [
+                    "src/__tests__/securityPage.test.ts",
+                    "test-uiautomator/scenarios/security.py",
+                ],
+            },
             {
                 id: "security.biometry",
                 label: { en: "Biometric auth", fr: "Authentification biométrique" },

@@ -769,6 +769,18 @@ WebView ne donne pas l'état coché), elle est ignorée et rien ne change.
 Écrit : les préférences `color_theme` et `font_family`, laissées telles que
 trouvées. Les captures se regardent à l'œil : le scénario ne lit pas les
 couleurs.
+### `security` — la page Sécurité et le guide des bonnes pratiques, lecture seule
+
+| Vérification | Ce qui est prouvé |
+|--------------|-------------------|
+| `page` | la ligne Sécurité des Options ouvre la page, qui montre sa carte « Par où commencer » et l'outil « Bonnes pratiques » |
+| `bonnes_pratiques` | « Lire les bonnes pratiques › » ouvre le guide sur son titre et son premier sujet, « Votre compte ERPLibre » ; « Sur cette page » liste le dernier, « Téléphone perdu ou volé » |
+| `taille_texte` | dans le guide, « Agrandir le texte » devient « Diminuer le texte » une fois touché, puis « Agrandir le texte » au second toucher ; la taille n'est pas gardée |
+
+Les boutons du guide qui ouvrent un écran (lignes d'Options, options pour
+les développeurs d'Android) ne sont jamais touchés : les options pour les
+développeurs quitteraient l'appli. Eux, et la lecture des pages par
+TalkBack, sortent en lignes `À LA MAIN :`. N'écrit rien.
 
 ### Ce que les tests ne touchent jamais
 
@@ -1255,6 +1267,13 @@ Python standard library only, nothing installed on the phone.
   and font are put back in a `finally` and read checked again. Without a
   readable start the switching checks are skipped. Writes the
   `color_theme` and `font_family` preferences, left as found.
+- `security`: Options › Security, read-only: the row opens the page,
+  which shows its « Par où commencer » card and the « Bonnes pratiques »
+  tool; « Lire les bonnes pratiques › » opens the guide on its title and
+  first topic, and its « Sur cette page » lists the last one; « Agrandir
+  le texte » turns into « Diminuer le texte » when tapped and back on the
+  second tap. The guide's buttons that open a screen are never touched;
+  they and the reading by TalkBack are MANUAL lines. Writes nothing.
 - `nfc_read_actions` (semi-automatic, `UIA_NFC_CARD`, nfc_card's prompts
   and waits): writes a Wi-Fi network `UIA-NFC-<stamp>` with an invented
   password on a test card (the secret warning accepted only when it names

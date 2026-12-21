@@ -1121,6 +1121,18 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   offerts, choisit tour à tour chaque nouveau thème et chaque nouvelle
   police, enregistre une capture de chacun, et remet le thème et la
   police de l'utilisateur
+- **Page Sécurité et bonnes pratiques** — Options › Sécurité & appareil
+  s'ouvre sur une ligne Sécurité : une page avec une carte « Par où
+  commencer » et la liste des outils et guides de sécurité. Son premier
+  guide, Bonnes pratiques, se lit hors ligne : le compte ERPLibre (mot de
+  passe unique, double authentification, code par courriel), appairer un
+  téléphone et le révoquer, des serveurs en https, des sujets ntfy
+  secrets, le verrouillage de l'appli, le verrouillage et les mises à jour
+  du téléphone, les sauvegardes, le Wi-Fi public, l'hameçonnage, le
+  partage de notes, le mode développeur et le téléphone perdu. Ses
+  boutons ouvrent la ligne d'Options concernée ou, sur le téléphone, les
+  options pour les développeurs d'Android ; le sommaire et le bouton de
+  taille du texte fonctionnent comme dans les guides du matériel
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un
