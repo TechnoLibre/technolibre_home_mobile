@@ -3,8 +3,9 @@
 // zero-specificity rule of style.scss, and each theme declares the colour
 // scheme the WebView draws those controls in. The sheets are compiled as
 // the app builds them and their rules read back.
+import { compileString } from "sass-embedded";
 import { describe, expect, it } from "vitest";
-import { declsOf, luminance, px, rules, sheet, themeVars } from "./themeSheets";
+import { declsOf, luminance, px, rules, sheet, SRC, themeVars } from "./themeSheets";
 
 describe("theme controls", () => {
     it("style.scss gives every button, input and select the page's colour and font", () => {
@@ -22,8 +23,12 @@ describe("theme controls", () => {
     it.each([
         ["dark", "dark"],
         ["dark-grey", "dark"],
+        ["dark-oled", "dark"],
+        ["dark-navy", "dark"],
         ["light-warm", "light"],
         ["light", "light"],
+        ["light-sepia", "light"],
+        ["light-contrast", "light"],
     ] as const)("theme %s declares color-scheme %s, the scheme of its background", (theme, scheme) => {
         const v = themeVars(theme);
         expect(v["color-scheme"]).toBe(scheme);
@@ -69,5 +74,35 @@ describe("NFC surfaces declare their own colour scheme", () => {
         [".nfc-approach", "dark"],
     ] as const)("%s declares color-scheme %s", (selector, scheme) => {
         expect(declsOf(nfc(), selector)["color-scheme"]).toBe(scheme);
+    });
+});
+
+// mixins.button() is called bare: the fill is blue, and its text the white
+// of --btn-on-color-text, whatever form the colour name takes.
+describe("the button mixin", () => {
+    const compiled = (body: string) =>
+        compileString(`@use "css/mixins.scss";\n${body}`, { loadPaths: [SRC] }).css;
+
+    it("a bare call fills blue and writes white", () => {
+        const css = compiled(".b { @include mixins.button(); }");
+        expect(declsOf(css, ".b")).toMatchObject({
+            "background-color": "var(--btn-blue-color)",
+            color: "var(--btn-on-color-text)",
+        });
+    });
+
+    it.each(["blue", "red", "green", '"red"'])("%s, quoted or not, writes white", (name) => {
+        const d = declsOf(compiled(`.b { @include mixins.button(${name}); }`), ".b");
+        expect(d.color).toBe("var(--btn-on-color-text)");
+        expect(d["background-color"]).toBe(`var(--btn-${name.replace(/"/g, "")}-color)`);
+    });
+
+    it.each(["grey", "back"])("the muted fill %s writes the theme's text colour", (name) => {
+        expect(declsOf(compiled(`.b { @include mixins.button(${name}); }`), ".b").color).toBe("var(--text)");
+    });
+
+    it("the date entry's button writes white on its blue", () => {
+        expect(declsOf(sheet("components/note_entry/date/note_entry_date_component.scss"),
+            ".note-entry-date-component .note-entry__date__button").color).toBe("var(--btn-on-color-text)");
     });
 });

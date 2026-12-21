@@ -86,6 +86,79 @@
 	--options-open-border: #a9c48b;
 }
 
+// Black page, black fields: their borders carry the shapes.
+:root[data-theme="dark-oled"] #options-component {
+	--options-icon: #3ddc6a;
+	--options-muted: #b3b3b3;
+	--options-separator: #333;
+	--options-field-bg: #000;
+	--options-field-border: #6b6b6b;
+	--options-favorite-bg: #0a1f0f;
+	--options-favorite-border: #2c5a36;
+	--options-recent-bg: #000;
+	--options-recent-border: #4d4d4d;
+	--options-arrange-bg: #000;
+	--options-arrange-border: #6b6b6b;
+	--options-open-bg: #0d1a10;
+	--options-open-border: #2c5a36;
+}
+
+:root[data-theme="dark-navy"] #options-component {
+	--options-icon: #4ade80;
+	--options-muted: #a9b8cf;
+	--options-separator: #22365a;
+	--options-field-bg: #0f1c31;
+	--options-field-border: #4a6491;
+	--options-favorite-bg: #13302a;
+	--options-favorite-border: #2f6b55;
+	--options-recent-bg: #0f1c31;
+	--options-recent-border: #2c4266;
+	--options-arrange-bg: #13223a;
+	--options-arrange-border: #4a6491;
+	--options-star-off: #8a9bb5;
+	--options-open-bg: #163049;
+	--options-open-border: #2f5a80;
+}
+
+:root[data-theme="light-sepia"] #options-component {
+	--options-icon: #46621c;
+	--options-on-icon: #fff;
+	--options-muted: #5e4a34;
+	--options-separator: #e0cfa9;
+	--options-field-bg: #fbf7ec;
+	--options-field-border: #8f7653;
+	--options-favorite-bg: #e6e3c4;
+	--options-favorite-border: #a9a26b;
+	--options-recent-bg: #fbf7ec;
+	--options-recent-border: #d8c49b;
+	--options-arrange-bg: #f6eedb;
+	--options-arrange-border: #b39d75;
+	--options-star: #8a5a00;
+	--options-star-off: #7d6647;
+	--options-open-bg: #e9dfbf;
+	--options-open-border: #b8a473;
+}
+
+// Fields, recent rows and the open row take black borders.
+:root[data-theme="light-contrast"] #options-component {
+	--options-icon: #005a1c;
+	--options-on-icon: #fff;
+	--options-muted: #333;
+	--options-separator: #595959;
+	--options-field-bg: #fff;
+	--options-field-border: #000;
+	--options-favorite-bg: #e3f5e6;
+	--options-favorite-border: #005a1c;
+	--options-recent-bg: #fff;
+	--options-recent-border: #000;
+	--options-arrange-bg: #fff;
+	--options-arrange-border: #000;
+	--options-star: #7a5200;
+	--options-star-off: #595959;
+	--options-open-bg: #e8e8e8;
+	--options-open-border: #000;
+}
+
 // A filtered, unavailable or developer-only row keeps its component mounted
 // and is hidden by the attribute; the rules below set `display` on rows, so
 // the attribute needs its own rule to win.

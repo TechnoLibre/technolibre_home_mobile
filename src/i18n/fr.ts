@@ -45,7 +45,7 @@ export const translations: Record<string, string> = {
   "options.changelog": "Changelog",
   "options.changelog_version": "Version {version}",
   "options.licenses": "Licences tierces",
-  "options.licenses_intro": "L'application embarque les bibliothèques ci-dessous. Leurs licences sont reproduites telles que livrées.",
+  "options.licenses_intro": "L'application embarque les bibliothèques, données et polices ci-dessous. Leurs licences sont reproduites telles que livrées.",
   "options.licenses_use": "{name} est embarquée sous la licence {license} : elle encode le MP3 des messages vocaux du clavardage. Elle est liée comme module séparé de l'application, et son code source est accessible par le lien ci-dessous.",
   "options.licenses_use_emoji": "Les noms, mots-clés et codes courts des émojis du clavardage proviennent de « {name} », sous la licence {license} (Unicode License Agreement – Data Files and Software), dont le texte suit. L'application les reprend tels que convertis dans le fichier emoji_data.js du module web d'Odoo 18, distribué sous la licence LGPL-3.0, dont le texte figure dans l'entrée @breezystack/lamejs.",
   "options.licenses_use_qrcode": "{name} est embarquée sous la licence {license} : elle dessine les codes QR que génère l'application.",
@@ -59,6 +59,11 @@ export const translations: Record<string, string> = {
   "options.licenses_purpose_emoji": "Noms et mots-clés des émojis du clavardage",
   "options.licenses_purpose_qrcode": "Dessin des codes QR",
   "options.licenses_purpose_dijkstrajs": "Encodage compact des codes QR (utilisée par qrcode)",
+  "options.licenses_use_font": "La police {name} est embarquée sous la licence {license}, qui permet de l'utiliser et de la distribuer avec un logiciel à condition d'en reproduire la mention et le texte, qui suivent. On la choisit dans Options › Apparence.",
+  "options.licenses_purpose_open_sans": "Police par défaut de l'application",
+  "options.licenses_purpose_atkinson": "Police lisible en basse vision",
+  "options.licenses_purpose_opendyslexic": "Police pensée pour la dyslexie",
+  "options.licenses_purpose_lexend": "Police pour la fluidité de lecture",
   "options.licenses_tab_license": "Licence",
   "options.licenses_tab_authors": "Auteurs",
   "options.licenses_copy": "Copier le texte",
@@ -1111,6 +1116,12 @@ export const translations: Record<string, string> = {
   "font.sans": "Sans",
   "font.serif": "Sérif",
   "font.mono": "Mono",
+  "font.atkinson": "Atkinson Hyperlegible",
+  "font.opendyslexic": "OpenDyslexic",
+  "font.lexend": "Lexend",
+  "font_hint.atkinson": "Basse vision",
+  "font_hint.opendyslexic": "Dyslexie",
+  "font_hint.lexend": "Fluidité de lecture",
 
   // Font size labels
   "font_size.very_small": "Très petit",
@@ -1121,9 +1132,13 @@ export const translations: Record<string, string> = {
 
   // Color theme labels
   "color_theme.dark": "Nuit",
-  "color_theme.dark_grey": "Contraste",
+  "color_theme.dark_grey": "Anthracite",
   "color_theme.light_warm": "Coloré",
   "color_theme.light": "Clair",
+  "color_theme.dark_oled": "Noir OLED",
+  "color_theme.dark_navy": "Bleu nuit",
+  "color_theme.light_sepia": "Sépia",
+  "color_theme.light_contrast": "Clair contraste élevé",
 
   // Permission statuses
   "permission.granted": "✓ accordée",

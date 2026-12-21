@@ -79,8 +79,8 @@ export function declsOf(css: string, selector: string): Record<string, string> {
     return out;
 }
 
-export type Theme = "dark" | "dark-grey" | "light-warm" | "light";
-export const THEMES: Theme[] = ["dark", "dark-grey", "light-warm", "light"];
+export type Theme = "dark" | "dark-grey" | "dark-oled" | "dark-navy" | "light-warm" | "light" | "light-sepia" | "light-contrast";
+export const THEMES: Theme[] = ["dark", "dark-grey", "dark-oled", "dark-navy", "light-warm", "light", "light-sepia", "light-contrast"];
 
 /**
  * The custom properties (and other declarations) in force on `<html>` for

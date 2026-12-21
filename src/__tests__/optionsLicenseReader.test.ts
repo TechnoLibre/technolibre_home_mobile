@@ -63,7 +63,9 @@ afterEach(() => {
 
 describe("noticeById", () => {
     it("noticeById finds each library by a stable id", () => {
-        expect(THIRD_PARTY_NOTICES.map((n) => n.id)).toEqual(["lamejs", "cldr-emoji", "qrcode", "dijkstrajs"]);
+        expect(THIRD_PARTY_NOTICES.map((n) => n.id)).toEqual([
+            "lamejs", "cldr-emoji", "qrcode", "dijkstrajs", "open-sans", "atkinson-hyperlegible", "opendyslexic", "lexend",
+        ]);
         for (const n of THIRD_PARTY_NOTICES) expect(noticeById(n.id)).toBe(n);
         expect(noticeById("nope")).toBeUndefined();
         expect(noticeById("")).toBeUndefined();

@@ -7,7 +7,7 @@
 	border: none;
 	color: var(--text);
 	field-sizing: content;
-	font-family: VarOpenSans;
+	font-family: var(--app-font-family);
 	font-size: 1rem;
 	outline: none;
 	resize: none;

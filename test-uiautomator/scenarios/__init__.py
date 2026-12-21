@@ -10,6 +10,7 @@ from . import (
     chat_push,
     create_and_sync,
     data_map,
+    graphic,
     hardware,
     keep_awake,
     maps,
@@ -45,6 +46,7 @@ SCENARIOS = {
         resources,
         hardware,
         keep_awake,
+        graphic,
     )
 }
 

@@ -26,7 +26,7 @@ $numberOfNavItems: 3;
 		background-color: var(--nav-active-bg);
 	}
 	&.active-subpath {
-		background-color: #0a0a0a;
+		background-color: var(--nav-active-subpath-bg);
 	}
 	&:not(.active, .active-subpath):active {
 		color: var(--nav-text-color-deselected-active);

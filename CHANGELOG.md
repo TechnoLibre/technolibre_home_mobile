@@ -906,6 +906,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   row per licence that opens its libraries, their source links and
   licence texts; the list is generated from the build, and a test fails
   when the build changes without it
+- **Four more colour themes** — Options › Appearance offers eight themes,
+  four light and four dark. Sepia is aged paper with brown ink, softer
+  than Warm for long reading; High-contrast light is black on white with
+  black borders, its text at 7:1 or more; OLED black draws the page,
+  cards, fields and navigation bar in pure black, which an OLED screen
+  leaves off, its borders at 3:1; Navy is a deep blue with a gold accent.
+  Every theme defines the same variables, and its body, muted, link,
+  navigation, tag and status text reach 4.5:1. A stored theme the app
+  does not know still shows the Night look
+- **Three reading fonts** — Atkinson Hyperlegible (low vision),
+  OpenDyslexic (dyslexia) and Lexend (reading fluency) join Sans, Serif
+  and Mono, bundled so they work offline (485 KB). The picker draws each
+  name in its own font, and each reading font with the readers it serves.
+  Options › Third-party licenses names them and Open Sans, with their SIL
+  Open Font License 1.1 text
+- **UI check of Appearance** — the `graphic` scenario of
+  `test-uiautomator` checks that the eight themes and six fonts are
+  offered, chooses each new theme and font in turn, saves a screenshot of
+  each, and puts the user's theme and font back
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
@@ -1057,6 +1076,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   bar above the keyboard. The manual form stays folded until it is opened,
   the password has a show button, and a short line says it is kept
   encrypted on this phone
+- **Contrast theme renamed Charcoal** — beside High-contrast light, its
+  name promised more contrast than its pale buttons give
 
 ### Fixed
 - **Workspace bundle under a git hook** — the build lists the files the
@@ -1380,6 +1401,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   card. They take the theme's warning colour, at least 4.5:1 on the card
   in the four themes, and the refused permission shows as a banner, like
   the refused exemption
+- **Blue buttons in the light themes** — fourteen buttons on the blue
+  fill, among them a note's date, wrote the theme's text colour, dark on
+  blue in the light themes. They write white, as the button style meant
+- **Note text in the chosen font** — a note's title and text were always
+  drawn in Open Sans; they follow the font chosen in Options › Appearance
+- **Navigation tab of a sub-page** — on a page under Applications, the
+  light themes drew the tab's dark text on a black fill; it takes the
+  theme's sub-page fill. In OLED black and Navy a lighter surface marks
+  the current tab
+- **Blue text in the dark themes** — links, running states and outlined
+  buttons drew the blue of the button fills, under 4.5:1 on a dark page;
+  they take the theme's link blue, 4.5:1 or more on the page and a card
 
 ### Security
 - **Secrets masked in the history** — before a read or a QR code made

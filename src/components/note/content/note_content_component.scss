@@ -45,7 +45,7 @@
 	// (some Android WebViews omit the caret on programmatic focus).
 	caret-color: var(--accent-color);
 	field-sizing: content;
-	font-family: VarOpenSans;
+	font-family: var(--app-font-family);
 	font-size: 1.35rem;
 	outline: none;
 	resize: none;

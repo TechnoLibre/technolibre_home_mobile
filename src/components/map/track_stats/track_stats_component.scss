@@ -2,7 +2,7 @@
 // figures (label over value), then the altitude profile. The profile's SVG
 // keeps its 334 x 150 viewBox and scales to the page's width; its area is
 // the accent colour, faded, under a line of the same colour. Every colour
-// is a theme variable, so the four themes keep their contrast.
+// is a theme variable, so every theme keeps its contrast.
 .track-stats-component {
 	display: flex;
 	flex-direction: column;

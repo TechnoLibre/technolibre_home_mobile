@@ -71,7 +71,7 @@
     color: #666;
 
     &--on {
-        color: var(--btn-blue-color, #3b82f6);
+        color: var(--link);
     }
 }
 
@@ -480,7 +480,7 @@
 
         &--done    { color: #4caf50; }
         &--error   { color: #f66;    font-size: 0.72rem; max-width: 8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        &--running { color: var(--btn-blue-color, #3b82f6); }
+        &--running { color: var(--link); }
     }
 }
 

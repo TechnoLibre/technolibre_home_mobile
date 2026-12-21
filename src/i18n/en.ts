@@ -45,7 +45,7 @@ export const translations: Record<string, string> = {
   "options.changelog": "Changelog",
   "options.changelog_version": "Version {version}",
   "options.licenses": "Third-party licenses",
-  "options.licenses_intro": "The app bundles the libraries below. Their licenses are reproduced as shipped.",
+  "options.licenses_intro": "The app bundles the libraries, data and fonts below. Their licenses are reproduced as shipped.",
   "options.licenses_use": "{name} is bundled under the {license} license: it encodes the MP3 of chat voice messages. It is linked as a separate module of the app, and its source is available through the link below.",
   "options.licenses_use_emoji": "The chat's emoji names, keywords and shortcodes come from {name}, under the {license} license (Unicode License Agreement – Data Files and Software), whose text is below. The app carries them as converted in the file emoji_data.js of the web module of Odoo 18, distributed under the LGPL-3.0 license, whose text is in the @breezystack/lamejs entry.",
   "options.licenses_use_qrcode": "{name} is bundled under the {license} license: it draws the QR codes the app generates.",
@@ -59,6 +59,11 @@ export const translations: Record<string, string> = {
   "options.licenses_purpose_emoji": "Chat emoji names and keywords",
   "options.licenses_purpose_qrcode": "Draws QR codes",
   "options.licenses_purpose_dijkstrajs": "Compact QR encoding (used by qrcode)",
+  "options.licenses_use_font": "The {name} font is bundled under the {license} license, which allows using and distributing it with software as long as its notice and text, below, come along. It is chosen in Options › Appearance.",
+  "options.licenses_purpose_open_sans": "The app's default font",
+  "options.licenses_purpose_atkinson": "Font legible with low vision",
+  "options.licenses_purpose_opendyslexic": "Font designed for dyslexia",
+  "options.licenses_purpose_lexend": "Font for reading fluency",
   "options.licenses_tab_license": "License",
   "options.licenses_tab_authors": "Authors",
   "options.licenses_copy": "Copy the text",
@@ -1111,6 +1116,12 @@ export const translations: Record<string, string> = {
   "font.sans": "Sans",
   "font.serif": "Serif",
   "font.mono": "Mono",
+  "font.atkinson": "Atkinson Hyperlegible",
+  "font.opendyslexic": "OpenDyslexic",
+  "font.lexend": "Lexend",
+  "font_hint.atkinson": "Low vision",
+  "font_hint.opendyslexic": "Dyslexia",
+  "font_hint.lexend": "Reading fluency",
 
   // Font size labels
   "font_size.very_small": "Very small",
@@ -1121,9 +1132,13 @@ export const translations: Record<string, string> = {
 
   // Color theme labels
   "color_theme.dark": "Night",
-  "color_theme.dark_grey": "Contrast",
+  "color_theme.dark_grey": "Charcoal",
   "color_theme.light_warm": "Warm",
   "color_theme.light": "Light",
+  "color_theme.dark_oled": "OLED black",
+  "color_theme.dark_navy": "Navy",
+  "color_theme.light_sepia": "Sepia",
+  "color_theme.light_contrast": "High-contrast light",
 
   // Permission statuses
   "permission.granted": "✓ granted",

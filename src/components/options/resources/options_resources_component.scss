@@ -98,7 +98,7 @@
     // Checkmark hidden when inactive
     .devres__rate-check {
         font-size: 1rem;
-        color: var(--btn-blue-color);
+        color: var(--link);
         opacity: 0;
         transition: opacity 0.12s;
     }
@@ -113,7 +113,7 @@
         }
 
         .devres__rate-label {
-            color: var(--btn-blue-color);
+            color: var(--link);
             font-weight: 700;
         }
 

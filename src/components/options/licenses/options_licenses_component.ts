@@ -11,6 +11,10 @@ import unicodeLicense from "../../../assets/licenses/unicode-cldr.LICENSE.txt?ra
 import qrcodeLicense from "../../../assets/licenses/qrcode.LICENSE.txt?raw";
 import dijkstrajsLicense from "../../../assets/licenses/dijkstrajs.LICENSE.txt?raw";
 import { NATIVE_NOTICES, groupByLicence, type NativeLicenceGroup } from "../../../services/licences/nativeLicences";
+import openSansLicense from "../../../assets/licenses/open-sans.OFL.txt?raw";
+import atkinsonLicense from "../../../assets/licenses/atkinson-hyperlegible.OFL.txt?raw";
+import openDyslexicLicense from "../../../assets/licenses/opendyslexic.OFL.txt?raw";
+import lexendLicense from "../../../assets/licenses/lexend.OFL.txt?raw";
 
 /** One bundled third-party library or data set whose licence asks to be named in the app. */
 export interface ThirdPartyNotice {
@@ -89,7 +93,10 @@ export function paragraphsOf(text: string): string[] {
  * code generator `qrcode` and the `dijkstrajs` it imports are MIT, which asks
  * for the copyright and permission notice in every copy; of qrcode's
  * dependencies only dijkstrajs reaches the browser bundle, `pngjs` and
- * `yargs` serve its Node entry and command line.
+ * `yargs` serve its Node entry and command line. The fonts of
+ * src/assets/fonts are under the SIL Open Font License 1.1, which asks for
+ * the copyright notice and the licence to travel with them; their version
+ * is the one their font file names.
  */
 export const THIRD_PARTY_NOTICES: ThirdPartyNotice[] = [
     {
@@ -138,6 +145,50 @@ export const THIRD_PARTY_NOTICES: ThirdPartyNotice[] = [
         sourceUrl: "https://github.com/tcort/dijkstrajs",
         authorsNotice: copyrightOf(dijkstrajsLicense),
         licenseText: dijkstrajsLicense,
+    },
+    {
+        id: "open-sans",
+        name: "Open Sans",
+        version: "3.003",
+        license: "OFL-1.1",
+        purposeKey: "options.licenses_purpose_open_sans",
+        useKey: "options.licenses_use_font",
+        sourceUrl: "https://github.com/googlefonts/opensans",
+        authorsNotice: copyrightOf(openSansLicense),
+        licenseText: openSansLicense,
+    },
+    {
+        id: "atkinson-hyperlegible",
+        name: "Atkinson Hyperlegible",
+        version: "1.006",
+        license: "OFL-1.1",
+        purposeKey: "options.licenses_purpose_atkinson",
+        useKey: "options.licenses_use_font",
+        sourceUrl: "https://github.com/googlefonts/atkinson-hyperlegible",
+        authorsNotice: copyrightOf(atkinsonLicense),
+        licenseText: atkinsonLicense,
+    },
+    {
+        id: "opendyslexic",
+        name: "OpenDyslexic",
+        version: "0.990",
+        license: "OFL-1.1",
+        purposeKey: "options.licenses_purpose_opendyslexic",
+        useKey: "options.licenses_use_font",
+        sourceUrl: "https://github.com/antijingoist/opendyslexic",
+        authorsNotice: copyrightOf(openDyslexicLicense),
+        licenseText: openDyslexicLicense,
+    },
+    {
+        id: "lexend",
+        name: "Lexend",
+        version: "1.007",
+        license: "OFL-1.1",
+        purposeKey: "options.licenses_purpose_lexend",
+        useKey: "options.licenses_use_font",
+        sourceUrl: "https://github.com/googlefonts/lexend",
+        authorsNotice: copyrightOf(lexendLicense),
+        licenseText: lexendLicense,
     },
 ];
 

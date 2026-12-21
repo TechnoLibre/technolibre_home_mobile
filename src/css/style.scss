@@ -7,6 +7,50 @@
 	src: url("./../assets/fonts/OpenSansVariable.ttf");
 }
 
+// The reading fonts of Options › Apparence, bundled for offline use under the
+// SIL Open Font License 1.1 (Options › Licences tierces). A static face covers
+// regular and bold, a variable face the whole weight range; the browser
+// downloads a face only once text asks for its family.
+@font-face {
+	font-family: "Atkinson Hyperlegible";
+	font-display: swap;
+	font-style: normal;
+	font-weight: 400;
+	src: url("./../assets/fonts/AtkinsonHyperlegible-Regular.ttf") format("truetype");
+}
+
+@font-face {
+	font-family: "Atkinson Hyperlegible";
+	font-display: swap;
+	font-style: normal;
+	font-weight: 700;
+	src: url("./../assets/fonts/AtkinsonHyperlegible-Bold.ttf") format("truetype");
+}
+
+@font-face {
+	font-family: OpenDyslexic;
+	font-display: swap;
+	font-style: normal;
+	font-weight: 400;
+	src: url("./../assets/fonts/OpenDyslexic-Regular.woff2") format("woff2");
+}
+
+@font-face {
+	font-family: OpenDyslexic;
+	font-display: swap;
+	font-style: normal;
+	font-weight: 700;
+	src: url("./../assets/fonts/OpenDyslexic-Bold.woff2") format("woff2");
+}
+
+@font-face {
+	font-family: Lexend;
+	font-display: swap;
+	font-style: normal;
+	font-weight: 100 900;
+	src: url("./../assets/fonts/LexendVariable.ttf") format("truetype");
+}
+
 ion-content {
   --background: transparent;
 }

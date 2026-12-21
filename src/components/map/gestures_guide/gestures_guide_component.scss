@@ -183,7 +183,9 @@
 }
 
 :root[data-theme="light"] .gestures-guide,
-:root[data-theme="light-warm"] .gestures-guide {
+:root[data-theme="light-warm"] .gestures-guide,
+:root[data-theme="light-sepia"] .gestures-guide,
+:root[data-theme="light-contrast"] .gestures-guide {
 	--gg-dot: #1d4ed8;
 }
 

@@ -7,22 +7,31 @@ import {
   COLOR_THEME_LABELS,
   DEFAULT_GRAPHIC_PREFS,
   FONT_CSS_VALUES,
+  FONT_HINT_KEYS,
   FONT_LABELS,
   FONT_SIZE_STEPS,
   getFontSizeLabel,
   applyGraphicPrefs,
+  isColorTheme,
+  isFontFamily,
 } from "../../../models/graphicPrefs";
 import type { ColorTheme, FontFamily, GraphicPrefs } from "../../../models/graphicPrefs";
 
-const FONT_OPTIONS: { key: FontFamily; label: string; cssValue: string }[] = (
+/** Each family of the picker, drawn in its own font; a reading font adds the readers it serves. */
+export const FONT_OPTIONS: { key: FontFamily; label: string; cssValue: string; hintKey?: string }[] = (
   Object.keys(FONT_LABELS) as FontFamily[]
-).map((key) => ({ key, label: FONT_LABELS[key], cssValue: FONT_CSS_VALUES[key] }));
+).map((key) => ({ key, label: FONT_LABELS[key], cssValue: FONT_CSS_VALUES[key], hintKey: FONT_HINT_KEYS[key] }));
 
-const THEME_OPTIONS: { key: ColorTheme; label: string; icon: string }[] = [
-  { key: "light",       label: COLOR_THEME_LABELS.light,        icon: "☀️"  },
-  { key: "light-warm",  label: COLOR_THEME_LABELS["light-warm"], icon: "🌅" },
-  { key: "dark-grey",   label: COLOR_THEME_LABELS["dark-grey"],  icon: "🌆" },
-  { key: "dark",        label: COLOR_THEME_LABELS.dark,          icon: "🌙" },
+// Two columns: the light themes on the first rows, the dark ones below.
+export const THEME_OPTIONS: { key: ColorTheme; label: string; icon: string }[] = [
+  { key: "light",          label: COLOR_THEME_LABELS.light,              icon: "☀️"  },
+  { key: "light-warm",     label: COLOR_THEME_LABELS["light-warm"],     icon: "🌅" },
+  { key: "light-sepia",    label: COLOR_THEME_LABELS["light-sepia"],    icon: "📜" },
+  { key: "light-contrast", label: COLOR_THEME_LABELS["light-contrast"], icon: "🔲" },
+  { key: "dark-grey",      label: COLOR_THEME_LABELS["dark-grey"],      icon: "🌆" },
+  { key: "dark",           label: COLOR_THEME_LABELS.dark,              icon: "🌙" },
+  { key: "dark-navy",      label: COLOR_THEME_LABELS["dark-navy"],      icon: "🌌" },
+  { key: "dark-oled",      label: COLOR_THEME_LABELS["dark-oled"],      icon: "🌑" },
 ];
 
 export class OptionsGraphicComponent extends EnhancedComponent {
@@ -58,16 +67,17 @@ export class OptionsGraphicComponent extends EnhancedComponent {
 
         <div class="options-graphic__section">
           <p class="options-graphic__label" aria-hidden="true" t-esc="t('label.font')"/>
-          <div class="options-segmented" role="radiogroup" t-att-aria-label="t('label.font')">
+          <div class="options-segmented options-graphic__font-grid" role="radiogroup" t-att-aria-label="t('label.font')">
             <t t-foreach="fontOptions" t-as="opt" t-key="opt.key">
               <button
                 type="button"
                 class="options-segmented__item"
+                t-att-class="{ 'options-graphic__font--reading': !!opt.hintKey }"
                 role="radio"
                 t-att-aria-checked="state.fontFamily === opt.key ? 'true' : 'false'"
                 t-att-style="'font-family: ' + opt.cssValue"
                 t-on-click="() => this.setFont(opt.key)"
-              ><t t-esc="opt.label"/></button>
+              ><span t-esc="opt.label"/><span t-if="opt.hintKey" class="options-graphic__font-hint" t-esc="t(opt.hintKey)"/></button>
             </t>
           </div>
           <p class="options-graphic__preview" t-att-style="'font-family: ' + currentFontCss"
@@ -144,15 +154,13 @@ export class OptionsGraphicComponent extends EnhancedComponent {
     const fontSizeScale = await this.databaseService.getUserGraphicPref("font_size_scale");
     const colorTheme = await this.databaseService.getUserGraphicPref("color_theme");
     const reduceMotionRaw = await this.databaseService.getUserGraphicPref("reduce_motion");
-    if (fontFamily) this.state.fontFamily = fontFamily as FontFamily;
+    if (isFontFamily(fontFamily)) this.state.fontFamily = fontFamily;
     if (fontSizeScale) {
       const scale = parseFloat(fontSizeScale);
       const idx = FONT_SIZE_STEPS.indexOf(scale);
       if (idx !== -1) this.state.fontSizeStepIndex = idx;
     }
-    if (colorTheme === "dark" || colorTheme === "dark-grey" || colorTheme === "light-warm" || colorTheme === "light") {
-      this.state.colorTheme = colorTheme;
-    }
+    if (isColorTheme(colorTheme)) this.state.colorTheme = colorTheme;
     if (reduceMotionRaw !== null) {
       this.state.reduceMotion = reduceMotionRaw === "true";
     }

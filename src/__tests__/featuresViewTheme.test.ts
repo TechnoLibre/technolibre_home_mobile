@@ -27,9 +27,7 @@ function featureVars(theme: Theme | null): Record<string, string> {
         ...declsOf(CSS, "#options-features"),
         ...(theme === null
             ? declsOf(CSS, ":root:not([data-theme]) #options-features")
-            : theme === "dark"
-              ? declsOf(CSS, ":root[data-theme=dark] #options-features")
-              : {}),
+            : declsOf(CSS, `:root[data-theme=${theme}] #options-features`)),
     };
 }
 

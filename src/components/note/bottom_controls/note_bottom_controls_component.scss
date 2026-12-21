@@ -90,7 +90,9 @@
 // In light themes, pastel label colors lose contrast — use the main
 // text color. The tinted background still identifies the entry type.
 :root[data-theme="light"],
-:root[data-theme="light-warm"] {
+:root[data-theme="light-warm"],
+:root[data-theme="light-sepia"],
+:root[data-theme="light-contrast"] {
 	#note__control__audio span,
 	#note__control__text span,
 	#note__control__date span,
