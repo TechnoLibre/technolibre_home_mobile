@@ -31,6 +31,9 @@ may fail alone:
 - ``guide_verifier``: the vibrator's « Vérifier › » of the same guide
   opens Ressources with the « Vibreur » card title wholly on screen,
   without a swipe: the page scrolls to the card by itself;
+- ``guide_retour``: Back from there lands on the guide with that same
+  « Vérifier › » wholly on screen, without a swipe: the guide returns to
+  the checked card rather than to its top;
 - ``guide_systeme_libre``: « Installer un système libre » opens the
   guide, whose « État du chargeur d'amorçage » line reads one of the six
   states; the state and the « Déverrouillage OEM » line are logged;
@@ -349,6 +352,18 @@ def vibrator_shown(nodes: list[Node], bottom: int) -> bool:
     return any(wholly_on_page(n, top, bottom) for n in find_all(nodes, text=VIBRATOR_TITLE))
 
 
+def vibrator_check_shown(nodes: list[Node], bottom: int) -> bool:
+    """Whether the dump is the repair guide with the vibrator's « Vérifier › » wholly on the page.
+
+    Only the guide lists « Diagnostiquer avant d'ouvrir » and that button;
+    the page runs from page_top to bottom, as in vibrator_shown.
+    """
+    if not find_all(nodes, text=REPAIR_DIAG):
+        return False
+    top = app.page_top(nodes)
+    return any(wholly_on_page(n, top, bottom) for n in find_all(nodes, regex=CHECK_VIBRATOR_RE))
+
+
 def _dump_until(d, ready, what: tuple[str, str], timeout: float = READ_WAIT) -> list[Node]:
     """Dumps until ready(nodes) holds and returns that dump; UiTimeout naming what after timeout seconds."""
     deadline = time.monotonic() + timeout
@@ -521,6 +536,23 @@ def check_jump(ctx) -> None:
     )
 
 
+def check_back_to_check(ctx) -> None:
+    """Taps the vibrator's « Vérifier › », then Back; asserts the guide shows that button again, unscrolled.
+
+    Back lands on the guide's history entry, whose hash names the checked
+    card: the guide jumps to it by itself, waited for READ_WAIT seconds as
+    the phone card above it may still be reading.
+    """
+    d = ctx.device
+    check_jump(ctx)
+    d.back()
+    _dump_until(
+        d,
+        lambda n: vibrator_check_shown(n, app.safe_bottom(d, n)),
+        ("« Vérifier › » du vibreur n'est pas à l'écran au retour", "the vibrator's « Check › » is not on screen on return"),
+    )
+
+
 def check_free_os_guide(ctx) -> None:
     """Opens « Installer un système libre » from « Guides »; logs the bootloader state and OEM unlock line."""
     d = ctx.device
@@ -555,6 +587,7 @@ def run(ctx) -> None:
     ctx.check("guide_reparation", lambda: check_repair_guide(ctx))
     ctx.check("guide_taille_texte", lambda: check_text_size(ctx))
     ctx.check("guide_verifier", lambda: check_jump(ctx))
+    ctx.check("guide_retour", lambda: check_back_to_check(ctx))
     ctx.check("guide_systeme_libre", lambda: check_free_os_guide(ctx))
     ctx.check("lampe", lambda: check_torch(ctx))
     for item in MANUAL:

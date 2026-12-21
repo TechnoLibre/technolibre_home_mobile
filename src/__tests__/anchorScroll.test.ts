@@ -177,6 +177,14 @@ describe("followAnchor", () => {
         expect(document.activeElement).toBe(section);
     });
 
+    it("jumps at once when smooth is false, motion allowed", () => {
+        const el = target("back");
+        root.appendChild(el);
+        stop = followAnchor(root, "back", { flashClass: FLASH, smooth: false });
+        frames();
+        expect(scrolled[0].options).toEqual({ behavior: "auto", block: "start" });
+    });
+
     it("jumps without smooth scrolling under reduced motion, and keeps a tabindex of its own", () => {
         vi.stubGlobal("matchMedia", (q: string) => ({ matches: q === "(prefers-reduced-motion: reduce)" }));
         const el = target("still");

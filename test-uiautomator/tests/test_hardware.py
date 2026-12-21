@@ -254,6 +254,29 @@ class VibratorShownTest(unittest.TestCase):
         self.assertFalse(hardware.wholly_on_page(title, 0, 359))
 
 
+class VibratorCheckShownTest(unittest.TestCase):
+    BOTTOM = 2100
+    CHECK = "Vérifier : Vibreur"
+
+    def shown(self, *nodes: str) -> bool:
+        return hardware.vibrator_check_shown(parse_dump(dump(*nodes)), self.BOTTOM)
+
+    def test_button_wholly_on_the_guide(self):
+        self.assertTrue(
+            self.shown(scroller(), node(text=hardware.REPAIR_DIAG), node(desc=self.CHECK, bounds="[40,900][400,1040]"))
+        )
+
+    def test_button_off_screen_or_clipped(self):
+        for bounds in ("[0,0][0,0]", "[40,150][400,290]", "[40,2050][400,2190]"):
+            self.assertFalse(
+                self.shown(scroller(), node(text=hardware.REPAIR_DIAG), node(desc=self.CHECK, bounds=bounds)), msg=bounds
+            )
+
+    def test_not_the_guide(self):
+        # Ressources, still on screen: no « Diagnostiquer avant d'ouvrir »
+        self.assertFalse(self.shown(scroller(), node(desc=self.CHECK, bounds="[40,900][400,1040]")))
+
+
 class RegistryTest(unittest.TestCase):
     def test_registered_and_default(self):
         self.assertIs(SCENARIOS["hardware"], hardware)

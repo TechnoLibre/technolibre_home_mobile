@@ -204,7 +204,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   is summed up in a card, the checks and repairs are cards with an icon
   or a difficulty badge, the warnings stand out and the unlock steps are
   numbered. A check's « Check › » opens Resources scrolled to the card
-  or line it names, outlined a moment and focused for TalkBack.
+  or line it names, outlined a moment and focused for TalkBack; Back
+  then returns to the checked card rather than to the top of the guide.
   Nothing is unlocked or installed from the app
 - **QR codes** (Options › QR codes) — Read scans a QR code with the app's
   own camera screen, or reads one from a picture with « From an image… »,
@@ -1880,7 +1881,8 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   pastille de difficulté, les avertissements ressortent et les étapes du
   déverrouillage sont numérotées. Le « Vérifier › » d'un point ouvre la
   page Ressources défilée jusqu'à la carte ou la ligne qu'il nomme ;
-  celle-ci est encadrée un instant et reçoit le focus pour TalkBack.
+  celle-ci est encadrée un instant et reçoit le focus pour TalkBack ; le
+  retour ramène ensuite à la carte vérifiée plutôt qu'en haut du guide.
   Rien n'est déverrouillé ni installé depuis l'appli
 - **QR codes** (Options › QR code) — Lire scanne un QR code par l'écran
   caméra propre à l'app, ou en lit un dans une image avec « Depuis une

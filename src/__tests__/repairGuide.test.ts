@@ -17,6 +17,7 @@ vi.mock("../services/openInBrowser", () => ({ openInBrowser: (url: string) => op
 import { mount } from "@odoo/owl";
 import { Capacitor, __clearPluginMocks, __setPluginMock } from "@capacitor/core";
 import {
+    checkAnchor,
     OptionsRepairGuideComponent,
     REPAIR_CHECKS,
     REPAIR_FIELDS,
@@ -83,6 +84,8 @@ afterEach(() => {
     app?.destroy();
     app = null;
     host.remove();
+    // « Vérifier » writes the check's hash on the current entry: the next mount starts without it
+    history.replaceState(null, "", "/");
     __clearPluginMocks();
     vi.restoreAllMocks();
 });
@@ -258,6 +261,47 @@ describe("OptionsRepairGuideComponent", () => {
         const check = host.querySelectorAll(".guide__check")[REPAIR_CHECKS.findIndex((c) => c.id === id)];
         check.querySelector("button")!.click();
         expect(urls).toEqual([`${RESOURCES_ROUTE}#${anchor}`]);
+    });
+
+    it("Vérifier first gives the guide's entry the check's card as hash, its state kept", async () => {
+        history.replaceState({ k: 1 }, "", "/options/resources/hardware/repair");
+        try {
+            await mountGuide();
+            const checks = host.querySelectorAll(".guide__check");
+            checks[REPAIR_CHECKS.findIndex((c) => c.id === "vibrator")].querySelector("button")!.click();
+            expect(location.pathname + location.hash).toBe(`/options/resources/hardware/repair#${checkAnchor("vibrator")}`);
+            expect(history.state).toEqual({ k: 1 });
+            checks[REPAIR_CHECKS.findIndex((c) => c.id === "torch")].querySelector("button")!.click();
+            expect(location.hash).toBe(`#${checkAnchor("torch")}`);
+            expect(urls).toEqual([`${RESOURCES_ROUTE}#hw-vibrator`, TORCH_ROUTE]);
+        } finally {
+            history.replaceState(null, "", "/");
+        }
+    });
+
+    it("mounted at a check's hash, as Back lands, jumps to its card at once, outlines and focuses it", async () => {
+        const proto = Element.prototype as { scrollIntoView?: unknown };
+        const had = proto.scrollIntoView;
+        const scrolled: Array<{ el: Element; opts: ScrollIntoViewOptions }> = [];
+        proto.scrollIntoView = function (this: Element, opts: ScrollIntoViewOptions) { scrolled.push({ el: this, opts }); };
+        history.replaceState(null, "", `/options/resources/hardware/repair#${checkAnchor("audio")}`);
+        try {
+            await mountGuide();
+            const card = host.querySelector<HTMLElement>(`#${checkAnchor("audio")}`)!;
+            expect(card.classList.contains("guide__check")).toBe(true);
+            expect(scrolled[0]).toEqual({ el: card, opts: { behavior: "auto", block: "start" } });
+            expect(card.classList.contains("guide__check--flash")).toBe(true);
+            expect(document.activeElement).toBe(card);
+            expect(location.hash).toBe("");
+        } finally {
+            proto.scrollIntoView = had;
+            history.replaceState(null, "", "/");
+        }
+    });
+
+    it("gives every check's card its own id", async () => {
+        await mountGuide();
+        expect([...host.querySelectorAll(".guide__check")].map((c) => c.id)).toEqual(REPAIR_CHECKS.map((c) => checkAnchor(c.id)));
     });
 
     it("names its anchors through RESOURCE_ANCHORS, a section's as the page ids it", () => {

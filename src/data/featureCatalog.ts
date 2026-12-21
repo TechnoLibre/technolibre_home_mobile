@@ -4642,7 +4642,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "model, code name, Android's battery health and the estimated health, and is "
                         + "left out when both reads fail or off Android. Each check's « Vérifier » saves "
                         + "its Ressources sections as open (saveOpenSections) then navigates to "
-                        + "/options/resources#<anchor> (RESOURCE_ANCHORS), or goes to the Flashlight page. The iFixit button searches "
+                        + "/options/resources#<anchor> (RESOURCE_ANCHORS), or goes to the Flashlight page; "
+                        + "it first gives the guide's own history entry the hash of the check's card "
+                        + "(checkAnchor), so Back lands on that card at once, outlined and focused "
+                        + "(useAnchorScroll). The iFixit button searches "
                         + "the maker and model through encodeURIComponent, iFixit's front page without "
                         + "them, and goes through openInBrowser, never the WebView; no_app or another "
                         + "rejection leaves a line under it. « Sur cette page » scrolls the column to "
@@ -4658,7 +4661,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "hors Android. « Vérifier » enregistre les sections de Ressources du point "
                         + "comme ouvertes (saveOpenSections) puis navigue vers "
                         + "/options/resources#<ancre> (RESOURCE_ANCHORS), ou "
-                        + "ouvre la page Lampe. Le bouton iFixit cherche fabricant et modèle passés par "
+                        + "ouvre la page Lampe ; il donne d'abord à l'entrée d'historique du guide le "
+                        + "hash de la carte du point (checkAnchor), si bien que le retour ramène aussitôt "
+                        + "à cette carte, encadrée et avec le focus (useAnchorScroll). Le bouton iFixit cherche fabricant et modèle passés par "
                         + "encodeURIComponent, la page d'accueil d'iFixit sans eux, et passe par "
                         + "openInBrowser, jamais la WebView ; no_app ou un autre rejet laisse une ligne "
                         + "sous le bouton. « Sur cette page » fait défiler la colonne jusqu'à chaque "
@@ -4673,6 +4678,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/components/options/resources/guides/guide_links.ts",
                     "src/components/options/resources/guides/guide_icons.ts",
                     "src/components/options/resources/guides/guide_toc.ts",
+                    "src/utils/anchorScroll.ts",
                 ],
                 tests: [
                     "src/__tests__/repairGuide.test.ts",

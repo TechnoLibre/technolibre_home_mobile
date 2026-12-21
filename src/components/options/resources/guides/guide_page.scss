@@ -268,6 +268,8 @@ $radius: 0.75rem;
 	padding-left: 0;
 }
 
+// A check's card is where Back returns after its « Vérifier »: it stops
+// below the top edge.
 .guide__check {
 	background: var(--card-bg);
 	border: 1px solid var(--section-border-color);
@@ -276,6 +278,14 @@ $radius: 0.75rem;
 	flex-direction: column;
 	gap: $space-2;
 	padding: $space-3 $space-4 $space-4;
+	scroll-margin-top: $space-3;
+}
+
+// The card just returned to, for ANCHOR_FLASH_MS: an accent ring drawn as a
+// shadow, which the focus rule's `outline: none` leaves alone.
+.guide__check--flash {
+	border-color: var(--accent-color);
+	box-shadow: 0 0 0 2px var(--accent-color);
 }
 
 // A common repair: its name, then its difficulty in words.

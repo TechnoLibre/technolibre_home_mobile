@@ -19,6 +19,8 @@ export interface AnchorOptions {
     flashClass: string;
     /** The id of an element placed while the target is missing: its section, say, before its rows render. */
     fallbackId?: string;
+    /** False to jump at once: a return to a place the user left. Smooth by default. */
+    smooth?: boolean;
     waitMs?: number;
     flashMs?: number;
 }
@@ -48,7 +50,8 @@ function contentTop(el: HTMLElement): number {
  * renders; then a MutationObserver on `root` looks again at each change
  * until `waitMs`. The element placed scrolls into view (smooth, or instant
  * under reduced motion) when it appears, and again whenever its place in
- * the scroller's content moves, a read above it having added rows. The
+ * the scroller's content moves, a read above it having added rows (at
+ * once when `smooth` is false). The
  * first element placed gets `flashClass` for `flashMs`, a tabindex of -1
  * unless it has one, and the focus without a second scroll, so a screen
  * reader reads it; the target, appearing after its fallback, takes the
@@ -96,7 +99,8 @@ export function followAnchor(root: HTMLElement, id: string, options: AnchorOptio
         if (el === target && Math.abs(top - lastTop) < 1) return;
         target = el;
         lastTop = top;
-        el.scrollIntoView({ behavior: prefersStill() ? "auto" : "smooth", block: "start" });
+        const still = options.smooth === false || prefersStill();
+        el.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "start" });
         if (el !== marked && (marked === null || found)) mark(el);
     };
 

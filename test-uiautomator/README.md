@@ -693,6 +693,7 @@ touché ; rien n'est supprimé.
 | `guide_reparation` | le bouton « Guide de réparation » de la carte Guides ouvre le guide : son titre, « Votre téléphone » et « Diagnostiquer avant d'ouvrir » ; le bouton iFixit, recherche du modèle ou page d'accueil, est consigné |
 | `guide_taille_texte` | dans le même guide, « Agrandir le texte » devient « Diminuer le texte » une fois touché, puis « Agrandir le texte » au second toucher ; la taille n'est pas gardée, la page reste comme elle s'est ouverte |
 | `guide_verifier` | le « Vérifier › » du vibreur, dans le même guide, ouvre Ressources avec le titre de la carte « Vibreur » entièrement à l'écran, sans aucun glissement : la page défile seule jusqu'à la carte |
+| `guide_retour` | le retour Android depuis là ramène au guide avec ce même « Vérifier › » entièrement à l'écran, sans aucun glissement : le guide revient à la carte vérifiée plutôt qu'en haut de page |
 | `guide_systeme_libre` | le bouton « Installer un système libre » ouvre le guide, dont la ligne « État du chargeur d'amorçage » se lit dans l'un des six états ; l'état et la ligne « Déverrouillage OEM » sont consignés |
 | `lampe` | la ligne Lampe des Options ouvre sa page, dont l'état se lit « Allumée », « Éteinte », « Indisponible : … » ou « Pas de lampe sur ce téléphone » ; l'état est consigné |
 

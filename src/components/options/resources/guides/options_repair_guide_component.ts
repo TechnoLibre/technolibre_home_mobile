@@ -1,4 +1,4 @@
-import { onMounted, onWillUnmount, useState, xml } from "@odoo/owl";
+import { onMounted, onWillUnmount, useRef, useState, xml } from "@odoo/owl";
 import { Capacitor } from "@capacitor/core";
 
 import { EnhancedComponent } from "../../../../js/enhancedComponent";
@@ -6,6 +6,7 @@ import { HeadingComponent } from "../../../heading/heading_component";
 import { HardwarePlugin } from "../../../../plugins/hardwarePlugin";
 import type { BatteryHardware, ChipInfo } from "../../../../plugins/hardwarePlugin";
 import { openInBrowser } from "../../../../services/openInBrowser";
+import { useAnchorScroll } from "../../../../utils/anchorScroll";
 import { phoneName } from "../hardware_info_view";
 import { TORCH_ROUTE } from "../hardware_view";
 import { loadOpenSections, RESOURCE_ANCHORS, saveOpenSections } from "../resources_view";
@@ -47,6 +48,11 @@ export const REPAIR_CHECKS: readonly RepairCheck[] = [
     { id: "screen", target: null },
 ];
 
+/** The id of a check's card, and the hash Back returns to after its « Vérifier ». */
+export function checkAnchor(id: string): string {
+    return `guide-check-${id}`;
+}
+
 /** The safety points, in reading order; their texts are guide.repair.safety.<id>. */
 export const SAFETY_POINTS = ["backup", "discharge", "puncture", "swollen", "connector", "static", "heat", "wet"] as const;
 
@@ -76,13 +82,15 @@ export const REPAIR_FIELDS = ["symptoms", "part", "trap"] as const;
  * under it until the next click. A check's « Vérifier » opens its
  * Ressources sections in the stored open state, then navigates there with
  * the hash of the element it names, which Ressources scrolls to; or it
- * navigates to its page. « Agrandir le texte » turns the larger size on
+ * navigates to its page. Either way the guide's own history entry first
+ * takes the check's card as its hash, so Back lands on that card at once,
+ * outlined a moment and focused, rather than at the top. « Agrandir le texte » turns the larger size on
  * and becomes « Diminuer le texte », which turns it off. « Sur cette page »
  * brings a section to the top of the column and focuses its heading.
  */
 export class OptionsRepairGuideComponent extends EnhancedComponent {
     static template = xml`
-    <div id="options-repair-guide-component" class="guide">
+    <div id="options-repair-guide-component" class="guide" t-ref="root">
       <HeadingComponent title="t('guide.repair.title')" breadcrumbs="breadcrumbs"/>
       <div class="guide__body" t-att-class="{ 'guide__body--large': state.large }">
         <div class="guide__header">
@@ -123,7 +131,7 @@ export class OptionsRepairGuideComponent extends EnhancedComponent {
           <h2 id="guide-repair-diag" t-esc="t('guide.repair.diag.title')"/>
           <p t-esc="t('guide.repair.diag.intro')"/>
           <ul class="guide__checks">
-            <li t-foreach="checks" t-as="check" t-key="check.id" class="guide__check">
+            <li t-foreach="checks" t-as="check" t-key="check.id" class="guide__check" t-att-id="checkAnchor(check.id)">
               <div class="guide__check-head">
                 <span class="guide__tile"><GuideIconComponent name="check.id"/></span>
                 <h3 t-esc="t('guide.repair.diag.' + check.id + '.name')"/>
@@ -214,6 +222,11 @@ export class OptionsRepairGuideComponent extends EnhancedComponent {
         });
         onWillUnmount(() => {
             this.unmounted = true;
+        });
+        const root = useRef("root");
+        useAnchorScroll(REPAIR_CHECKS.map((c) => checkAnchor(c.id)), () => root.el, {
+            flashClass: "guide__check--flash",
+            smooth: false,
         });
     }
 
@@ -327,14 +340,21 @@ export class OptionsRepairGuideComponent extends EnhancedComponent {
         }
     }
 
+    checkAnchor(id: string): string {
+        return checkAnchor(id);
+    }
+
     /**
-     * Opens the check's Ressources sections in the stored open state, the
-     * others as they were, then goes to `/options/resources#<anchor>`; a
+     * Gives the guide's history entry the check's card as its hash, then
+     * opens the check's Ressources sections in the stored open state, the
+     * others as they were, and goes to `/options/resources#<anchor>`; a
      * check with a page goes to it.
      */
     openCheck(check: RepairCheck): void {
         const target = check.target;
         if (!target) return;
+        const here = window.location.pathname + window.location.search;
+        history.replaceState(history.state, "", `${here}#${checkAnchor(check.id)}`);
         if ("route" in target) {
             this.navigate(target.route);
             return;
