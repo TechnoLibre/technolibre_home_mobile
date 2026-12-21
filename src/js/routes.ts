@@ -35,6 +35,8 @@ import { gateDeveloperRoutes } from "../components/options/developer/developer_g
 import { OptionsLicenseReaderComponent } from "../components/options/licenses/options_license_reader_component";
 import { OptionsStreamDeckLogComponent } from "../components/options/streamdeck/options_streamdeck_log_component";
 import { OptionsTorchComponent } from "../components/options/torch/options_torch_component";
+import { OptionsRepairGuideComponent } from "../components/options/resources/guides/options_repair_guide_component";
+import { OptionsFreeOsGuideComponent } from "../components/options/resources/guides/options_free_os_guide_component";
 import { ApplicationsGalleryComponent } from "../components/applications/gallery/applications_gallery_component";
 import { OptionsSmsGatewayComponent } from "../components/options/sms_gateway/options_sms_gateway_component";
 import { OptionsNfcComponent } from "../components/options/nfc/options_nfc_component";
@@ -108,6 +110,8 @@ export const routes: Route[] = gateDeveloperRoutes([
 	{ pathname: "/options/processes", component: OptionsProcessesComponent },
 	{ pathname: "/options/resources", component: OptionsResourcesComponent },
 	{ pathname: "/options/resources/top", component: OptionsResourcesTopComponent },
+	{ pathname: "/options/resources/hardware/repair", component: OptionsRepairGuideComponent },
+	{ pathname: "/options/resources/hardware/free-os", component: OptionsFreeOsGuideComponent },
 	{ pathname: "/options/code", component: OptionsCodeComponent },
 	{ pathname: "/options/features", component: OptionsFeaturesComponent },
 	{ pathname: "/options/sync_data", component: OptionsSyncDataComponent },

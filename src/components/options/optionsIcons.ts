@@ -32,6 +32,10 @@ export const OPTIONS_ICONS = {
 	shield: "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z",
 	phone: "M7 2h10v20H7zM12 18h.01",
 	cpu: "M7 7h10v10H7zM10 10h4v4h-4zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4",
+	// A screwdriver: its handle, then its shaft down to the tip
+	repair: "M14 4l6 6-3 3-6-6zM14 10L4 20",
+	// A power symbol: the stroke, then the open ring around it (starting a system)
+	power: "M12 3v8M7.1 6.3a7.5 7.5 0 1 0 9.8 0",
 	sparkle: "M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M18 6l-2.5 2.5M8.5 15.5L6 18",
 	list: "M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01",
 	license: "M6 3h9l4 4v14H6zM14 3v5h5M9 13h6M9 17h6",

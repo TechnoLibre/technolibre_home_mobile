@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -21,6 +22,36 @@ from uia.nodes import parse_dump  # noqa: E402
 
 DEPTH = "Capteur de profondeur (ToF / lidar)"
 NO_DEPTH = "Aucun capteur de profondeur (lidar, ToF) n'est ouvert aux applis sur ce téléphone."
+FR = (Path(__file__).resolve().parents[2] / "src/i18n/fr.ts").read_text(encoding="utf-8")
+#: A Resources page with « Matériel » open and its four cards answered.
+SHEET = (
+    "Batterie",
+    "Niveau",
+    "80 %",
+    "Matériel",
+    "Puce",
+    "Puce",
+    "d'après Android",
+    "Snapdragon 000",
+    "Mémoire vive",
+    "Installée",
+    "≈ 4 Go",
+    "Écran",
+    "Résolution",
+    "1000 × 2000 px",
+    "Batterie",
+    "Technologie",
+    "Li-ion",
+    "Caméras",
+)
+
+
+def fr_value(key: str) -> str:
+    """The French text of key in src/i18n/fr.ts; fails the test when the key is absent."""
+    m = re.search(rf'^\s*"{re.escape(key)}": "((?:[^"\\]|\\.)*)",?$', FR, re.MULTILINE)
+    if m is None:
+        raise AssertionError(f"{key} absent from fr.ts")
+    return m.group(1)
 
 
 def page(*texts: str):
@@ -66,6 +97,119 @@ class TorchStateTest(unittest.TestCase):
     def test_no_state_raises(self):
         with self.assertRaises(UiError):
             hardware.torch_state(page("Lampe"))
+
+
+class CardStatesTest(unittest.TestCase):
+    def test_all_read(self):
+        self.assertEqual(
+            hardware.card_states(page(*SHEET)),
+            {"puce": "read", "memoire": "read", "ecran": "read", "batterie": "read"},
+        )
+
+    def test_reading_and_unavailable(self):
+        texts = list(SHEET)
+        texts[texts.index("Installée")] = "…"
+        texts[texts.index("Technologie")] = "Non disponible"
+        states = hardware.card_states(page(*texts))
+        self.assertEqual(states["memoire"], "reading")
+        self.assertEqual(states["batterie"], "unavailable")
+        self.assertEqual(states["puce"], "read")
+
+    def test_titles_above_the_section_are_not_cards(self):
+        texts = list(SHEET)
+        at = texts.index("Matériel")
+        del texts[at + 1 : at + 5]
+        states = hardware.card_states(page("Puce", "Puce", *texts))
+        self.assertEqual(states["puce"], "absent")
+        self.assertEqual(states["memoire"], "read")
+
+    def test_out_of_order_card_is_absent(self):
+        texts = list(SHEET)
+        at = texts.index("Écran")
+        display = texts[at : at + 3]
+        del texts[at : at + 3]
+        at = texts.index("Matériel") + 1
+        texts[at:at] = display
+        states = hardware.card_states(page(*texts))
+        self.assertEqual(states["ecran"], "absent")
+        self.assertEqual(states["batterie"], "read")
+
+    def test_unexpected_line(self):
+        texts = list(SHEET)
+        texts[texts.index("Résolution")] = "Densité"
+        self.assertEqual(hardware.card_states(page(*texts))["ecran"], "unexpected")
+
+    def test_no_section_title(self):
+        states = hardware.card_states(page("Puce", "Puce", "Mémoire vive", "Installée"))
+        self.assertEqual(set(states.values()), {"absent"})
+
+    def test_titles_and_labels_are_the_app_texts(self):
+        keys = (
+            ("resources.hw.chip", "resources.hw.chip.name"),
+            ("resources.hw.memory", "resources.hw.memory.installed"),
+            ("resources.hw.display", "resources.hw.display.resolution"),
+            ("resources.hw.battery_hw", "resources.hw.battery_hw.technology"),
+        )
+        for (_, title, first), (title_key, first_key) in zip(hardware.CARDS, keys):
+            self.assertEqual(title, fr_value(title_key))
+            self.assertEqual(first, fr_value(first_key))
+        self.assertEqual(hardware.UNAVAILABLE, fr_value("resources.unavailable"))
+        self.assertEqual(hardware.SECTION_TITLE, fr_value("resources.section.hardware"))
+
+
+class MemoryNoteTest(unittest.TestCase):
+    def test_note_read(self):
+        note = fr_value("resources.hw.memory.chip_supports").format(chip="Snapdragon 000", types="LPDDR4 ou LPDDR4X")
+        self.assertEqual(hardware.memory_note(page("Type", note)), ("Snapdragon 000", "LPDDR4 ou LPDDR4X"))
+
+    def test_no_note(self):
+        self.assertIsNone(hardware.memory_note(page("Type", "Non fourni par Android")))
+
+
+class GuidesTest(unittest.TestCase):
+    def test_texts_are_the_app_texts(self):
+        self.assertRegex(fr_value("resources.hw.guides.repair"), hardware.REPAIR_BUTTON_RE)
+        self.assertRegex(fr_value("resources.hw.guides.free_os"), hardware.FREE_OS_BUTTON_RE)
+        self.assertEqual(hardware.REPAIR_TITLE, fr_value("guide.repair.title"))
+        self.assertEqual(hardware.FREE_OS_TITLE, fr_value("guide.free_os.title"))
+        self.assertEqual(hardware.PHONE_TITLE, fr_value("guide.repair.phone.title"))
+        self.assertEqual(hardware.PHONE_TITLE, fr_value("guide.free_os.phone.title"))
+        self.assertEqual(hardware.REPAIR_DIAG, fr_value("guide.repair.diag.title"))
+        self.assertEqual(hardware.LOCK_LABEL, fr_value("guide.free_os.boot.title"))
+        self.assertEqual(hardware.OEM_LABEL, fr_value("guide.free_os.unlock.allowed"))
+
+    def test_ifixit_kind(self):
+        model = fr_value("guide.repair.links.ifixit").format(model="Exemple Phone 1")
+        home = fr_value("guide.repair.links.ifixit_generic")
+        self.assertEqual(hardware.ifixit_kind(page(model)), "model")
+        self.assertEqual(hardware.ifixit_kind(page(home)), "home")
+        aria = fr_value("guide.opens_browser").format(label=model)
+        shown = parse_dump(dump(node(desc=aria)))
+        self.assertEqual(hardware.ifixit_kind(shown), "model")
+        with self.assertRaises(UiError):
+            hardware.ifixit_kind(page("Guides et pièces pour votre modèle"))
+
+    def test_each_lock_state(self):
+        for state in ("locked_maker", "locked_user", "locked", "unlocked", "unknown", "unreadable"):
+            value = fr_value(f"guide.free_os.boot.{state}").format(value="orange")
+            self.assertEqual(hardware.boot_lock(page(hardware.LOCK_LABEL, value)), state, msg=value)
+            hint = fr_value("guide.free_os.boot.from").format(prop="ro.boot.verifiedbootstate")
+            joined = f"{value} ({hint})"
+            self.assertEqual(hardware.boot_lock(page(hardware.LOCK_LABEL, joined)), state, msg=joined)
+
+    def test_lock_line_missing_or_unknown(self):
+        with self.assertRaises(UiError):
+            hardware.boot_lock(page("Votre téléphone", "Modèle"))
+        with self.assertRaises(UiError):
+            hardware.boot_lock(page(hardware.LOCK_LABEL, "Ouvert"))
+        with self.assertRaises(UiError):
+            hardware.boot_lock(page(hardware.LOCK_LABEL, "Verrouillé, autre clé"))
+
+    def test_value_after(self):
+        nodes = page(hardware.OEM_LABEL, "Non autorisé", "Partitions A/B")
+        self.assertEqual(hardware.value_after(nodes, hardware.OEM_LABEL), "Non autorisé")
+        self.assertIsNone(hardware.value_after(nodes, "Treble"))
+        self.assertIsNone(hardware.value_after(page(hardware.OEM_LABEL), hardware.OEM_LABEL))
 
 
 class RegistryTest(unittest.TestCase):

@@ -178,6 +178,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   stays on the button, Pulse gives one vibration, Pattern three), audio
   devices updated live, hardware presences and the maker's own sensors.
   Nothing polls, callbacks run only while shown
+- **Device sheet and hardware guides** — Options › System resources ›
+  Hardware opens on four cards: Chip (name, core groups and their
+  frequencies, GPU, OpenGL ES and Vulkan, ABIs, phone, Android, kernel,
+  bootloader version), Memory (installed and usable RAM; Android does not
+  give the RAM type, so a note names the types the chip supports when it
+  is a known Qualcomm one), Display (resolution, diagonal computed from
+  the density, refresh rates, HDR, cutout, touch points) and Battery as a
+  part (design capacity from the maker's power profile, estimated full
+  capacity and health, cycles on Android 14+). A Guides card opens an
+  offline repair guide (checks in the app before opening the phone,
+  safety, common repairs, iFixit search for the model, right to repair)
+  and a free system guide: the bootloader state read from Android, what
+  can change in the boot chain, LineageOS, /e/OS, Nura (formerly
+  postmarketOS), Ubuntu Touch and Replicant, the warnings, the unlock
+  steps with copyable commands and links for the phone's code name.
+  Nothing is unlocked or installed from the app
 - **QR codes** (Options › QR codes) — Read scans a QR code with the app's
   own camera screen, or reads one from a picture with « From an image… »,
   and shows it with the same views and actions as an NFC card: new note,

@@ -4245,8 +4245,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "system.hardware-measures",
                 label: { en: "Phone hardware measures", fr: "Mesures du matériel du téléphone" },
                 description: {
-                    en: "Torch, cameras, vibrator, audio devices and the hardware present, read by the native HardwarePlugin.",
-                    fr: "Lampe, caméras, vibreur, périphériques audio et matériel présent, lus par le plugin natif HardwarePlugin.",
+                    en: "Torch, cameras, vibrator, audio devices, the hardware present and the device sheet (display, battery as a part, chip, memory, boot state), read by the native HardwarePlugin.",
+                    fr: "Lampe, caméras, vibreur, périphériques audio, matériel présent et fiche de l'appareil (écran, batterie comme pièce, puce, mémoire, état d'amorçage), lus par le plugin natif HardwarePlugin.",
                 },
                 permissions: ["vibrate", "camera"],
                 status: "experimental",
@@ -4269,7 +4269,25 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "asks CAMERA on its call only, once and only when not granted, then shows "
                         + "one camera by id in CameraPreviewActivity, a CameraX Preview bound to "
                         + "that screen's lifecycle, which releases the camera in background and "
-                        + "on exit; an id CameraX cannot open rejects UNAVAILABLE.",
+                        + "on exit; an id CameraX cannot open rejects UNAVAILABLE. The device sheet "
+                        + "(getDisplay, getBatteryHardware, getChip, getMemory, getBootState) reads once "
+                        + "per call through DeviceInfoReader, without permission, and rejects "
+                        + "read_failed when unreadable. The display comes from DisplayManager: real "
+                        + "and mode sizes, densities, a diagonal computed only from believable "
+                        + "xdpi/ydpi, refresh rates, HDR, cutout. The battery adds the design "
+                        + "capacity of the power profile (hidden API by reflection; 0 or AOSP's "
+                        + "1000 mAh placeholder read as not set), the gauge's full-capacity "
+                        + "estimate from 50 % charge up, and cycles on Android 14+. The chip "
+                        + "joins Build, the SoC names of Android 12+, /proc/cpuinfo parts named "
+                        + "from the kernel's table, cpufreq limits grouped into clusters, GLES and "
+                        + "Vulkan. Memory gives the advertised size on Android 14+, else the total "
+                        + "rounded up to a sold size; Android gives no memory type. The boot state "
+                        + "reads only a whitelist of properties, key by key through "
+                        + "SystemProperties by reflection, else one getprop process killed after "
+                        + "2 s and filtered as it is read, never logged; ro.* values are kept for "
+                        + "the process, an empty value reads as not readable. openDeveloperSettings "
+                        + "starts Android's developer options and rejects no_settings when no "
+                        + "screen takes the intent.",
                     fr: "HardwarePlugin pilote le flash de la première caméra qui en a un par "
                         + "CameraManager, sans la permission CAMERA, à une intensité sur Android 13+ "
                         + "quand le flash a plus d'un niveau, et rejette torch_unavailable tant "
@@ -4291,13 +4309,33 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "seulement si elle n'est pas accordée, puis montre une caméra par son id "
                         + "dans CameraPreviewActivity, un Preview CameraX lié au cycle de vie de "
                         + "cet écran, qui libère la caméra en arrière-plan et à la sortie ; un id "
-                        + "que CameraX ne peut ouvrir rejette UNAVAILABLE.",
+                        + "que CameraX ne peut ouvrir rejette UNAVAILABLE. La fiche de l'appareil "
+                        + "(getDisplay, getBatteryHardware, getChip, getMemory, getBootState) se lit "
+                        + "une fois par appel par DeviceInfoReader, sans permission, et rejette "
+                        + "read_failed quand elle est illisible. L'écran vient de DisplayManager : "
+                        + "tailles réelle et du mode, densités, diagonale calculée seulement si "
+                        + "xdpi/ydpi sont crédibles, fréquences, HDR, encoche. La batterie ajoute la "
+                        + "capacité nominale du profil d'énergie (API cachée par réflexion ; 0 ou "
+                        + "la valeur 1000 mAh d'AOSP valent « non renseignée »), l'estimation de "
+                        + "la jauge à partir de 50 % de charge, et les cycles sur Android 14+. La "
+                        + "puce réunit Build, les noms de SoC d'Android 12+, les cœurs de "
+                        + "/proc/cpuinfo nommés d'après la table du noyau, les fréquences cpufreq "
+                        + "groupées, GLES et Vulkan. La mémoire donne la taille annoncée sur "
+                        + "Android 14+, sinon le total arrondi à une taille vendue ; Android ne "
+                        + "donne aucun type de mémoire. L'état d'amorçage ne lit qu'une liste "
+                        + "blanche de propriétés, clé par clé par SystemProperties en réflexion, "
+                        + "sinon un seul processus getprop tué après 2 s et filtré à la lecture, "
+                        + "jamais journalisé ; les valeurs ro.* sont gardées pour le processus, une "
+                        + "valeur vide se lit « non lisible ». openDeveloperSettings ouvre les "
+                        + "options pour les développeurs d'Android et rejette no_settings quand "
+                        + "aucun écran ne prend l'intention.",
                 },
                 demo: { kind: "route", url: "/options/resources" },
                 files: [
                     "android/app/src/main/java/ca/erplibre/home/HardwarePlugin.java",
                     "android/app/src/main/java/ca/erplibre/home/HardwareReader.java",
                     "android/app/src/main/java/ca/erplibre/home/HardwareMath.java",
+                    "android/app/src/main/java/ca/erplibre/home/DeviceInfoReader.java",
                     "android/app/src/main/java/ca/erplibre/home/CameraPreviewActivity.java",
                     "android/app/src/main/res/layout/activity_camera_preview.xml",
                     "src/plugins/hardwarePlugin.ts",
@@ -4314,16 +4352,23 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "system.device-hardware",
                 label: { en: "Hardware section", fr: "Section Matériel" },
                 description: {
-                    en: "Options › Resources › Hardware: torch state, each camera with its lenses and a live preview, vibrator test in three modes, audio devices, hardware present and manufacturer sensors.",
-                    fr: "Options › Ressources › Matériel : état de la lampe, chaque caméra avec ses optiques et un aperçu en direct, test du vibreur en trois modes, périphériques audio, matériel présent et capteurs du fabricant.",
+                    en: "Options › Resources › Hardware: chip, memory, display and battery part, then torch state, each camera with its lenses and a live preview, vibrator test in three modes, audio devices, hardware present, manufacturer sensors and the guides.",
+                    fr: "Options › Ressources › Matériel : puce, mémoire, écran et pièce batterie, puis état de la lampe, chaque caméra avec ses optiques et un aperçu en direct, test du vibreur en trois modes, périphériques audio, matériel présent, capteurs du fabricant et les guides.",
                 },
                 permissions: ["camera"],
                 dependsOn: ["system.hardware-measures", "system.device-resources"],
                 status: "experimental",
                 howItWorks: {
                     en: "HardwareSectionComponent is mounted only while its section is open. It reads "
-                        + "the torch, the cameras, the vibrator, the audio devices and the presences "
-                        + "once at mount; a failed read shows « Non disponible » in its block only. "
+                        + "the chip, the memory, the display, the battery part, the torch, the cameras, "
+                        + "the vibrator, the audio devices and the presences once at mount, each on its "
+                        + "own; a failed read shows « Non disponible » in its block only. Puce names the "
+                        + "chip from SOC_MODEL, /proc/cpuinfo, ro.board.platform then Build.HARDWARE, "
+                        + "with the commercial name when soc_memory.ts knows its part number, and the "
+                        + "WebView's GPU name. Mémoire says the type is not given by Android and, for "
+                        + "a chip of that table, which types the chip supports. Écran says Android "
+                        + "does not tell the panel technology. Batterie shows the design capacity, the "
+                        + "gauge estimate and the estimated health as estimates; Relire reads it again. "
                         + "Two LiveFeeds, the torch state (torch events only) and the audio list (read "
                         + "again at each start, then audioDevices events), run only while the page "
                         + "runs (visible, app not paused) and pass the hardware-section owner; nothing "
@@ -4338,9 +4383,17 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "plays one pulse and Motif three per click. The button cancels its context "
                         + "menu and, in CSS, selection, callout and touch panning.",
                     fr: "HardwareSectionComponent n'est monté que tant que sa section est ouverte. Il "
-                        + "lit la lampe, les caméras, le vibreur, les périphériques audio et les "
-                        + "présences une fois au montage ; une lecture ratée affiche « Non "
-                        + "disponible » dans son bloc seulement. Deux LiveFeed, l'état de la lampe "
+                        + "lit la puce, la mémoire, l'écran, la pièce batterie, la lampe, les caméras, "
+                        + "le vibreur, les périphériques audio et les présences une fois au montage, "
+                        + "chacun pour soi ; une lecture ratée affiche « Non disponible » dans son bloc "
+                        + "seulement. Puce nomme la puce d'après SOC_MODEL, /proc/cpuinfo, "
+                        + "ro.board.platform puis Build.HARDWARE, avec le nom commercial quand "
+                        + "soc_memory.ts connaît sa référence, et le nom du GPU selon la WebView. "
+                        + "Mémoire dit que le type n'est pas fourni par Android et, pour une puce de "
+                        + "cette table, quels types la puce prend en charge. Écran dit qu'Android ne "
+                        + "donne pas la technologie de la dalle. Batterie montre capacité nominale, "
+                        + "estimation de la jauge et santé estimée comme des estimations ; Relire la "
+                        + "relit. Deux LiveFeed, l'état de la lampe "
                         + "(événements torch seulement) et la liste audio (relue à chaque démarrage, "
                         + "puis événements audioDevices), ne tournent que tant que la page tourne "
                         + "(visible, application hors pause) et passent le propriétaire "
@@ -4361,12 +4414,116 @@ export const FEATURE_TREE: FeatureNode[] = [
                 demo: { kind: "route", url: "/options/resources" },
                 files: [
                     "src/components/options/resources/hardware_view.ts",
+                    "src/components/options/resources/hardware_info_view.ts",
+                    "src/components/options/resources/soc_memory.ts",
                     "src/components/options/resources/hardware_section_component.ts",
                     "src/components/options/resources/hardware_section_component.scss",
                 ],
                 tests: [
                     "src/__tests__/hardwareView.test.ts",
+                    "src/__tests__/hardwareInfoView.test.ts",
                     "src/__tests__/hardwareSection.test.ts",
+                    "test-uiautomator/scenarios/hardware.py",
+                ],
+            },
+            {
+                id: "system.repair-guide",
+                label: { en: "Repair guide", fr: "Guide de réparation" },
+                description: {
+                    en: "Options › Resources › Hardware › Repair guide: offline checks to run in the app before opening the phone, safety rules, common repairs and links for the phone's model.",
+                    fr: "Options › Ressources › Matériel › Guide de réparation : vérifications à faire dans l'appli avant d'ouvrir le téléphone, règles de sécurité, réparations courantes et liens pour le modèle du téléphone, hors ligne.",
+                },
+                dependsOn: ["system.hardware-measures", "system.device-hardware"],
+                status: "experimental",
+                howItWorks: {
+                    en: "OptionsRepairGuideComponent, at /options/resources/hardware/repair, opened from "
+                        + "the Guides block of Matériel and from an Options row, takes all its text from "
+                        + "the dictionaries and fetches nothing. On a native platform it reads getChip "
+                        + "and getBatteryHardware once, each on its own: the phone card lists the maker, "
+                        + "model, code name, Android's battery health and the estimated health, and is "
+                        + "left out when both reads fail or off Android. Each check's « Vérifier » saves "
+                        + "its Ressources sections as open (saveOpenSections) then navigates to "
+                        + "/options/resources, or goes to the Flashlight page. The iFixit button searches "
+                        + "the maker and model through encodeURIComponent, iFixit's front page without "
+                        + "them, and goes through openInBrowser, never the WebView; no_app or another "
+                        + "rejection leaves a line under it.",
+                    fr: "OptionsRepairGuideComponent, à /options/resources/hardware/repair, ouvert depuis "
+                        + "le bloc Guides de Matériel et depuis une ligne d'Options, tire tout son texte "
+                        + "des dictionnaires et ne télécharge rien. Sur une plateforme native, il lit "
+                        + "getChip et getBatteryHardware une fois, chacun pour soi : la carte du "
+                        + "téléphone donne fabricant, modèle, nom de code, état de la batterie selon "
+                        + "Android et santé estimée, et disparaît quand les deux lectures échouent ou "
+                        + "hors Android. « Vérifier » enregistre les sections de Ressources du point "
+                        + "comme ouvertes (saveOpenSections) puis navigue vers /options/resources, ou "
+                        + "ouvre la page Lampe. Le bouton iFixit cherche fabricant et modèle passés par "
+                        + "encodeURIComponent, la page d'accueil d'iFixit sans eux, et passe par "
+                        + "openInBrowser, jamais la WebView ; no_app ou un autre rejet laisse une ligne "
+                        + "sous le bouton.",
+                },
+                demo: { kind: "route", url: "/options/resources/hardware/repair" },
+                files: [
+                    "src/components/options/resources/guides/options_repair_guide_component.ts",
+                    "src/components/options/resources/guides/guide_page.scss",
+                    "src/components/options/resources/guides/guide_links.ts",
+                ],
+                tests: [
+                    "src/__tests__/repairGuide.test.ts",
+                    "test-uiautomator/scenarios/hardware.py",
+                ],
+            },
+            {
+                id: "system.free-os-guide",
+                label: { en: "Free system guide", fr: "Guide « Installer un système libre »" },
+                description: {
+                    en: "Options › Resources › Hardware › Install a free system: the bootloader's state read on the phone, what can change in the boot chain, free systems, warnings, general unlock steps and links for the phone's code name, offline.",
+                    fr: "Options › Ressources › Matériel › Installer un système libre : état du chargeur d'amorçage lu sur le téléphone, ce qui peut changer dans la chaîne d'amorçage, systèmes libres, avertissements, étapes générales de déverrouillage et liens pour le nom de code du téléphone, hors ligne.",
+                },
+                dependsOn: ["system.hardware-measures", "system.device-hardware"],
+                status: "experimental",
+                howItWorks: {
+                    en: "OptionsFreeOsGuideComponent, at /options/resources/hardware/free-os, opened from "
+                        + "the Guides block of Matériel and from an Options row, takes all its text from "
+                        + "the dictionaries and fetches nothing. On a native platform it reads getChip "
+                        + "and getBootState once, each on its own, and getBootState again at each App "
+                        + "resume so OEM unlocking and the developer options toggled in the settings "
+                        + "show on return. boot_state.ts reads the lock from ro.boot.verifiedbootstate "
+                        + "(green, yellow, orange), then ro.boot.flash.locked, then "
+                        + "ro.boot.vbmeta.device_state; an empty property is not readable, never false, "
+                        + "and nothing readable sends to the bootloader screen or fastboot. Hints come "
+                        + "from the detected phone: a security patch over a year old, a chip lk2nd "
+                        + "names, avb_custom_key on Pixel phones from the Pixel 2. Commands are copied "
+                        + "by copyText and announced in a status line; the developer options button "
+                        + "calls openDeveloperSettings. The LineageOS page and the Nura search take the "
+                        + "code name through encodeURIComponent, their device lists stand in without one; "
+                        + "every link goes through openInBrowser, never the WebView, and a rejection "
+                        + "leaves a line under its button, also said by a live region.",
+                    fr: "OptionsFreeOsGuideComponent, à /options/resources/hardware/free-os, ouvert "
+                        + "depuis le bloc Guides de Matériel et depuis une ligne d'Options, tire tout son "
+                        + "texte des dictionnaires et ne télécharge rien. Sur une plateforme native, il "
+                        + "lit getChip et getBootState une fois, chacun pour soi, puis getBootState à "
+                        + "chaque reprise de l'appli, pour que le déverrouillage OEM et les options pour "
+                        + "les développeurs basculés dans les paramètres se voient au retour. "
+                        + "boot_state.ts lit le verrou dans ro.boot.verifiedbootstate (green, yellow, "
+                        + "orange), puis ro.boot.flash.locked, puis ro.boot.vbmeta.device_state ; une "
+                        + "propriété vide est non lisible, jamais fausse, et rien de lisible renvoie à "
+                        + "l'écran du chargeur ou à fastboot. Les indices viennent du téléphone détecté : "
+                        + "correctif de sécurité de plus d'un an, puce que nomme lk2nd, avb_custom_key "
+                        + "sur les Pixel à partir du Pixel 2. Les commandes se copient par copyText, "
+                        + "annoncées par une ligne d'état ; le bouton des options pour les développeurs "
+                        + "appelle openDeveloperSettings. La page LineageOS et la recherche Nura prennent "
+                        + "le nom de code par encodeURIComponent, leurs listes d'appareils les remplacent "
+                        + "sans lui ; chaque lien passe par openInBrowser, jamais la WebView, et un rejet "
+                        + "laisse une ligne sous son bouton, dite aussi par une région annoncée.",
+                },
+                demo: { kind: "route", url: "/options/resources/hardware/free-os" },
+                files: [
+                    "src/components/options/resources/guides/options_free_os_guide_component.ts",
+                    "src/components/options/resources/guides/boot_state.ts",
+                    "src/components/options/resources/guides/guide_links.ts",
+                    "src/components/options/resources/guides/guide_page.scss",
+                ],
+                tests: [
+                    "src/__tests__/freeOsGuide.test.ts",
                     "test-uiautomator/scenarios/hardware.py",
                 ],
             },
