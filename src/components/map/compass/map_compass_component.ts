@@ -6,7 +6,7 @@ import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { t } from "../../../i18n";
 import { HeadingComponent } from "../../heading/heading_component";
 import { Compass, CompassAccuracy, CompassHeadingEvent } from "../../../plugins/compassPlugin";
-import { prefersStill } from "../gestures_guide/gestures_guide_component";
+import { prefersStill } from "../../../utils/reducedMotion";
 
 /** Lit segments of the 4-segment meter for each accuracy. */
 const LEVELS: Record<CompassAccuracy, 0 | 1 | 2 | 3 | 4> = {

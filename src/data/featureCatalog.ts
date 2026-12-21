@@ -10176,6 +10176,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/components/map/gestures_guide/gestures_guide_component.ts",
                     "src/components/map/gestures_guide/gestures_guide_component.scss",
                     "src/components/map/gestures_guide/gestureCards.ts",
+                    "src/utils/reducedMotion.ts",
                     "src/components/map/map_component.ts",
                     "src/services/map/mapStore.ts",
                 ],
