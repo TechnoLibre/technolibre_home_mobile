@@ -990,6 +990,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   name in its own font, and each reading font with the readers it serves.
   Options › Third-party licenses names them and Open Sans, with their SIL
   Open Font License 1.1 text
+- **Accent colour across themes, six choices or a custom one** —
+  Options › Appearance always shows the accent choices: « The theme's
+  own », the default, Green, Blue, Violet, Pink, Orange and Teal, each
+  with its written name, then « Custom » once a colour was picked, the
+  colour named in a word under it. A
+  choice applies at once; switching theme keeps it, and it applies before
+  the first screen draws. « Choose a custom colour » opens a colour wheel,
+  with Hue and Saturation sliders and a hex field for the keyboard and
+  TalkBack, and a preview of the colour on the current theme. Each colour
+  has a shade per theme, 4.5:1 or more as text on the page and the cards
+  of all eight themes (7:1 in High-contrast light) and on its own light
+  fill over them, with black or white
+  text on it at 4.5:1; a custom colour keeps its hue and saturation and
+  moves its lightness only as far as that takes, and the preview says
+  when it was adjusted. The functional green of Save and of success states stays
+  green
 - **UI check of Appearance** — the `graphic` scenario of
   `test-uiautomator` checks that the eight themes and six fonts are
   offered, chooses each new theme and font in turn, saves a screenshot of
@@ -2961,6 +2977,22 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   sélecteur dessine chaque nom dans sa police, une police de lecture avec
   son public. Options › Licences tierces les nomme, ainsi qu'Open Sans,
   avec le texte de la SIL Open Font License 1.1
+- **Couleur d'accent d'un thème à l'autre, six choix ou une
+  personnalisée** — Options › Apparence montre toujours les choix
+  d'accent : « Celle du thème », par défaut, Vert, Bleu, Violet, Rose,
+  Orange et Turquoise, chacune avec son nom écrit, puis « Personnalisée »
+  une fois une couleur choisie, la couleur nommée en un mot dessous. Un choix s'applique aussitôt ; changer de
+  thème le garde, et il s'applique avant le premier affichage. « Choisir
+  une couleur personnalisée » ouvre une roue de couleurs, avec des
+  curseurs Teinte et Saturation et un champ hexadécimal pour le clavier et
+  TalkBack, et un aperçu de la couleur sur le thème en cours. Chaque
+  couleur a une nuance par thème, à 4,5:1 ou plus comme texte sur la page
+  et les cartes des huit thèmes (7:1 en Clair contraste élevé) et sur son
+  propre fond léger posé sur elles, avec un
+  texte noir ou blanc dessus à 4,5:1 ; une couleur personnalisée garde sa
+  teinte et sa saturation et ne déplace sa luminosité que d'autant, et
+  l'aperçu signale quand elle a été ajustée. Le vert fonctionnel
+  d'Enregistrer et des états réussis reste vert
 - **Vérification UI d'Apparence** — le scénario `graphic` de
   `test-uiautomator` vérifie que les huit thèmes et les six polices sont
   offerts, choisit tour à tour chaque nouveau thème et chaque nouvelle

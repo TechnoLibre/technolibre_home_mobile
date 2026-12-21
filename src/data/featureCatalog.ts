@@ -6473,7 +6473,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "ui.theme",
                 label: { en: "Theme & graphic prefs", fr: "Thème & préférences graphiques" },
                 status: "stable",
-                tests: ["src/__tests__/graphicPrefs.test.ts", "src/__tests__/themeControls.test.ts", "src/__tests__/themeCoverage.test.ts", "src/__tests__/graphicFonts.test.ts"],
+                tests: ["src/__tests__/graphicPrefs.test.ts", "src/__tests__/themeControls.test.ts", "src/__tests__/themeCoverage.test.ts", "src/__tests__/graphicFonts.test.ts", "src/__tests__/accentColors.test.ts", "src/__tests__/accentPicker.test.ts", "src/__tests__/accentCustom.test.ts"],
                 description: {
                     en: "Colours, fonts, motion preferences stored in DB.",
                     fr: "Couleurs, polices, motion stockées en DB.",
@@ -6494,6 +6494,35 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + " theme reaches 7:1 with black borders, and the OLED theme draws page,"
                         + " cards, fields and navigation bar in pure black with 3:1 borders. A stored"
                         + " theme the app does not know leaves the Night look."
+                        + " Under the themes, « Accent colour » is a radio group always shown, its"
+                        + " columns holding its longest word whole in each of the six fonts"
+                        + " (data-font sets the width) and wrapping on a narrow screen or a large"
+                        + " text: each theme's own accent, or Green, Blue, Violet, Pink, Orange or"
+                        + " Teal on every theme, then « Custom » on a row of its own once a colour"
+                        + " was picked, that colour named in a word under it (« violet », « grey »)."
+                        + " A choice applies at once. « Choose a custom colour » opens"
+                        + " a sheet (AccentWheelSheetComponent): a colour wheel, hue around and"
+                        + " saturation from the white centre, touched or dragged; Hue and"
+                        + " Saturation sliders named by their word and read in words (« 210° ·"
+                        + " blue », « no hue » at no saturation, « 60% ») and a hex"
+                        + " field, the keyboard and TalkBack path; a preview of the colour as this"
+                        + " theme draws it, a link on the page and on a card and a button, with a"
+                        + " note and both discs named when the shade was adjusted. Apply makes the"
+                        + " colour the accent, Cancel, Escape and back change nothing."
+                        + " Switching theme keeps the accent: accent_color holds it, applied at"
+                        + " boot as <html data-accent>, an unknown value giving each theme its"
+                        + " own; the per-theme map of an earlier build, accent_by_theme, gives once"
+                        + " the entry of the theme in force, then is emptied. vars.scss gives each"
+                        + " theme a shade of each hue that reads at 4.5:1 as text on the page, the"
+                        + " cards and the options rows (7:1 on high contrast) and at 4.5:1 on its"
+                        + " own 12% fill over them, with black or white"
+                        + " on it at 4.5:1. The custom colour, accent_custom (#rrggbb), is drawn in"
+                        + " the shade customShade (accentCustom.ts) derives per theme: same HSL hue"
+                        + " and saturation, the nearest lightness passing the same checks, set"
+                        + " inline on <html> and recomputed on a theme switch; « custom » without a"
+                        + " valid colour gives the theme's own. Focus rings, switches, the checked"
+                        + " choice and the options page's icons and tints follow the accent, while"
+                        + " the green of the action buttons and of the « ok » state stays."
                         + " Six font families: the bundled Open Sans (default), the system serif"
                         + " and monospace, and three reading fonts bundled for offline use under"
                         + " the OFL 1.1, each an @font-face of style.scss: Atkinson Hyperlegible"
@@ -6517,6 +6546,39 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + " élevé atteint 7:1 avec des bordures noires, et le Noir OLED peint la"
                         + " page, les cartes, les champs et la navigation en noir pur, bordés à"
                         + " 3:1. Un thème enregistré que l'app ne connaît pas garde l'aspect Nuit."
+                        + " Sous les thèmes, « Couleur d'accent » est un groupe radio toujours"
+                        + " visible, dont les colonnes tiennent son mot le plus long entier dans"
+                        + " chacune des six polices (data-font en donne la largeur) et passent à la"
+                        + " ligne sur un écran étroit ou un grand texte : l'accent propre à chaque"
+                        + " thème, ou Vert, Bleu, Violet, Rose, Orange ou Turquoise sur tous les"
+                        + " thèmes, puis « Personnalisée » sur une ligne à elle une fois une"
+                        + " couleur choisie, cette couleur nommée en un mot dessous (« violet »,"
+                        + " « gris »). Un choix s'applique aussitôt. « Choisir une couleur"
+                        + " personnalisée » ouvre un panneau (AccentWheelSheetComponent) : une"
+                        + " roue de couleurs, teinte autour et saturation depuis le centre blanc,"
+                        + " qu'on touche ou glisse ; les curseurs Teinte et Saturation, nommés par"
+                        + " leur mot et lus en mots (« 210° · bleu », « sans teinte » à saturation"
+                        + " nulle, « 60 % ») et un champ hexadécimal, le chemin du"
+                        + " clavier et de TalkBack ; un aperçu de la couleur telle que ce thème la"
+                        + " dessine, lien sur la page et sur une carte et bouton, avec une"
+                        + " mention et les deux pastilles nommées quand la teinte a été ajustée."
+                        + " Appliquer en fait l'accent ; Annuler, Échap et retour ne changent rien."
+                        + " Changer de thème garde l'accent : accent_color le garde, appliqué au"
+                        + " démarrage par <html data-accent>, une valeur inconnue rendant à chaque"
+                        + " thème le sien ; la table par thème d'une version antérieure,"
+                        + " accent_by_theme, donne une fois l'entrée du thème en vigueur, puis est"
+                        + " vidée. vars.scss donne à chaque thème une teinte de chaque couleur"
+                        + " lisible à 4,5:1 en texte sur la page, les cartes et les lignes des"
+                        + " options (7:1 en contraste élevé) et à 4,5:1 sur son propre fond de"
+                        + " 12 % posé sur elles, avec du noir ou du blanc à 4,5:1"
+                        + " dessus. La couleur personnalisée, accent_custom (#rrggbb), est dessinée"
+                        + " dans la teinte que customShade (accentCustom.ts) en tire pour chaque"
+                        + " thème : même teinte et saturation HSL, la luminosité la plus proche"
+                        + " qui passe les mêmes vérifications, posée en ligne sur <html> et"
+                        + " recalculée au changement de thème ; « custom » sans couleur valide"
+                        + " rend celle du thème. Anneaux de focus, interrupteurs, choix coché,"
+                        + " icônes et teintes de la page des options suivent l'accent, tandis que"
+                        + " le vert des boutons d'action et de l'état « ok » reste."
                         + " Six familles de polices : Open Sans embarquée (par défaut), le sérif"
                         + " et le monospace du système, et trois polices de lecture embarquées"
                         + " pour le hors-ligne sous l'OFL 1.1, chacune un @font-face de"
@@ -6529,8 +6591,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                 demo: { kind: "options", sectionId: "graphic" },
                 files: [
                     "src/components/options/graphic/options_graphic_component.ts",
+                    "src/components/options/graphic/accent_wheel_sheet_component.ts",
+                    "src/components/options/graphic/accent_wheel_sheet_component.scss",
                     "src/services/migrations/addUserGraphicPrefs.ts",
                     "src/models/graphicPrefs.ts",
+                    "src/models/accentCustom.ts",
                     "src/css/vars.scss",
                     "src/css/style.scss",
                     "src/assets/fonts/AtkinsonHyperlegible-Regular.ttf",

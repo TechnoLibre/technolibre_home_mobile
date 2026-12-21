@@ -1116,6 +1116,22 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   sélecteur dessine chaque nom dans sa police, une police de lecture avec
   son public. Options › Licences tierces les nomme, ainsi qu'Open Sans,
   avec le texte de la SIL Open Font License 1.1
+- **Couleur d'accent d'un thème à l'autre, six choix ou une
+  personnalisée** — Options › Apparence montre toujours les choix
+  d'accent : « Celle du thème », par défaut, Vert, Bleu, Violet, Rose,
+  Orange et Turquoise, chacune avec son nom écrit, puis « Personnalisée »
+  une fois une couleur choisie, la couleur nommée en un mot dessous. Un choix s'applique aussitôt ; changer de
+  thème le garde, et il s'applique avant le premier affichage. « Choisir
+  une couleur personnalisée » ouvre une roue de couleurs, avec des
+  curseurs Teinte et Saturation et un champ hexadécimal pour le clavier et
+  TalkBack, et un aperçu de la couleur sur le thème en cours. Chaque
+  couleur a une nuance par thème, à 4,5:1 ou plus comme texte sur la page
+  et les cartes des huit thèmes (7:1 en Clair contraste élevé) et sur son
+  propre fond léger posé sur elles, avec un
+  texte noir ou blanc dessus à 4,5:1 ; une couleur personnalisée garde sa
+  teinte et sa saturation et ne déplace sa luminosité que d'autant, et
+  l'aperçu signale quand elle a été ajustée. Le vert fonctionnel
+  d'Enregistrer et des états réussis reste vert
 - **Vérification UI d'Apparence** — le scénario `graphic` de
   `test-uiautomator` vérifie que les huit thèmes et les six polices sont
   offerts, choisit tour à tour chaque nouveau thème et chaque nouvelle

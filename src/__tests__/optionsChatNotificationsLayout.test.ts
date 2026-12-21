@@ -160,7 +160,7 @@ describe("chat notification options at phone width", () => {
 
     it("the dot takes the page's colours, one per tone", () => {
         const css = scss("components/options/chat_notifications/options_chat_notifications_component.scss");
-        expect(rule(css, ".chat-notifications__dot--ok")).toMatch(/background-color:\s*var\(--options-icon\)/);
+        expect(rule(css, ".chat-notifications__dot--ok")).toMatch(/background-color:\s*var\(--options-ok\)/);
         expect(rule(css, ".chat-notifications__dot--warn")).toMatch(/background-color:\s*var\(--options-warn\)/);
         expect(rule(css, ".chat-notifications__dot--off")).toMatch(/background-color:\s*var\(--options-muted\)/);
     });

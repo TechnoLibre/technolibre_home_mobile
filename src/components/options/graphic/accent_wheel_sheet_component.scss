@@ -1,0 +1,261 @@
+// « Couleur personnalisée »: a sheet (.chat-sheet, fixed) over the whole
+// window, taller than a sheet of actions so the wheel, its sliders, the
+// field and the preview fit on a phone with little scrolling. Colours come
+// from the theme variables, but for the wheel and the preview, which draw
+// the colour itself. Every control is at least 48 px high.
+.accent-wheel .accent-wheel__panel {
+	gap: 0.75rem;
+	max-height: 92%;
+}
+
+// The wheel, as wide as the panel allows up to 16rem. touch-action: none
+// keeps a drag on it from scrolling the sheet.
+.accent-wheel__disc {
+	align-self: center;
+	aspect-ratio: 1;
+	background:
+		radial-gradient(closest-side, #fff, rgba(255, 255, 255, 0)),
+		conic-gradient(#f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+	border: 1px solid var(--section-border-color);
+	border-radius: 50%;
+	cursor: crosshair;
+	flex: none;
+	position: relative;
+	touch-action: none;
+	width: min(13rem, 62vw);
+}
+
+// The point picked, filled with its colour: a white ring inside a black one
+// shows on any part of the wheel.
+.accent-wheel__marker {
+	border: 3px solid #fff;
+	border-radius: 50%;
+	box-shadow: 0 0 0 2px #000;
+	box-sizing: border-box;
+	height: 1.75rem;
+	pointer-events: none;
+	position: absolute;
+	transform: translate(-50%, -50%);
+	width: 1.75rem;
+}
+
+.accent-wheel__field {
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+	margin: 0 0.5rem;
+}
+
+// The name of the control, and its value in words at the end of the line.
+.accent-wheel__label {
+	color: var(--text);
+	display: flex;
+	flex-wrap: wrap;
+	font-size: 0.9rem;
+	font-weight: 600;
+	gap: 0.25rem 0.75rem;
+	justify-content: space-between;
+}
+
+.accent-wheel__value {
+	color: var(--text);
+	font-variant-numeric: tabular-nums;
+	font-weight: 400;
+}
+
+// A 48 px slider whose track draws what it moves: the hues for « Teinte »,
+// white to the pure hue (--slider-end, set inline) for « Saturation ». The
+// thumb is white ringed in black, seen on every part of either track.
+.accent-wheel__slider {
+	-webkit-appearance: none;
+	appearance: none;
+	background: transparent;
+	cursor: pointer;
+	height: 3rem;
+	margin: 0;
+	width: 100%;
+	&::-webkit-slider-runnable-track {
+		background: var(--slider-track);
+		border: 1px solid var(--section-border-color);
+		border-radius: 0.5rem;
+		height: 0.875rem;
+	}
+	&::-moz-range-track {
+		background: var(--slider-track);
+		border: 1px solid var(--section-border-color);
+		border-radius: 0.5rem;
+		height: 0.875rem;
+	}
+	&::-webkit-slider-thumb {
+		-webkit-appearance: none;
+		appearance: none;
+		background: #fff;
+		border: 3px solid #000;
+		border-radius: 50%;
+		box-sizing: border-box;
+		height: 1.75rem;
+		margin-top: calc((0.875rem - 2px - 1.75rem) / 2);
+		width: 1.75rem;
+	}
+	&::-moz-range-thumb {
+		background: #fff;
+		border: 3px solid #000;
+		border-radius: 50%;
+		box-sizing: border-box;
+		height: 1.75rem;
+		width: 1.75rem;
+	}
+	&:focus-visible {
+		outline: 2px solid var(--accent-color);
+		outline-offset: 2px;
+	}
+}
+
+.accent-wheel__slider--hue {
+	--slider-track: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+}
+
+.accent-wheel__slider--sat {
+	--slider-track: linear-gradient(to right, #fff, var(--slider-end));
+}
+
+.accent-wheel__hex {
+	background: var(--input-bg);
+	border: 1px solid var(--input-border);
+	border-radius: 0.5rem;
+	box-sizing: border-box;
+	color: var(--text);
+	font-family: "Courier New", Courier, monospace;
+	font-size: 1rem;
+	min-height: 3rem;
+	padding: 0.5rem 0.75rem;
+	width: 100%;
+	&:focus-visible {
+		outline: 2px solid var(--accent-color);
+		outline-offset: 1px;
+	}
+	&[aria-invalid="true"] {
+		border-color: var(--status-error-text);
+		border-width: 2px;
+	}
+}
+
+.accent-wheel__error {
+	color: var(--status-error-text);
+	font-size: 0.85rem;
+	margin: 0;
+}
+
+// The colour as the theme will draw it: --preview-accent and
+// --preview-on-accent, set inline, are customShade's shade and its text.
+.accent-wheel__preview {
+	border: 1px solid var(--section-border-color);
+	border-radius: 0.75rem;
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+	margin: 0 0.5rem;
+	padding: 0.75rem;
+}
+
+.accent-wheel__preview-title {
+	color: var(--text);
+	font-size: 0.9rem;
+	margin: 0;
+}
+
+// A link: underlined, so the colour is not its only sign.
+.accent-wheel__sample {
+	border-radius: 0.5rem;
+	color: var(--preview-accent);
+	font-weight: 600;
+	margin: 0;
+	padding: 0.5rem 0.75rem;
+	text-decoration: underline;
+}
+
+.accent-wheel__sample--page {
+	background: var(--background);
+}
+
+.accent-wheel__sample--card {
+	background: var(--card-bg);
+}
+
+.accent-wheel__sample-button {
+	align-items: center;
+	align-self: flex-start;
+	background: var(--preview-accent);
+	border-radius: 0.5rem;
+	color: var(--preview-on-accent);
+	display: inline-flex;
+	font-weight: 700;
+	min-height: 3rem;
+	padding: 0 1.25rem;
+}
+
+// The shade moved: a sentence says so, and the two colours are shown,
+// each with its name.
+.accent-wheel__adjusted {
+	align-items: center;
+	color: var(--text);
+	display: flex;
+	flex-wrap: wrap;
+	font-size: 0.85rem;
+	gap: 0.5rem 1rem;
+}
+
+.accent-wheel__note {
+	flex-basis: 100%;
+	margin: 0;
+}
+
+.accent-wheel__pair {
+	align-items: center;
+	display: inline-flex;
+	gap: 0.4rem;
+}
+
+.accent-wheel__dot {
+	border: 2px solid var(--text);
+	border-radius: 50%;
+	box-sizing: border-box;
+	height: 1.25rem;
+	width: 1.25rem;
+}
+
+// Side by side while both fit; stacked, each the full width, when a large
+// font no longer lets them, a word too long for its button breaking inside
+// itself.
+.accent-wheel__actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+	margin: 0 0.5rem;
+}
+
+.accent-wheel__actions > button {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow-wrap: anywhere;
+	padding: 0.5rem 1rem;
+	width: auto;
+}
+
+.accent-wheel__actions > .accent-wheel__cancel {
+	margin-top: 0;
+}
+
+.accent-wheel__apply {
+	background: var(--accent-color);
+	border: none;
+	border-radius: 0.5rem;
+	color: var(--on-accent);
+	font: inherit;
+	font-weight: 700;
+	min-height: 3rem;
+	&:focus-visible {
+		outline: 2px solid var(--text);
+		outline-offset: 2px;
+	}
+}

@@ -984,6 +984,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   name in its own font, and each reading font with the readers it serves.
   Options › Third-party licenses names them and Open Sans, with their SIL
   Open Font License 1.1 text
+- **Accent colour across themes, six choices or a custom one** —
+  Options › Appearance always shows the accent choices: « The theme's
+  own », the default, Green, Blue, Violet, Pink, Orange and Teal, each
+  with its written name, then « Custom » once a colour was picked, the
+  colour named in a word under it. A
+  choice applies at once; switching theme keeps it, and it applies before
+  the first screen draws. « Choose a custom colour » opens a colour wheel,
+  with Hue and Saturation sliders and a hex field for the keyboard and
+  TalkBack, and a preview of the colour on the current theme. Each colour
+  has a shade per theme, 4.5:1 or more as text on the page and the cards
+  of all eight themes (7:1 in High-contrast light) and on its own light
+  fill over them, with black or white
+  text on it at 4.5:1; a custom colour keeps its hue and saturation and
+  moves its lightness only as far as that takes, and the preview says
+  when it was adjusted. The functional green of Save and of success states stays
+  green
 - **UI check of Appearance** — the `graphic` scenario of
   `test-uiautomator` checks that the eight themes and six fonts are
   offered, chooses each new theme and font in turn, saves a screenshot of

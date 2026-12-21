@@ -31,7 +31,7 @@
 		padding: 0.5rem 0.75rem;
 		width: 100%;
 		&:focus {
-			border-color: #31d53d66;
+			border-color: color-mix(in srgb, var(--accent-color) 40%, transparent);
 			outline: none;
 		}
 	}
@@ -45,9 +45,9 @@
 		&:disabled { cursor: default; opacity: 0.45; }
 
 		&--add {
-			background: #31d53d22;
-			border: 1px solid #31d53d66;
-			color: #31d53d;
+			background: color-mix(in srgb, var(--accent-color) 10%, transparent);
+			border: 1px solid color-mix(in srgb, var(--accent-color) 40%, transparent);
+			color: var(--accent-color);
 			margin-top: 0.25rem;
 		}
 
