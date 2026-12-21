@@ -751,6 +751,18 @@ describe("ChatService", () => {
     expect(changes.at(-1)).toEqual([config, null]);
   });
 
+  it("a load whose Store carries a message without its thread tells the account, not an undefined channel", async () => {
+    const odoo = fakeOdoo();
+    // A thread-less record, as a bus Store carries {id, starred}
+    odoo.state.data["mail.message"].push({ id: 80, starred: true });
+    const changes: [string, number | null][] = [];
+    chat.onChange = (c, ch) => changes.push([c, ch]);
+    await chat.load(await source());
+    expect(changes.filter(([, ch]) => ch === undefined)).toEqual([]);
+    expect(changes).toContainEqual([config, CHAT]);
+    expect(changes).toContainEqual([config, null]);
+  });
+
   it("a load reads the global mute fresh and a newer bus change wins over a load that started earlier", async () => {
     fakeOdoo({ sessionMute: "9999-12-31 23:59:59" });
     const src = await source();

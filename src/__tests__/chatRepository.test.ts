@@ -1501,6 +1501,16 @@ describe("ChatRepository search text, pin and star", () => {
     expect(await repo.sourceState(A)).toMatchObject({ starredCounter: 3, inboxCounter: 1 });
   });
 
+  it("onMessagesStored gets null for a message the delta carries without its channel", async () => {
+    await repo.applyDelta(A, delta({ messages: [{ messageId: 60, channelId: 7, body: "<p>x</p>" }] }));
+    const told: (number | null)[][] = [];
+    // A bus Store carries {id, starred} without the thread
+    await repo.applyDelta(A, delta({ messages: [{ messageId: 60, starred: true }, { messageId: 61, channelId: 7 }] }), {
+      onMessagesStored: (ids) => told.push(ids),
+    });
+    expect(told).toEqual([[null, 7]]);
+  });
+
   it("setStarred sets the flag of a cached message and leaves an uncached one alone", async () => {
     await repo.applyDelta(A, delta({ messages: [{ messageId: 60, channelId: 7, body: "<p>x</p>" }] }));
     await repo.setStarred(A, 60, true);
