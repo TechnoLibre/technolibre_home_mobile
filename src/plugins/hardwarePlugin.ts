@@ -1,11 +1,12 @@
 import { registerPlugin } from "@capacitor/core";
 import type { PermissionState, PluginListenerHandle } from "@capacitor/core";
+import type { BatteryPlugged } from "./deviceStatsPlugin";
 
 /**
  * Bridge to the native HardwarePlugin: the torch, the cameras, the
  * vibrator, the audio devices, the hardware present, the screen and sound
- * settings, the microphones with their level meter, and the buttons with
- * their live test.
+ * settings, the microphones with their level meter, the buttons with
+ * their live test, and the USB port.
  *
  * The torch state comes only from `torch` events, which Android sends at
  * the watch's start (current state and level) and at each change, whoever
@@ -68,6 +69,12 @@ import type { PermissionState, PluginListenerHandle } from "@capacitor/core";
  * pause, which the power key causes, until stopKeyTest, another start, or
  * its own end after ten minutes (`keyTestEnded`); its events carry its
  * number like the meter's.
+ *
+ * getUsbPort reads, like the device sheet, the power source and charge
+ * with the current and voltage, USB debugging, the USB data link with its
+ * functions, and the USB devices and accessories plugged in. It has no
+ * watch: the page reads it again at its refresh rate. No serial number
+ * is read.
  */
 
 export type TorchState = "on" | "off" | "unavailable";
@@ -568,6 +575,75 @@ export interface KeyTestEndedEvent {
 /** Longest key test, in minutes: native ends it by itself after this. */
 export const KEY_TEST_MAX_MIN = 10;
 
+// ── USB port ───────────────────────────────────────────────────────────────
+
+/** The USB functions the data link may carry, in the page's order; native's USB_FUNCTIONS. */
+export const USB_FUNCTIONS = [
+    "mtp", "ptp", "rndis", "ncm", "midi", "accessory", "uvc", "audio_source", "adb",
+] as const;
+export type UsbFunction = (typeof USB_FUNCTIONS)[number];
+
+/** The USB class names native gives, in its USB_CLASSES order, then `other` for a code it lacks. */
+export const USB_CLASSES = [
+    "audio", "communication", "hid", "physical", "image", "printer", "mass_storage", "hub", "cdc_data",
+    "smart_card", "content_security", "video", "healthcare", "audio_video", "diagnostic", "wireless",
+    "application", "vendor", "other",
+] as const;
+export type UsbClass = (typeof USB_CLASSES)[number];
+
+/** BatteryManager's charge status. */
+export type BatteryStatus = "charging" | "discharging" | "not_charging" | "full" | "unknown";
+
+/** The USB data link, from the broadcast Android keeps for the system. */
+export interface UsbDataState {
+    /** A computer has set the phone up, is seen but not set up yet, or none is. */
+    link: "configured" | "connected" | "disconnected";
+    /** The phone is the host of a device (OTG); null when Android does not say. */
+    hostConnected: boolean | null;
+    /** The functions on, in USB_FUNCTIONS order. */
+    functions: UsbFunction[];
+}
+
+/** A USB device plugged into the phone, the phone being the host. */
+export interface UsbDeviceInfo {
+    id: number;
+    /** Names the device gives itself, often in English; null when it gives none. */
+    product: string | null;
+    manufacturer: string | null;
+    /** Four lower-case hex digits each. */
+    vendorId: string;
+    productId: string;
+    /** Its classes, each once: its own, then its interfaces'. */
+    classes: UsbClass[];
+}
+
+/** A USB accessory driving the phone (Android Open Accessory). */
+export interface UsbAccessoryInfo {
+    manufacturer: string | null;
+    model: string | null;
+    description: string | null;
+    version: string | null;
+}
+
+export interface UsbPortInfo {
+    plugged: BatteryPlugged;
+    status: BatteryStatus;
+    /** The instantaneous current in µA, its sign the maker's; null when the phone does not measure it. */
+    currentUa: number | null;
+    voltageMv: number | null;
+    /** USB debugging and the developer options are on; null when unreadable. */
+    adb: boolean | null;
+    developerOptions: boolean | null;
+    /** null when the phone keeps no USB state to read. */
+    data: UsbDataState | null;
+    /** The phone can be a USB host (OTG), or be driven by an accessory; null when unknown. */
+    hostSupported: boolean | null;
+    accessorySupported: boolean | null;
+    /** null without a UsbManager. */
+    devices: UsbDeviceInfo[] | null;
+    accessories: UsbAccessoryInfo[] | null;
+}
+
 /** Watch owner of the torch page. */
 export const TORCH_PAGE_OWNER = "torch-page";
 /** Watch owner of the hardware sections of Resources, whichever section is open. */
@@ -670,6 +746,8 @@ export interface HardwarePluginInterface {
     startKeyTest(): Promise<KeyTestStart>;
     /** Stops the running test, without `keyTestEnded`; resolves when none runs. */
     stopKeyTest(): Promise<void>;
+    /** Rejects `read_failed` when native cannot read it. */
+    getUsbPort(): Promise<UsbPortInfo>;
     /** Capacitor's: the state of RECORD_AUDIO under `microphone`, of CAMERA under `camera`. */
     checkPermissions(): Promise<Record<HardwarePermission, PermissionState>>;
     /** Capacitor's: asks the aliased permissions Android still asks for, then resolves their state. */

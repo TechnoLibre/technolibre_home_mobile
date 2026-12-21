@@ -646,6 +646,16 @@ describe("Options › Ressources page", () => {
         expect(hardware.live("torch") + hardware.live("audioDevices")).toBe(0);
     });
 
+    it("sections stored open mount active: each reads its plugin once at the page's opening", async () => {
+        localStorage.setItem(OPEN_SECTIONS_KEY, JSON.stringify({ display: true, audio: true, buttons: true, usb: true }));
+        await mountPage();
+        for (const read of ["getScreenSettings", "getSoundSettings", "listMicrophones", "getButtons", "getUsbPort"] as const) {
+            expect(hardware.hw[read], read).toHaveBeenCalledTimes(1);
+        }
+        expect(hardware.hw.startScreenWatch).toHaveBeenCalledTimes(1);
+        expect(hardware.hw.startSoundWatch).toHaveBeenCalledTimes(1);
+    });
+
     it("Tout ouvrir reads at once a polled section it opens", async () => {
         localStorage.setItem(OPEN_SECTIONS_KEY, JSON.stringify({ ...DEFAULT_OPEN, storage: false }));
         await mountPage();

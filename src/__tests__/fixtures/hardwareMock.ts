@@ -18,6 +18,7 @@ import type {
     PresenceKey,
     PresencesResult,
     ScreenSettings,
+    UsbPortInfo,
     SoundSettings,
     TorchInfo,
     VibratorInfo,
@@ -188,6 +189,31 @@ export function buttons(over: Partial<ButtonsResult> = {}): ButtonsResult {
     };
 }
 
+/**
+ * The USB port of an invented phone charging from a computer in file
+ * transfer, USB debugging on, with an OTG hub and keyboard behind it.
+ */
+export function usbPort(over: Partial<UsbPortInfo> = {}): UsbPortInfo {
+    return {
+        plugged: "usb",
+        status: "charging",
+        currentUa: 1_200_000,
+        voltageMv: 4_200,
+        adb: true,
+        developerOptions: true,
+        data: { link: "configured", hostConnected: false, functions: ["mtp", "adb"] },
+        hostSupported: true,
+        accessorySupported: true,
+        devices: [
+            { id: 1002, product: "X1 Keys", manufacturer: "Example Co", vendorId: "1a2b", productId: "0c0d",
+                classes: ["hid"] },
+            { id: 1001, product: null, manufacturer: null, vendorId: "0f0f", productId: "0001", classes: [] },
+        ],
+        accessories: [],
+        ...over,
+    };
+}
+
 type Handle = { remove: Mock };
 
 export interface HardwareMock {
@@ -242,6 +268,7 @@ export function makeHardwareMock(): HardwareMock {
         getButtons: vi.fn(async () => buttons()),
         startKeyTest: vi.fn(async () => ({ test: 1 })),
         stopKeyTest: vi.fn(async () => undefined),
+        getUsbPort: vi.fn(async () => usbPort()),
         checkPermissions: vi.fn(async () => ({ camera: "granted", microphone: "granted" })),
         requestPermissions: vi.fn(async () => ({ camera: "granted", microphone: "granted" })),
         addListener: vi.fn(async (name: string, fn: (e: unknown) => void) => {

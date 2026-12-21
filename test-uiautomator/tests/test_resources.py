@@ -96,6 +96,71 @@ class BatteryLevelTest(unittest.TestCase):
                 resources.battery_level(page("Niveau", value))
 
 
+class UsbPortTest(unittest.TestCase):
+    CARD = (
+        "Batterie et charge",
+        "Tension",
+        "4.10 V",
+        "Port USB",
+        "Courant et charge",
+        "Source",
+        "un ordinateur, ou un chargeur que le téléphone ne reconnaît pas comme tel",
+        "USB",
+        "Charge",
+        "En charge",
+        "Courant",
+        "mesure instantanée ; le sens vient de l'état de la charge",
+        "1200 mA, vers la batterie",
+        "Tension",
+        "4.20 V",
+    )
+
+    def test_card_read_after_its_title(self):
+        nodes = page(*self.CARD)
+        self.assertTrue(resources.usb_answered(nodes))
+        self.assertEqual(resources.usb_reading(nodes), {"charge": "En charge", "current": "1200 mA, vers la batterie"})
+
+    def test_current_unmeasured_has_no_hint(self):
+        nodes = page("Courant et charge", "Charge", "Pleine", "Courant", "Non disponible", "Tension", "4.35 V")
+        self.assertEqual(resources.usb_reading(nodes)["current"], "Non disponible")
+
+    def test_waiting_card_is_not_answered(self):
+        self.assertFalse(resources.usb_answered(page("Port USB", "Courant et charge", "…")))
+        self.assertFalse(resources.usb_answered(page("Port USB")))
+        self.assertTrue(resources.usb_answered(page("Courant et charge", "Non disponible")))
+
+    def test_unavailable_or_unreadable_card_fails(self):
+        with self.assertRaises(UiError):
+            resources.usb_reading(page("Courant et charge", "Non disponible"))
+        with self.assertRaises(UiError):
+            resources.usb_reading(page("Courant et charge", "Charge", "beaucoup"))
+        with self.assertRaises(UiError):
+            resources.usb_reading(page("Port USB"))
+
+    def test_debugging_row_skips_its_hint(self):
+        nodes = page(
+            "Débogage USB",
+            "à désactiver hors développement : un ordinateur autorisé peut commander le téléphone",
+            "Activé, en cours sur ce câble",
+            "Options pour les développeurs",
+            "Activées",
+        )
+        self.assertEqual(resources.usb_debugging(nodes), "Activé, en cours sur ce câble")
+        self.assertEqual(resources.usb_debugging(page("Débogage USB", "Désactivé", "Options pour les développeurs")),
+                         "Désactivé")
+        self.assertIsNone(resources.usb_debugging(page("Courant et charge")))
+
+    def test_labels_are_the_app_texts(self):
+        self.assertEqual(resources.USB_TITLE, fr_value("resources.usb.power"))
+        self.assertEqual(resources.USB_CHARGE_LABEL, fr_value("resources.usb.status"))
+        self.assertEqual(resources.USB_CURRENT_LABEL, fr_value("resources.usb.current"))
+        self.assertEqual(resources.USB_VOLTAGE_LABEL, fr_value("resources.usb.voltage"))
+        self.assertEqual(resources.USB_DEBUG_LABEL, fr_value("resources.usb.adb"))
+        self.assertEqual(resources.USB_DEV_LABEL, fr_value("resources.usb.dev_options"))
+        statuses = ("charging", "discharging", "not_charging", "full", "unknown")
+        self.assertEqual(resources.USB_STATUSES, tuple(fr_value(f"resources.usb.status.{s}") for s in statuses))
+
+
 class RankingsTest(unittest.TestCase):
     def test_all_sections_present(self):
         self.assertEqual(resources.missing_top_sections(page(*resources.TOP_SECTION_TITLES)), [])

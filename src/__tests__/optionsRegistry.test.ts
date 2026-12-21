@@ -169,8 +169,8 @@ describe("options registry", () => {
 
     // The settings and readings Ressources holds, as a user searches for them
     it.each([
-        ["fr", fr, ["luminosité", "ecran", "volume", "sonnerie", "micro", "boutons"]],
-        ["en", en, ["brightness", "screen", "volume", "ringer", "microphone", "buttons"]],
+        ["fr", fr, ["luminosité", "ecran", "volume", "sonnerie", "micro", "boutons", "usb", "debogage"]],
+        ["en", en, ["brightness", "screen", "volume", "ringer", "microphone", "buttons", "usb", "debugging"]],
     ] as Array<[string, Record<string, string>, string[]]>)("finds Ressources by what its sections show in %s", (_lang, dict, words) => {
         const read = {
             title: (r: { titleKey: string }) => dict[r.titleKey],

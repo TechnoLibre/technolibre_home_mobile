@@ -279,6 +279,15 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Retour est compté au lieu de revenir en arrière. Les touches qui écrivent
   du texte ne sont jamais relayées, et le test s'arrête après dix minutes
   ou en quittant la section ou la page
+- **Port USB** — Options › Ressources système › Port USB, dans la famille
+  Énergie, montre la source d'alimentation, la charge, le courant et son
+  sens, la tension et, pendant la charge, la puissance ; si un ordinateur
+  est relié et quel mode de données tourne, chaque mode expliqué en une
+  ligne ; le débogage USB et les options pour les développeurs, avec un
+  bouton vers ces dernières ; et les appareils USB branchés par un
+  adaptateur OTG, avec leur type et leur identifiant, et les accessoires
+  USB. Il se relit au rythme d'actualisation de la page tant qu'il est
+  ouvert ; aucun numéro de série n'est montré
 - **QR codes** (Options › QR code) — Lire scanne un QR code par l'écran
   caméra propre à l'app, ou en lit un dans une image avec « Depuis une
   image… », et le montre avec les mêmes vues et actions qu'une carte NFC :

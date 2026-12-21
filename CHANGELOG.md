@@ -247,6 +247,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the screen going off and on; Back is counted instead of going back while
   the test runs. Keys that type text are never relayed, and the test
   stops after ten minutes or when the section or the page is left
+- **USB port** — Options › System resources › USB port, in the Power
+  family, shows the power source, the charge, the current with its
+  direction, the voltage and, while charging, the power; whether a
+  computer is connected and which data mode runs, each mode explained in
+  a line; USB debugging and the developer options, with a button to the
+  latter; and the USB devices plugged in through an OTG adapter, with
+  their kind and id, and the USB accessories. It reads again at the
+  page's refresh rate while open; no serial number is shown
 - **QR codes** (Options › QR codes) — Read scans a QR code with the app's
   own camera screen, or reads one from a picture with « From an image… »,
   and shows it with the same views and actions as an NFC card: new note,

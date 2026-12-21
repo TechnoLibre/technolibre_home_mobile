@@ -24,6 +24,7 @@ import { ScreenSettingsComponent } from "./screen_settings_component";
 import { SoundSettingsComponent } from "./sound_settings_component";
 import { MicrophonesComponent } from "./microphones_component";
 import { ButtonsComponent } from "./buttons_component";
+import { UsbPortComponent } from "./usb_port_component";
 import { hardwarePart } from "./hardware_view";
 import type { HardwarePart } from "./hardware_view";
 import { ResourceIconComponent } from "./resource_icons";
@@ -73,9 +74,9 @@ const ROW_SECTIONS: SectionId[] = ["battery", "networks", "storage", "sensors", 
 /**
  * Options › Ressources: collapsible sections grouped under four family
  * headings (FAMILIES): Système (RAM, CPU, GPU and network rates; Puce et
- * mémoire; Stockage), Énergie (Batterie et charge), Matériel (Écran, Son et
- * micros, Boutons et vibreur, Caméras et lampe, Capteurs, Autres
- * composants) and Connectivité (Réseaux, Localisation). Each section's
+ * mémoire; Stockage), Énergie (Batterie et charge, Port USB), Matériel
+ * (Écran, Son et micros, Boutons et vibreur, Caméras et lampe, Capteurs,
+ * Autres composants) and Connectivité (Réseaux, Localisation). Each section's
  * open state is remembered. At the top, « Sur cette page » has one button
  * per family, which scrolls to its heading, and « Tout ouvrir » / « Tout
  * fermer » open or close every section. A button at the end of Système
@@ -86,8 +87,9 @@ const ROW_SECTIONS: SectionId[] = ["battery", "networks", "storage", "sensors", 
  * HardwarePlugin cards mounts a HardwareSectionComponent for its part only
  * while open, which reads at mount and watches only while `state.active`;
  * Écran mounts a ScreenSettingsComponent the same way, above it, Son et
- * micros a SoundSettingsComponent and a MicrophonesComponent, and Boutons
- * et vibreur a ButtonsComponent.
+ * micros a SoundSettingsComponent and a MicrophonesComponent, Boutons et
+ * vibreur a ButtonsComponent, and Port USB a UsbPortComponent, which reads
+ * the port again at the page's refresh rate while `state.active`.
  * Polling, sensors, GNSS and the hardware watches all stop while the page
  * is hidden or the app paused, and when the page is left; the button test
  * alone goes on through the pause, which its power key causes. A measure
@@ -306,6 +308,7 @@ export class OptionsResourcesComponent extends EnhancedComponent {
                                 <SoundSettingsComponent t-if="id === 'audio'" active="state.active"/>
                                 <MicrophonesComponent t-if="id === 'audio'" active="state.active"/>
                                 <ButtonsComponent t-if="id === 'buttons'" active="state.active"/>
+                                <UsbPortComponent t-if="id === 'usb'" active="state.active" refreshSec="state.refreshSec"/>
                                 <HardwareSectionComponent t-if="hardwarePart(id)" part="hardwarePart(id)" active="state.active"/>
                             </div>
                         </section>
@@ -325,6 +328,7 @@ export class OptionsResourcesComponent extends EnhancedComponent {
         SoundSettingsComponent,
         MicrophonesComponent,
         ButtonsComponent,
+        UsbPortComponent,
     };
 
     get breadcrumbs() { return BREADCRUMBS; }

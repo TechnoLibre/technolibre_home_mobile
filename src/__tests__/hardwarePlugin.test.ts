@@ -40,6 +40,7 @@ const native = vi.hoisted(() => ({
     getButtons: vi.fn(),
     startKeyTest: vi.fn(),
     stopKeyTest: vi.fn(),
+    getUsbPort: vi.fn(),
     addListener: vi.fn(),
 }));
 
@@ -58,7 +59,7 @@ import {
     BOOT_PROP_KEYS,
 } from "../plugins/hardwarePlugin";
 import type { HardwarePluginInterface } from "../plugins/hardwarePlugin";
-import { BATTERY_HW, CHIP, DISPLAY, MEMORY, SCREEN, SOUND, bootState, buttons, mics } from "./fixtures/hardwareMock";
+import { BATTERY_HW, CHIP, DISPLAY, MEMORY, SCREEN, SOUND, bootState, buttons, mics, usbPort } from "./fixtures/hardwareMock";
 
 describe("HardwarePlugin TS bridge", () => {
     beforeEach(() => {
@@ -265,5 +266,12 @@ describe("HardwarePlugin TS bridge", () => {
         native.stopKeyTest.mockResolvedValue(undefined);
         await HardwarePlugin.stopKeyTest();
         expect(native.stopKeyTest).toHaveBeenCalled();
+    });
+
+    it("reads the USB port, and rejects what native rejects", async () => {
+        native.getUsbPort.mockResolvedValue(usbPort());
+        await expect(HardwarePlugin.getUsbPort()).resolves.toEqual(usbPort());
+        native.getUsbPort.mockRejectedValue({ code: "read_failed" });
+        await expect(HardwarePlugin.getUsbPort()).rejects.toEqual({ code: "read_failed" });
     });
 });

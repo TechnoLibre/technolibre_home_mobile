@@ -1,4 +1,4 @@
-"""Options › Ressources système: the sections, a battery level read, the rankings.
+"""Options › Ressources système: the sections, a battery level read, the USB port, the rankings.
 
 Read-only: the scenario opens the Options tab, the « Ressources système »
 page, and reads it; nothing is changed or granted. Each check may fail
@@ -6,11 +6,17 @@ alone:
 
 - ``sections_ressources``: the page lists its four family headings,
   « Système », « Énergie », « Matériel » and « Connectivité », and its
-  twelve sections, from « Système » to « Localisation (GPS) »;
+  thirteen sections, from « Système » to « Localisation (GPS) »;
 - ``niveau_batterie``: the « Batterie et charge » section, opened when it
   is folded, shows a « Niveau » row whose value reads « N % » (0 to 100), or
   « Non disponible » on a phone that reports no battery level, which is
   logged and passes;
+- ``port_usb``: the « Port USB » section, opened when folded, answers its
+  « Courant et charge » card: its « Charge » row reads one of the charge
+  statuses (waited for while the card reads « … »), « Non disponible »
+  fails; the charge, the current and, after at most three swipes, the
+  « Débogage USB » row are logged. « Ouvrir les options pour les
+  développeurs » is never touched, as it leaves the app;
 - ``classements``: the « Classement des applis » button of « Système »
   (opened when folded) leads to the rankings screen, which shows its
   three sections, « Données réseau par appli », « Temps d'écran par
@@ -20,23 +26,25 @@ alone:
   passes: the check never taps « Ouvrir le réglage », so nothing is granted.
 
 Left to a person (MANUAL): the live sensor values and the satellite list,
-which need a hand moving the phone and a sky in view; and the rankings
-filling in on returning from the usage access setting once it is granted.
+which need a hand moving the phone and a sky in view; the rankings
+filling in on returning from the usage access setting once it is granted;
+and the USB port with a cable, a computer or an OTG device plugged in.
 """
 
 from __future__ import annotations
 
 import re
+import time
 
 from uia import app
-from uia.errors import UiError
+from uia.errors import UiError, UiTimeout
 from uia.lang import tr
 from uia.nodes import Node, find_all
 
 NAME = "resources"
 TITLE = (
-    "Ressources système : sections, batterie et classements",
-    "System resources: sections, battery and rankings",
+    "Ressources système : sections, batterie, port USB et classements",
+    "System resources: sections, battery, USB port and rankings",
 )
 
 #: The family headings, as the app writes them (resources.family.*), in the page's order.
@@ -47,6 +55,7 @@ SECTION_TITLES = (
     "Puce et mémoire",
     "Stockage",
     "Batterie et charge",
+    "Port USB",
     "Écran",
     "Son et micros",
     "Boutons et vibreur",
@@ -59,6 +68,16 @@ SECTION_TITLES = (
 BATTERY_TITLE = "Batterie et charge"  # resources.section.battery
 LEVEL_LABEL = "Niveau"  # resources.battery.level
 UNAVAILABLE = "Non disponible"  # resources.unavailable
+USB_TITLE = "Courant et charge"  # resources.usb.power: the first card of « Port USB »
+USB_CHARGE_LABEL = "Charge"  # resources.usb.status
+USB_CURRENT_LABEL = "Courant"  # resources.usb.current
+USB_VOLTAGE_LABEL = "Tension"  # resources.usb.voltage
+USB_DEBUG_LABEL = "Débogage USB"  # resources.usb.adb
+USB_DEV_LABEL = "Options pour les développeurs"  # resources.usb.dev_options: the row after « Débogage USB »
+#: What « Charge » may read (resources.usb.status.*).
+USB_STATUSES = ("En charge", "Se décharge", "Branché, ne charge pas", "Pleine", "Inconnue")
+#: How long the USB card may read before the check fails, in seconds.
+USB_WAIT = 15
 LEVEL_RE = re.compile(r"^(\d{1,3}) %$")
 TOP_BUTTON = "Classement des applis"  # resources.top.open
 #: The rankings screen's section titles (resources.top.section.*).
@@ -82,6 +101,28 @@ MANUAL = (
         "accès aux données d'utilisation accordé dans le réglage : au retour, "
         "les deux classements se remplissent sans toucher Actualiser",
         "usage access granted in the setting: on returning, both rankings fill in without touching Refresh",
+    ),
+    (
+        "Port USB, câble branché sur un ordinateur : « Ordinateur » se lit « Relié » ; choisir « Transfert de "
+        "fichiers » dans la notification USB ajoute la ligne « Transfert de fichiers (MTP) · Actif » au "
+        "rafraîchissement suivant, et « Recharge seulement » la remplace par « Aucun, recharge seulement »",
+        "USB port, cable plugged into a computer: « Ordinateur » reads « Relié »; choosing « File transfer » "
+        "in the USB notification adds the « Transfert de fichiers (MTP) · Actif » row at the next refresh, "
+        "and « Charging only » replaces it with « Aucun, recharge seulement »",
+    ),
+    (
+        "Port USB, sur un chargeur : « Charge » se lit « En charge », « Courant » dit « vers la batterie » et "
+        "« Puissance de charge » donne quelques watts ; débranché, « Se décharge », « depuis la batterie » et "
+        "plus de puissance",
+        "USB port, on a charger: « Charge » reads « En charge », « Courant » says « vers la batterie » and "
+        "« Puissance de charge » gives a few watts; unplugged, « Se décharge », « depuis la batterie » and "
+        "no power row",
+    ),
+    (
+        "Port USB, une clé ou un clavier branché par un adaptateur OTG : « Appareils USB (OTG) » compte 1, "
+        "le bloc porte son nom, son type et son identifiant « xxxx:xxxx », sans numéro de série",
+        "USB port, a USB key or keyboard plugged through an OTG adapter: « Appareils USB (OTG) » counts 1, "
+        "the block carries its name, its type and its « xxxx:xxxx » id, without a serial number",
     ),
 )
 
@@ -137,6 +178,69 @@ def battery_level(nodes: list[Node]) -> int | None:
     return int(m.group(1))
 
 
+def _texts(nodes: list[Node]) -> list[str]:
+    """The non-empty texts of the dump, stripped, in its order."""
+    return [n.text.strip() for n in nodes if n.text.strip()]
+
+
+def _usb_card(nodes: list[Node]) -> list[str] | None:
+    """The texts after the « Courant et charge » title, None when the title is absent.
+
+    The battery section above has rows of the same names (« Tension »): the
+    card's own rows are read after its title only.
+    """
+    texts = _texts(nodes)
+    if USB_TITLE not in texts:
+        return None
+    return texts[texts.index(USB_TITLE) + 1 :]
+
+
+def usb_answered(nodes: list[Node]) -> bool:
+    """Whether the « Courant et charge » card is read: it shows its « Charge » row, or « Non disponible »."""
+    card = _usb_card(nodes)
+    if not card:
+        return False
+    return card[0] == UNAVAILABLE or USB_CHARGE_LABEL in card
+
+
+def _before(texts: list[str], label: str, next_label: str) -> str | None:
+    """The text right before next_label, the first after label: the value of label's row, its hint skipped."""
+    if label not in texts:
+        return None
+    rest = texts[texts.index(label) + 1 :]
+    if next_label not in rest:
+        return None
+    at = rest.index(next_label)
+    return rest[at - 1] if at > 0 else None
+
+
+def usb_reading(nodes: list[Node]) -> dict[str, str | None]:
+    """The charge and the current the « Courant et charge » card shows.
+
+    current is the value of the « Courant » row (the text before « Tension »,
+    its hint skipped), None when not in the dump. Raises UiError when the
+    card reads « Non disponible », or its « Charge » row is absent or reads
+    none of USB_STATUSES.
+    """
+    card = _usb_card(nodes)
+    if card is None:
+        raise UiError(tr(f"carte « {USB_TITLE} » introuvable", f"the « {USB_TITLE} » card not found"))
+    if card and card[0] == UNAVAILABLE:
+        raise UiError(tr("la carte du port USB se lit « Non disponible »", "the USB port card reads « Non disponible »"))
+    if USB_CHARGE_LABEL not in card:
+        raise UiError(tr(f"ligne « {USB_CHARGE_LABEL} » introuvable", f"the « {USB_CHARGE_LABEL} » row not found"))
+    at = card.index(USB_CHARGE_LABEL)
+    charge = card[at + 1] if at + 1 < len(card) else None
+    if charge not in USB_STATUSES:
+        raise UiError(tr(f"charge illisible : {charge!r}", f"unreadable charge: {charge!r}"))
+    return {"charge": charge, "current": _before(card, USB_CURRENT_LABEL, USB_VOLTAGE_LABEL)}
+
+
+def usb_debugging(nodes: list[Node]) -> str | None:
+    """The value of the « Débogage USB » row (its hint skipped), None when not in the dump."""
+    return _before(_texts(nodes), USB_DEBUG_LABEL, USB_DEV_LABEL)
+
+
 def missing_top_sections(nodes: list[Node]) -> list[str]:
     """The section titles of TOP_SECTION_TITLES that no node of the dump shows."""
     return [title for title in TOP_SECTION_TITLES if not find_all(nodes, contains=title)]
@@ -179,7 +283,7 @@ def open_resources(d) -> list[Node]:
 
 
 def check_sections(ctx) -> None:
-    """Asserts the page shows its four families and twelve sections."""
+    """Asserts the page shows its four families and thirteen sections."""
     nodes = open_resources(ctx.device)
     missing = missing_sections(nodes)
     if missing:
@@ -195,6 +299,41 @@ def check_battery(ctx) -> None:
         ctx.log(tr("niveau de batterie non disponible sur ce téléphone", "battery level not available on this phone"))
     else:
         ctx.log(tr(f"niveau de batterie lu : {level} %", f"battery level read: {level} %"))
+
+
+def check_usb(ctx) -> None:
+    """Asserts the « Courant et charge » card of « Port USB » answered; logs the charge, current and debugging.
+
+    The section is unfolded when the card title is absent, the page
+    scrolled to that title, and the card waited for USB_WAIT seconds while
+    it reads « … ». The page is then scrolled to « Débogage USB », at most
+    three swipes; not reached, it logs as « ? ». Nothing is touched.
+    """
+    d = ctx.device
+    open_section(d, "usb", USB_TITLE, open_resources(d))
+    d.scroll_to(text=USB_TITLE)
+    deadline = time.monotonic() + USB_WAIT
+    nodes = d.dump()
+    while not usb_answered(nodes):
+        if time.monotonic() > deadline:
+            raise UiTimeout(
+                tr(f"la carte « {USB_TITLE} » ne se lit pas après {USB_WAIT}s",
+                   f"the « {USB_TITLE} » card does not read after {USB_WAIT}s")
+            )
+        time.sleep(0.5)
+        nodes = d.dump()
+    reading = usb_reading(nodes)
+    try:
+        d.scroll_to(max_swipes=3, text=USB_DEBUG_LABEL)
+        debugging = usb_debugging(d.dump()) or "?"
+    except UiError:
+        debugging = "?"
+    ctx.log(
+        tr(
+            f"charge : {reading['charge']} ; courant : {reading['current'] or '?'} ; débogage USB : {debugging}",
+            f"charge: {reading['charge']}; current: {reading['current'] or '?'}; USB debugging: {debugging}",
+        )
+    )
 
 
 def check_rankings(ctx) -> None:
@@ -226,6 +365,7 @@ def check_rankings(ctx) -> None:
 def run(ctx) -> None:
     ctx.check("sections_ressources", lambda: check_sections(ctx))
     ctx.check("niveau_batterie", lambda: check_battery(ctx))
+    ctx.check("port_usb", lambda: check_usb(ctx))
     ctx.check("classements", lambda: check_rankings(ctx))
     for item in MANUAL:
         ctx.manual(tr(*item))

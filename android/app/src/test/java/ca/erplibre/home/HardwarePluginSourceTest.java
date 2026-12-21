@@ -625,4 +625,57 @@ public class HardwarePluginSourceTest {
         }
         assertTrue(bridge.replaceAll("\\s+", " ").contains("BUTTON_KEYS = [ " + names + ", ] as const"));
     }
+
+    // ── USB port ─────────────────────────────────────────────────────────────
+
+    private static final Path USB_PORT =
+        Paths.get("src/main/java/ca/erplibre/home/UsbPort.java");
+
+    @Test
+    public void usb_port_reads_through_its_class_each_part_alone() throws IOException {
+        String get = body(PLUGIN, "public void getUsbPort(PluginCall call)");
+        assertTrue(get.contains("resolveRead("));
+        assertTrue(get.contains("UsbPort.read("));
+        String power = body(USB_PORT, "private static void power(Context ctx, JSObject ret)");
+        assertTrue(power.contains("BatteryManager.BATTERY_PROPERTY_CURRENT_NOW"));
+        // The status, read first, tells a current in mA from one in µA
+        assertTrue(power.contains("HardwareMath.currentUa(bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW), status)"));
+        assertTrue(power.indexOf("status = HardwareMath.batteryStatus(") < power.indexOf("HardwareMath.currentUa("));
+        assertTrue(power.contains("catch (RuntimeException e)"));
+        assertTrue(body(USB_PORT, "private static void debugging(").contains("Settings.Global.ADB_ENABLED"));
+        // The flag is named from API 33, where the constant appears
+        String data = body(USB_PORT, "private static JSObject data(Context ctx)");
+        assertTrue(data.indexOf("SDK_INT >= 33") < data.indexOf("Context.RECEIVER_NOT_EXPORTED"));
+        assertTrue(data.contains("if (s == null) return null;"));
+        assertTrue(read(USB_PORT).contains("\"android.hardware.usb.action.USB_STATE\""));
+        assertTrue(body(USB_PORT, "private static JSArray devices(UsbManager usb)").contains("catch (RuntimeException e)"));
+    }
+
+    @Test
+    public void usb_port_reads_no_serial_number() throws IOException {
+        String src = read(USB_PORT);
+        assertFalse(src.contains("getSerialNumber"));
+        assertFalse(src.contains("getSerial("));
+        assertFalse(src.contains("getDeviceName"));
+    }
+
+    @Test
+    public void bridge_declares_the_usb_api() throws IOException {
+        String bridge = read(BRIDGE);
+        assertTrue(bridge.contains("getUsbPort(): Promise<UsbPortInfo>;"));
+        String flat = bridge.replaceAll("\\s+", " ");
+        // The catalogs of the bridge follow the native ones, in their order
+        StringBuilder functions = new StringBuilder();
+        for (String f : HardwareMath.USB_FUNCTIONS) {
+            if (functions.length() > 0) functions.append(", ");
+            functions.append('"').append(f).append('"');
+        }
+        assertTrue(flat.contains("USB_FUNCTIONS = [ " + functions + ", ] as const"));
+        StringBuilder classes = new StringBuilder();
+        for (Object[] c : HardwareMath.USB_CLASSES) {
+            if (classes.length() > 0) classes.append(", ");
+            classes.append('"').append(c[1]).append('"');
+        }
+        assertTrue(flat.contains("USB_CLASSES = [ " + classes + ", \"other\", ] as const"));
+    }
 }

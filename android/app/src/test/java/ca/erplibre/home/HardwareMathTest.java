@@ -775,4 +775,71 @@ public class HardwareMathTest {
         assertEquals("alphabetic", HardwareMath.keyboardType(2));
         assertNull(HardwareMath.keyboardType(5));
     }
+
+    // ── USB port ─────────────────────────────────────────────────────────────
+
+    @Test
+    public void battery_status_names_each_status() {
+        assertEquals("charging", HardwareMath.batteryStatus(2));
+        assertEquals("discharging", HardwareMath.batteryStatus(3));
+        assertEquals("not_charging", HardwareMath.batteryStatus(4));
+        assertEquals("full", HardwareMath.batteryStatus(5));
+        assertEquals("unknown", HardwareMath.batteryStatus(1));
+        assertEquals("unknown", HardwareMath.batteryStatus(-1));
+    }
+
+    @Test
+    public void current_keeps_the_makers_sign_and_drops_the_unmeasured_value() {
+        assertEquals(Integer.valueOf(-350_000), HardwareMath.currentUa(-350_000, "discharging"));
+        assertEquals(Integer.valueOf(1_200_000), HardwareMath.currentUa(1_200_000, "charging"));
+        assertEquals(Integer.valueOf(0), HardwareMath.currentUa(0, "charging"));
+        assertNull(HardwareMath.currentUa(Integer.MIN_VALUE, "charging"));
+        // A phone that reports mA: 1500 while charging is 1.5 A, not 1.5 mA
+        assertEquals(Integer.valueOf(1_500_000), HardwareMath.currentUa(1500, "charging"));
+        assertEquals(Integer.valueOf(-420_000), HardwareMath.currentUa(-420, "discharging"));
+        // Full or plugged without charging, a small current is real µA
+        assertEquals(Integer.valueOf(1500), HardwareMath.currentUa(1500, "full"));
+        assertEquals(Integer.valueOf(1500), HardwareMath.currentUa(1500, "not_charging"));
+        assertEquals(Integer.valueOf(1500), HardwareMath.currentUa(1500, "unknown"));
+    }
+
+    @Test
+    public void usb_functions_keep_the_catalog_order() {
+        List<String> on = Arrays.asList("adb", "mtp", "midi");
+        assertEquals(Arrays.asList("mtp", "midi", "adb"), HardwareMath.usbFunctions(on::contains));
+        assertEquals(Collections.emptyList(), HardwareMath.usbFunctions(f -> false));
+        assertEquals(Arrays.asList(HardwareMath.USB_FUNCTIONS), HardwareMath.usbFunctions(f -> true));
+    }
+
+    @Test
+    public void usb_link_needs_a_connection_to_be_configured() {
+        assertEquals("configured", HardwareMath.usbLink(true, true));
+        assertEquals("connected", HardwareMath.usbLink(true, false));
+        assertEquals("disconnected", HardwareMath.usbLink(false, false));
+        // configured without connected: a stale extra, no link
+        assertEquals("disconnected", HardwareMath.usbLink(false, true));
+    }
+
+    @Test
+    public void usb_classes_name_the_device_then_its_interfaces_once_each() {
+        assertEquals("hid", HardwareMath.usbClass(0x03));
+        assertEquals("mass_storage", HardwareMath.usbClass(0x08));
+        assertEquals("vendor", HardwareMath.usbClass(0xFF));
+        assertEquals("other", HardwareMath.usbClass(0x42));
+        // A keyboard declaring its class per interface: two HID interfaces
+        assertEquals(Collections.singletonList("hid"), HardwareMath.usbClasses(0, new int[] {3, 3}));
+        // A headset built of functions (0xEF): audio and HID interfaces
+        assertEquals(Arrays.asList("audio", "hid"), HardwareMath.usbClasses(0xEF, new int[] {1, 1, 3}));
+        // A hub states its own class
+        assertEquals(Collections.singletonList("hub"), HardwareMath.usbClasses(9, new int[] {9}));
+        assertEquals(Collections.emptyList(), HardwareMath.usbClasses(0, new int[0]));
+    }
+
+    @Test
+    public void usb_ids_read_as_four_hex_digits() {
+        assertEquals("046d", HardwareMath.usbId(0x046D));
+        assertEquals("c52b", HardwareMath.usbId(0xC52B));
+        assertEquals("0000", HardwareMath.usbId(0));
+        assertEquals("ffff", HardwareMath.usbId(-1));
+    }
 }

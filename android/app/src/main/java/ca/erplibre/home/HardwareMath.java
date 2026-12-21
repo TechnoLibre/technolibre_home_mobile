@@ -22,7 +22,8 @@ import java.util.TreeSet;
  * Disturb, the microphones of Microphones and MicMeter: their
  * characteristics, where each sits, and the level in dBFS, and the
  * buttons of Buttons and KeyTest: the keys checked, the input sources
- * and the key events relayed.
+ * and the key events relayed, and the USB port of UsbPort: the battery
+ * status, the current, the USB functions and the USB classes.
  *
  * No android.* class is touched: the Android constants these methods
  * decode are written as their numeric values, which the platform never
@@ -1275,6 +1276,120 @@ final class HardwareMath {
             case 2: return "alphabetic";
             default: return null;
         }
+    }
+
+    // ── USB port ─────────────────────────────────────────────────────────────
+
+    /**
+     * {@code BatteryManager.BATTERY_STATUS_*}: 2 charging, 3 discharging,
+     * 4 plugged but not charging, 5 full; 1 (unknown) and any other value
+     * give {@code unknown}.
+     */
+    static String batteryStatus(int status) {
+        switch (status) {
+            case 2: return "charging";
+            case 3: return "discharging";
+            case 4: return "not_charging";
+            case 5: return "full";
+            default: return "unknown";
+        }
+    }
+
+    /** Below this many units, a current read while charging or discharging is in mA, not µA. */
+    static final int MILLIAMP_BOUND = 10_000;
+
+    /**
+     * {@code BATTERY_PROPERTY_CURRENT_NOW} in µA, or null for
+     * {@link Integer#MIN_VALUE}, the value of a phone that does not
+     * measure it. Android documents µA, and some phones report mA: under
+     * {@link #MILLIAMP_BOUND} (10 mA in µA, too little to charge a phone or
+     * to run one with its screen on) while {@code status} is charging or
+     * discharging, the value is taken as mA and multiplied by 1000. The
+     * sign is the maker's: Android documents positive as entering the
+     * battery, and some phones report the opposite.
+     */
+    static Integer currentUa(int raw, String status) {
+        if (raw == Integer.MIN_VALUE) return null;
+        boolean flowing = "charging".equals(status) || "discharging".equals(status);
+        if (flowing && raw != 0 && Math.abs(raw) < MILLIAMP_BOUND) return raw * 1000;
+        return raw;
+    }
+
+    /**
+     * The USB functions the sticky {@code USB_STATE} broadcast may carry as
+     * boolean extras, in the page's order; the bridge's USB_FUNCTIONS
+     * follows it. ncm is a newer tethering, uvc the webcam mode, adb USB
+     * debugging over the cable.
+     */
+    static final String[] USB_FUNCTIONS = {
+        "mtp", "ptp", "rndis", "ncm", "midi", "accessory", "uvc", "audio_source", "adb",
+    };
+
+    /** The functions of {@link #USB_FUNCTIONS} that {@code on} says are set, in that order. */
+    static List<String> usbFunctions(java.util.function.Predicate<String> on) {
+        List<String> out = new ArrayList<>();
+        for (String f : USB_FUNCTIONS) {
+            if (on.test(f)) out.add(f);
+        }
+        return out;
+    }
+
+    /**
+     * The data link {@code USB_STATE} describes: {@code configured} once
+     * the computer has set the phone up, {@code connected} while a
+     * computer is seen but not yet set up, {@code disconnected} otherwise.
+     */
+    static String usbLink(boolean connected, boolean configured) {
+        if (connected && configured) return "configured";
+        return connected ? "connected" : "disconnected";
+    }
+
+    /** USB class codes, from the USB-IF list, and their names; the bridge's USB_CLASSES follows it. */
+    static final Object[][] USB_CLASSES = {
+        {0x01, "audio"},
+        {0x02, "communication"},
+        {0x03, "hid"},
+        {0x05, "physical"},
+        {0x06, "image"},
+        {0x07, "printer"},
+        {0x08, "mass_storage"},
+        {0x09, "hub"},
+        {0x0A, "cdc_data"},
+        {0x0B, "smart_card"},
+        {0x0D, "content_security"},
+        {0x0E, "video"},
+        {0x0F, "healthcare"},
+        {0x10, "audio_video"},
+        {0xDC, "diagnostic"},
+        {0xE0, "wireless"},
+        {0xFE, "application"},
+        {0xFF, "vendor"},
+    };
+
+    /** The name of a USB class code; {@code other} for a code the list lacks. */
+    static String usbClass(int code) {
+        for (Object[] c : USB_CLASSES) {
+            if ((Integer) c[0] == code) return (String) c[1];
+        }
+        return "other";
+    }
+
+    /**
+     * The classes of a USB device, each once: its own class, unless it is
+     * 0 (each interface states its own) or 0xEF (miscellaneous, a device
+     * built of several functions), then the class of each interface, in
+     * the interfaces' order.
+     */
+    static List<String> usbClasses(int deviceClass, int[] interfaceClasses) {
+        Set<String> out = new java.util.LinkedHashSet<>();
+        if (deviceClass != 0 && deviceClass != 0xEF) out.add(usbClass(deviceClass));
+        for (int c : interfaceClasses) out.add(usbClass(c));
+        return new ArrayList<>(out);
+    }
+
+    /** A USB vendor or product id as four lower-case hex digits: 0x46D → {@code 046d}. */
+    static String usbId(int id) {
+        return String.format(java.util.Locale.ROOT, "%04x", id & 0xFFFF);
     }
 
     private static boolean contains(int[] values, int wanted) {

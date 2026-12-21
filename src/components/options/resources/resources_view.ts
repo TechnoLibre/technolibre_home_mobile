@@ -8,7 +8,7 @@ import { HARDWARE_PARTS } from "./hardware_view";
 /** The collapsible sections, in display order: each family lists a run of them. */
 export const SECTION_IDS = [
     "system", "chip", "storage",
-    "battery",
+    "battery", "usb",
     "display", "audio", "buttons", "cameras", "sensors", "others",
     "networks", "gps",
 ] as const;
@@ -26,7 +26,7 @@ export type FamilyId = ResourceFamily["id"];
 /** The families of the page, in display order; together they hold SECTION_IDS once each, in its order. */
 export const FAMILIES: readonly ResourceFamily[] = [
     { id: "system", sections: ["system", "chip", "storage"] },
-    { id: "energy", sections: ["battery"] },
+    { id: "energy", sections: ["battery", "usb"] },
     { id: "hardware", sections: ["display", "audio", "buttons", "cameras", "sensors", "others"] },
     { id: "connectivity", sections: ["networks", "gps"] },
 ];
@@ -41,6 +41,7 @@ export const DEFAULT_OPEN: Readonly<OpenSections> = {
     chip: false,
     storage: true,
     battery: true,
+    usb: false,
     display: false,
     audio: false,
     buttons: false,

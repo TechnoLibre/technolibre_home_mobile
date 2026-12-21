@@ -623,15 +623,17 @@ et le champ de recherche. Le mode développeur reste tel que trouvé.
 
 | Vérification | Ce qui est prouvé |
 |--------------|-------------------|
-| `sections_ressources` | Options › 📊 Ressources système montre ses quatre familles, Système, Énergie, Matériel et Connectivité, et ses douze sections : Système, Puce et mémoire, Stockage, Batterie et charge, Écran, Son et micros, Boutons et vibreur, Caméras et lampe, Capteurs, Autres composants, Réseaux, Localisation (GPS) |
+| `sections_ressources` | Options › 📊 Ressources système montre ses quatre familles, Système, Énergie, Matériel et Connectivité, et ses treize sections : Système, Puce et mémoire, Stockage, Batterie et charge, Port USB, Écran, Son et micros, Boutons et vibreur, Caméras et lampe, Capteurs, Autres composants, Réseaux, Localisation (GPS) |
 | `niveau_batterie` | la section Batterie et charge, ouverte si elle est repliée, montre une ligne « Niveau » dont la valeur se lit « N % » (0 à 100) ; « Non disponible » est consigné et passe |
+| `port_usb` | la section Port USB, ouverte si elle est repliée, répond par sa carte « Courant et charge » : sa ligne « Charge » se lit « En charge », « Se décharge », « Branché, ne charge pas », « Pleine » ou « Inconnue » (attendue 15 s tant que la carte lit « … ») ; « Non disponible » fait échouer ; la charge, le courant et la ligne « Débogage USB » sont consignés, « Ouvrir les options pour les développeurs » n'est jamais touché |
 | `classements` | le bouton Classement des applis de Système ouvre l'écran à trois sections ; la mémoire PSS de chaque processus d'ERPLibre se lit « N Mo » ou « Non disponible » ; l'accès aux données d'utilisation manquant est consigné et passe, jamais accordé |
 
 Les valeurs des capteurs en direct et la liste des satellites demandent une
 main qui bouge le téléphone et un ciel dégagé ; les classements qui se
 remplissent au retour du réglage, une fois l'accès aux données
-d'utilisation accordé, demandent une main dans ce réglage : trois lignes
-`À LA MAIN :`. Rien n'est modifié ni accordé.
+d'utilisation accordé, demandent une main dans ce réglage ; le port USB
+avec un câble, un ordinateur ou un appareil OTG branché demande une main
+qui branche : six lignes `À LA MAIN :`. Rien n'est modifié ni accordé.
 
 ### `data_map` — où sont mes données
 
@@ -1135,14 +1137,19 @@ Python standard library only, nothing installed on the phone.
   opened in turn show in Récents, the last first. Pins and mode are put
   back; two uses stay in the Options recents.
 - `resources`: Options › System resources, read-only: the four families
-  and twelve sections listed; the Battery
+  and thirteen sections listed; the Battery
   section, opened when folded, shows a « Niveau » row reading « N % »
-  (0-100), or « Non disponible » (logged, passes); the « Classement des
+  (0-100), or « Non disponible » (logged, passes); the USB port section,
+  opened when folded, answers its « Courant et charge » card, whose
+  « Charge » row reads a charge status (the charge, the current and the
+  « Débogage USB » row logged, the developer options button never
+  touched); the « Classement des
   applis » button of System opens the rankings screen with its three
   sections, and the PSS memory of each ERPLibre process reads « N Mo » or
   « Non disponible »; a missing usage access is logged and passes, never
-  granted. Live sensor values, GNSS satellites and the rankings filling
-  in on returning from the granted usage access setting are MANUAL lines.
+  granted. Live sensor values, GNSS satellites, the rankings filling
+  in on returning from the granted usage access setting and the USB port
+  with a cable, a computer or an OTG device plugged in are MANUAL lines.
 - `data_map`: Options › Synchronisation & Odoo › « Où sont mes
   données ? », read from one dump (the WebView lists the elements below
   the screen too), the state waited for until the page has read the

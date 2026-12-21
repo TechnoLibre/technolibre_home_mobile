@@ -33,8 +33,8 @@ import java.util.function.Supplier;
 /**
  * The phone's hardware beyond DeviceStatsPlugin: the torch, the cameras,
  * the vibrator, the audio devices, the hardware present, the screen and
- * sound settings, the microphones with their level meter, and the buttons
- * with their live test.
+ * sound settings, the microphones with their level meter, the buttons
+ * with their live test, and the USB port.
  *
  * Torch: getTorch describes the flash of the first camera that has one;
  * setTorch switches it, at a strength on API 33+ when the flash has more
@@ -144,6 +144,11 @@ import java.util.function.Supplier;
  * No event is consumed: the key still does what it does. The pause does
  * not stop the test, since the power key it reports pauses the activity;
  * stopKeyTest and the destruction stop it without an event.
+ *
+ * USB port: getUsbPort reads {@link UsbPort#read} like the device sheet:
+ * the power source and charge, the USB data link and its functions, USB
+ * debugging and the USB devices and accessories plugged in. The page reads
+ * it again at its own pace; there is no watch.
  */
 @CapacitorPlugin(
         name = "HardwarePlugin",
@@ -818,6 +823,13 @@ public class HardwarePlugin extends Plugin {
                 notifyListeners("keyTestEnded", ev);
             }
         };
+    }
+
+    // ── USB port ─────────────────────────────────────────────────────────────
+
+    @PluginMethod
+    public void getUsbPort(PluginCall call) {
+        resolveRead(call, "usb port", () -> UsbPort.read(getContext()));
     }
 
     /** Resolves what {@code read} returns; null or a runtime exception rejects {@code read_failed}. */

@@ -109,7 +109,7 @@ describe("families", () => {
     it("group the sections as the page shows them", () => {
         const of = Object.fromEntries(FAMILIES.map((f) => [f.id, f.sections]));
         expect(of.system).toEqual(["system", "chip", "storage"]);
-        expect(of.energy).toEqual(["battery"]);
+        expect(of.energy).toEqual(["battery", "usb"]);
         expect(of.hardware).toEqual(["display", "audio", "buttons", "cameras", "sensors", "others"]);
         expect(of.connectivity).toEqual(["networks", "gps"]);
     });

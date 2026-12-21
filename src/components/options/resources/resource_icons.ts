@@ -15,6 +15,8 @@ export const RESOURCE_ICONS: Readonly<Record<SectionId, string>> = {
     chip: OPTIONS_ICONS.cpu,
     storage: OPTIONS_ICONS.database,
     battery: GUIDE_ICONS.battery,
+    // A USB-C port: a rounded slot and its tongue
+    usb: "M5 9h14a3 3 0 0 1 0 6H5a3 3 0 0 1 0-6zM8 12h8",
     // A screen on its stand
     display: "M3 4h18v12H3zM8 20h8M12 16v4",
     audio: GUIDE_ICONS.audio,

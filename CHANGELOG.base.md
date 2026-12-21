@@ -253,6 +253,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the screen going off and on; Back is counted instead of going back while
   the test runs. Keys that type text are never relayed, and the test
   stops after ten minutes or when the section or the page is left
+- **USB port** — Options › System resources › USB port, in the Power
+  family, shows the power source, the charge, the current with its
+  direction, the voltage and, while charging, the power; whether a
+  computer is connected and which data mode runs, each mode explained in
+  a line; USB debugging and the developer options, with a button to the
+  latter; and the USB devices plugged in through an OTG adapter, with
+  their kind and id, and the USB accessories. It reads again at the
+  page's refresh rate while open; no serial number is shown
 - **QR codes** (Options › QR codes) — Read scans a QR code with the app's
   own camera screen, or reads one from a picture with « From an image… »,
   and shows it with the same views and actions as an NFC card: new note,
@@ -2044,6 +2052,15 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Retour est compté au lieu de revenir en arrière. Les touches qui écrivent
   du texte ne sont jamais relayées, et le test s'arrête après dix minutes
   ou en quittant la section ou la page
+- **Port USB** — Options › Ressources système › Port USB, dans la famille
+  Énergie, montre la source d'alimentation, la charge, le courant et son
+  sens, la tension et, pendant la charge, la puissance ; si un ordinateur
+  est relié et quel mode de données tourne, chaque mode expliqué en une
+  ligne ; le débogage USB et les options pour les développeurs, avec un
+  bouton vers ces dernières ; et les appareils USB branchés par un
+  adaptateur OTG, avec leur type et leur identifiant, et les accessoires
+  USB. Il se relit au rythme d'actualisation de la page tant qu'il est
+  ouvert ; aucun numéro de série n'est montré
 - **QR codes** (Options › QR code) — Lire scanne un QR code par l'écran
   caméra propre à l'app, ou en lit un dans une image avec « Depuis une
   image… », et le montre avec les mêmes vues et actions qu'une carte NFC :

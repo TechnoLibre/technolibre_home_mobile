@@ -4552,7 +4552,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                 status: "experimental",
                 howItWorks: {
                     en: "FAMILIES groups the sections under four h2 headings: Système (Système, Puce "
-                        + "et mémoire, Stockage), Énergie (Batterie et charge), Matériel (Écran, Son et "
+                        + "et mémoire, Stockage), Énergie (Batterie et charge, Port USB), Matériel (Écran, Son et "
                         + "micros, Boutons et vibreur, Caméras et lampe, Capteurs, Autres composants) "
                         + "and Connectivité (Réseaux, Localisation). Each section head is an h3 fold "
                         + "button with its icon (resource_icons.ts). « Sur cette page » has one button "
@@ -4581,7 +4581,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "(RESOURCE_ANCHOR_FALLBACKS). The hash is then taken off the history entry, "
                         + "so a Back to the page does not jump again.",
                     fr: "FAMILIES groupe les sections sous quatre titres h2 : Système (Système, Puce "
-                        + "et mémoire, Stockage), Énergie (Batterie et charge), Matériel (Écran, Son et "
+                        + "et mémoire, Stockage), Énergie (Batterie et charge, Port USB), Matériel (Écran, Son et "
                         + "micros, Boutons et vibreur, Caméras et lampe, Capteurs, Autres composants) "
                         + "et Connectivité (Réseaux, Localisation). La tête de chaque section est un "
                         + "bouton de repli dans un h3, avec son icône (resource_icons.ts). « Sur cette "
@@ -4732,7 +4732,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "in SoundSettings, the microphones (listMicrophones) in Microphones and "
                         + "their level meter (startMicMeter, stopMicMeter) in MicMeter, the buttons "
                         + "(getButtons) in Buttons and their live test (startKeyTest, stopKeyTest), "
-                        + "fed by MainActivity.dispatchKeyEvent, in KeyTest.",
+                        + "fed by MainActivity.dispatchKeyEvent, in KeyTest, and the USB port "
+                        + "(getUsbPort) in UsbPort.",
                     fr: "HardwarePlugin pilote le flash de la première caméra qui en a un par "
                         + "CameraManager, sans la permission CAMERA, à une intensité sur Android 13+ "
                         + "quand le flash a plus d'un niveau, et rejette torch_unavailable tant "
@@ -4781,7 +4782,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "Microphones et leur vumètre (startMicMeter, stopMicMeter) dans MicMeter, "
                         + "les boutons (getButtons) dans Buttons et leur test en direct "
                         + "(startKeyTest, stopKeyTest), alimenté par MainActivity.dispatchKeyEvent, "
-                        + "dans KeyTest.",
+                        + "dans KeyTest, et le port USB (getUsbPort) dans UsbPort.",
                 },
                 demo: { kind: "route", url: "/options/resources" },
                 files: [
@@ -4795,6 +4796,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "android/app/src/main/java/ca/erplibre/home/MicMeter.java",
                     "android/app/src/main/java/ca/erplibre/home/Buttons.java",
                     "android/app/src/main/java/ca/erplibre/home/KeyTest.java",
+                    "android/app/src/main/java/ca/erplibre/home/UsbPort.java",
                     "android/app/src/main/java/ca/erplibre/home/CameraPreviewActivity.java",
                     "android/app/src/main/res/layout/activity_camera_preview.xml",
                     "src/plugins/hardwarePlugin.ts",
@@ -5140,6 +5142,56 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
                 tests: [
                     "src/__tests__/buttons.test.ts",
+                ],
+            },
+            {
+                id: "system.device-usb",
+                label: { en: "USB port", fr: "Port USB" },
+                description: {
+                    en: "Options › Resources › USB port: the power source, the charge, the current with its direction, the voltage and the charging power; the computer link and its data modes, each explained; USB debugging; the USB devices plugged in through OTG and the accessories. No serial number is shown.",
+                    fr: "Options › Ressources › Port USB : la source d'alimentation, la charge, le courant et son sens, la tension et la puissance de charge ; le lien avec l'ordinateur et ses modes de données, chacun expliqué ; le débogage USB ; les appareils USB branchés par OTG et les accessoires. Aucun numéro de série n'est montré.",
+                },
+                dependsOn: ["system.hardware-measures", "system.device-resources"],
+                status: "experimental",
+                howItWorks: {
+                    en: "Port USB, in the Énergie family, mounts a UsbPortComponent only while the "
+                        + "section is open. It reads getUsbPort at mount, then at the page's refresh "
+                        + "rate while the page is visible and the app running, and at once on the "
+                        + "return. UsbPort reads the sticky ACTION_BATTERY_CHANGED (source, status, "
+                        + "voltage), BATTERY_PROPERTY_CURRENT_NOW (µA, null when unmeasured; "
+                        + "under 10 000 while charging or discharging, a phone's mA brought to µA), "
+                        + "Settings.Global ADB_ENABLED and DEVELOPMENT_SETTINGS_ENABLED, the sticky "
+                        + "android.hardware.usb.action.USB_STATE (connected, configured and the "
+                        + "functions; null when the phone keeps none), and UsbManager's device and "
+                        + "accessory lists, ids in hex and classes named, never a serial number. "
+                        + "The current's sign varies by maker: the page shows its size and takes "
+                        + "the direction from the charge status; the power, |current| × voltage, "
+                        + "shows while charging. Each part is read alone and a failure leaves only "
+                        + "its fields null.",
+                    fr: "Port USB, dans la famille Énergie, monte un UsbPortComponent seulement tant "
+                        + "que la section est ouverte. Il lit getUsbPort au montage, puis au rythme "
+                        + "d'actualisation de la page tant qu'elle est visible et l'application "
+                        + "active, et aussitôt au retour. UsbPort lit l'ACTION_BATTERY_CHANGED "
+                        + "collant (source, état, tension), BATTERY_PROPERTY_CURRENT_NOW (µA, null "
+                        + "sans mesure ; sous 10 000 en charge ou en décharge, les mA d'un téléphone "
+                        + "ramenés en µA), ADB_ENABLED et DEVELOPMENT_SETTINGS_ENABLED de "
+                        + "Settings.Global, l'android.hardware.usb.action.USB_STATE collant "
+                        + "(connected, configured et les fonctions ; null quand le téléphone n'en "
+                        + "garde pas) et les listes d'appareils et d'accessoires d'UsbManager, "
+                        + "identifiants en hexadécimal et classes nommées, jamais de numéro de "
+                        + "série. Le signe du courant varie selon le fabricant : la page montre sa "
+                        + "valeur et tire le sens de l'état de la charge ; la puissance, |courant| × "
+                        + "tension, s'affiche pendant la charge. Chaque partie se lit seule et un "
+                        + "échec ne laisse à null que ses champs.",
+                },
+                demo: { kind: "route", url: "/options/resources" },
+                files: [
+                    "src/components/options/resources/usb_port_component.ts",
+                    "src/components/options/resources/usb_port_component.scss",
+                    "src/components/options/resources/usb_view.ts",
+                ],
+                tests: [
+                    "src/__tests__/usbPort.test.ts",
                 ],
             },
             {
