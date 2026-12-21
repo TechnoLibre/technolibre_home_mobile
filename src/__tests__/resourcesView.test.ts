@@ -30,6 +30,11 @@ describe("open sections preference", () => {
         expect(DEFAULT_OPEN.system).toBe(true);
     });
 
+    it("ends with Matériel, closed by default", () => {
+        expect(SECTION_IDS[SECTION_IDS.length - 1]).toBe("hardware");
+        expect(DEFAULT_OPEN.hardware).toBe(false);
+    });
+
     it("remembers each section on its own", () => {
         const storage = memoryStorage();
         saveOpenSections({ ...DEFAULT_OPEN, sensors: true, battery: false }, storage);

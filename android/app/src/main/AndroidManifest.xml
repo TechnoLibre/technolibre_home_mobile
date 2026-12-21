@@ -300,6 +300,12 @@
             android:screenOrientation="portrait"
             android:theme="@style/AppTheme.NoActionBar" />
 
+        <!-- Live preview of one camera, started by HardwarePlugin for a result. -->
+        <activity
+            android:name=".CameraPreviewActivity"
+            android:exported="false"
+            android:theme="@style/AppTheme.NoActionBar" />
+
         <meta-data
             android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
             android:value="com.google.android.exoplayer2.ext.cast.DefaultCastOptionsProvider" />
@@ -378,6 +384,10 @@
          can still install; the scan then offers the pasted link. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+
+    <!-- HardwarePlugin: the vibrator test of Options › Resources.
+         Normal permission, granted at install. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <!-- CapacitorVoiceRecorder Plugin -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />

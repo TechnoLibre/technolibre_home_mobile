@@ -4,8 +4,9 @@ Read-only: the scenario opens the Options tab, the « Ressources système »
 page, and reads it; nothing is changed or granted. Each check may fail
 alone:
 
-- ``sections_ressources``: the page lists its six sections, « Système »,
-  « Batterie », « Réseaux », « Stockage », « Capteurs » and « GPS »;
+- ``sections_ressources``: the page lists its seven sections, « Système »,
+  « Batterie », « Réseaux », « Stockage », « Capteurs », « GPS » and
+  « Matériel »;
 - ``niveau_batterie``: the « Batterie » section, opened when it is
   folded, shows a « Niveau » row whose value reads « N % » (0 to 100), or
   « Non disponible » on a phone that reports no battery level, which is
@@ -39,7 +40,7 @@ TITLE = (
 )
 
 #: The section titles, as the app writes them (resources.section.*).
-SECTION_TITLES = ("Système", "Batterie", "Réseaux", "Stockage", "Capteurs", "GPS")
+SECTION_TITLES = ("Système", "Batterie", "Réseaux", "Stockage", "Capteurs", "GPS", "Matériel")
 BATTERY_TITLE = "Batterie"
 LEVEL_LABEL = "Niveau"  # resources.battery.level
 UNAVAILABLE = "Non disponible"  # resources.unavailable
@@ -140,7 +141,7 @@ def open_resources(d) -> list[Node]:
 
 
 def check_sections(ctx) -> None:
-    """Asserts the page shows its six sections."""
+    """Asserts the page shows its seven sections."""
     nodes = open_resources(ctx.device)
     missing = missing_sections(nodes)
     if missing:

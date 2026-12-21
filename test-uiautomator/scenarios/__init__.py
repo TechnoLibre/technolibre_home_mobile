@@ -10,6 +10,7 @@ from . import (
     chat_push,
     create_and_sync,
     data_map,
+    hardware,
     maps,
     migration_history,
     nfc_card,
@@ -41,6 +42,7 @@ SCENARIOS = {
         options,
         data_map,
         resources,
+        hardware,
     )
 }
 

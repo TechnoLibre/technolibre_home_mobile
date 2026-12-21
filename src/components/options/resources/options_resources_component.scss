@@ -134,9 +134,13 @@
 
 // ── Cards ─────────────────────────────────────────────────────────────────────
 
+// The card keeps its dark background in every theme. --devres-card-line is
+// its border colour, inherited by the blocks nested inside a card so they
+// draw the same line without a colour of their own.
 .devres__card {
+    --devres-card-line: #2a2a2a;
     background: #151515;
-    border: 1px solid #2a2a2a;
+    border: 1px solid var(--devres-card-line);
     border-radius: 0.5rem;
     display: flex;
     flex-direction: column;

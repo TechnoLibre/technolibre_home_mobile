@@ -4242,6 +4242,178 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
             },
             {
+                id: "system.hardware-measures",
+                label: { en: "Phone hardware measures", fr: "Mesures du matériel du téléphone" },
+                description: {
+                    en: "Torch, cameras, vibrator, audio devices and the hardware present, read by the native HardwarePlugin.",
+                    fr: "Lampe, caméras, vibreur, périphériques audio et matériel présent, lus par le plugin natif HardwarePlugin.",
+                },
+                permissions: ["vibrate", "camera"],
+                status: "experimental",
+                howItWorks: {
+                    en: "HardwarePlugin drives the flash of the first camera that has one through "
+                        + "CameraManager, without the CAMERA permission, at a strength on Android 13+ "
+                        + "when the flash has more than one level, and rejects torch_unavailable "
+                        + "while a camera holds it. The torch state comes only from torch events, "
+                        + "which carry the level Android reports. vibrate plays one pulse, "
+                        + "vibratePattern three; startVibration loops a waveform (a repeated legacy "
+                        + "pattern before Android 8) until stopVibration, the pause or a 30 s native "
+                        + "cap, and a stop with no hold running does nothing. startTorchWatch and "
+                        + "startAudioWatch take an owner per page: the callback stays registered "
+                        + "while one owner remains, so a page's late stop never ends the next "
+                        + "page's watch. Callbacks run only while watched and not paused; the "
+                        + "resume registers them again, which re-sends the current state. Neither "
+                        + "the lifecycle nor a stopped watch ever switches the torch. listCameras, "
+                        + "getVibrator, listAudioDevices and getPresences read each call; every "
+                        + "API newer than Android 7 stays in HardwareReader. openCameraPreview "
+                        + "asks CAMERA on its call only, once and only when not granted, then shows "
+                        + "one camera by id in CameraPreviewActivity, a CameraX Preview bound to "
+                        + "that screen's lifecycle, which releases the camera in background and "
+                        + "on exit; an id CameraX cannot open rejects UNAVAILABLE.",
+                    fr: "HardwarePlugin pilote le flash de la première caméra qui en a un par "
+                        + "CameraManager, sans la permission CAMERA, à une intensité sur Android 13+ "
+                        + "quand le flash a plus d'un niveau, et rejette torch_unavailable tant "
+                        + "qu'une caméra le tient. L'état de la lampe vient seulement des "
+                        + "événements torch, qui portent le niveau que rapporte Android. "
+                        + "vibrate joue une impulsion, vibratePattern trois ; startVibration boucle "
+                        + "une forme d'onde (un motif ancien répété avant Android 8) jusqu'à "
+                        + "stopVibration, la pause ou un plafond natif de 30 s, et un arrêt sans "
+                        + "maintien en cours ne fait rien. "
+                        + "startTorchWatch et startAudioWatch prennent un propriétaire par page : "
+                        + "le rappel reste inscrit tant qu'un propriétaire demeure, si bien que "
+                        + "l'arrêt tardif d'une page ne met jamais fin au suivi de la suivante. "
+                        + "Les rappels ne tournent que suivis et hors pause ; la reprise les "
+                        + "réinscrit, ce qui renvoie l'état courant. Ni le cycle de vie ni un "
+                        + "suivi arrêté n'allume ou n'éteint jamais la lampe. listCameras, "
+                        + "getVibrator, listAudioDevices et getPresences lisent à chaque appel ; "
+                        + "toute API plus récente qu'Android 7 reste dans HardwareReader. "
+                        + "openCameraPreview demande CAMERA à son appel seulement, une fois et "
+                        + "seulement si elle n'est pas accordée, puis montre une caméra par son id "
+                        + "dans CameraPreviewActivity, un Preview CameraX lié au cycle de vie de "
+                        + "cet écran, qui libère la caméra en arrière-plan et à la sortie ; un id "
+                        + "que CameraX ne peut ouvrir rejette UNAVAILABLE.",
+                },
+                demo: { kind: "route", url: "/options/resources" },
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/HardwarePlugin.java",
+                    "android/app/src/main/java/ca/erplibre/home/HardwareReader.java",
+                    "android/app/src/main/java/ca/erplibre/home/HardwareMath.java",
+                    "android/app/src/main/java/ca/erplibre/home/CameraPreviewActivity.java",
+                    "android/app/src/main/res/layout/activity_camera_preview.xml",
+                    "src/plugins/hardwarePlugin.ts",
+                    "android/app/src/main/AndroidManifest.xml",
+                ],
+                tests: [
+                    "src/__tests__/hardwarePlugin.test.ts",
+                    "android/app/src/test/java/ca/erplibre/home/HardwareMathTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/HardwarePluginSourceTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/CameraPreviewSourceTest.java",
+                ],
+            },
+            {
+                id: "system.device-hardware",
+                label: { en: "Hardware section", fr: "Section Matériel" },
+                description: {
+                    en: "Options › Resources › Hardware: torch state, each camera with its lenses and a live preview, vibrator test in three modes, audio devices, hardware present and manufacturer sensors.",
+                    fr: "Options › Ressources › Matériel : état de la lampe, chaque caméra avec ses optiques et un aperçu en direct, test du vibreur en trois modes, périphériques audio, matériel présent et capteurs du fabricant.",
+                },
+                permissions: ["camera"],
+                dependsOn: ["system.hardware-measures", "system.device-resources"],
+                status: "experimental",
+                howItWorks: {
+                    en: "HardwareSectionComponent is mounted only while its section is open. It reads "
+                        + "the torch, the cameras, the vibrator, the audio devices and the presences "
+                        + "once at mount; a failed read shows « Non disponible » in its block only. "
+                        + "Two LiveFeeds, the torch state (torch events only) and the audio list (read "
+                        + "again at each start, then audioDevices events), run only while the page "
+                        + "runs (visible, app not paused) and pass the hardware-section owner; nothing "
+                        + "is polled. A camera with DEPTH_OUTPUT carries the depth sensor row; with "
+                        + "none, one note says no depth sensor is open to apps. Aperçu, offered only "
+                        + "for a camera CameraX can open, calls openCameraPreview once per click, "
+                        + "which asks CAMERA only then; a refusal or a failure leaves a message on "
+                        + "that camera's card and nothing is retried by itself. The vibrator's Tester "
+                        + "follows a mode select, Maintenir at each visit first: Maintenir vibrates "
+                        + "from the press (pointer, or Space / Enter) to its release, cancel, leave, "
+                        + "blur, the document hidden, the page inactive or the unmount; Impulsion "
+                        + "plays one pulse and Motif three per click. The button cancels its context "
+                        + "menu and, in CSS, selection, callout and touch panning.",
+                    fr: "HardwareSectionComponent n'est monté que tant que sa section est ouverte. Il "
+                        + "lit la lampe, les caméras, le vibreur, les périphériques audio et les "
+                        + "présences une fois au montage ; une lecture ratée affiche « Non "
+                        + "disponible » dans son bloc seulement. Deux LiveFeed, l'état de la lampe "
+                        + "(événements torch seulement) et la liste audio (relue à chaque démarrage, "
+                        + "puis événements audioDevices), ne tournent que tant que la page tourne "
+                        + "(visible, application hors pause) et passent le propriétaire "
+                        + "hardware-section ; rien n'est interrogé à intervalle. Une caméra "
+                        + "DEPTH_OUTPUT porte la ligne capteur de profondeur ; sans aucune, une note "
+                        + "dit qu'aucun capteur de profondeur n'est ouvert aux applis. Aperçu, offert "
+                        + "seulement pour une caméra que CameraX peut ouvrir, appelle "
+                        + "openCameraPreview une fois par toucher, qui ne demande CAMERA qu'alors ; un "
+                        + "refus ou un échec laisse un message sur la carte de cette caméra, sans "
+                        + "nouvel essai automatique. Tester du vibreur suit un choix de mode, "
+                        + "Maintenir d'abord à chaque visite : Maintenir vibre de l'appui (pointeur, "
+                        + "ou Espace / Entrée) jusqu'au relâchement, à l'annulation, à la sortie, à "
+                        + "la perte du focus, au document masqué, à la page inactive ou au "
+                        + "démontage ; Impulsion joue une impulsion et Motif trois par toucher. Le "
+                        + "bouton annule son menu contextuel et, en CSS, la sélection, la bulle "
+                        + "d'appui long et le défilement tactile.",
+                },
+                demo: { kind: "route", url: "/options/resources" },
+                files: [
+                    "src/components/options/resources/hardware_view.ts",
+                    "src/components/options/resources/hardware_section_component.ts",
+                    "src/components/options/resources/hardware_section_component.scss",
+                ],
+                tests: [
+                    "src/__tests__/hardwareView.test.ts",
+                    "src/__tests__/hardwareSection.test.ts",
+                    "test-uiautomator/scenarios/hardware.py",
+                ],
+            },
+            {
+                id: "system.torch",
+                label: { en: "Flashlight", fr: "Lampe" },
+                description: {
+                    en: "Options › Tools › Flashlight turns the phone's flash on and off and, where the phone allows it, sets its strength.",
+                    fr: "Options › Outils › Lampe allume et éteint le flash du téléphone et, quand le téléphone le permet, règle son intensité.",
+                },
+                dependsOn: ["system.hardware-measures", "system.device-resources"],
+                status: "experimental",
+                howItWorks: {
+                    en: "OptionsTorchComponent reads getTorch once. The shown state and level come only "
+                        + "from TorchCallback events, the level read by getTorchStrengthLevel while on: a "
+                        + "LiveFeed watches them with the torch-page owner only while the page is visible "
+                        + "and the app not paused, and each start re-sends the current state, so a page "
+                        + "reopened while the flash burns shows its real level. A click calls setTorch and "
+                        + "changes nothing on screen until the event. The strength slider (1 to the "
+                        + "maximum) shows only on Android 13+ with more than one level, otherwise one line "
+                        + "says on/off only. torch_unavailable (a camera holds the flash) disables the "
+                        + "button or leaves a message. Leaving the page stops the watch and never the "
+                        + "torch, which the page says, with Android turning it off on a force close.",
+                    fr: "OptionsTorchComponent lit getTorch une fois. L'état et le niveau affichés "
+                        + "viennent seulement des événements TorchCallback, le niveau lu par "
+                        + "getTorchStrengthLevel tant qu'elle est allumée : un LiveFeed les suit avec le "
+                        + "propriétaire torch-page seulement tant que la page est visible et l'application "
+                        + "hors pause, et chaque démarrage renvoie l'état courant, si bien qu'une page "
+                        + "rouverte pendant que le flash brûle montre son vrai niveau. Un toucher appelle "
+                        + "setTorch et ne change rien à l'écran avant l'événement. Le curseur d'intensité "
+                        + "(1 au maximum) n'apparaît que sur Android 13+ avec plus d'un niveau, sinon une "
+                        + "ligne dit marche/arrêt seulement. torch_unavailable (une caméra tient le flash) "
+                        + "désactive le bouton ou laisse un message. Quitter la page arrête le suivi, "
+                        + "jamais la lampe, ce que la page dit, avec l'arrêt par Android sur une "
+                        + "fermeture forcée.",
+                },
+                demo: { kind: "route", url: "/options/torch" },
+                files: [
+                    "src/components/options/torch/options_torch_component.ts",
+                    "src/components/options/torch/options_torch_component.scss",
+                ],
+                tests: [
+                    "src/__tests__/optionsTorchComponent.test.ts",
+                    "test-uiautomator/scenarios/hardware.py",
+                ],
+            },
+            {
                 id: "system.webview-check",
                 label: { en: "WebView too old at boot", fr: "WebView trop ancienne au démarrage" },
                 description: {

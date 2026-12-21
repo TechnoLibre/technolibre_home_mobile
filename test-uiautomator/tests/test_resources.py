@@ -26,11 +26,12 @@ def page(*texts: str):
 
 class SectionsTest(unittest.TestCase):
     def test_all_present(self):
+        self.assertIn("Matériel", resources.SECTION_TITLES)
         self.assertEqual(resources.missing_sections(page(*resources.SECTION_TITLES)), [])
 
     def test_missing_are_named(self):
         nodes = page("Système", "Batterie", "GPS")
-        self.assertEqual(resources.missing_sections(nodes), ["Réseaux", "Stockage", "Capteurs"])
+        self.assertEqual(resources.missing_sections(nodes), ["Réseaux", "Stockage", "Capteurs", "Matériel"])
 
 
 class BatteryLevelTest(unittest.TestCase):

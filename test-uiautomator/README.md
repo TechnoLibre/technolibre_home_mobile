@@ -623,7 +623,7 @@ et le champ de recherche. Le mode développeur reste tel que trouvé.
 
 | Vérification | Ce qui est prouvé |
 |--------------|-------------------|
-| `sections_ressources` | Options › 📊 Ressources système liste ses six sections : Système, Batterie, Réseaux, Stockage, Capteurs, GPS |
+| `sections_ressources` | Options › 📊 Ressources système liste ses sept sections : Système, Batterie, Réseaux, Stockage, Capteurs, GPS, Matériel |
 | `niveau_batterie` | la section Batterie, ouverte si elle est repliée, montre une ligne « Niveau » dont la valeur se lit « N % » (0 à 100) ; « Non disponible » est consigné et passe |
 | `classements` | le bouton Classement des applis de Système ouvre l'écran à trois sections ; la mémoire PSS de chaque processus d'ERPLibre se lit « N Mo » ou « Non disponible » ; l'accès aux données d'utilisation manquant est consigné et passe, jamais accordé |
 
@@ -683,6 +683,19 @@ tâche : `bandeau_apres_pull` est alors en échec, pas ignoré (et
 toutes deux (à supprimer à la main si voulu), et la description de cette
 tâche, remplacée une fois. Ni « Voir », ni « Annuler », ni ✕ n'est
 touché ; rien n'est supprimé.
+
+### `hardware` — Matériel et Lampe, lecture seule
+
+| Vérification | Ce qui est prouvé |
+|--------------|-------------------|
+| `materiel` | Options › 📊 Ressources système, section Matériel ouverte si elle est repliée : au moins une carte « Caméra <id> · <orientation> », et soit la ligne « Capteur de profondeur (ToF / lidar) » d'une caméra, soit la ligne qui dit qu'aucun capteur de profondeur n'est ouvert aux applis ; les ids des caméras sont consignés |
+| `lampe` | la ligne Lampe des Options ouvre sa page, dont l'état se lit « Allumée », « Éteinte », « Indisponible : … » ou « Pas de lampe sur ce téléphone » ; l'état est consigné |
+
+Le scénario ne touche jamais l'interrupteur de la lampe, son curseur,
+« Aperçu » ni « Tester » : il laisserait le flash dans un état que le
+propriétaire n'a pas choisi, et un aperçu demande la caméra. Tout ce qui
+allume la lampe, ouvre un aperçu, fait vibrer ou demande des écouteurs
+branchés sort en lignes `À LA MAIN :`.
 
 ### Ce que les tests ne touchent jamais
 
@@ -1060,8 +1073,8 @@ Python standard library only, nothing installed on the phone.
   drag is not checked); two route rows
   opened in turn show in Récents, the last first. Pins and mode are put
   back; two uses stay in the Options recents.
-- `resources`: Options › System resources, read-only: the six sections
-  (System, Battery, Networks, Storage, Sensors, GPS) listed; the Battery
+- `resources`: Options › System resources, read-only: the seven sections
+  (System, Battery, Networks, Storage, Sensors, GPS, Hardware) listed; the Battery
   section, opened when folded, shows a « Niveau » row reading « N % »
   (0-100), or « Non disponible » (logged, passes); the « Classement des
   applis » button of System opens the rankings screen with its three
@@ -1097,6 +1110,14 @@ Python standard library only, nothing installed on the phone.
   rather than SKIPs.
   Writes a note and a task, both kept, and the task's description once;
   neither « Voir », « Annuler » nor ✕ is tapped, nothing is deleted.
+- `hardware`: Options › System resources › Hardware and Options ›
+  Flashlight, read-only: the Hardware section, opened when folded, shows
+  at least one camera card (« Caméra <id> · <facing> », ids logged) and
+  either a camera's depth sensor row or the line saying no depth sensor
+  is open to apps; the Flashlight page reads one of its four states
+  (logged). The torch switch, its slider, « Aperçu » and « Tester » are
+  never touched; switching the torch, previews, the vibrator and plugged
+  earphones are MANUAL lines.
 - `nfc_read_actions` (semi-automatic, `UIA_NFC_CARD`, nfc_card's prompts
   and waits): writes a Wi-Fi network `UIA-NFC-<stamp>` with an invented
   password on a test card (the secret warning accepted only when it names

@@ -1,0 +1,434 @@
+package ca.erplibre.home;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Context;
+import android.content.Intent;
+import android.hardware.camera2.CameraAccessException;
+import android.hardware.camera2.CameraManager;
+import android.media.AudioDeviceCallback;
+import android.media.AudioManager;
+import android.os.Handler;
+import android.os.Looper;
+
+import androidx.activity.result.ActivityResult;
+
+import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
+
+/**
+ * The phone's hardware beyond DeviceStatsPlugin: the torch, the cameras,
+ * the vibrator, the audio devices and the hardware present.
+ *
+ * Torch: getTorch describes the flash of the first camera that has one;
+ * setTorch switches it, at a strength on API 33+ when the flash has more
+ * than one level, and rejects {@code no_flash} without a flash and
+ * {@code torch_unavailable} while a camera holds it. No CAMERA permission
+ * is needed. The state shown comes only from the {@code torch} event
+ * {@code {cameraId, state, level}}: Android sends the current state when
+ * the watch registers, then each change, whoever makes it.
+ *
+ * Watches: startTorchWatch / startAudioWatch take an {@code owner}, one per
+ * page, and the callback stays registered while one owner remains, so a
+ * page's late stop after the next page's start leaves the watch running.
+ * A missing owner rejects {@code missing_owner}. The callbacks are removed
+ * while the activity is paused and registered again at the resume for a
+ * non-empty owner set; the destruction forgets the owners. None of these
+ * hooks, nor stopTorchWatch, switches the torch: it stays as the user set
+ * it when a page is left. Callbacks run on the main looper. Events are not
+ * retained.
+ *
+ * openCameraPreview({cameraId, labels?: {title, back}}) shows the live
+ * preview of one camera in CameraPreviewActivity. The CAMERA permission
+ * (alias "camera") is asked by this method only, once per call and only
+ * when not granted; a refusal rejects {@code CAMERA_DENIED} or
+ * {@code CAMERA_BLOCKED} as QrScanPlugin.refusalCode decides, and is never
+ * asked again by itself. It resolves when the screen is left, and rejects
+ * {@code UNAVAILABLE} without an id or when CameraX cannot open the camera.
+ *
+ * Vibrator: vibrate plays one pulse, vibratePattern the three pulses of
+ * {@link HardwareMath#PATTERN_TIMINGS}, startVibration a waveform looped
+ * until stopVibration; each start rejects {@code no_vibrator} without a
+ * vibrator. The loop also ends by itself after
+ * {@link HardwareMath#HOLD_MAX_MS}, at the pause and at the destruction,
+ * so a page that never sends its stop leaves no motor running; a start
+ * while paused resolves without vibrating. A stop
+ * while no hold runs does nothing: it never cuts a pulse or a pattern.
+ *
+ * listCameras, getVibrator, listAudioDevices (event {@code audioDevices}
+ * with the full list at each change while watched) and getPresences read
+ * through {@link HardwareReader}, which holds every API newer than minSdk.
+ */
+@CapacitorPlugin(
+        name = "HardwarePlugin",
+        permissions = {
+                @Permission(alias = HardwarePlugin.CAMERA, strings = { Manifest.permission.CAMERA }),
+        })
+public class HardwarePlugin extends Plugin {
+
+    /** Permission alias of CAMERA, needed by the preview only. */
+    static final String CAMERA = "camera";
+
+    /** Key of the call data holding the camera permission state before the request. */
+    private static final String STATE_BEFORE = "_cameraStateBefore";
+
+    private final HardwareMath.WatchSet torchOwners = new HardwareMath.WatchSet();
+    private final HardwareMath.WatchSet audioOwners = new HardwareMath.WatchSet();
+    private final Handler handler = new Handler(Looper.getMainLooper());
+
+    /** The registered torch callback, typed in HardwareReader; null when none. */
+    private Object torchWatch;
+    private AudioDeviceCallback audioWatch;
+    private boolean paused;
+
+    /** True from startVibration until its stop, its cap, a pulse or pattern, the pause or the destruction. */
+    private boolean holding;
+    /** Posted on {@link #handler} at each startVibration: ends the hold after HOLD_MAX_MS. */
+    private final Runnable holdCap = this::endHold;
+
+    private CameraManager cameraManager() {
+        return (CameraManager) getContext().getSystemService(Context.CAMERA_SERVICE);
+    }
+
+    private AudioManager audioManager() {
+        return (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
+    }
+
+    // ── Torch ────────────────────────────────────────────────────────────────
+
+    @PluginMethod
+    public void getTorch(PluginCall call) {
+        call.resolve(HardwareReader.torchInfo(cameraManager()));
+    }
+
+    @PluginMethod
+    public void setTorch(PluginCall call) {
+        CameraManager cm = cameraManager();
+        String id = HardwareReader.torchCameraId(cm);
+        if (id == null) {
+            call.reject("This phone has no flash", "no_flash");
+            return;
+        }
+        boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
+        try {
+            HardwareReader.setTorch(cm, id, on, call.getData().opt("level"));
+            call.resolve();
+        } catch (CameraAccessException | IllegalArgumentException e) {
+            call.reject("Torch unavailable: " + e.getMessage(), "torch_unavailable");
+        }
+    }
+
+    @PluginMethod
+    public void startTorchWatch(PluginCall call) {
+        String owner = owner(call);
+        if (owner == null) return;
+        synchronized (this) {
+            if (torchOwners.add(owner) && !paused) registerTorch();
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void stopTorchWatch(PluginCall call) {
+        String owner = owner(call);
+        if (owner == null) return;
+        synchronized (this) {
+            if (torchOwners.remove(owner)) unregisterTorch();
+        }
+        call.resolve();
+    }
+
+    // ── Cameras ──────────────────────────────────────────────────────────────
+
+    @PluginMethod
+    public void listCameras(PluginCall call) {
+        try {
+            JSObject ret = new JSObject();
+            ret.put("cameras", HardwareReader.listCameras(cameraManager()));
+            call.resolve(ret);
+        } catch (CameraAccessException e) {
+            call.reject("Cameras unreadable: " + e.getMessage(), "read_failed");
+        }
+    }
+
+    /**
+     * Opens the preview of {@code cameraId}, asking CAMERA first when it is
+     * not granted; the state before the request is kept in the call data
+     * for the refusal code.
+     */
+    @PluginMethod
+    public void openCameraPreview(PluginCall call) {
+        String id = call.getString("cameraId");
+        if (id == null || id.isEmpty()) {
+            call.reject("cameraId is required", "UNAVAILABLE");
+            return;
+        }
+        PermissionState before = getPermissionState(CAMERA);
+        if (before == PermissionState.GRANTED) {
+            launchPreview(call, id);
+            return;
+        }
+        call.getData().put(STATE_BEFORE, before.toString());
+        requestPermissionForAlias(CAMERA, call, "previewPermission");
+    }
+
+    /** Follows the permission request: granted opens the preview, refused rejects once. */
+    @PermissionCallback
+    private void previewPermission(PluginCall call) {
+        PermissionState state = getPermissionState(CAMERA);
+        if (state == PermissionState.GRANTED) {
+            launchPreview(call, call.getString("cameraId"));
+            return;
+        }
+        PermissionState before = PermissionState.byState(call.getString(STATE_BEFORE, "prompt"));
+        call.reject("camera permission refused", QrScanPlugin.refusalCode(before, state));
+    }
+
+    /** Starts the preview screen with the caller's labels. */
+    private void launchPreview(PluginCall call, String id) {
+        Intent intent = new Intent(getContext(), CameraPreviewActivity.class);
+        JSObject labels = call.getObject("labels", new JSObject());
+        intent.putExtra(CameraPreviewActivity.EXTRA_CAMERA_ID, id);
+        intent.putExtra(CameraPreviewActivity.EXTRA_LABEL_TITLE, labels.optString("title", ""));
+        intent.putExtra(CameraPreviewActivity.EXTRA_LABEL_BACK, labels.optString("back", ""));
+        try {
+            startActivityForResult(call, intent, "previewClosed");
+        } catch (ActivityNotFoundException e) {
+            getBridge().releaseCall(call);
+            call.reject("preview screen missing", "UNAVAILABLE");
+        }
+    }
+
+    /** Turns the preview screen's result into the resolution or rejection of openCameraPreview. */
+    @ActivityCallback
+    private void previewClosed(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        switch (result.getResultCode()) {
+            case CameraPreviewActivity.RESULT_UNAVAILABLE: {
+                Intent data = result.getData();
+                String reason = data == null ? null : data.getStringExtra(CameraPreviewActivity.EXTRA_ERROR);
+                call.reject(reason != null ? reason : "camera unavailable", "UNAVAILABLE");
+                return;
+            }
+            case CameraPreviewActivity.RESULT_NO_PERMISSION:
+                call.reject("camera permission refused", "CAMERA_DENIED");
+                return;
+            case Activity.RESULT_OK:
+            case Activity.RESULT_CANCELED:
+            default:
+                call.resolve();
+        }
+    }
+
+    // ── Vibrator ─────────────────────────────────────────────────────────────
+
+    @PluginMethod
+    public void getVibrator(PluginCall call) {
+        call.resolve(HardwareReader.vibratorInfo(getContext()));
+    }
+
+    @PluginMethod
+    public void vibrate(PluginCall call) {
+        forgetHold();
+        boolean done = HardwareReader.vibrate(getContext(),
+            call.getData().opt("ms"), call.getData().opt("amplitude"));
+        settleVibration(call, done);
+    }
+
+    @PluginMethod
+    public void vibratePattern(PluginCall call) {
+        forgetHold();
+        settleVibration(call, HardwareReader.vibratePattern(getContext(), call.getData().opt("amplitude")));
+    }
+
+    /**
+     * Vibrates until stopVibration; a second start restarts the loop and its
+     * cap. While the activity is paused it resolves and vibrates nothing, so
+     * a start queued behind the pause never runs the motor in the background.
+     */
+    @PluginMethod
+    public void startVibration(PluginCall call) {
+        boolean done;
+        synchronized (this) {
+            if (paused) {
+                call.resolve();
+                return;
+            }
+            done = HardwareReader.vibrateHold(getContext(), call.getData().opt("amplitude"));
+            handler.removeCallbacks(holdCap);
+            holding = done;
+            if (done) handler.postDelayed(holdCap, HardwareMath.HOLD_MAX_MS);
+        }
+        settleVibration(call, done);
+    }
+
+    @PluginMethod
+    public void stopVibration(PluginCall call) {
+        endHold();
+        call.resolve();
+    }
+
+    private static void settleVibration(PluginCall call, boolean done) {
+        if (done) {
+            call.resolve();
+        } else {
+            call.reject("This phone has no vibrator", "no_vibrator");
+        }
+    }
+
+    /** Cancels the hold vibration; nothing when none runs, so no pulse or pattern is cut. */
+    private synchronized void endHold() {
+        if (!holding) return;
+        holding = false;
+        handler.removeCallbacks(holdCap);
+        HardwareReader.cancelVibration(getContext());
+    }
+
+    /**
+     * A pulse or a pattern replaces the hold vibration on the motor: the
+     * hold and its cap are dropped, so neither a later stop nor the cap cuts
+     * the new one.
+     */
+    private synchronized void forgetHold() {
+        holding = false;
+        handler.removeCallbacks(holdCap);
+    }
+
+    // ── Audio ────────────────────────────────────────────────────────────────
+
+    @PluginMethod
+    public void listAudioDevices(PluginCall call) {
+        call.resolve(HardwareReader.audioInfo(audioManager(), getContext().getPackageManager()));
+    }
+
+    @PluginMethod
+    public void startAudioWatch(PluginCall call) {
+        String owner = owner(call);
+        if (owner == null) return;
+        synchronized (this) {
+            if (audioOwners.add(owner) && !paused) registerAudio();
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void stopAudioWatch(PluginCall call) {
+        String owner = owner(call);
+        if (owner == null) return;
+        synchronized (this) {
+            if (audioOwners.remove(owner)) unregisterAudio();
+        }
+        call.resolve();
+    }
+
+    // ── Presences ────────────────────────────────────────────────────────────
+
+    @PluginMethod
+    public void getPresences(PluginCall call) {
+        call.resolve(HardwareReader.presences(getContext()));
+    }
+
+    // ── Lifecycle ────────────────────────────────────────────────────────────
+
+    @Override
+    protected void handleOnPause() {
+        synchronized (this) {
+            paused = true;
+            unregisterTorch();
+            unregisterAudio();
+            endHold();
+        }
+        super.handleOnPause();
+    }
+
+    @Override
+    protected void handleOnResume() {
+        super.handleOnResume();
+        synchronized (this) {
+            paused = false;
+            if (!torchOwners.isEmpty()) registerTorch();
+            if (!audioOwners.isEmpty()) registerAudio();
+        }
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        synchronized (this) {
+            paused = true;
+            torchOwners.clear();
+            audioOwners.clear();
+            unregisterTorch();
+            unregisterAudio();
+            endHold();
+        }
+        super.handleOnDestroy();
+    }
+
+    // ── Registration (called under the lock on this plugin) ──────────────────
+
+    /** The call's owner, or null after rejecting {@code missing_owner}. */
+    private static String owner(PluginCall call) {
+        String owner = call.getString("owner");
+        if (owner == null || owner.isEmpty()) {
+            call.reject("owner is required", "missing_owner");
+            return null;
+        }
+        return owner;
+    }
+
+    /** No-op when already registered or when the phone has no flash. */
+    private void registerTorch() {
+        if (torchWatch != null) return;
+        CameraManager cm = cameraManager();
+        String id = HardwareReader.torchCameraId(cm);
+        if (id == null) return;
+        torchWatch = HardwareReader.torchCallback(cm, id, this::emitTorch);
+        HardwareReader.registerTorch(cm, torchWatch, handler);
+    }
+
+    private void unregisterTorch() {
+        if (torchWatch == null) return;
+        CameraManager cm = cameraManager();
+        if (cm != null) HardwareReader.unregisterTorch(cm, torchWatch);
+        torchWatch = null;
+    }
+
+    private void registerAudio() {
+        if (audioWatch != null) return;
+        AudioManager am = audioManager();
+        if (am == null) return;
+        audioWatch = HardwareReader.audioCallback(this::emitAudio);
+        am.registerAudioDeviceCallback(audioWatch, handler);
+    }
+
+    private void unregisterAudio() {
+        if (audioWatch == null) return;
+        AudioManager am = audioManager();
+        if (am != null) am.unregisterAudioDeviceCallback(audioWatch);
+        audioWatch = null;
+    }
+
+    // ── Events ───────────────────────────────────────────────────────────────
+
+    private void emitTorch(String cameraId, String state, Integer level) {
+        JSObject ev = new JSObject();
+        ev.put("cameraId", cameraId);
+        ev.put("state", state);
+        DeviceStatsPlugin.putOrNull(ev, "level", level);
+        notifyListeners("torch", ev);
+    }
+
+    private void emitAudio() {
+        JSObject ev = new JSObject();
+        ev.put("devices", HardwareReader.audioDevices(audioManager()));
+        notifyListeners("audioDevices", ev);
+    }
+}

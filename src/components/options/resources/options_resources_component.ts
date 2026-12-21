@@ -18,6 +18,7 @@ import type {
 import { LiveFeed } from "./live_feed";
 import { readGpuRenderer } from "./gpu_renderer";
 import { ResourceRowComponent } from "./resource_row_component";
+import { HardwareSectionComponent } from "./hardware_section_component";
 import type { Grant, ResourceRow } from "./resource_row_component";
 import {
     fmtBytes,
@@ -45,7 +46,7 @@ const REFRESH_OPTS = [1, 5, 30] as const;
 type RefreshSec = typeof REFRESH_OPTS[number];
 
 /** Sections below Système, in display order. */
-const DETAIL_SECTIONS: SectionId[] = ["battery", "networks", "storage", "sensors", "gps"];
+const DETAIL_SECTIONS: SectionId[] = ["battery", "networks", "storage", "sensors", "gps", "hardware"];
 
 /** Sections read at each refresh while open; sensors and GPS are live feeds instead. */
 const POLLED_SECTIONS: SectionId[] = ["system", "battery", "networks", "storage"];
@@ -54,14 +55,15 @@ const POLLED_SECTIONS: SectionId[] = ["system", "battery", "networks", "storage"
 
 /**
  * Options › Ressources: RAM, CPU, network rates and GPU (Système), then
- * battery, radios, storage, live sensors and GPS satellites, each in a
- * collapsible section whose open state is remembered. A button at the end
- * of Système opens the app rankings.
+ * battery, radios, storage, live sensors, GPS satellites and Matériel, each
+ * in a collapsible section whose open state is remembered. A button at the
+ * end of Système opens the app rankings.
  *
  * The open polled sections are read at each refresh (1, 5 or 30 s).
- * Sensors and GNSS run only while their section is open. Polling, sensors
- * and GNSS all stop while the page is hidden or the app paused, and when
- * the page is left. A measure needing a permission shows « Permission
+ * Sensors and GNSS run only while their section is open; Matériel is
+ * mounted only while open and watches only while `state.active`. Polling,
+ * sensors, GNSS and the Matériel watches all stop while the page is hidden
+ * or the app paused, and when the page is left. A measure needing a permission shows « Permission
  * requise » with a button; missing hardware or a failed read shows « Non
  * disponible ».
  */
@@ -230,7 +232,7 @@ export class OptionsResourcesComponent extends EnhancedComponent {
                         </div>
                     </section>
 
-                    <!-- ── Batterie, Réseaux, Stockage, Capteurs, GPS ─ -->
+                    <!-- ── Batterie, Réseaux, Stockage, Capteurs, GPS, Matériel ─ -->
                     <t t-foreach="detailSections" t-as="id" t-key="id">
                         <section class="devres__section">
                             <button type="button" class="devres__section-head"
@@ -239,7 +241,10 @@ export class OptionsResourcesComponent extends EnhancedComponent {
                                 <span class="devres__section-title" t-esc="sectionTitle(id)"/>
                                 <span class="devres__section-chevron" aria-hidden="true">›</span>
                             </button>
-                            <div class="devres__section-body devres__card" t-if="state.open[id]">
+                            <div class="devres__section-body" t-if="state.open[id] and id === 'hardware'">
+                                <HardwareSectionComponent active="state.active"/>
+                            </div>
+                            <div class="devres__section-body devres__card" t-elif="state.open[id]">
                                 <t t-set="rows" t-value="rowsOf(id)"/>
                                 <div t-if="!rows" class="devres__reading">…</div>
                                 <t t-else="">
@@ -259,7 +264,7 @@ export class OptionsResourcesComponent extends EnhancedComponent {
         </div>
     `;
 
-    static components = { HeadingComponent, ResourceRowComponent };
+    static components = { HeadingComponent, ResourceRowComponent, HardwareSectionComponent };
 
     get breadcrumbs() { return BREADCRUMBS; }
 
@@ -295,6 +300,8 @@ export class OptionsResourcesComponent extends EnhancedComponent {
             updatedAt:     "",
             error:         "",
             open:          loadOpenSections() as OpenSections,
+            /** True while polling and feeds run; the Matériel section watches only then. */
+            active:        false,
             // Current values
             ramTotal:      0,
             ramUsed:       0,
@@ -362,10 +369,12 @@ export class OptionsResourcesComponent extends EnhancedComponent {
         void this.tick();
         void this.sensorFeed.set(this.state.open.sensors);
         void this.gnssFeed.set(this.state.open.gps);
+        this.state.active = true;
     }
 
     /** Stops polling and both feeds; the open state stays for `activate`. */
     private deactivate(): void {
+        this.state.active = false;
         this.stopTimer();
         void this.sensorFeed.set(false);
         void this.gnssFeed.set(false);
@@ -409,7 +418,8 @@ export class OptionsResourcesComponent extends EnhancedComponent {
         saveOpenSections({ ...this.state.open });
         if (id === "sensors") void this.sensorFeed.set(open && this.running);
         else if (id === "gps") void this.gnssFeed.set(open && this.running);
-        else if (open && this.running) void this.readSection(id);
+        // Matériel needs nothing here: mounted while open, it follows state.active
+        else if (id !== "hardware" && open && this.running) void this.readSection(id);
     }
 
     /** Opens Options › Ressources › Classements. */
