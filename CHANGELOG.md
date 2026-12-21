@@ -1001,9 +1001,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   when it was adjusted. The functional green of Save and of success states stays
   green
 - **UI check of Appearance** — the `graphic` scenario of
-  `test-uiautomator` checks that the eight themes and six fonts are
-  offered, chooses each new theme and font in turn, saves a screenshot of
-  each, and puts the user's theme and font back
+  `test-uiautomator` checks that the eight themes, seven accents and six
+  fonts are offered, chooses each new theme and font in turn, saves a
+  screenshot of each, chooses an accent and checks that switching theme
+  keeps it, applies an invented colour typed in the custom wheel's hex
+  field and reads « Custom » checked, and puts the user's theme, custom
+  colour, accent and font back
 - **Security page and good practices** — Options › Security & device opens
   with a Security row: a page with a « Where to start » card and the list
   of security tools and guides. Its first guide, Good practices, reads

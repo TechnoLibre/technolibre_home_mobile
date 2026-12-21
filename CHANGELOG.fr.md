@@ -1133,10 +1133,13 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   l'aperçu signale quand elle a été ajustée. Le vert fonctionnel
   d'Enregistrer et des états réussis reste vert
 - **Vérification UI d'Apparence** — le scénario `graphic` de
-  `test-uiautomator` vérifie que les huit thèmes et les six polices sont
-  offerts, choisit tour à tour chaque nouveau thème et chaque nouvelle
-  police, enregistre une capture de chacun, et remet le thème et la
-  police de l'utilisateur
+  `test-uiautomator` vérifie que les huit thèmes, les sept accents et les
+  six polices sont offerts, choisit tour à tour chaque nouveau thème et
+  chaque nouvelle police, enregistre une capture de chacun, choisit un
+  accent et vérifie que changer de thème le garde, applique une couleur
+  inventée tapée dans le champ hexadécimal de la roue et lit
+  « Personnalisée » cochée, et remet le thème, la couleur personnalisée,
+  l'accent et la police de l'utilisateur
 - **Page Sécurité et bonnes pratiques** — Options › Sécurité & appareil
   s'ouvre sur une ligne Sécurité : une page avec une carte « Par où
   commencer » et la liste des outils et guides de sécurité. Son premier
