@@ -7923,6 +7923,38 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
             },
             {
+                id: "chat.call-lifecycle",
+                label: { en: "Call lifecycle", fr: "Cycle de vie d'un appel" },
+                description: {
+                    en: "Decides what a call does next: ringing, joining, waiting, connecting, active, held, reconnecting, and why it ends.",
+                    fr: "Décide de la suite d'un appel : sonnerie, entrée, attente, connexion, en cours, en attente, reconnexion, et la cause de sa fin.",
+                },
+                status: "experimental",
+                demo: NONE_PLUMBING,
+                howItWorks: {
+                    en: "A pure reducer, no network nor clock: reduce(snapshot, event) gives the next snapshot and "
+                        + "the ordered commands to run (routes, Telecom, microphone, peers, timers, notices). A "
+                        + "decline or a missed invitation sends cancel_call_invitation, never leave_call; a "
+                        + "cleared invitation followed within 2 s by an own session elsewhere ends « answered "
+                        + "elsewhere »; a one-to-one call nobody answers gives up after 60 s; a lost bus or "
+                        + "failing peers get 60 s to recover. Every end cancels every timer, and an event of a "
+                        + "call already ended changes nothing.",
+                    fr: "Un réducteur pur, sans réseau ni horloge : reduce(instantané, événement) donne l'instantané "
+                        + "suivant et les commandes à exécuter dans l'ordre (routes, Telecom, micro, pairs, "
+                        + "minuteries, avis). Un refus ou une invitation manquée envoie cancel_call_invitation, "
+                        + "jamais leave_call ; une invitation retirée suivie en moins de 2 s d'une session à soi "
+                        + "ailleurs finit « répondu ailleurs » ; un appel à deux sans réponse abandonne après "
+                        + "60 s ; un bus perdu ou des pairs en échec ont 60 s pour se rétablir. Toute fin annule "
+                        + "toutes les minuteries, et un événement d'un appel déjà fini ne change rien.",
+                },
+                files: [
+                    "src/services/chat/call/callMachine.ts",
+                ],
+                tests: [
+                    "src/__tests__/callMachine.test.ts",
+                ],
+            },
+            {
                 id: "chat.cache",
                 label: { en: "Chat cache", fr: "Cache du clavardage" },
                 description: {
