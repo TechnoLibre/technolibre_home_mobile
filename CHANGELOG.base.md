@@ -218,6 +218,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   « Close all » set every section at once. Open sections keep their
   state; a Hardware section left open opens the sections that took its
   cards
+- **Display settings and brightness** — Options › System resources ›
+  Display opens on a Settings card: brightness with a slider in % and
+  adaptive brightness, ambient light live from the light sensor, screen
+  timeout, auto-rotate, dark theme, font size and current refresh rate,
+  updated as they change. Android lets an app change the brightness only
+  once « Modify system settings » is allowed: until then the slider and
+  the box are disabled, a note gives the reason and a button opens that
+  setting. Moving the slider turns adaptive brightness off, as its note
+  says
 - **QR codes** (Options › QR codes) — Read scans a QR code with the app's
   own camera screen, or reads one from a picture with « From an image… »,
   and shows it with the same views and actions as an NFC card: new note,
@@ -1971,6 +1980,16 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ouvrir » / « Tout fermer » règlent toutes les sections d'un coup. Les
   sections ouvertes gardent leur état ; une section Matériel restée
   ouverte ouvre celles qui ont repris ses cartes
+- **Réglages de l'écran et luminosité** — Options › Ressources système ›
+  Écran s'ouvre sur une carte Réglages : la luminosité avec un curseur en
+  % et la luminosité automatique, la lumière ambiante en direct selon le
+  capteur de lumière, la mise en veille, la rotation automatique, le
+  thème sombre, la taille du texte et la fréquence actuelle, mis à jour à
+  chaque changement. Android ne laisse une appli changer la luminosité
+  qu'une fois « Modifier les paramètres système » autorisé : d'ici là, le
+  curseur et la case sont désactivés, une note en donne la raison et un
+  bouton ouvre ce réglage. Déplacer le curseur désactive la luminosité automatique, comme
+  le dit sa note
 - **QR codes** (Options › QR code) — Lire scanne un QR code par l'écran
   caméra propre à l'app, ou en lit un dans une image avec « Depuis une
   image… », et le montre avec les mêmes vues et actions qu'une carte NFC :

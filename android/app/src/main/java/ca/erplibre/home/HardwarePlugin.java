@@ -9,6 +9,7 @@ import android.hardware.camera2.CameraAccessException;
 import android.hardware.camera2.CameraManager;
 import android.media.AudioDeviceCallback;
 import android.media.AudioManager;
+import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
@@ -80,6 +81,20 @@ import java.util.function.Supplier;
  * openDeveloperSettings starts Android's developer options screen
  * (ACTION_APPLICATION_DEVELOPMENT_SETTINGS) and resolves at once; it
  * rejects {@code no_settings} when no activity takes the intent.
+ *
+ * Screen: getScreenSettings reads {@link ScreenSettings#read} like the
+ * device sheet. setScreenBrightness({value?, auto?}) writes the automatic
+ * mode, then the level clamped to 0..BRIGHTNESS_MAX, or up to the
+ * current level when a wider scale puts it above; it rejects
+ * {@code missing_value} without either, {@code no_permission} without the
+ * WRITE_SETTINGS special access and {@code write_failed} when the system
+ * refuses. openWriteSettings opens the app's page of that access
+ * (ACTION_MANAGE_WRITE_SETTINGS) and resolves at once, rejecting
+ * {@code no_settings} like openDeveloperSettings. startScreenWatch /
+ * stopScreenWatch follow the owner rule of the other watches and the same
+ * pause and resume; the watch sends {@code screenSettings} with the whole
+ * reading when a shown setting changes, and {@code ambientLight}
+ * {@code {lux}} from the light sensor.
  */
 @CapacitorPlugin(
         name = "HardwarePlugin",
@@ -96,11 +111,13 @@ public class HardwarePlugin extends Plugin {
 
     private final HardwareMath.WatchSet torchOwners = new HardwareMath.WatchSet();
     private final HardwareMath.WatchSet audioOwners = new HardwareMath.WatchSet();
+    private final HardwareMath.WatchSet screenOwners = new HardwareMath.WatchSet();
     private final Handler handler = new Handler(Looper.getMainLooper());
 
     /** The registered torch callback, typed in HardwareReader; null when none. */
     private Object torchWatch;
     private AudioDeviceCallback audioWatch;
+    private ScreenSettings.Watch screenWatch;
     private boolean paused;
 
     /** True from startVibration until its stop, its cap, a pulse or pattern, the pause or the destruction. */
@@ -381,16 +398,86 @@ public class HardwarePlugin extends Plugin {
     public void openDeveloperSettings(PluginCall call) {
         Intent intent = new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS);
         try {
-            Activity activity = getActivity();
-            if (activity != null) {
-                activity.startActivity(intent);
-            } else {
-                getContext().startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            }
+            startSettings(intent);
             call.resolve();
         } catch (ActivityNotFoundException e) {
             call.reject("no_settings", "no_settings");
         }
+    }
+
+    /** Starts a settings screen from the activity, or as a new task without one. */
+    private void startSettings(Intent intent) {
+        Activity activity = getActivity();
+        if (activity != null) {
+            activity.startActivity(intent);
+        } else {
+            getContext().startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        }
+    }
+
+    // ── Screen settings ──────────────────────────────────────────────────────
+
+    @PluginMethod
+    public void getScreenSettings(PluginCall call) {
+        resolveRead(call, "screen settings", () -> ScreenSettings.read(getContext()));
+    }
+
+    @PluginMethod
+    public void setScreenBrightness(PluginCall call) {
+        Integer value = HardwareMath.clampBrightness(call.getData().opt("value"),
+            HardwareMath.brightnessCeiling(ScreenSettings.brightness(getContext())));
+        Object rawAuto = call.getData().opt("auto");
+        Boolean auto = rawAuto instanceof Boolean ? (Boolean) rawAuto : null;
+        if (value == null && auto == null) {
+            call.reject("value or auto is required", "missing_value");
+            return;
+        }
+        String error = ScreenSettings.write(getContext(), value, auto);
+        if (error == null) {
+            call.resolve();
+        } else {
+            call.reject("brightness not written: " + error, error);
+        }
+    }
+
+    /** Opens the app's page of the WRITE_SETTINGS access, else the list of every app's. */
+    @PluginMethod
+    public void openWriteSettings(PluginCall call) {
+        Intent own = new Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS,
+            Uri.parse("package:" + getContext().getPackageName()));
+        try {
+            startSettings(own);
+            call.resolve();
+            return;
+        } catch (ActivityNotFoundException e) {
+            // Some systems only offer the list
+        }
+        try {
+            startSettings(new Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS));
+            call.resolve();
+        } catch (ActivityNotFoundException e) {
+            call.reject("no_settings", "no_settings");
+        }
+    }
+
+    @PluginMethod
+    public void startScreenWatch(PluginCall call) {
+        String owner = owner(call);
+        if (owner == null) return;
+        synchronized (this) {
+            if (screenOwners.add(owner) && !paused) registerScreen();
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void stopScreenWatch(PluginCall call) {
+        String owner = owner(call);
+        if (owner == null) return;
+        synchronized (this) {
+            if (screenOwners.remove(owner)) unregisterScreen();
+        }
+        call.resolve();
     }
 
     /** Resolves what {@code read} returns; null or a runtime exception rejects {@code read_failed}. */
@@ -417,6 +504,7 @@ public class HardwarePlugin extends Plugin {
             paused = true;
             unregisterTorch();
             unregisterAudio();
+            unregisterScreen();
             endHold();
         }
         super.handleOnPause();
@@ -429,6 +517,7 @@ public class HardwarePlugin extends Plugin {
             paused = false;
             if (!torchOwners.isEmpty()) registerTorch();
             if (!audioOwners.isEmpty()) registerAudio();
+            if (!screenOwners.isEmpty()) registerScreen();
         }
     }
 
@@ -438,8 +527,10 @@ public class HardwarePlugin extends Plugin {
             paused = true;
             torchOwners.clear();
             audioOwners.clear();
+            screenOwners.clear();
             unregisterTorch();
             unregisterAudio();
+            unregisterScreen();
             endHold();
         }
         super.handleOnDestroy();
@@ -489,6 +580,32 @@ public class HardwarePlugin extends Plugin {
         audioWatch = null;
     }
 
+    private void registerScreen() {
+        if (screenWatch != null) return;
+        screenWatch = new ScreenSettings.Watch(getContext(), handler, new ScreenSettings.Listener() {
+            @Override
+            public void settingsChanged() {
+                emitScreen();
+            }
+
+            @Override
+            public void light(double lux) {
+                JSObject ev = new JSObject();
+                ev.put("lux", lux);
+                notifyListeners("ambientLight", ev);
+            }
+        });
+        // Registration posts to the main looper's handler; the calls themselves may run on any thread
+        handler.post(screenWatch::start);
+    }
+
+    private void unregisterScreen() {
+        if (screenWatch == null) return;
+        ScreenSettings.Watch watch = screenWatch;
+        screenWatch = null;
+        handler.post(watch::stop);
+    }
+
     // ── Events ───────────────────────────────────────────────────────────────
 
     private void emitTorch(String cameraId, String state, Integer level) {
@@ -497,6 +614,17 @@ public class HardwarePlugin extends Plugin {
         ev.put("state", state);
         DeviceStatsPlugin.putOrNull(ev, "level", level);
         notifyListeners("torch", ev);
+    }
+
+    /** The whole reading after a change; a read that throws sends nothing. */
+    private void emitScreen() {
+        JSObject ev;
+        try {
+            ev = ScreenSettings.read(getContext());
+        } catch (RuntimeException e) {
+            return;
+        }
+        notifyListeners("screenSettings", ev);
     }
 
     private void emitAudio() {

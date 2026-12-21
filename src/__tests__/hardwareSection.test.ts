@@ -724,7 +724,7 @@ describe("Matériel device sheet: Puce, Mémoire, Écran, Batterie", () => {
         expect(memory.querySelector(".devres__note")).toBeNull();
     });
 
-    it("Écran: resolution, computed diagonal, density, rates, HDR and the panel note", async () => {
+    it("Écran: resolution, computed diagonal, density, supported rates, HDR and the panel note", async () => {
         await mountSection();
         const display = block("resources.hw.display");
         expect(rowValue(display, t("resources.hw.display.resolution"))).toBe("1440 × 2880 px");
@@ -733,7 +733,8 @@ describe("Matériel device sheet: Puce, Mémoire, Écran, Batterie", () => {
         expect(hint(display, t("resources.hw.display.diagonal"))).toBe(t("resources.hw.display.diagonal_hint"));
         expect(rowValue(display, t("resources.hw.display.density"))).toBe("560 dpi");
         expect(hint(display, t("resources.hw.display.density"))).toBe(t("resources.hw.display.density_hint"));
-        expect(rowValue(display, t("resources.hw.display.refresh"))).toBe("60 Hz");
+        // The current rate is a live line of Réglages, not of the read-once card
+        expect(() => rowValue(display, t("resources.hw.display.refresh"))).toThrow();
         expect(rowValue(display, t("resources.hw.display.refresh_rates"))).toBe("60 · 90 Hz");
         expect(rowValue(display, "HDR")).toBe("HDR10 · HLG");
         expect(rowValue(display, t("resources.hw.display.wide_gamut"))).toBe(t("resources.hw.yes"));

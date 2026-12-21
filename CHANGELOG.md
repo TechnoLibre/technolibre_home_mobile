@@ -212,6 +212,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   « Close all » set every section at once. Open sections keep their
   state; a Hardware section left open opens the sections that took its
   cards
+- **Display settings and brightness** — Options › System resources ›
+  Display opens on a Settings card: brightness with a slider in % and
+  adaptive brightness, ambient light live from the light sensor, screen
+  timeout, auto-rotate, dark theme, font size and current refresh rate,
+  updated as they change. Android lets an app change the brightness only
+  once « Modify system settings » is allowed: until then the slider and
+  the box are disabled, a note gives the reason and a button opens that
+  setting. Moving the slider turns adaptive brightness off, as its note
+  says
 - **QR codes** (Options › QR codes) — Read scans a QR code with the app's
   own camera screen, or reads one from a picture with « From an image… »,
   and shows it with the same views and actions as an NFC card: new note,

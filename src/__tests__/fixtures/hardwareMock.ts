@@ -13,6 +13,7 @@ import type {
     MemoryInfo,
     PresenceKey,
     PresencesResult,
+    ScreenSettings,
     TorchInfo,
     VibratorInfo,
 } from "../../plugins/hardwarePlugin";
@@ -113,6 +114,12 @@ export function bootState(over: Partial<Record<BootPropKey, string | null>> = {}
     };
 }
 
+export const SCREEN: ScreenSettings = {
+    brightness: 102, brightnessMax: 255, autoBrightness: false, screenOffTimeoutMs: 30_000,
+    autoRotate: true, darkTheme: true, darkThemeMode: "auto", fontScale: 1.15, refreshRateHz: 90,
+    lightSensor: true, canWrite: true,
+};
+
 type Handle = { remove: Mock };
 
 export interface HardwareMock {
@@ -149,6 +156,11 @@ export function makeHardwareMock(): HardwareMock {
         getMemory: vi.fn(async () => ({ ...MEMORY })),
         getBootState: vi.fn(async () => bootState()),
         openDeveloperSettings: vi.fn(async () => undefined),
+        getScreenSettings: vi.fn(async () => ({ ...SCREEN })),
+        setScreenBrightness: vi.fn(async () => undefined),
+        openWriteSettings: vi.fn(async () => undefined),
+        startScreenWatch: vi.fn(async () => undefined),
+        stopScreenWatch: vi.fn(async () => undefined),
         addListener: vi.fn(async (name: string, fn: (e: unknown) => void) => {
             listeners.set(name, fn);
             const h: Handle = { remove: vi.fn(async () => undefined) };

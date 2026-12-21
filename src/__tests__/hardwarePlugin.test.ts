@@ -22,6 +22,11 @@ const native = vi.hoisted(() => ({
     getMemory: vi.fn(),
     getBootState: vi.fn(),
     openDeveloperSettings: vi.fn(),
+    getScreenSettings: vi.fn(),
+    setScreenBrightness: vi.fn(),
+    openWriteSettings: vi.fn(),
+    startScreenWatch: vi.fn(),
+    stopScreenWatch: vi.fn(),
     addListener: vi.fn(),
 }));
 
@@ -40,7 +45,7 @@ import {
     BOOT_PROP_KEYS,
 } from "../plugins/hardwarePlugin";
 import type { HardwarePluginInterface } from "../plugins/hardwarePlugin";
-import { BATTERY_HW, CHIP, DISPLAY, MEMORY, bootState } from "./fixtures/hardwareMock";
+import { BATTERY_HW, CHIP, DISPLAY, MEMORY, SCREEN, bootState } from "./fixtures/hardwareMock";
 
 describe("HardwarePlugin TS bridge", () => {
     beforeEach(() => {
@@ -177,5 +182,27 @@ describe("HardwarePlugin TS bridge", () => {
         expect(native.openDeveloperSettings).toHaveBeenCalledWith();
         native.openDeveloperSettings.mockRejectedValue({ code: "no_settings" });
         await expect(HardwarePlugin.openDeveloperSettings()).rejects.toEqual({ code: "no_settings" });
+    });
+
+    it("reads the screen settings and passes a brightness write and its rejections through", async () => {
+        native.getScreenSettings.mockResolvedValue({ ...SCREEN });
+        await expect(HardwarePlugin.getScreenSettings()).resolves.toEqual(SCREEN);
+        expect(native.getScreenSettings).toHaveBeenCalledWith();
+        native.setScreenBrightness.mockResolvedValue(undefined);
+        await HardwarePlugin.setScreenBrightness({ value: 128, auto: false });
+        expect(native.setScreenBrightness).toHaveBeenCalledWith({ value: 128, auto: false });
+        native.setScreenBrightness.mockRejectedValue({ code: "no_permission" });
+        await expect(HardwarePlugin.setScreenBrightness({ auto: true })).rejects.toEqual({ code: "no_permission" });
+        native.openWriteSettings.mockRejectedValue({ code: "no_settings" });
+        await expect(HardwarePlugin.openWriteSettings()).rejects.toEqual({ code: "no_settings" });
+    });
+
+    it("passes the screen watch's owner", async () => {
+        native.startScreenWatch.mockResolvedValue(undefined);
+        native.stopScreenWatch.mockResolvedValue(undefined);
+        await HardwarePlugin.startScreenWatch({ owner: HARDWARE_SECTION_OWNER });
+        await HardwarePlugin.stopScreenWatch({ owner: HARDWARE_SECTION_OWNER });
+        expect(native.startScreenWatch).toHaveBeenCalledWith({ owner: "hardware-section" });
+        expect(native.stopScreenWatch).toHaveBeenCalledWith({ owner: "hardware-section" });
     });
 });

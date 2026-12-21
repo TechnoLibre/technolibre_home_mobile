@@ -4725,7 +4725,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "2 s and filtered as it is read, never logged; ro.* values are kept for "
                         + "the process, an empty value reads as not readable. openDeveloperSettings "
                         + "starts Android's developer options and rejects no_settings when no "
-                        + "screen takes the intent.",
+                        + "screen takes the intent. The screen settings (getScreenSettings, "
+                        + "setScreenBrightness, openWriteSettings, the screen watch) live in "
+                        + "ScreenSettings.",
                     fr: "HardwarePlugin pilote le flash de la première caméra qui en a un par "
                         + "CameraManager, sans la permission CAMERA, à une intensité sur Android 13+ "
                         + "quand le flash a plus d'un niveau, et rejette torch_unavailable tant "
@@ -4766,7 +4768,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "jamais journalisé ; les valeurs ro.* sont gardées pour le processus, une "
                         + "valeur vide se lit « non lisible ». openDeveloperSettings ouvre les "
                         + "options pour les développeurs d'Android et rejette no_settings quand "
-                        + "aucun écran ne prend l'intention.",
+                        + "aucun écran ne prend l'intention. Les réglages de l'écran "
+                        + "(getScreenSettings, setScreenBrightness, openWriteSettings, le suivi de "
+                        + "l'écran) vivent dans ScreenSettings.",
                 },
                 demo: { kind: "route", url: "/options/resources" },
                 files: [
@@ -4774,6 +4778,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "android/app/src/main/java/ca/erplibre/home/HardwareReader.java",
                     "android/app/src/main/java/ca/erplibre/home/HardwareMath.java",
                     "android/app/src/main/java/ca/erplibre/home/DeviceInfoReader.java",
+                    "android/app/src/main/java/ca/erplibre/home/ScreenSettings.java",
                     "android/app/src/main/java/ca/erplibre/home/CameraPreviewActivity.java",
                     "android/app/src/main/res/layout/activity_camera_preview.xml",
                     "src/plugins/hardwarePlugin.ts",
@@ -4869,6 +4874,67 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/hardwareInfoView.test.ts",
                     "src/__tests__/hardwareSection.test.ts",
                     "test-uiautomator/scenarios/hardware.py",
+                ],
+            },
+            {
+                id: "system.device-screen",
+                label: { en: "Display settings", fr: "Réglages de l'écran" },
+                description: {
+                    en: "Options › Resources › Display: brightness with a slider and adaptive brightness, ambient light live, screen timeout, auto-rotate, dark theme, font size and current refresh rate.",
+                    fr: "Options › Ressources › Écran : luminosité avec un curseur et luminosité automatique, lumière ambiante en direct, mise en veille, rotation automatique, thème sombre, taille du texte et fréquence actuelle.",
+                },
+                permissions: ["write_settings"],
+                dependsOn: ["system.hardware-measures", "system.device-resources"],
+                status: "experimental",
+                howItWorks: {
+                    en: "Écran mounts a ScreenSettingsComponent above Caractéristiques, only while "
+                        + "the section is open. While the page runs (visible, app not paused) a "
+                        + "LiveFeed reads getScreenSettings, then follows the "
+                        + "screenSettings events, which native sends 100 ms after the last change of "
+                        + "the observed Settings.System keys, the display or the configuration, and "
+                        + "ambientLight from the light sensor, four per second at most, under the "
+                        + "hardware-section owner. A return from Android's settings resumes the app, "
+                        + "so the page reads again; a mount while the page is stopped reads once. "
+                        + "The brightness is Settings.System's 0-255 scale shown in %, a wider "
+                        + "scale kept: a write is clamped to 255 or to the current level above it, "
+                        + "the slider's own top; the dark theme is the system's, from UiModeManager and the "
+                        + "system configuration. Writing needs the WRITE_SETTINGS special access: "
+                        + "without it the slider and the checkbox are disabled, a note says why and "
+                        + "a button opens ACTION_MANAGE_WRITE_SETTINGS for the app. setScreenBrightness "
+                        + "writes the mode, then the level; moving the slider under the automatic "
+                        + "mode turns it off in the same write. Writes go one at a time, the latest "
+                        + "level of a drag winning; a refusal shows a message and reads the system "
+                        + "again.",
+                    fr: "Écran monte un ScreenSettingsComponent au-dessus de Caractéristiques, "
+                        + "seulement tant que la section est ouverte. Tant que la page tourne "
+                        + "(visible, application hors pause), un LiveFeed lit getScreenSettings, "
+                        + "puis suit les événements screenSettings, que le natif "
+                        + "envoie 100 ms après le dernier changement des clés Settings.System "
+                        + "observées, de l'affichage ou de la configuration, et ambientLight selon "
+                        + "le capteur de lumière, quatre par seconde au plus, sous le propriétaire "
+                        + "hardware-section. Un retour des paramètres d'Android reprend "
+                        + "l'application, si bien que la page relit ; un montage sur une page "
+                        + "arrêtée lit une fois. La luminosité est l'échelle 0-255 de "
+                        + "Settings.System, montrée en %, une échelle plus large gardée : une "
+                        + "écriture est bornée à 255 ou au niveau courant au-dessus, le haut même "
+                        + "du curseur ; le thème sombre est celui du "
+                        + "système, d'après UiModeManager et la configuration du système. Écrire "
+                        + "demande l'accès spécial WRITE_SETTINGS : sans lui, le curseur et la case "
+                        + "sont désactivés, une note dit pourquoi et un bouton ouvre "
+                        + "ACTION_MANAGE_WRITE_SETTINGS pour l'application. setScreenBrightness "
+                        + "écrit le mode, puis le niveau ; déplacer le curseur en mode automatique "
+                        + "le désactive dans la même écriture. Les écritures partent une à la fois, "
+                        + "le dernier niveau d'un glissement l'emporte ; un refus affiche un message "
+                        + "et relit le système.",
+                },
+                demo: { kind: "route", url: "/options/resources" },
+                files: [
+                    "src/components/options/resources/screen_settings_component.ts",
+                    "src/components/options/resources/screen_settings_component.scss",
+                    "src/components/options/resources/screen_view.ts",
+                ],
+                tests: [
+                    "src/__tests__/screenSettings.test.ts",
                 ],
             },
             {

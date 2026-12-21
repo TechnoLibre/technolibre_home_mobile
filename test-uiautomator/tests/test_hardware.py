@@ -173,6 +173,72 @@ class CardStatesTest(unittest.TestCase):
         self.assertEqual(markers["display"], fr_value("resources.hw.display"))
 
 
+class ScreenReadingTest(unittest.TestCase):
+    CARD = (
+        "Écran",
+        "Réglages",
+        "Luminosité",
+        "40 %",
+        "Niveau 102 sur 255, l'échelle des réglages d'Android.",
+        "Luminosité automatique",
+        "Lumière ambiante",
+        "en direct, selon le capteur de lumière",
+        "320 lx",
+        "Mise en veille",
+        "après 30 s",
+        "Taille du texte",
+        "115 %",
+        "Caractéristiques",
+    )
+
+    def test_card_read(self):
+        nodes = page(*self.CARD)
+        self.assertTrue(hardware.screen_answered(nodes))
+        self.assertEqual(
+            hardware.screen_reading(nodes),
+            {"brightness": "40 %", "timeout": "après 30 s", "light": "320 lx", "write": "yes"},
+        )
+
+    def test_without_access_or_sensor(self):
+        texts = list(self.CARD)
+        texts[texts.index("320 lx")] = "Aucun capteur de lumière"
+        texts.insert(texts.index("Lumière ambiante"), hardware.ALLOW_WRITE)
+        seen = hardware.screen_reading(page(*texts))
+        self.assertEqual(seen["write"], "no")
+        self.assertEqual(seen["light"], "Aucun capteur de lumière")
+
+    def test_unread_brightness_and_waiting_timeout(self):
+        texts = [t for t in self.CARD if t not in ("40 %", "Luminosité automatique")]
+        texts[texts.index("après 30 s")] = "…"
+        nodes = page(*texts)
+        self.assertFalse(hardware.screen_answered(nodes))
+        self.assertIsNone(hardware.screen_reading(nodes)["brightness"])
+
+    def test_timeout_values(self):
+        for value in ("après 15 s", "après 1.5 min", "après 2 h", "Jamais", "Non disponible"):
+            self.assertTrue(hardware.screen_answered(page("Réglages", "Mise en veille", value)), msg=value)
+        self.assertFalse(hardware.screen_answered(page("Réglages", "Mise en veille", "30 s")))
+
+    def test_card_missing_raises(self):
+        with self.assertRaises(UiError):
+            hardware.screen_reading(page("Caractéristiques", "Résolution"))
+        with self.assertRaises(UiError):
+            hardware.screen_reading(page("Réglages", "Luminosité"))
+
+    def test_texts_are_the_app_texts(self):
+        self.assertEqual(hardware.SCREEN_TITLE, fr_value("resources.screen.settings"))
+        self.assertEqual(hardware.BRIGHTNESS_LABEL, fr_value("resources.screen.brightness"))
+        self.assertEqual(hardware.TIMEOUT_LABEL, fr_value("resources.screen.timeout"))
+        self.assertEqual(hardware.LIGHT_LABEL, fr_value("resources.screen.light"))
+        self.assertEqual(hardware.ALLOW_WRITE, fr_value("resources.screen.allow"))
+        for unit in ("s", "min", "h"):
+            self.assertRegex(fr_value(f"resources.screen.timeout.{unit}").format(n="5"), hardware.TIMEOUT_RE)
+        self.assertRegex(fr_value("resources.screen.timeout.never"), hardware.TIMEOUT_RE)
+        self.assertRegex(fr_value("resources.screen.light_value").format(n="3.5"), hardware.LIGHT_RE)
+        self.assertRegex(fr_value("resources.screen.light_waiting"), hardware.LIGHT_RE)
+        self.assertRegex(fr_value("resources.screen.light_none"), hardware.LIGHT_RE)
+
+
 class MemoryNoteTest(unittest.TestCase):
     def test_note_read(self):
         note = fr_value("resources.hw.memory.chip_supports").format(chip="Snapdragon 000", types="LPDDR4 ou LPDDR4X")

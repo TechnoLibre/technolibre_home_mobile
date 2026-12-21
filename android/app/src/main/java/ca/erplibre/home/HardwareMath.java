@@ -15,8 +15,10 @@ import java.util.TreeSet;
  * Pure conversions behind HardwarePlugin: camera characteristics, torch
  * strength, vibration bounds and waveforms, audio device kinds, vendor
  * sensors, the features probed for presence, the owner set of a watch,
- * and the device sheet read by DeviceInfoReader: display size and modes,
- * battery capacity, CPU cores, installed memory and boot properties.
+ * the device sheet read by DeviceInfoReader: display size and modes,
+ * battery capacity, CPU cores, installed memory and boot properties, and
+ * the screen settings of ScreenSettings: brightness, modes and ambient
+ * light.
  *
  * No android.* class is touched: the Android constants these methods
  * decode are written as their numeric values, which the platform never
@@ -714,6 +716,119 @@ final class HardwareMath {
         String key = line.substring(1, sep);
         if (!isBootProp(key)) return null;
         return new String[] {key, line.substring(sep + 4, end)};
+    }
+
+    // ── Screen settings ──────────────────────────────────────────────────────
+
+    /** Top of {@code Settings.System.SCREEN_BRIGHTNESS}, the scale apps read and write. */
+    static final int BRIGHTNESS_MAX = 255;
+
+    /** Shortest gap between two ambient light events: four per second at most. */
+    static final long LIGHT_INTERVAL_MS = 250;
+
+    /**
+     * A brightness to write: a number rounded and clamped to 0..max; null
+     * when not a number. max is {@link #brightnessCeiling} of the current
+     * level, the same top as the page's slider.
+     */
+    static Integer clampBrightness(Object raw, int max) {
+        if (!(raw instanceof Number)) return null;
+        double v = ((Number) raw).doubleValue();
+        if (Double.isNaN(v)) return null;
+        return (int) Math.max(0, Math.min(max, Math.round(v)));
+    }
+
+    /**
+     * Top of the brightness a write may reach: BRIGHTNESS_MAX, or the
+     * current level when a wider scale puts it above (the page's slider
+     * then ends there too). null (unread) gives BRIGHTNESS_MAX.
+     */
+    static int brightnessCeiling(Integer current) {
+        return current == null ? BRIGHTNESS_MAX : Math.max(BRIGHTNESS_MAX, current);
+    }
+
+    /**
+     * A brightness read from the settings; null when unread or negative.
+     * It is not clamped: a value above BRIGHTNESS_MAX means the phone uses
+     * a wider scale, which the page shows as is.
+     */
+    static Integer brightness(Integer raw) {
+        return raw == null || raw < 0 ? null : raw;
+    }
+
+    /** {@code SCREEN_BRIGHTNESS_MODE}: 1 automatic, 0 manual; null for anything else. */
+    static Boolean autoBrightness(Integer mode) {
+        if (mode == null) return null;
+        if (mode == 1) return Boolean.TRUE;
+        return mode == 0 ? Boolean.FALSE : null;
+    }
+
+    /** The {@code SCREEN_BRIGHTNESS_MODE} value to write. */
+    static int brightnessMode(boolean auto) {
+        return auto ? 1 : 0;
+    }
+
+    /** A 0/1 system flag ({@code ACCELEROMETER_ROTATION}); null when unread. */
+    static Boolean flag(Integer raw) {
+        return raw == null ? null : Boolean.valueOf(raw != 0);
+    }
+
+    /** {@code SCREEN_OFF_TIMEOUT} in ms; null when unread or not positive. */
+    static Integer screenTimeoutMs(Integer raw) {
+        return raw == null || raw <= 0 ? null : raw;
+    }
+
+    /**
+     * {@code UiModeManager.getNightMode()}: 0 auto, 1 off, 2 on, 3 custom
+     * (a schedule, API 30+); null for any other value.
+     */
+    static String nightMode(int mode) {
+        switch (mode) {
+            case 0: return "auto";
+            case 1: return "off";
+            case 2: return "on";
+            case 3: return "custom";
+            default: return null;
+        }
+    }
+
+    /**
+     * The night bits of {@code Configuration.uiMode}
+     * ({@code UI_MODE_NIGHT_MASK} 0x30): 0x20 dark theme in effect, 0x10
+     * not; null when undefined.
+     */
+    static Boolean nightActive(int uiMode) {
+        int night = uiMode & 0x30;
+        if (night == 0x20) return Boolean.TRUE;
+        return night == 0x10 ? Boolean.FALSE : null;
+    }
+
+    /** {@code Configuration.fontScale} with two decimals; null when not a positive number. */
+    static Double fontScale(float scale) {
+        if (Float.isNaN(scale) || Float.isInfinite(scale) || scale <= 0) return null;
+        return Math.round(scale * 100) / 100.0;
+    }
+
+    /** {@code Display.getRefreshRate()} with one decimal; null when not a positive number. */
+    static Double refreshHz(float hz) {
+        if (Float.isNaN(hz) || Float.isInfinite(hz) || hz <= 0) return null;
+        return Math.round(hz * 10) / 10.0;
+    }
+
+    /** A light sensor value in lux, one decimal; null when not finite or negative. */
+    static Double lux(float raw) {
+        if (Float.isNaN(raw) || Float.isInfinite(raw) || raw < 0) return null;
+        return Math.round(raw * 10) / 10.0;
+    }
+
+    /**
+     * Wait before the next ambient light event goes out: none after no
+     * event yet ({@code lastMs} negative), else what remains of
+     * {@link #LIGHT_INTERVAL_MS} since the last one.
+     */
+    static long lightDelayMs(long lastMs, long nowMs) {
+        if (lastMs < 0) return 0;
+        return Math.max(0, lastMs + LIGHT_INTERVAL_MS - nowMs);
     }
 
     private static boolean contains(int[] values, int wanted) {

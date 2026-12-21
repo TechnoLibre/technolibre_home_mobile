@@ -312,4 +312,73 @@ public class HardwarePluginSourceTest {
         assertTrue(b.contains("call.reject(\"no_settings\", \"no_settings\")"));
         assertTrue(read(BRIDGE).contains("openDeveloperSettings(): Promise<void>;"));
     }
+
+    // ── Screen settings ──────────────────────────────────────────────────────
+
+    private static final Path SCREEN =
+        Paths.get("src/main/java/ca/erplibre/home/ScreenSettings.java");
+
+    @Test
+    public void screen_settings_read_and_write_through_their_class() throws IOException {
+        String get = body(PLUGIN, "public void getScreenSettings(PluginCall call)");
+        assertTrue(get.contains("resolveRead("));
+        assertTrue(get.contains("ScreenSettings.read("));
+        String set = body(PLUGIN, "public void setScreenBrightness(PluginCall call)");
+        assertTrue(set.contains("HardwareMath.clampBrightness("));
+        // The write's top is the slider's: the current level on a wider scale
+        assertTrue(set.contains("HardwareMath.brightnessCeiling(ScreenSettings.brightness("));
+        assertTrue(set.contains("\"missing_value\""));
+        assertTrue(set.contains("ScreenSettings.write("));
+        String write = body(SCREEN, "static String write(");
+        int check = write.indexOf("Settings.System.canWrite(ctx)");
+        assertTrue(check >= 0 && check < write.indexOf("putInt("));
+        assertTrue(write.contains("\"no_permission\""));
+        assertTrue(write.contains("catch (RuntimeException e)"));
+        // The mode first: a manual level written under the automatic mode would be overridden
+        assertTrue(write.indexOf("SCREEN_BRIGHTNESS_MODE") < write.indexOf("Settings.System.SCREEN_BRIGHTNESS, value"));
+    }
+
+    @Test
+    public void screen_reads_never_throw() throws IOException {
+        String sysInt = body(SCREEN, "private static Integer systemInt(");
+        assertTrue(sysInt.contains("catch (Settings.SettingNotFoundException | RuntimeException e)"));
+        assertTrue(body(PLUGIN, "private void emitScreen()").contains("catch (RuntimeException e)"));
+    }
+
+    @Test
+    public void write_settings_screen_rejects_no_settings_when_none_opens() throws IOException {
+        String open = body(PLUGIN, "public void openWriteSettings(PluginCall call)");
+        assertTrue(open.contains("Settings.ACTION_MANAGE_WRITE_SETTINGS"));
+        assertTrue(open.contains("\"package:\" + getContext().getPackageName()"));
+        assertTrue(open.contains("call.reject(\"no_settings\", \"no_settings\")"));
+        assertTrue(read(MANIFEST).contains("android.permission.WRITE_SETTINGS"));
+    }
+
+    @Test
+    public void screen_watch_follows_owners_pause_resume_and_destroy() throws IOException {
+        assertTrue(body(PLUGIN, "public void startScreenWatch(PluginCall call)").contains("screenOwners.add(owner) && !paused"));
+        assertTrue(body(PLUGIN, "public void stopScreenWatch(PluginCall call)").contains("screenOwners.remove(owner)"));
+        assertTrue(body(PLUGIN, "protected void handleOnPause()").contains("unregisterScreen()"));
+        assertTrue(body(PLUGIN, "protected void handleOnResume()").contains("screenOwners.isEmpty()"));
+        String destroy = body(PLUGIN, "protected void handleOnDestroy()");
+        assertTrue(destroy.contains("screenOwners.clear()"));
+        assertTrue(destroy.contains("unregisterScreen()"));
+        String stop = body(SCREEN, "        void stop()");
+        for (String call : new String[] {"unregisterContentObserver", "unregisterDisplayListener",
+                "unregisterComponentCallbacks", "unregisterListener(lightListener)", "removeCallbacks(flushLight)"}) {
+            assertTrue(call, stop.contains(call));
+        }
+    }
+
+    @Test
+    public void bridge_declares_the_screen_api() throws IOException {
+        String bridge = read(BRIDGE);
+        for (String s : new String[] {"getScreenSettings(): Promise<ScreenSettings>;",
+                "setScreenBrightness(o: { value?: number; auto?: boolean }): Promise<void>;",
+                "openWriteSettings(): Promise<void>;", "startScreenWatch(o: { owner: string }): Promise<void>;",
+                "stopScreenWatch(o: { owner: string }): Promise<void>;", "\"screenSettings\"", "\"ambientLight\"",
+                "canWrite: boolean;", "lightSensor: boolean;"}) {
+            assertTrue(s, bridge.contains(s));
+        }
+    }
 }

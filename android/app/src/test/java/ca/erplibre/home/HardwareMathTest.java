@@ -426,4 +426,90 @@ public class HardwareMathTest {
         assertNull(HardwareMath.getpropEntry("garbage"));
         assertNull(HardwareMath.getpropEntry(null));
     }
+
+    // ── Screen settings ──────────────────────────────────────────────────────
+
+    @Test
+    public void brightness_to_write_is_rounded_and_clamped() {
+        assertEquals(Integer.valueOf(0), HardwareMath.clampBrightness(-4, 255));
+        assertEquals(Integer.valueOf(128), HardwareMath.clampBrightness(127.6, 255));
+        assertEquals(Integer.valueOf(255), HardwareMath.clampBrightness(400, 255));
+        assertNull(HardwareMath.clampBrightness("128", 255));
+        assertNull(HardwareMath.clampBrightness(Double.NaN, 255));
+        assertNull(HardwareMath.clampBrightness(null, 255));
+    }
+
+    @Test
+    public void brightness_ceiling_follows_a_wider_scale_like_the_slider() {
+        // A level above 255 is a wider scale: a write below it stays as asked
+        int wide = HardwareMath.brightnessCeiling(1500);
+        assertEquals(1500, wide);
+        assertEquals(Integer.valueOf(1200), HardwareMath.clampBrightness(1200, wide));
+        assertEquals(Integer.valueOf(1500), HardwareMath.clampBrightness(4000, wide));
+        assertEquals(HardwareMath.BRIGHTNESS_MAX, HardwareMath.brightnessCeiling(200));
+        assertEquals(HardwareMath.BRIGHTNESS_MAX, HardwareMath.brightnessCeiling(null));
+    }
+
+    @Test
+    public void brightness_read_keeps_a_wider_scale_and_drops_negatives() {
+        assertEquals(Integer.valueOf(1023), HardwareMath.brightness(1023));
+        assertEquals(Integer.valueOf(0), HardwareMath.brightness(0));
+        assertNull(HardwareMath.brightness(-1));
+        assertNull(HardwareMath.brightness(null));
+    }
+
+    @Test
+    public void brightness_mode_reads_and_writes_one_for_automatic() {
+        assertEquals(Boolean.TRUE, HardwareMath.autoBrightness(1));
+        assertEquals(Boolean.FALSE, HardwareMath.autoBrightness(0));
+        assertNull(HardwareMath.autoBrightness(2));
+        assertNull(HardwareMath.autoBrightness(null));
+        assertEquals(1, HardwareMath.brightnessMode(true));
+        assertEquals(0, HardwareMath.brightnessMode(false));
+    }
+
+    @Test
+    public void flags_and_timeout_are_null_when_unread() {
+        assertEquals(Boolean.TRUE, HardwareMath.flag(1));
+        assertEquals(Boolean.FALSE, HardwareMath.flag(0));
+        assertNull(HardwareMath.flag(null));
+        assertEquals(Integer.valueOf(30_000), HardwareMath.screenTimeoutMs(30_000));
+        assertNull(HardwareMath.screenTimeoutMs(0));
+        assertNull(HardwareMath.screenTimeoutMs(-1));
+        assertNull(HardwareMath.screenTimeoutMs(null));
+    }
+
+    @Test
+    public void night_mode_and_night_bits_are_named() {
+        assertEquals("auto", HardwareMath.nightMode(0));
+        assertEquals("off", HardwareMath.nightMode(1));
+        assertEquals("on", HardwareMath.nightMode(2));
+        assertEquals("custom", HardwareMath.nightMode(3));
+        assertNull(HardwareMath.nightMode(-1));
+        // UI_MODE_TYPE_NORMAL (0x01) with each night value
+        assertEquals(Boolean.TRUE, HardwareMath.nightActive(0x21));
+        assertEquals(Boolean.FALSE, HardwareMath.nightActive(0x11));
+        assertNull(HardwareMath.nightActive(0x01));
+    }
+
+    @Test
+    public void font_scale_refresh_and_lux_round_and_reject_nonsense() {
+        assertEquals(Double.valueOf(1.15), HardwareMath.fontScale(1.149f));
+        assertNull(HardwareMath.fontScale(0f));
+        assertNull(HardwareMath.fontScale(Float.NaN));
+        assertEquals(Double.valueOf(90.0), HardwareMath.refreshHz(90.00001f));
+        assertNull(HardwareMath.refreshHz(-60f));
+        assertEquals(Double.valueOf(12.3), HardwareMath.lux(12.34f));
+        assertEquals(Double.valueOf(0.0), HardwareMath.lux(0f));
+        assertNull(HardwareMath.lux(-1f));
+        assertNull(HardwareMath.lux(Float.POSITIVE_INFINITY));
+    }
+
+    @Test
+    public void light_events_wait_for_the_rest_of_the_interval() {
+        assertEquals(0, HardwareMath.lightDelayMs(-1, 5_000));
+        assertEquals(150, HardwareMath.lightDelayMs(5_000, 5_100));
+        assertEquals(0, HardwareMath.lightDelayMs(5_000, 5_000 + HardwareMath.LIGHT_INTERVAL_MS));
+        assertEquals(0, HardwareMath.lightDelayMs(5_000, 9_000));
+    }
 }

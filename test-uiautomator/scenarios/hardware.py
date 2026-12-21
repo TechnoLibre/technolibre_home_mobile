@@ -21,6 +21,11 @@ they unfold. Each check may fail alone:
   answered with its first row (waited for while it reads « … »); a card
   missing, still reading or reading « Non disponible » fails; the RAM
   types the chip supports are logged when the card names them;
+- ``ecran_reglages``: with « Écran » unfolded, the « Réglages » card
+  answers: its « Mise en veille » line reads a delay, « Jamais » or « Non
+  disponible » (waited for while it reads « … »); the brightness in %,
+  the delay, the ambient light line and whether the app may change the
+  brightness are logged, nothing is touched;
 - ``guide_reparation``: the Options row « Guide de réparation », under
   « Sécurité & appareil », opens the guide: its title, « Votre téléphone »
   and « Diagnostiquer avant d'ouvrir »; whether the iFixit button
@@ -44,8 +49,9 @@ they unfold. Each check may fail alone:
   lampe sur ce téléphone »; the state is logged.
 
 Left to a person (MANUAL): everything that switches the torch, opens a
-preview, vibrates, needs earphones plugged, opens a link or the
-settings, and the comparison of the device sheet with the maker's specs.
+preview, vibrates, moves the brightness, needs earphones plugged, opens
+a link or the settings, and the comparison of the device sheet with the
+maker's specs.
 """
 
 from __future__ import annotations
@@ -86,6 +92,17 @@ CARDS = (
 )
 #: The sections holding the device sheet, by id, each with a text only it shows, and only when open.
 SHEET_SECTIONS = (("chip", "Mémoire vive"), ("battery", "Technologie"), ("display", "Caractéristiques"))
+SCREEN_TITLE = "Réglages"  # resources.screen.settings: the first card of « Écran »
+BRIGHTNESS_LABEL = "Luminosité"  # resources.screen.brightness: the slider's label
+TIMEOUT_LABEL = "Mise en veille"  # resources.screen.timeout
+LIGHT_LABEL = "Lumière ambiante"  # resources.screen.light
+ALLOW_WRITE = "Autoriser la modification"  # resources.screen.allow: shown only without the access
+#: The slider's value (« N % »), read among the two texts after BRIGHTNESS_LABEL.
+BRIGHTNESS_RE = re.compile(r"^\d{1,3} %$")
+#: The timeout line's value (resources.screen.timeout.*), or « Non disponible ».
+TIMEOUT_RE = re.compile(r"^(après \d+(\.\d)? (s|min|h)|Jamais|Non disponible)$")
+#: The ambient light line's value: a reading (light_value), the wait (light_waiting) or no sensor (light_none).
+LIGHT_RE = re.compile(r"^(\d+(\.\d)? lx|En attente d'une mesure…|Aucun capteur de lumière)$")
 READING = "…"  # a card's line while its read has not answered
 UNAVAILABLE = resources.UNAVAILABLE  # a card whose read failed
 #: How long the cards and the guides' phone card may read before the check fails.
@@ -212,6 +229,28 @@ MANUAL = (
         "diagonal is close to the advertised one",
     ),
     (
+        "Écran › Réglages, accès « Modifier les paramètres système » refusé : curseur et case désactivés avec la "
+        "raison ; « Autoriser la modification » ouvre le réglage de l'appli, l'autoriser puis revenir : le curseur "
+        "s'active sans quitter la page",
+        "Display › Settings, « Modify system settings » not allowed: slider and box disabled with the reason; "
+        "« Autoriser la modification » opens the app's setting, allow it then return: the slider turns on without "
+        "leaving the page",
+    ),
+    (
+        "Écran › Réglages : le curseur change la luminosité de l'écran pendant qu'on le glisse ; en luminosité "
+        "automatique, le déplacer décoche la case ; la case suit la luminosité automatique ; TalkBack lit le "
+        "curseur en %",
+        "Display › Settings: the slider changes the screen brightness while dragged; under adaptive brightness, "
+        "moving it unticks the box; the box follows adaptive brightness; TalkBack reads the slider in %",
+    ),
+    (
+        "Écran › Réglages ouvert : la luminosité changée depuis les réglages rapides d'Android déplace le curseur ; "
+        "la main sur le capteur de lumière fait baisser « Lumière ambiante » ; le thème sombre basculé se lit "
+        "au retour",
+        "Display › Settings open: the brightness changed from Android quick settings moves the slider; a hand on "
+        "the light sensor lowers « Lumière ambiante »; the dark theme toggled reads on return",
+    ),
+    (
         "Batterie et charge › Batterie : la capacité nominale correspond à la fiche du fabricant ou se lit « Non "
         "renseignée par le fabricant » ; « Relire » après une charge met à jour la capacité estimée",
         "Battery and charging › Battery: the design capacity matches the maker's sheet or reads « Non renseignée par "
@@ -307,6 +346,42 @@ def value_after(nodes: list[Node], label: str) -> str | None:
         return None
     at = texts.index(label)
     return texts[at + 1] if at + 1 < len(texts) else None
+
+
+def screen_reading(nodes: list[Node]) -> dict[str, str | None]:
+    """What the « Réglages » card of « Écran » shows: brightness, timeout, light and write access.
+
+    brightness is the « N % » among the two texts after the « Luminosité »
+    label (None without the slider, whose row then reads « Non
+    disponible »), timeout the text after « Mise en veille », light
+    the first text matching LIGHT_RE (None without one) and write "yes" or
+    "no" by the absence or presence of « Autoriser la modification ».
+    Raises UiError when the card's title or its timeout line is absent.
+    """
+    texts = _texts(nodes)
+    if SCREEN_TITLE not in texts:
+        raise UiError(tr(f"carte « {SCREEN_TITLE} » introuvable", f"the « {SCREEN_TITLE} » card not found"))
+    timeout = value_after(nodes, TIMEOUT_LABEL)
+    if timeout is None:
+        raise UiError(tr(f"ligne « {TIMEOUT_LABEL} » introuvable", f"the « {TIMEOUT_LABEL} » line not found"))
+    brightness = None
+    if BRIGHTNESS_LABEL in texts:
+        # The slider may read as a text of its own before the value: two texts are looked at
+        at = texts.index(BRIGHTNESS_LABEL) + 1
+        brightness = next((t for t in texts[at : at + 2] if BRIGHTNESS_RE.match(t)), None)
+    light = next((t for t in texts if LIGHT_RE.match(t)), None)
+    return {
+        "brightness": brightness,
+        "timeout": timeout,
+        "light": light,
+        "write": "no" if ALLOW_WRITE in texts else "yes",
+    }
+
+
+def screen_answered(nodes: list[Node]) -> bool:
+    """Whether the « Réglages » card is read: its « Mise en veille » line holds a TIMEOUT_RE value."""
+    value = value_after(nodes, TIMEOUT_LABEL)
+    return find_all(nodes, text=SCREEN_TITLE) != [] and value is not None and bool(TIMEOUT_RE.match(value))
 
 
 def ifixit_kind(nodes: list[Node]) -> str:
@@ -482,6 +557,32 @@ def check_sheet(ctx) -> None:
         ctx.log(tr(f"puce {note[0]} : {note[1]}", f"chip {note[0]}: {note[1]}"))
 
 
+def check_screen(ctx) -> None:
+    """Asserts the « Réglages » card of « Écran » answered; logs what it reads. Nothing is touched.
+
+    The section is unfolded when its card title is absent, the page
+    scrolled to the « Mise en veille » line, which is then waited for
+    READ_WAIT seconds while it reads « … ».
+    """
+    d = ctx.device
+    resources.open_section(d, "display", SCREEN_TITLE, resources.open_resources(d))
+    d.scroll_to(text=TIMEOUT_LABEL)
+    nodes = _dump_until(
+        d,
+        screen_answered,
+        (f"la ligne « {TIMEOUT_LABEL} » ne se lit pas", f"the « {TIMEOUT_LABEL} » line does not read"),
+    )
+    seen = screen_reading(nodes)
+    ctx.log(
+        tr(
+            f"luminosité {seen['brightness'] or '?'}, mise en veille {seen['timeout']}, "
+            f"lumière {seen['light'] or '?'}, modification {'autorisée' if seen['write'] == 'yes' else 'non autorisée'}",
+            f"brightness {seen['brightness'] or '?'}, timeout {seen['timeout']}, "
+            f"light {seen['light'] or '?'}, write {'allowed' if seen['write'] == 'yes' else 'not allowed'}",
+        )
+    )
+
+
 def open_guide(d, title: str) -> None:
     """Opens the guide titled title from its Options row, from anywhere."""
     options.open_page(d, app.reset_to_home(d))
@@ -597,6 +698,7 @@ def check_torch(ctx) -> None:
 def run(ctx) -> None:
     ctx.check("materiel", lambda: check_hardware(ctx))
     ctx.check("fiche", lambda: check_sheet(ctx))
+    ctx.check("ecran_reglages", lambda: check_screen(ctx))
     ctx.check("guide_reparation", lambda: check_repair_guide(ctx))
     ctx.check("guide_taille_texte", lambda: check_text_size(ctx))
     ctx.check("guide_verifier", lambda: check_jump(ctx))

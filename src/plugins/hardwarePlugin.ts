@@ -29,6 +29,14 @@ import type { PluginListenerHandle } from "@capacitor/core";
  *
  * openDeveloperSettings opens Android's developer options screen and
  * resolves once it is started, without waiting for the user to come back.
+ *
+ * The screen settings (getScreenSettings) read like the device sheet. The
+ * brightness is written only with Android's « modify system settings »
+ * access, which the user grants in the screen openWriteSettings opens;
+ * the app comes back through its resume, where the page reads again. The
+ * screen watch, by owner like the others, sends `screenSettings` with the
+ * whole reading after each change and `ambientLight` from the light
+ * sensor, four times per second at most; it pauses with the app.
  */
 
 export type TorchState = "on" | "off" | "unavailable";
@@ -287,9 +295,46 @@ export interface BootState {
     developerOptions: boolean | null;
 }
 
+// ── Screen settings ─────────────────────────────────────────────────────────
+
+/** Android's dark theme setting: on, off, by time of day (auto) or on a schedule (custom, Android 11+). */
+export type DarkThemeMode = "on" | "off" | "auto" | "custom";
+
+export interface ScreenSettings {
+    /** System brightness, 0 to brightnessMax; a phone with a wider scale reports more. Null when unreadable. */
+    brightness: number | null;
+    /** Top of the scale apps write: 255. */
+    brightnessMax: number;
+    autoBrightness: boolean | null;
+    screenOffTimeoutMs: number | null;
+    autoRotate: boolean | null;
+    /** Dark theme in effect for the system now. */
+    darkTheme: boolean | null;
+    darkThemeMode: DarkThemeMode | null;
+    /** Android's text size factor, 1 at the default size. */
+    fontScale: number | null;
+    refreshRateHz: number | null;
+    /** The phone has a light sensor: `ambientLight` events can come. */
+    lightSensor: boolean;
+    /** The app may write the brightness (« modify system settings » granted). */
+    canWrite: boolean;
+}
+
+export interface AmbientLightEvent {
+    lux: number;
+}
+
+/** Why setScreenBrightness failed: the access is missing, or Android refused. */
+export type BrightnessFailure = "no_permission" | "failed";
+
+/** Reads a setScreenBrightness rejection: `no_permission` stays, anything else is a refusal. */
+export function brightnessFailure(e: unknown): BrightnessFailure {
+    return (e as { code?: unknown } | null)?.code === "no_permission" ? "no_permission" : "failed";
+}
+
 /** Watch owner of the torch page. */
 export const TORCH_PAGE_OWNER = "torch-page";
-/** Watch owner of the Resources › Hardware section. */
+/** Watch owner of the hardware sections of Resources, whichever section is open. */
 export const HARDWARE_SECTION_OWNER = "hardware-section";
 /** Duration of the vibrator test. */
 export const VIBRATE_TEST_MS = 300;
@@ -340,6 +385,19 @@ export interface HardwarePluginInterface {
     getBootState(): Promise<BootState>;
     /** Opens Android's developer options; rejects `no_settings` when no settings screen opens. */
     openDeveloperSettings(): Promise<void>;
+    /** Rejects `read_failed` when the settings cannot be read. */
+    getScreenSettings(): Promise<ScreenSettings>;
+    /**
+     * Writes the automatic mode, then the level (clamped to 0-255, or to
+     * the current level on a wider scale). Rejects
+     * `missing_value` without either, `no_permission` without the access,
+     * `write_failed` when Android refuses.
+     */
+    setScreenBrightness(o: { value?: number; auto?: boolean }): Promise<void>;
+    /** Opens the app's « modify system settings » page; rejects `no_settings`. */
+    openWriteSettings(): Promise<void>;
+    startScreenWatch(o: { owner: string }): Promise<void>;
+    stopScreenWatch(o: { owner: string }): Promise<void>;
     /**
      * Resolves when the preview screen is left; rejects `CAMERA_DENIED`,
      * `CAMERA_BLOCKED` or `UNAVAILABLE` (no id, or a camera CameraX cannot open).
@@ -353,6 +411,8 @@ export interface HardwarePluginInterface {
         e: "audioDevices",
         l: (ev: { devices: AudioDevice[] }) => void,
     ): Promise<PluginListenerHandle>;
+    addListener(e: "screenSettings", l: (ev: ScreenSettings) => void): Promise<PluginListenerHandle>;
+    addListener(e: "ambientLight", l: (ev: AmbientLightEvent) => void): Promise<PluginListenerHandle>;
 }
 
 export const HardwarePlugin = registerPlugin<HardwarePluginInterface>("HardwarePlugin");

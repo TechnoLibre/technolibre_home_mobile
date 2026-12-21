@@ -822,7 +822,6 @@ export class HardwareSectionComponent extends EnhancedComponent {
                 hint: this.t("resources.hw.display.density_hint"),
                 value: `${d.densityDpi} dpi`,
             },
-            { key: "refresh", label: this.t("resources.hw.display.refresh"), value: `${Math.round(d.refreshRateHz)} Hz` },
             {
                 key: "refresh-rates",
                 label: this.t("resources.hw.display.refresh_rates"),
