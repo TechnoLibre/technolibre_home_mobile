@@ -9,7 +9,7 @@ vi.mock("../components/options/resources/gpu_renderer", () => ({ readGpuRenderer
 import { Component, mount, useState, xml } from "@odoo/owl";
 import { __clearPluginMocks, __setPluginMock } from "@capacitor/core";
 import { HardwareSectionComponent } from "../components/options/resources/hardware_section_component";
-import { FREE_OS_GUIDE_ROUTE, REPAIR_GUIDE_ROUTE, TORCH_ROUTE } from "../components/options/resources/hardware_view";
+import { TORCH_ROUTE } from "../components/options/resources/hardware_view";
 import { PRESENCE_KEYS } from "../plugins/hardwarePlugin";
 import { t } from "../i18n";
 import {
@@ -225,26 +225,15 @@ describe("Ressources › Matériel section", () => {
         expect(urls).toEqual([TORCH_ROUTE]);
     });
 
-    it("Guides comes last, its 48 px buttons open the repair and free-system guides", async () => {
+    // The guides open from Options › Sécurité & appareil, never from the section
+    it("ends on the maker's sensors and links to no guide", async () => {
         await mountSection();
         const all = [...host.querySelectorAll<HTMLElement>(".devres__card-title")];
-        expect(all[all.length - 1].textContent!.trim()).toBe(t("resources.hw.guides"));
-        const guides = block("resources.hw.guides");
-        const open = [...guides.querySelectorAll<HTMLButtonElement>("button")];
-        expect(open).toHaveLength(2);
-        // The flex gap of the button stands between its label and its ›
-        expect(open.map((b) => b.textContent!.trim())).toEqual([
-            `${t("resources.hw.guides.repair")}›`,
-            `${t("resources.hw.guides.free_os")}›`,
-        ]);
-        for (const b of open) {
-            expect(b.querySelector('[aria-hidden="true"]')!.textContent).toBe("›");
-            expect(b.classList.contains("devres__hw-action")).toBe(true);
-            expect(b.classList.contains("devres__hw-guide")).toBe(true);
+        expect(all[all.length - 1].textContent!.trim()).toBe(t("resources.hw.vendor_sensors"));
+        const labels = [...host.querySelectorAll("button")].map((b) => b.textContent!.trim());
+        for (const key of ["guide.repair.title", "guide.free_os.title"]) {
+            expect(labels.some((l) => l.startsWith(t(key))), key).toBe(false);
         }
-        open[0].click();
-        open[1].click();
-        expect(urls).toEqual([REPAIR_GUIDE_ROUTE, FREE_OS_GUIDE_ROUTE]);
     });
 
     it("a phone without a torch says so and never watches it", async () => {
@@ -879,7 +868,7 @@ describe("Matériel section style", () => {
         }
     });
 
-    it("Relire and the guide buttons are 48 px targets", async () => {
+    it("Relire is a 48 px target", async () => {
         const { readFileSync } = await import("node:fs");
         const { resolve, dirname } = await import("node:path");
         const { fileURLToPath } = await import("node:url");
@@ -888,7 +877,6 @@ describe("Matériel section style", () => {
             "utf-8",
         );
         expect(scss).toMatch(/\.devres__hw-reread\s*\{[^}]*min-height:\s*48px;/);
-        expect(scss).toMatch(/\.devres__hw-guide\s*\{[^}]*min-height:\s*48px;/);
         await mountSection();
         const reread = button(block("resources.hw.battery_hw"), t("resources.hw.battery_hw.reread"))!;
         expect(reread.classList.contains("devres__hw-reread")).toBe(true);

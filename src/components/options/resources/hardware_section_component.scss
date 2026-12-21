@@ -127,13 +127,3 @@
     min-height: 48px;
 }
 
-// Guides: one 48 px button per guide, the card's width, its › at the end
-.devres__hw-guide {
-    align-self: stretch;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.6rem;
-    min-height: 48px;
-    text-align: left;
-}

@@ -37,20 +37,20 @@ import {
     FREE_OS_STEPS,
     FREE_SYSTEMS,
     OptionsFreeOsGuideComponent,
-} from "../components/options/resources/guides/options_free_os_guide_component";
+} from "../components/options/guides/options_free_os_guide_component";
 import {
     hasCustomKeySlot,
     lk2ndChip,
     patchOverAYear,
     readBootFlags,
     readBootLock,
-} from "../components/options/resources/guides/boot_state";
-import type { BootLock } from "../components/options/resources/guides/boot_state";
+} from "../components/options/guides/boot_state";
+import type { BootLock } from "../components/options/guides/boot_state";
 import {
     FREE_OS_LISTS, LINEAGE_DEVICES, NURA_DEVICES, lineageDeviceUrl, nuraSearchUrl,
-} from "../components/options/resources/guides/guide_links";
-import { FREE_OS_GUIDE_ROUTE } from "../components/options/resources/hardware_view";
-import { GUIDE_ICONS } from "../components/options/resources/guides/guide_icons";
+} from "../components/options/guides/guide_links";
+import { FREE_OS_GUIDE_ROUTE } from "../components/options/guides/guide_routes";
+import { GUIDE_ICONS } from "../components/options/guides/guide_icons";
 import { OPTIONS_ROWS } from "../components/options/optionsRegistry";
 import { FEATURE_TREE, type FeatureNode } from "../data/featureCatalog";
 import { BOOT_PROP_KEYS } from "../plugins/hardwarePlugin";
@@ -581,17 +581,16 @@ describe("OptionsFreeOsGuideComponent", () => {
             .toEqual(FREE_SYSTEMS.map((s) => t(`guide.free_os.systems.${s}.text`)));
     });
 
-    it("leads back to Options and to Ressources", () => {
+    it("leads back to Options only, where its row is", () => {
         const c = new (OptionsFreeOsGuideComponent as any)();
         expect(c.breadcrumbs).toEqual([
             { label: t("options.title"), url: "/options" },
-            { label: t("heading.resources"), url: "/options/resources" },
         ]);
     });
 });
 
 describe("free-system guide sheet", () => {
-    const CSS = sheet("components/options/resources/guides/guide_page.scss");
+    const CSS = sheet("components/options/guides/guide_page.scss");
 
     it("draws the commands in the theme's button colours, a monospace that wraps", () => {
         const code = declsOf(CSS, ".guide__code");
@@ -637,8 +636,8 @@ describe("free-system guide wiring", () => {
         const walk = (ns: FeatureNode[]): FeatureNode | undefined =>
             ns.map((n) => (n.id === "system.free-os-guide" ? n : walk(n.children ?? []))).find(Boolean);
         const node = walk(FEATURE_TREE)!;
-        expect(node.files).toContain("src/components/options/resources/guides/options_free_os_guide_component.ts");
-        expect(node.files).toContain("src/components/options/resources/guides/boot_state.ts");
+        expect(node.files).toContain("src/components/options/guides/options_free_os_guide_component.ts");
+        expect(node.files).toContain("src/components/options/guides/boot_state.ts");
         expect(node.demo).toEqual({ kind: "route", url: FREE_OS_GUIDE_ROUTE });
     });
 });

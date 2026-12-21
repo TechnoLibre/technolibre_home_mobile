@@ -24,10 +24,11 @@ import {
     REPAIRS,
     RESOURCES_ROUTE,
     SAFETY_POINTS,
-} from "../components/options/resources/guides/options_repair_guide_component";
-import { IFIXIT_HOME, ifixitSearchUrl, linkFailure } from "../components/options/resources/guides/guide_links";
-import { GUIDE_ICONS } from "../components/options/resources/guides/guide_icons";
-import { REPAIR_GUIDE_ROUTE, TORCH_ROUTE } from "../components/options/resources/hardware_view";
+} from "../components/options/guides/options_repair_guide_component";
+import { IFIXIT_HOME, ifixitSearchUrl, linkFailure } from "../components/options/guides/guide_links";
+import { GUIDE_ICONS } from "../components/options/guides/guide_icons";
+import { TORCH_ROUTE } from "../components/options/resources/hardware_view";
+import { REPAIR_GUIDE_ROUTE } from "../components/options/guides/guide_routes";
 import {
     DEFAULT_OPEN,
     loadOpenSections,
@@ -264,12 +265,12 @@ describe("OptionsRepairGuideComponent", () => {
     });
 
     it("Vérifier first gives the guide's entry the check's card as hash, its state kept", async () => {
-        history.replaceState({ k: 1 }, "", "/options/resources/hardware/repair");
+        history.replaceState({ k: 1 }, "", REPAIR_GUIDE_ROUTE);
         try {
             await mountGuide();
             const checks = host.querySelectorAll(".guide__check");
             checks[REPAIR_CHECKS.findIndex((c) => c.id === "vibrator")].querySelector("button")!.click();
-            expect(location.pathname + location.hash).toBe(`/options/resources/hardware/repair#${checkAnchor("vibrator")}`);
+            expect(location.pathname + location.hash).toBe(`${REPAIR_GUIDE_ROUTE}#${checkAnchor("vibrator")}`);
             expect(history.state).toEqual({ k: 1 });
             checks[REPAIR_CHECKS.findIndex((c) => c.id === "torch")].querySelector("button")!.click();
             expect(location.hash).toBe(`#${checkAnchor("torch")}`);
@@ -284,7 +285,7 @@ describe("OptionsRepairGuideComponent", () => {
         const had = proto.scrollIntoView;
         const scrolled: Array<{ el: Element; opts: ScrollIntoViewOptions }> = [];
         proto.scrollIntoView = function (this: Element, opts: ScrollIntoViewOptions) { scrolled.push({ el: this, opts }); };
-        history.replaceState(null, "", `/options/resources/hardware/repair#${checkAnchor("audio")}`);
+        history.replaceState(null, "", `${REPAIR_GUIDE_ROUTE}#${checkAnchor("audio")}`);
         try {
             await mountGuide();
             const card = host.querySelector<HTMLElement>(`#${checkAnchor("audio")}`)!;
@@ -413,20 +414,19 @@ describe("OptionsRepairGuideComponent", () => {
         expect(host.querySelector('.guide__card svg path')!.getAttribute("d")).toBe(GUIDE_ICONS.phone);
     });
 
-    it("leads back to Options and to Ressources", async () => {
+    it("leads back to Options only, where its row is", async () => {
         const c = new (OptionsRepairGuideComponent as any)();
         expect(c.breadcrumbs).toEqual([
             { label: t("options.title"), url: "/options" },
-            { label: t("heading.resources"), url: "/options/resources" },
         ]);
     });
 });
 
 describe("guide page sheet", () => {
-    const CSS = sheet("components/options/resources/guides/guide_page.scss");
+    const CSS = sheet("components/options/guides/guide_page.scss");
 
     it("uses the theme variables, no fixed colour", () => {
-        const scss = readFileSync("src/components/options/resources/guides/guide_page.scss", "utf8");
+        const scss = readFileSync("src/components/options/guides/guide_page.scss", "utf8");
         expect(scss).not.toMatch(/#[0-9a-f]{3,8}\b/i);
     });
 
@@ -479,8 +479,8 @@ describe("repair guide wiring", () => {
         const walk = (ns: FeatureNode[]): FeatureNode | undefined =>
             ns.map((n) => (n.id === "system.repair-guide" ? n : walk(n.children ?? []))).find(Boolean);
         const node = walk(FEATURE_TREE)!;
-        expect(node.files).toContain("src/components/options/resources/guides/options_repair_guide_component.ts");
-        expect(node.files).toContain("src/components/options/resources/guides/guide_links.ts");
+        expect(node.files).toContain("src/components/options/guides/options_repair_guide_component.ts");
+        expect(node.files).toContain("src/components/options/guides/guide_links.ts");
         expect(node.demo).toEqual({ kind: "route", url: REPAIR_GUIDE_ROUTE });
     });
 });

@@ -212,23 +212,24 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   calculée d'après la densité, fréquences, HDR, encoche, points de
   toucher) et Batterie comme pièce (capacité nominale tirée du profil
   d'énergie du fabricant, capacité pleine et santé estimées, cycles sur
-  Android 14+). Une carte Guides ouvre un guide de réparation hors ligne
-  (vérifications dans l'appli avant d'ouvrir le téléphone, sécurité,
-  réparations courantes, recherche iFixit du modèle, droit à la
-  réparation) et un guide de système libre : l'état du chargeur
-  d'amorçage lu dans Android, ce qui peut changer dans la chaîne
-  d'amorçage, LineageOS, /e/OS, Nura (anciennement postmarketOS), Ubuntu
-  Touch et Replicant, les avertissements, les étapes du déverrouillage
-  avec des commandes à copier et des liens pour le nom de code du
-  téléphone. Les deux guides s'ouvrent sur un sommaire et un bouton de
-  taille du texte qui nomme ce qu'il fait : « Agrandir le texte », puis
-  « Diminuer le texte ». Le téléphone est résumé dans une carte, les
-  vérifications et les réparations sont des cartes avec une icône ou une
-  pastille de difficulté, les avertissements ressortent et les étapes du
-  déverrouillage sont numérotées. Le « Vérifier › » d'un point ouvre la
-  page Ressources défilée jusqu'à la carte ou la ligne qu'il nomme ;
-  celle-ci est encadrée un instant et reçoit le focus pour TalkBack ; le
-  retour ramène ensuite à la carte vérifiée plutôt qu'en haut du guide.
+  Android 14+). Options › Sécurité & appareil ouvre un guide de
+  réparation hors ligne (vérifications dans l'appli avant d'ouvrir le
+  téléphone, sécurité, réparations courantes, recherche iFixit du
+  modèle, droit à la réparation) et un guide de système libre : l'état
+  du chargeur d'amorçage lu dans Android, ce qui peut changer dans la
+  chaîne d'amorçage, LineageOS, /e/OS, Nura (anciennement postmarketOS),
+  Ubuntu Touch et Replicant, les avertissements, les étapes du
+  déverrouillage avec des commandes à copier et des liens pour le nom de
+  code du téléphone. Les deux guides s'ouvrent sur un sommaire et un
+  bouton de taille du texte qui nomme ce qu'il fait : « Agrandir le
+  texte », puis « Diminuer le texte ». Le téléphone est résumé dans une
+  carte, les vérifications et les réparations sont des cartes avec une
+  icône ou une pastille de difficulté, les avertissements ressortent et
+  les étapes du déverrouillage sont numérotées. Le « Vérifier › » d'un
+  point ouvre la page Ressources défilée jusqu'à la carte ou la ligne
+  qu'il nomme ; celle-ci est encadrée un instant et reçoit le focus pour
+  TalkBack ; le retour ramène ensuite à la carte vérifiée plutôt qu'en
+  haut du guide.
   Rien n'est déverrouillé ni installé depuis l'appli
 - **QR codes** (Options › QR code) — Lire scanne un QR code par l'écran
   caméra propre à l'app, ou en lit un dans une image avec « Depuis une

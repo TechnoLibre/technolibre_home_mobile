@@ -1,4 +1,4 @@
-"""Options › Ressources système › Matériel, its two guides and Options › Lampe, read-only.
+"""Options › Ressources système › Matériel, the guides and Options › Lampe, read-only.
 
 The scenario opens the pages and reads them; it never touches the torch
 switch, the strength slider, « Aperçu », « Tester », « Relire », a link,
@@ -7,8 +7,7 @@ leave the flash on, or off, as the owner did not set it, a preview asks
 for the camera, and a link or a copy leaves the app or the clipboard
 changed. The guide's text size button and the vibrator's « Vérifier › »
 are tapped: the size is not stored, and « Vérifier › » only stores
-« Matériel » as open, which open_hardware has already done. Each check
-may fail alone:
+« Matériel » as open, as open_hardware does. Each check may fail alone:
 
 - ``materiel``: Options › « Ressources système », the « Matériel »
   section opened when it is folded, shows at least one camera card
@@ -20,10 +19,10 @@ may fail alone:
   its first row (waited for while it reads « … »); a card missing, still
   reading or reading « Non disponible » fails; the RAM types the chip
   supports are logged when the card names them;
-- ``guide_reparation``: « Guide de réparation » of the « Guides » card
-  opens the guide: its title, « Votre téléphone » and « Diagnostiquer
-  avant d'ouvrir »; whether the iFixit button searches the model or opens
-  iFixit's home page is logged;
+- ``guide_reparation``: the Options row « Guide de réparation », under
+  « Sécurité & appareil », opens the guide: its title, « Votre téléphone »
+  and « Diagnostiquer avant d'ouvrir »; whether the iFixit button
+  searches the model or opens iFixit's home page is logged;
 - ``guide_taille_texte``: in the same guide, « Agrandir le texte » turns
   into « Diminuer le texte » once tapped, and back into « Agrandir le
   texte » on the second tap; the size is not stored, the page is left as
@@ -34,9 +33,10 @@ may fail alone:
 - ``guide_retour``: Back from there lands on the guide with that same
   « Vérifier › » wholly on screen, without a swipe: the guide returns to
   the checked card rather than to its top;
-- ``guide_systeme_libre``: « Installer un système libre » opens the
-  guide, whose « État du chargeur d'amorçage » line reads one of the six
-  states; the state and the « Déverrouillage OEM » line are logged;
+- ``guide_systeme_libre``: the Options row « Installer un système
+  libre » opens the guide, whose « État du chargeur d'amorçage » line
+  reads one of the six states; the state and the « Déverrouillage OEM »
+  line are logged;
 - ``lampe``: the Options row « Lampe » opens the torch page, whose state
   reads one of « Allumée », « Éteinte », « Indisponible : … » or « Pas de
   lampe sur ce téléphone »; the state is logged.
@@ -86,11 +86,10 @@ UNAVAILABLE = resources.UNAVAILABLE  # a card whose read failed
 READ_WAIT = 15
 #: resources.hw.memory.chip_supports; group 1 is the chip, group 2 the types.
 MEMORY_NOTE_RE = re.compile(r"^La puce (.+) prend en charge la (.+) ; le type exact dépend du téléphone\.$")
-#: The « Guides » card's buttons (resources.hw.guides.*); the « › » after the label is aria-hidden.
-REPAIR_BUTTON_RE = re.compile(r"^\s*Guide de réparation\s*$")
-FREE_OS_BUTTON_RE = re.compile(r"^\s*Installer un système libre\s*$")
-REPAIR_TITLE = "Guide de réparation"  # guide.repair.title
-FREE_OS_TITLE = "Installer un système libre"  # guide.free_os.title
+#: The guides' titles (guide.repair.title, guide.free_os.title): the content-desc of their
+#: Options rows, under « Sécurité & appareil », and the title of their pages.
+REPAIR_TITLE = "Guide de réparation"
+FREE_OS_TITLE = "Installer un système libre"
 PHONE_TITLE = "Votre téléphone"  # guide.repair.phone.title, guide.free_os.phone.title
 REPAIR_DIAG = "Diagnostiquer avant d'ouvrir"  # guide.repair.diag.title
 #: The text size button (guide.larger, guide.smaller): its label names what a tap does next.
@@ -473,14 +472,19 @@ def check_sheet(ctx) -> None:
         ctx.log(tr(f"puce {note[0]} : {note[1]}", f"chip {note[0]}: {note[1]}"))
 
 
+def open_guide(d, title: str) -> None:
+    """Opens the guide titled title from its Options row, from anywhere."""
+    options.open_page(d, app.reset_to_home(d))
+    options.open_row(d, title)
+
+
 def open_repair_guide(d) -> list[Node]:
-    """Opens « Guide de réparation » from « Guides »; returns the guide's dump once its phone card is read.
+    """Opens « Guide de réparation » from Options; returns the guide's dump once its phone card is read.
 
     The phone card reads « … » until the chip answers, and the iFixit
     button names the model only then.
     """
-    open_hardware(d)
-    app.tap_in_view(d, regex=REPAIR_BUTTON_RE)
+    open_guide(d, REPAIR_TITLE)
     return _dump_until(
         d,
         lambda n: bool(find_all(n, text=REPAIR_DIAG)) and not find_all(n, text=READING),
@@ -489,7 +493,7 @@ def open_repair_guide(d) -> list[Node]:
 
 
 def check_repair_guide(ctx) -> None:
-    """Opens « Guide de réparation » from « Guides »; asserts its sections, logs the iFixit button's kind."""
+    """Opens « Guide de réparation » from Options; asserts its sections, logs the iFixit button's kind."""
     d = ctx.device
     nodes = open_repair_guide(d)
     missing = [text for text in (REPAIR_TITLE, PHONE_TITLE) if not find_all(nodes, text=text)]
@@ -554,10 +558,9 @@ def check_back_to_check(ctx) -> None:
 
 
 def check_free_os_guide(ctx) -> None:
-    """Opens « Installer un système libre » from « Guides »; logs the bootloader state and OEM unlock line."""
+    """Opens « Installer un système libre » from Options; logs the bootloader state and OEM unlock line."""
     d = ctx.device
-    open_hardware(d)
-    app.tap_in_view(d, regex=FREE_OS_BUTTON_RE)
+    open_guide(d, FREE_OS_TITLE)
     nodes = _dump_until(
         d,
         lambda n: bool(find_all(n, text=LOCK_LABEL)),

@@ -1,4 +1,4 @@
-import type { BootPropKey, BootState, ChipInfo } from "../../../../plugins/hardwarePlugin";
+import type { BootPropKey, BootState, ChipInfo } from "../../../plugins/hardwarePlugin";
 
 /**
  * Pure reading of getBootState and getChip for the free-system guide: the

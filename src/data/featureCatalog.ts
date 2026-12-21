@@ -4847,14 +4847,14 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "system.repair-guide",
                 label: { en: "Repair guide", fr: "Guide de réparation" },
                 description: {
-                    en: "Options › Resources › Hardware › Repair guide: offline checks to run in the app before opening the phone, safety rules, common repairs and links for the phone's model.",
-                    fr: "Options › Ressources › Matériel › Guide de réparation : vérifications à faire dans l'appli avant d'ouvrir le téléphone, règles de sécurité, réparations courantes et liens pour le modèle du téléphone, hors ligne.",
+                    en: "Options › Security & device › Repair guide: offline checks to run in the app before opening the phone, safety rules, common repairs and links for the phone's model.",
+                    fr: "Options › Sécurité & appareil › Guide de réparation : vérifications à faire dans l'appli avant d'ouvrir le téléphone, règles de sécurité, réparations courantes et liens pour le modèle du téléphone, hors ligne.",
                 },
                 dependsOn: ["system.hardware-measures", "system.device-hardware"],
                 status: "experimental",
                 howItWorks: {
-                    en: "OptionsRepairGuideComponent, at /options/resources/hardware/repair, opened from "
-                        + "the Guides block of Matériel and from an Options row, takes all its text from "
+                    en: "OptionsRepairGuideComponent, at /options/guides/repair, opened from its row of "
+                        + "Options › Sécurité & appareil, takes all its text from "
                         + "the dictionaries and fetches nothing. On a native platform it reads getChip "
                         + "and getBatteryHardware once, each on its own: the phone card lists the maker, "
                         + "model, code name, Android's battery health and the estimated health, and is "
@@ -4869,9 +4869,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "rejection leaves a line under it. « Sur cette page » scrolls the column to "
                         + "each section and focuses its heading (guide_toc.ts). The text size button "
                         + "reads « Agrandir le texte », then « Diminuer le texte » while the larger size "
-                        + "is on; the size is not stored.",
-                    fr: "OptionsRepairGuideComponent, à /options/resources/hardware/repair, ouvert depuis "
-                        + "le bloc Guides de Matériel et depuis une ligne d'Options, tire tout son texte "
+                        + "is on; the size is not stored. Its earlier address, "
+                        + "/options/resources/hardware/repair, still opens it (guide_routes.ts).",
+                    fr: "OptionsRepairGuideComponent, à /options/guides/repair, ouvert depuis sa ligne "
+                        + "d'Options › Sécurité & appareil, tire tout son texte "
                         + "des dictionnaires et ne télécharge rien. Sur une plateforme native, il lit "
                         + "getChip et getBatteryHardware une fois, chacun pour soi : la carte du "
                         + "téléphone donne fabricant, modèle, nom de code, état de la batterie selon "
@@ -4887,19 +4888,22 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "sous le bouton. « Sur cette page » fait défiler la colonne jusqu'à chaque "
                         + "section et donne le focus à son titre (guide_toc.ts). Le bouton de taille "
                         + "du texte se lit « Agrandir le texte », puis « Diminuer le texte » tant que la "
-                        + "grande taille est active ; la taille n'est pas gardée.",
+                        + "grande taille est active ; la taille n'est pas gardée. Son ancienne adresse, "
+                        + "/options/resources/hardware/repair, l'ouvre toujours (guide_routes.ts).",
                 },
-                demo: { kind: "route", url: "/options/resources/hardware/repair" },
+                demo: { kind: "route", url: "/options/guides/repair" },
                 files: [
-                    "src/components/options/resources/guides/options_repair_guide_component.ts",
-                    "src/components/options/resources/guides/guide_page.scss",
-                    "src/components/options/resources/guides/guide_links.ts",
-                    "src/components/options/resources/guides/guide_icons.ts",
-                    "src/components/options/resources/guides/guide_toc.ts",
+                    "src/components/options/guides/options_repair_guide_component.ts",
+                    "src/components/options/guides/guide_page.scss",
+                    "src/components/options/guides/guide_links.ts",
+                    "src/components/options/guides/guide_icons.ts",
+                    "src/components/options/guides/guide_toc.ts",
+                    "src/components/options/guides/guide_routes.ts",
                     "src/utils/anchorScroll.ts",
                 ],
                 tests: [
                     "src/__tests__/repairGuide.test.ts",
+                    "src/__tests__/guideRoutes.test.ts",
                     "test-uiautomator/scenarios/hardware.py",
                 ],
             },
@@ -4907,14 +4911,14 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "system.free-os-guide",
                 label: { en: "Free system guide", fr: "Guide « Installer un système libre »" },
                 description: {
-                    en: "Options › Resources › Hardware › Install a free system: the bootloader's state read on the phone, what can change in the boot chain, free systems, warnings, general unlock steps and links for the phone's code name, offline.",
-                    fr: "Options › Ressources › Matériel › Installer un système libre : état du chargeur d'amorçage lu sur le téléphone, ce qui peut changer dans la chaîne d'amorçage, systèmes libres, avertissements, étapes générales de déverrouillage et liens pour le nom de code du téléphone, hors ligne.",
+                    en: "Options › Security & device › Install a free system: the bootloader's state read on the phone, what can change in the boot chain, free systems, warnings, general unlock steps and links for the phone's code name, offline.",
+                    fr: "Options › Sécurité & appareil › Installer un système libre : état du chargeur d'amorçage lu sur le téléphone, ce qui peut changer dans la chaîne d'amorçage, systèmes libres, avertissements, étapes générales de déverrouillage et liens pour le nom de code du téléphone, hors ligne.",
                 },
                 dependsOn: ["system.hardware-measures", "system.device-hardware"],
                 status: "experimental",
                 howItWorks: {
-                    en: "OptionsFreeOsGuideComponent, at /options/resources/hardware/free-os, opened from "
-                        + "the Guides block of Matériel and from an Options row, takes all its text from "
+                    en: "OptionsFreeOsGuideComponent, at /options/guides/free-os, opened from its row of "
+                        + "Options › Sécurité & appareil, takes all its text from "
                         + "the dictionaries and fetches nothing. On a native platform it reads getChip "
                         + "and getBootState once, each on its own, and getBootState again at each App "
                         + "resume so OEM unlocking and the developer options toggled in the settings "
@@ -4931,9 +4935,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "leaves a line under its button, also said by a live region. The lock state "
                         + "shows as a badge with its icon (guide_icons.ts), the steps as a numbered "
                         + "stepper, and « Sur cette page » scrolls to each section (guide_toc.ts). The "
-                        + "text size button names what it does, as in the repair guide.",
-                    fr: "OptionsFreeOsGuideComponent, à /options/resources/hardware/free-os, ouvert "
-                        + "depuis le bloc Guides de Matériel et depuis une ligne d'Options, tire tout son "
+                        + "text size button names what it does, as in the repair guide. Its earlier "
+                        + "address, /options/resources/hardware/free-os, still opens it (guide_routes.ts).",
+                    fr: "OptionsFreeOsGuideComponent, à /options/guides/free-os, ouvert depuis sa "
+                        + "ligne d'Options › Sécurité & appareil, tire tout son "
                         + "texte des dictionnaires et ne télécharge rien. Sur une plateforme native, il "
                         + "lit getChip et getBootState une fois, chacun pour soi, puis getBootState à "
                         + "chaque reprise de l'appli, pour que le déverrouillage OEM et les options pour "
@@ -4951,19 +4956,23 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "laisse une ligne sous son bouton, dite aussi par une région annoncée. L'état "
                         + "du verrou s'affiche en pastille avec son icône (guide_icons.ts), les étapes "
                         + "en suite numérotée, et « Sur cette page » mène à chaque section (guide_toc.ts). "
-                        + "Le bouton de taille du texte nomme ce qu'il fait, comme dans le guide de réparation.",
+                        + "Le bouton de taille du texte nomme ce qu'il fait, comme dans le guide de réparation. "
+                        + "Son ancienne adresse, /options/resources/hardware/free-os, l'ouvre toujours "
+                        + "(guide_routes.ts).",
                 },
-                demo: { kind: "route", url: "/options/resources/hardware/free-os" },
+                demo: { kind: "route", url: "/options/guides/free-os" },
                 files: [
-                    "src/components/options/resources/guides/options_free_os_guide_component.ts",
-                    "src/components/options/resources/guides/boot_state.ts",
-                    "src/components/options/resources/guides/guide_links.ts",
-                    "src/components/options/resources/guides/guide_page.scss",
-                    "src/components/options/resources/guides/guide_icons.ts",
-                    "src/components/options/resources/guides/guide_toc.ts",
+                    "src/components/options/guides/options_free_os_guide_component.ts",
+                    "src/components/options/guides/boot_state.ts",
+                    "src/components/options/guides/guide_links.ts",
+                    "src/components/options/guides/guide_page.scss",
+                    "src/components/options/guides/guide_icons.ts",
+                    "src/components/options/guides/guide_toc.ts",
+                    "src/components/options/guides/guide_routes.ts",
                 ],
                 tests: [
                     "src/__tests__/freeOsGuide.test.ts",
+                    "src/__tests__/guideRoutes.test.ts",
                     "test-uiautomator/scenarios/hardware.py",
                 ],
             },
@@ -5781,7 +5790,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "ui.router",
                 label: { en: "Router & navigation", fr: "Router & navigation" },
                 status: "stable",
-                tests: ["src/__tests__/router.test.ts"],
+                tests: ["src/__tests__/router.test.ts", "src/__tests__/guideRoutes.test.ts"],
                 description: {
                     en: "Hash-based router with route table and navbar.",
                     fr: "Router à hash avec table de routes et navbar.",
@@ -5790,17 +5799,23 @@ export const FEATURE_TREE: FeatureNode[] = [
                     en: "SimpleRouter is a tiny home-grown router (<200 lines) that maps "
                         + "location.pathname to a component class. Supports dynamic segments "
                         + "(/note/:id) parsed by getRouteParams, and event-bus navigation "
-                        + "(Events.ROUTER_NAVIGATION) so non-UI services can redirect.",
+                        + "(Events.ROUTER_NAVIGATION) so non-UI services can redirect. An "
+                        + "earlier address of a moved page (routeRedirects) shows that page, "
+                        + "whose address replaces it in the same history entry (redirectOf, "
+                        + "ContentComponent).",
                     fr: "SimpleRouter est un mini-routeur maison (<200 lignes) qui mappe "
                         + "location.pathname à une classe de composant. Supporte les segments "
                         + "dynamiques (/note/:id) parsés par getRouteParams, et la navigation "
                         + "par event-bus (Events.ROUTER_NAVIGATION) pour que les services non-UI "
-                        + "puissent rediriger.",
+                        + "puissent rediriger. Une ancienne adresse d'une page déplacée "
+                        + "(routeRedirects) montre cette page, dont l'adresse la remplace dans "
+                        + "la même entrée d'historique (redirectOf, ContentComponent).",
                 },
                 demo: NONE_PLUMBING,
                 files: [
                     "src/js/router.ts",
                     "src/js/routes.ts",
+                    "src/components/content/content_component.ts",
                     "src/components/navbar/navbar_component.ts",
                     "src/components/navbar/item/navbar_item_component.ts",
                 ],

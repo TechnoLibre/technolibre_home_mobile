@@ -1,16 +1,16 @@
 import { onMounted, onWillUnmount, useRef, useState, xml } from "@odoo/owl";
 import { Capacitor } from "@capacitor/core";
 
-import { EnhancedComponent } from "../../../../js/enhancedComponent";
-import { HeadingComponent } from "../../../heading/heading_component";
-import { HardwarePlugin } from "../../../../plugins/hardwarePlugin";
-import type { BatteryHardware, ChipInfo } from "../../../../plugins/hardwarePlugin";
-import { openInBrowser } from "../../../../services/openInBrowser";
-import { useAnchorScroll } from "../../../../utils/anchorScroll";
-import { phoneName } from "../hardware_info_view";
-import { TORCH_ROUTE } from "../hardware_view";
-import { loadOpenSections, RESOURCE_ANCHORS, saveOpenSections } from "../resources_view";
-import type { ResourceAnchor, SectionId } from "../resources_view";
+import { EnhancedComponent } from "../../../js/enhancedComponent";
+import { HeadingComponent } from "../../heading/heading_component";
+import { HardwarePlugin } from "../../../plugins/hardwarePlugin";
+import type { BatteryHardware, ChipInfo } from "../../../plugins/hardwarePlugin";
+import { openInBrowser } from "../../../services/openInBrowser";
+import { useAnchorScroll } from "../../../utils/anchorScroll";
+import { phoneName } from "../resources/hardware_info_view";
+import { TORCH_ROUTE } from "../resources/hardware_view";
+import { loadOpenSections, RESOURCE_ANCHORS, saveOpenSections } from "../resources/resources_view";
+import type { ResourceAnchor, SectionId } from "../resources/resources_view";
 import { GuideIconComponent } from "./guide_icons";
 import { ifixitSearchUrl, linkFailure } from "./guide_links";
 import type { LinkFailure } from "./guide_links";
@@ -66,7 +66,7 @@ export const REPAIRS = ["battery", "screen", "port", "cameras", "buttons"] as co
 export const REPAIR_FIELDS = ["symptoms", "part", "trap"] as const;
 
 /**
- * Options › Ressources › Matériel › Guide de réparation, read offline: the
+ * Options › Sécurité & appareil › Guide de réparation, read offline: the
  * phone's card, checks to run in the app before opening the phone, safety
  * rules, the common repairs in general terms, links for the phone's model
  * and a note on the right to repair. All text comes from the dictionaries;
@@ -233,7 +233,6 @@ export class OptionsRepairGuideComponent extends EnhancedComponent {
     get breadcrumbs(): Array<{ label: string; url: string }> {
         return [
             { label: this.t("options.title"), url: "/options" },
-            { label: this.t("heading.resources"), url: RESOURCES_ROUTE },
         ];
     }
 

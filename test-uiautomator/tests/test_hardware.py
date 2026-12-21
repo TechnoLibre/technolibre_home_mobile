@@ -168,8 +168,6 @@ class MemoryNoteTest(unittest.TestCase):
 
 class GuidesTest(unittest.TestCase):
     def test_texts_are_the_app_texts(self):
-        self.assertRegex(fr_value("resources.hw.guides.repair"), hardware.REPAIR_BUTTON_RE)
-        self.assertRegex(fr_value("resources.hw.guides.free_os"), hardware.FREE_OS_BUTTON_RE)
         self.assertEqual(hardware.REPAIR_TITLE, fr_value("guide.repair.title"))
         self.assertEqual(hardware.FREE_OS_TITLE, fr_value("guide.free_os.title"))
         self.assertEqual(hardware.PHONE_TITLE, fr_value("guide.repair.phone.title"))

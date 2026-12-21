@@ -3273,11 +3273,8 @@ export const translations: Record<string, string> = {
   "resources.hw.battery_hw.reread": "Relire",
 
   // Options › Ressources › Matériel › Guides
-  "resources.hw.guides": "Guides",
-  "resources.hw.guides.repair": "Guide de réparation",
-  "resources.hw.guides.free_os": "Installer un système libre",
 
-  // Guide de réparation (/options/resources/hardware/repair)
+  // Guide de réparation (/options/guides/repair)
   "guide.larger": "Agrandir le texte",
   "guide.smaller": "Diminuer le texte",
   "guide.warning": "Attention :",
@@ -3366,7 +3363,7 @@ export const translations: Record<string, string> = {
   "guide.repair.rights.text": "Selon votre région, la loi peut obliger le fabricant à offrir des pièces de rechange et des informations de réparation : dans l'Union européenne, le règlement (UE) 2023/1670 sur l'écoconception des smartphones et des tablettes ; au Québec, la Loi protégeant les consommateurs contre l'obsolescence programmée et favorisant la durabilité, la réparabilité et l'entretien des biens (L.Q. 2023, c. 21), dont plusieurs mesures entrent en vigueur par règlement.",
   "guide.repair.rights.scope": "Ces règles visent surtout les appareils vendus récemment ; un téléphone plus ancien peut ne pas être couvert.",
 
-  // Installer un système libre (/options/resources/hardware/free-os)
+  // Installer un système libre (/options/guides/free-os)
   "guide.free_os.title": "Installer un système libre",
   "guide.free_os.intro": "Ce guide explique ce qui peut changer dans la chaîne d'amorçage d'un téléphone Android, les risques, et les étapes communes à la plupart des projets. Il ne promet pas qu'un système existe pour votre modèle : la page du projet fait foi.",
   "guide.free_os.phone.title": "Votre téléphone",

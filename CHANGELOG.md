@@ -186,20 +186,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   is a known Qualcomm one), Display (resolution, diagonal computed from
   the density, refresh rates, HDR, cutout, touch points) and Battery as a
   part (design capacity from the maker's power profile, estimated full
-  capacity and health, cycles on Android 14+). A Guides card opens an
-  offline repair guide (checks in the app before opening the phone,
-  safety, common repairs, iFixit search for the model, right to repair)
-  and a free system guide: the bootloader state read from Android, what
-  can change in the boot chain, LineageOS, /e/OS, Nura (formerly
-  postmarketOS), Ubuntu Touch and Replicant, the warnings, the unlock
-  steps with copyable commands and links for the phone's code name.
-  Both guides open on a table of contents and a text size button that
-  names what it does: « Larger text », then « Smaller text ». The phone
-  is summed up in a card, the checks and repairs are cards with an icon
-  or a difficulty badge, the warnings stand out and the unlock steps are
-  numbered. A check's « Check › » opens Resources scrolled to the card
-  or line it names, outlined a moment and focused for TalkBack; Back
-  then returns to the checked card rather than to the top of the guide.
+  capacity and health, cycles on Android 14+). Options › Security &
+  device opens an offline repair guide (checks in the app before opening
+  the phone, safety, common repairs, iFixit search for the model, right
+  to repair) and a free system guide: the bootloader state read from
+  Android, what can change in the boot chain, LineageOS, /e/OS, Nura
+  (formerly postmarketOS), Ubuntu Touch and Replicant, the warnings, the
+  unlock steps with copyable commands and links for the phone's code
+  name. Both guides open on a table of contents and a text size button
+  that names what it does: « Larger text », then « Smaller text ». The
+  phone is summed up in a card, the checks and repairs are cards with an
+  icon or a difficulty badge, the warnings stand out and the unlock
+  steps are numbered. A check's « Check › » opens Resources scrolled to
+  the card or line it names, outlined a moment and focused for TalkBack;
+  Back then returns to the checked card rather than to the top of the
+  guide.
   Nothing is unlocked or installed from the app
 - **QR codes** (Options › QR codes) — Read scans a QR code with the app's
   own camera screen, or reads one from a picture with « From an image… »,

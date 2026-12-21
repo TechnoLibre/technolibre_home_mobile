@@ -1,5 +1,5 @@
 import {Component} from "@odoo/owl";
-import {routes} from "./routes";
+import {routeRedirects, routes} from "./routes";
 
 export interface GetComponentResult {
 	component: Component | undefined;
@@ -19,6 +19,19 @@ export class SimpleRouter {
 
 		const wildcard = routes.filter((route) => route.pathname === "*")?.[0];
 		return {component: wildcard?.component};
+	}
+
+	/**
+	 * The address that replaces `route` when its path is an earlier one
+	 * (routeRedirects), with `route`'s query and hash kept; null for any
+	 * other path. Trailing and doubled slashes do not count.
+	 */
+	public redirectOf(route: string): string | null {
+		const path = "/" + this.splitRoute(route).join("/");
+		const target = routeRedirects[path];
+		if (target === undefined) return null;
+		const rest = route.slice(route.search(/[?#]|$/));
+		return target + rest;
 	}
 
 	public splitRoute(route: string): string[] {

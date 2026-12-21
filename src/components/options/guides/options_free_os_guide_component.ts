@@ -2,20 +2,19 @@ import { onMounted, onWillUnmount, useState, xml } from "@odoo/owl";
 import { App } from "@capacitor/app";
 import { Capacitor } from "@capacitor/core";
 
-import { EnhancedComponent } from "../../../../js/enhancedComponent";
-import { HeadingComponent } from "../../../heading/heading_component";
-import { HardwarePlugin } from "../../../../plugins/hardwarePlugin";
-import type { BootState, ChipInfo } from "../../../../plugins/hardwarePlugin";
-import { openInBrowser } from "../../../../services/openInBrowser";
-import { copyText } from "../../reader/readerText";
-import { phoneName } from "../hardware_info_view";
+import { EnhancedComponent } from "../../../js/enhancedComponent";
+import { HeadingComponent } from "../../heading/heading_component";
+import { HardwarePlugin } from "../../../plugins/hardwarePlugin";
+import type { BootState, ChipInfo } from "../../../plugins/hardwarePlugin";
+import { openInBrowser } from "../../../services/openInBrowser";
+import { copyText } from "../reader/readerText";
+import { phoneName } from "../resources/hardware_info_view";
 import { hasCustomKeySlot, lk2ndChip, patchOverAYear, readBootFlags, readBootLock } from "./boot_state";
 import type { BootLock } from "./boot_state";
 import { GuideIconComponent } from "./guide_icons";
 import type { GuideIconName } from "./guide_icons";
 import { FREE_OS_LISTS, LINEAGE_DEVICES, NURA_DEVICES, lineageDeviceUrl, linkFailure, nuraSearchUrl } from "./guide_links";
 import type { LinkFailure } from "./guide_links";
-import { RESOURCES_ROUTE } from "./options_repair_guide_component";
 import { scrollToHeading } from "./guide_toc";
 import type { TocEntry } from "./guide_toc";
 
@@ -85,7 +84,7 @@ const LOCK_ICON: Record<BootLock, GuideIconName> = {
 type Fact = { key: string; label: string; value: string; hint?: string; wide?: boolean };
 
 /**
- * Options › Ressources › Matériel › Installer un système libre, read
+ * Options › Sécurité & appareil › Installer un système libre, read
  * offline: the phone's card with the bootloader's state, what can be
  * changed in the boot chain, the free systems, the warnings, the general
  * steps with their commands, and links for the phone's code name. All
@@ -269,7 +268,6 @@ export class OptionsFreeOsGuideComponent extends EnhancedComponent {
     get breadcrumbs(): Array<{ label: string; url: string }> {
         return [
             { label: this.t("options.title"), url: "/options" },
-            { label: this.t("heading.resources"), url: RESOURCES_ROUTE },
         ];
     }
 

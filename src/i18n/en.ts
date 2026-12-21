@@ -3273,11 +3273,8 @@ export const translations: Record<string, string> = {
   "resources.hw.battery_hw.reread": "Read again",
 
   // Options › Ressources › Matériel › Guides
-  "resources.hw.guides": "Guides",
-  "resources.hw.guides.repair": "Repair guide",
-  "resources.hw.guides.free_os": "Install a free system",
 
-  // Guide de réparation (/options/resources/hardware/repair)
+  // Guide de réparation (/options/guides/repair)
   "guide.larger": "Larger text",
   "guide.smaller": "Smaller text",
   "guide.warning": "Warning:",
@@ -3366,7 +3363,7 @@ export const translations: Record<string, string> = {
   "guide.repair.rights.text": "Depending on your region, the law may require the manufacturer to offer spare parts and repair information: in the European Union, Regulation (EU) 2023/1670 on the ecodesign of smartphones and tablets; in Quebec, the Act to protect consumers from planned obsolescence and to promote the durability, repairability and maintenance of goods (S.Q. 2023, c. 21), several measures of which come into force by regulation.",
   "guide.repair.rights.scope": "These rules mainly cover recently sold devices; an older phone may not be covered.",
 
-  // Install a free system (/options/resources/hardware/free-os)
+  // Install a free system (/options/guides/free-os)
   "guide.free_os.title": "Install a free system",
   "guide.free_os.intro": "This guide explains what can change in an Android phone's boot chain, the risks, and the steps most projects share. It does not promise that a system exists for your model: the project's page is the reference.",
   "guide.free_os.phone.title": "Your phone",

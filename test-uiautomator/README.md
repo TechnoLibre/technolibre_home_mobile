@@ -684,17 +684,17 @@ toutes deux (à supprimer à la main si voulu), et la description de cette
 tâche, remplacée une fois. Ni « Voir », ni « Annuler », ni ✕ n'est
 touché ; rien n'est supprimé.
 
-### `hardware` — Matériel, ses guides et Lampe, lecture seule
+### `hardware` — Matériel, les guides et Lampe, lecture seule
 
 | Vérification | Ce qui est prouvé |
 |--------------|-------------------|
 | `materiel` | Options › 📊 Ressources système, section Matériel ouverte si elle est repliée : au moins une carte « Caméra <id> · <orientation> », et soit la ligne « Capteur de profondeur (ToF / lidar) » d'une caméra, soit la ligne qui dit qu'aucun capteur de profondeur n'est ouvert aux applis ; les ids des caméras sont consignés |
 | `fiche` | la même section montre ses cartes Puce, Mémoire vive, Écran et Batterie, dans cet ordre, chacune répondue par sa première ligne (attendue 15 s tant qu'elle lit « … ») ; une carte absente, encore en lecture ou à « Non disponible » fait échouer ; les types de mémoire vive que la puce prend en charge sont consignés quand la carte les nomme |
-| `guide_reparation` | le bouton « Guide de réparation » de la carte Guides ouvre le guide : son titre, « Votre téléphone » et « Diagnostiquer avant d'ouvrir » ; le bouton iFixit, recherche du modèle ou page d'accueil, est consigné |
+| `guide_reparation` | la ligne « Guide de réparation » des Options, sous « Sécurité & appareil », ouvre le guide : son titre, « Votre téléphone » et « Diagnostiquer avant d'ouvrir » ; le bouton iFixit, recherche du modèle ou page d'accueil, est consigné |
 | `guide_taille_texte` | dans le même guide, « Agrandir le texte » devient « Diminuer le texte » une fois touché, puis « Agrandir le texte » au second toucher ; la taille n'est pas gardée, la page reste comme elle s'est ouverte |
 | `guide_verifier` | le « Vérifier › » du vibreur, dans le même guide, ouvre Ressources avec le titre de la carte « Vibreur » entièrement à l'écran, sans aucun glissement : la page défile seule jusqu'à la carte |
 | `guide_retour` | le retour Android depuis là ramène au guide avec ce même « Vérifier › » entièrement à l'écran, sans aucun glissement : le guide revient à la carte vérifiée plutôt qu'en haut de page |
-| `guide_systeme_libre` | le bouton « Installer un système libre » ouvre le guide, dont la ligne « État du chargeur d'amorçage » se lit dans l'un des six états ; l'état et la ligne « Déverrouillage OEM » sont consignés |
+| `guide_systeme_libre` | la ligne « Installer un système libre » des Options ouvre le guide, dont la ligne « État du chargeur d'amorçage » se lit dans l'un des six états ; l'état et la ligne « Déverrouillage OEM » sont consignés |
 | `lampe` | la ligne Lampe des Options ouvre sa page, dont l'état se lit « Allumée », « Éteinte », « Indisponible : … » ou « Pas de lampe sur ce téléphone » ; l'état est consigné |
 
 Le scénario ne touche jamais l'interrupteur de la lampe, son curseur,
@@ -1161,25 +1161,27 @@ Python standard library only, nothing installed on the phone.
   rather than SKIPs.
   Writes a note and a task, both kept, and the task's description once;
   neither « Voir », « Annuler » nor ✕ is tapped, nothing is deleted.
-- `hardware`: Options › System resources › Hardware, its two guides and
-  Options › Flashlight, read-only: the Hardware section, opened when
-  folded, shows at least one camera card (« Caméra <id> · <facing> », ids
-  logged) and either a camera's depth sensor row or the line saying no
-  depth sensor is open to apps; its Chip, Memory, Display and Battery
-  cards, in that order, each answer with their first row (waited for
-  15 s while « … »), the RAM types the chip supports logged when named;
-  « Guide de réparation » opens the repair guide (title, phone card,
-  diagnosis section; the iFixit button's kind logged); its « Agrandir le
-  texte » turns into « Diminuer le texte » when tapped and back on the
-  second tap; its vibrator « Vérifier › » opens Ressources with the
-  « Vibreur » card title wholly on screen, with no swipe; « Installer un
+- `hardware`: Options › System resources › Hardware, the two guides of
+  Options › Security & device and Options › Flashlight, read-only: the
+  Hardware section, opened when folded, shows at least one camera card
+  (« Caméra <id> · <facing> », ids logged) and either a camera's depth
+  sensor row or the line saying no depth sensor is open to apps; its
+  Chip, Memory, Display and Battery cards, in that order, each answer
+  with their first row (waited for 15 s while « … »), the RAM types the
+  chip supports logged when named; the Options row « Guide de
+  réparation » opens the repair guide (title, phone card, diagnosis
+  section; the iFixit button's kind logged); its « Agrandir le texte »
+  turns into « Diminuer le texte » when tapped and back on the second
+  tap; its vibrator « Vérifier › » opens Ressources with the « Vibreur »
+  card title wholly on screen, with no swipe; the row « Installer un
   système libre » opens the free system guide, whose bootloader line
   reads one of six states (logged, with the OEM unlock line); the
   Flashlight page reads one of its four states (logged). The torch
-  switch, its slider, « Aperçu », « Tester », « Relire », links, « Copier »
-  and the developer options button are never touched; switching the
-  torch, previews, the vibrator, plugged earphones, links, the settings
-  and the comparison with the maker's sheets are MANUAL lines.
+  switch, its slider, « Aperçu », « Tester », « Relire », links,
+  « Copier » and the developer options button are never touched;
+  switching the torch, previews, the vibrator, plugged earphones, links,
+  the settings and the comparison with the maker's sheets are MANUAL
+  lines.
 - `keep_awake`: Options, the search « ecran », the row « Mise en
   veille » opened. The box and `KEEP_SCREEN_ON` on the app's window
   (`dumpsys window windows`) agree on opening and after each of six
