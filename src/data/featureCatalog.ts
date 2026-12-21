@@ -7955,6 +7955,40 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
             },
             {
+                id: "chat.call-media",
+                label: { en: "Call audio", fr: "Audio d'un appel" },
+                description: {
+                    en: "Opens the microphone for a call, mutes and holds it, plays each remote participant and tells when the user is talking.",
+                    fr: "Ouvre le micro pour un appel, le coupe et le met en attente, fait entendre chaque participant distant et indique quand l'utilisateur parle.",
+                },
+                status: "experimental",
+                dependsOn: ["chat.call-protocol"],
+                demo: NONE_PLUMBING,
+                howItWorks: {
+                    en: "getUserMedia asks audio only, with echo cancellation, noise suppression and automatic "
+                        + "gain; a refusal is « denied », any other failure « unavailable ». Mute disables the "
+                        + "track without closing it; hold disables it and mutes every remote <audio> element, "
+                        + "and its release gives back the last mute state. Each remote session plays in its own "
+                        + "autoplay element. The talking detector reads the microphone's level every 100 ms: two "
+                        + "loud samples turn it on, five quiet ones off. A stop while the microphone is still "
+                        + "opening ends the track it then gets.",
+                    fr: "getUserMedia ne demande que l'audio, avec annulation d'écho, réduction de bruit et gain "
+                        + "automatique ; un refus donne « denied », tout autre échec « unavailable ». Couper le "
+                        + "micro désactive la piste sans la fermer ; l'attente la désactive et rend muet chaque "
+                        + "élément <audio> distant, et sa reprise rend le dernier état du micro. Chaque session "
+                        + "distante joue dans son propre élément en lecture automatique. Le détecteur de parole "
+                        + "lit le niveau du micro toutes les 100 ms : deux échantillons forts l'allument, cinq "
+                        + "faibles l'éteignent. Un arrêt pendant l'ouverture du micro termine la piste obtenue "
+                        + "ensuite.",
+                },
+                files: [
+                    "src/services/chat/call/callMedia.ts",
+                ],
+                tests: [
+                    "src/__tests__/callMedia.test.ts",
+                ],
+            },
+            {
                 id: "chat.cache",
                 label: { en: "Chat cache", fr: "Cache du clavardage" },
                 description: {
