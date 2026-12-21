@@ -1,15 +1,21 @@
-import { xml } from "@odoo/owl";
+import { onMounted, onWillUnmount, useState, xml } from "@odoo/owl";
+import { Capacitor } from "@capacitor/core";
 
 import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { HeadingComponent } from "../../heading/heading_component";
 import { OptionsIconComponent } from "../optionsIcons";
 import type { OptionsIconName } from "../optionsIcons";
+import { countFindings, readFindings } from "./device_check";
+import type { CheckCounts } from "./device_check";
 
 /** Options › Sécurité & appareil › Sécurité. */
 export const SECURITY_ROUTE = "/options/security";
 
 /** The best-practices guide, opened from the page's summary card and from its tool list. */
 export const SECURITY_PRACTICES_ROUTE = "/options/security/practices";
+
+/** The device check, opened from its summary card and from the tool list. */
+export const SECURITY_DEVICE_ROUTE = "/options/security/device";
 
 /**
  * One entry of the page's tool list: the page it opens, its icon, its
@@ -32,14 +38,26 @@ export const SECURITY_TOOLS: readonly SecurityTool[] = [
         titleKey: "security.practices.title",
         textKey: "security.tools.practices",
     },
+    {
+        id: "device",
+        url: SECURITY_DEVICE_ROUTE,
+        icon: "phone",
+        titleKey: "security.device.title",
+        textKey: "security.tools.device",
+    },
 ];
 
 /**
- * Options › Sécurité & appareil › Sécurité: a lead, the summary card and
- * the list of tools. The summary card sends to the best-practices guide;
- * each tool is one button, 48 px at least, whose text is its title then
- * its line, so a screen reader reads both, and a touch navigates to its
- * page. Nothing is read from the phone or the network.
+ * Options › Sécurité & appareil › Sécurité: a lead, the summary card, the
+ * device check's card and the list of tools. The summary card sends to the
+ * best-practices guide; each tool is one button, 48 px at least, whose
+ * text is its title then its line, so a screen reader reads both, and a
+ * touch navigates to its page.
+ *
+ * On a native platform the device check's card reads the phone's settings
+ * at mount, through the same findings as its page, and shows how many are
+ * OK, to fix and unknown; off Android, or when the read fails, it says so
+ * instead. Nothing is read from the network.
  */
 export class OptionsSecurityComponent extends EnhancedComponent {
     static template = xml`
@@ -57,6 +75,21 @@ export class OptionsSecurityComponent extends EnhancedComponent {
           <button type="button" class="guide__action guide__go security__start"
                   t-on-click="() => this.navigate(practicesRoute)">
             <t t-esc="t('security.summary.read')"/> <span aria-hidden="true">›</span>
+          </button>
+        </section>
+
+        <section class="guide__card security__device" aria-labelledby="security-device-summary">
+          <div class="guide__card-head">
+            <span class="guide__tile"><OptionsIconComponent name="'phone'"/></span>
+            <h2 id="security-device-summary" t-esc="t('security.device.title')"/>
+          </div>
+          <p t-if="!native" class="guide__muted" t-esc="t('security.device.native_only')"/>
+          <p t-elif="state.counts === undefined" class="guide__muted" t-esc="t('security.device.reading')"/>
+          <p t-elif="state.counts === null" class="guide__error" t-esc="t('security.device.failed')"/>
+          <p t-else="" class="security__score" t-esc="t('security.device.score', state.counts)"/>
+          <button t-if="native" type="button" class="guide__action guide__go security__device-open"
+                  t-on-click="() => this.navigate(deviceRoute)">
+            <t t-esc="t('security.device.open')"/> <span aria-hidden="true">›</span>
           </button>
         </section>
 
@@ -83,6 +116,33 @@ export class OptionsSecurityComponent extends EnhancedComponent {
   `;
 
     static components = { HeadingComponent, OptionsIconComponent };
+
+    private unmounted = false;
+
+    setup(): void {
+        const native = Capacitor.isNativePlatform();
+        this.state = useState({
+            // undefined while read, null when the read failed
+            counts: (native ? undefined : null) as CheckCounts | null | undefined,
+        });
+        onMounted(() => {
+            if (!native) return;
+            void readFindings(new Date(), (key, params) => this.t(key, params)).then((findings) => {
+                if (!this.unmounted) this.state.counts = findings ? countFindings(findings) : null;
+            });
+        });
+        onWillUnmount(() => {
+            this.unmounted = true;
+        });
+    }
+
+    get native(): boolean {
+        return Capacitor.isNativePlatform();
+    }
+
+    get deviceRoute(): string {
+        return SECURITY_DEVICE_ROUTE;
+    }
 
     get breadcrumbs(): Array<{ label: string; url: string }> {
         return [{ label: this.t("options.title"), url: "/options" }];

@@ -55,3 +55,40 @@
 	display: inline-flex;
 	flex: none;
 }
+
+// ─── The device check ───────────────────────────────────────────────────
+//
+// The score line, then one card per finding (guide__check). A status is a
+// framed pill holding an icon and a word: the word carries the meaning,
+// the frame only sets it apart — a thicker solid frame in the theme's
+// alert colour for « À corriger », a dashed frame for « Inconnu », the
+// plain frame for « OK ». A rule on one side only would follow the
+// pill's rounded corners and show as a detached crescent.
+
+.security__score {
+	font-weight: 600;
+	margin: 0;
+}
+
+.security__finding-title {
+	font-size: 1.0625em;
+	margin: 0;
+}
+
+.security__finding-text {
+	margin: 0;
+}
+
+.security__status[data-status="fix"] {
+	border: 2px solid var(--status-error-text);
+}
+
+.security__status[data-status="unknown"] {
+	border-style: dashed;
+}
+
+.security__status-icon {
+	display: inline-block;
+	min-width: 1em;
+	text-align: center;
+}

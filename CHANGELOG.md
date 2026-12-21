@@ -998,6 +998,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   lost phone. Its buttons open the Options row concerned or, on the
   phone, Android's developer options; a table of contents and the text
   size button work as in the hardware guides
+- **Device check** — Options › Security › Device check reads the phone's
+  security settings on the phone, without any permission: screen lock,
+  storage encryption, security patch and its age (an update asked past
+  90 days, an alert past a year), Android version, bootloader lock,
+  developer options, USB and wireless debugging, the apps allowed to
+  install other apps, and root hints (an su binary, a system signed with
+  AOSP's test keys), given as hints and never as proof. Each line shows
+  its status as an icon and a word — OK, To fix, Unknown — what it means,
+  and a « Fix » button that opens Android's settings screen for it when
+  there is one; a value Android does not give reads as unknown. The page
+  reads again on return to the app, and the Security page shows the
+  count of each status
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared

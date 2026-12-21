@@ -45,6 +45,14 @@ class TextsTest(unittest.TestCase):
         self.assertRegex(fr_value("security.summary.read"), security.READ_RE)
         self.assertRegex(fr_value("guide.larger"), security.LARGER_RE)
         self.assertRegex(fr_value("guide.smaller"), security.SMALLER_RE)
+        self.assertEqual(security.DEVICE_TITLE, fr_value("security.device.title"))
+        self.assertEqual(security.FIRST_FINDING, fr_value("security.device.screen_lock.title"))
+        self.assertRegex(fr_value("security.device.open") + " ›", security.DEVICE_OPEN_RE)
+        score = fr_value("security.device.score").replace("{ok}", "7").replace("{fix}", "2").replace("{unknown}", "1")
+        self.assertRegex(score, security.SCORE_RE)
+        for key in ("security.status.ok", "security.status.fix", "security.status.unknown"):
+            self.assertRegex(fr_value(key), security.STATUS_RE)
+            self.assertRegex("⚠" + fr_value(key), security.STATUS_RE)
 
     def test_tool_read_alone_or_with_its_line(self):
         title = fr_value("security.practices.title")
@@ -62,6 +70,18 @@ class PageReadyTest(unittest.TestCase):
 
     def test_summary_without_tool(self):
         self.assertFalse(security.page_ready(page("Par où commencer")))
+
+
+class DeviceReadyTest(unittest.TestCase):
+    def test_score_finding_and_status(self):
+        self.assertTrue(security.device_ready(page(
+            "OK : 7 · À corriger : 2 · Inconnu : 1", "Verrouillage de l'écran", "À corriger")))
+
+    def test_reading_is_not_ready(self):
+        self.assertFalse(security.device_ready(page("Bilan de l'appareil", "Lecture des réglages du téléphone…")))
+
+    def test_status_word_needed(self):
+        self.assertFalse(security.device_ready(page("OK : 7 · À corriger : 2 · Inconnu : 1", "Verrouillage de l'écran")))
 
 
 class RegistryTest(unittest.TestCase):

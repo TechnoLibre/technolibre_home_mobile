@@ -4257,6 +4257,52 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
             },
             {
+                id: "security.device",
+                label: { en: "Device check", fr: "Bilan de l'appareil" },
+                description: {
+                    en: "Options › Security › Device check: screen lock, encryption, security patch and its age, Android version, bootloader, developer options, USB and wireless debugging, apps allowed to install apps, root hints; each with its status and the settings screen that fixes it.",
+                    fr: "Options › Sécurité › Bilan de l'appareil : verrouillage de l'écran, chiffrement, correctif de sécurité et son âge, version d'Android, chargeur d'amorçage, options pour les développeurs, débogage USB et sans fil, applis autorisées à installer des applis, indices de root ; chacun avec son état et l'écran de réglages qui le corrige.",
+                },
+                dependsOn: ["security.page"],
+                status: "experimental",
+                howItWorks: {
+                    en: "SecurityPlugin.getDeviceCheck reads the settings without any permission "
+                        + "(DeviceSecurityReader: KeyguardManager.isDeviceSecure, "
+                        + "DevicePolicyManager.getStorageEncryptionStatus, Build.VERSION.SECURITY_PATCH, "
+                        + "Settings.Global adb_enabled and adb_wifi_enabled, AppOps "
+                        + "request_install_packages per app, su paths and test-keys); the bootloader comes "
+                        + "from HardwarePlugin.getBootState through readBootLock. device_check.ts turns them "
+                        + "into findings: OK, to fix or unknown, a null always unknown; the patch asks for "
+                        + "an update past 90 days and alerts past a year. openSettings opens the finding's "
+                        + "screen, from the most precise intent to the broadest. The page reads again at "
+                        + "each App resume; the Security page shows the score.",
+                    fr: "SecurityPlugin.getDeviceCheck lit les réglages sans aucune permission "
+                        + "(DeviceSecurityReader : KeyguardManager.isDeviceSecure, "
+                        + "DevicePolicyManager.getStorageEncryptionStatus, Build.VERSION.SECURITY_PATCH, "
+                        + "Settings.Global adb_enabled et adb_wifi_enabled, AppOps "
+                        + "request_install_packages par appli, chemins de su et test-keys) ; le chargeur "
+                        + "d'amorçage vient de HardwarePlugin.getBootState par readBootLock. device_check.ts "
+                        + "en fait des constats : OK, à corriger ou inconnu, un null toujours inconnu ; le "
+                        + "correctif demande une mise à jour au-delà de 90 jours et alerte au-delà d'un an. "
+                        + "openSettings ouvre l'écran du constat, de l'intent le plus précis au plus large. "
+                        + "La page relit à chaque retour dans l'appli ; la page Sécurité affiche le bilan chiffré.",
+                },
+                demo: { kind: "route", url: "/options/security/device" },
+                files: [
+                    "src/components/options/security/options_security_device_component.ts",
+                    "src/components/options/security/device_check.ts",
+                    "src/plugins/securityPlugin.ts",
+                    "android/app/src/main/java/ca/erplibre/home/SecurityPlugin.java",
+                    "android/app/src/main/java/ca/erplibre/home/DeviceSecurityReader.java",
+                    "android/app/src/main/java/ca/erplibre/home/SecurityMath.java",
+                ],
+                tests: [
+                    "src/__tests__/securityDeviceCheck.test.ts",
+                    "android/app/src/test/java/ca/erplibre/home/SecurityMathTest.java",
+                    "test-uiautomator/scenarios/security.py",
+                ],
+            },
+            {
                 id: "security.biometry",
                 label: { en: "Biometric auth", fr: "Authentification biométrique" },
                 description: {

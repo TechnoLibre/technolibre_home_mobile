@@ -1133,6 +1133,20 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   boutons ouvrent la ligne d'Options concernée ou, sur le téléphone, les
   options pour les développeurs d'Android ; le sommaire et le bouton de
   taille du texte fonctionnent comme dans les guides du matériel
+- **Bilan de l'appareil** — Options › Sécurité › Bilan de l'appareil lit
+  les réglages de sécurité du téléphone, sur le téléphone, sans aucune
+  permission : verrouillage de l'écran, chiffrement du stockage, correctif
+  de sécurité et son âge (une mise à jour demandée au-delà de 90 jours,
+  une alerte au-delà d'un an), version d'Android, verrouillage du chargeur
+  d'amorçage, options pour les développeurs, débogage USB et sans fil,
+  applis autorisées à installer d'autres applis, et indices de root (un
+  binaire su, un système signé avec les clés de test d'AOSP), donnés comme
+  indices et jamais comme preuve. Chaque ligne montre son état par une
+  icône et un mot — OK, À corriger, Inconnu —, ce qu'il veut dire, et un
+  bouton « Corriger » qui ouvre l'écran de réglages d'Android concerné
+  quand il en existe un ; une valeur qu'Android ne donne pas se lit
+  inconnue. La page relit au retour dans l'appli, et la page Sécurité
+  affiche le nombre de lignes de chaque état
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

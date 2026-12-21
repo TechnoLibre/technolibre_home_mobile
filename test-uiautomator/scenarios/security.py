@@ -9,12 +9,16 @@ Each check starts from the home screen, the Options page opened:
   and its « Sur cette page » lists the last, « Téléphone perdu ou volé »;
 - ``taille_texte``: the guide's « Agrandir le texte » turns into
   « Diminuer le texte » once tapped, and back on the second tap; the size
-  is not stored.
+  is not stored;
+- ``bilan``: the page's « Voir le bilan › » opens the device check, which
+  shows its score line, its first finding « Verrouillage de l'écran » and
+  a status word (OK, À corriger or Inconnu).
 
-The guide's buttons that open a screen (Options rows, Android's developer
-options) are never touched: the developer options would leave the app.
-They, and the reading of the pages by TalkBack, are MANUAL lines. Writes
-nothing: no note, no setting, nothing sent to a server.
+The buttons that open a screen (Options rows, Android's developer
+options, a finding's « Corriger » or « Vérifier ») are never touched: the
+settings would leave the app. They, and the reading of the pages by
+TalkBack, are MANUAL lines. Writes nothing: no note, no setting, nothing
+sent to a server.
 """
 
 from __future__ import annotations
@@ -43,6 +47,14 @@ LARGER_RE = re.compile(r"^\s*Agrandir le texte\s*$")
 SMALLER_RE = re.compile(r"^\s*Diminuer le texte\s*$")
 #: The « Sur cette page » chip of the last topic.
 LAST_TOC_RE = re.compile(rf"^\s*{re.escape(LAST_TOPIC)}\s*$")
+#: The device check card's button (security.device.open).
+DEVICE_OPEN_RE = re.compile(r"^\s*Voir le bilan\s*›?\s*$")
+DEVICE_TITLE = "Bilan de l'appareil"  # security.device.title
+FIRST_FINDING = "Verrouillage de l'écran"  # security.device.screen_lock.title
+#: The score line (security.device.score).
+SCORE_RE = re.compile(r"^\s*OK : \d+ · À corriger : \d+ · Inconnu : \d+\s*$")
+#: A status pill: its aria-hidden glyph may or may not reach the dump (security.status.*).
+STATUS_RE = re.compile(r"^\s*[✓⚠?]?\s*(OK|À corriger|Inconnu)\s*$")
 WAIT = 15
 
 MANUAL = (
@@ -57,6 +69,14 @@ MANUAL = (
     (
         "TalkBack lit chaque outil de la page Sécurité par son titre puis sa ligne, et chaque avertissement par « Attention : »",
         "TalkBack reads each tool of the Security page by its title then its line, and each warning by « Attention : »",
+    ),
+    (
+        "dans Bilan de l'appareil, chaque « Corriger › » ouvre l'écran de réglages qui change la ligne, et le bilan suit au retour dans l'appli",
+        "in Device check, each « Fix › » opens the settings screen that changes the line, and the check follows on return to the app",
+    ),
+    (
+        "TalkBack lit chaque état par son mot (OK, À corriger, Inconnu) et chaque « Corriger » avec le titre de sa ligne",
+        "TalkBack reads each status by its word (OK, To fix, Unknown) and each « Fix » with its line's title",
     ),
 )
 
@@ -107,9 +127,29 @@ def check_text_size(ctx) -> None:
     d.wait_dump(timeout=WAIT, regex=LARGER_RE)
 
 
+def device_ready(nodes: list[Node]) -> bool:
+    """Whether the dump is the device check read: its score line, its first finding and a status word."""
+    return (
+        bool(find_all(nodes, regex=SCORE_RE))
+        and bool(find_all(nodes, text=FIRST_FINDING))
+        and bool(find_all(nodes, regex=STATUS_RE))
+    )
+
+
+def check_device(ctx) -> None:
+    """Opens the device check from its card; asserts the score, the first finding and a status word."""
+    d = ctx.device
+    nodes = open_security(d)
+    app.tap_in_view(d, nodes=nodes, regex=DEVICE_OPEN_RE)
+    nodes = d.wait_dump(timeout=WAIT, text=FIRST_FINDING)
+    if not device_ready(nodes):
+        raise UiError(tr("le bilan de l'appareil n'affiche pas son bilan chiffré et ses états", "the device check lacks its score and statuses"))
+
+
 def run(ctx) -> None:
     ctx.check("page", lambda: check_page(ctx))
     ctx.check("bonnes_pratiques", lambda: check_guide(ctx))
     ctx.check("taille_texte", lambda: check_text_size(ctx))
+    ctx.check("bilan", lambda: check_device(ctx))
     for item in MANUAL:
         ctx.manual(tr(*item))
