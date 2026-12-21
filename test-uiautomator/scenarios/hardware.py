@@ -5,7 +5,10 @@ switch, the strength slider, « Aperçu », « Tester », « Relire », a link,
 « Copier » nor the developer options button: switching the torch would
 leave the flash on, or off, as the owner did not set it, a preview asks
 for the camera, and a link or a copy leaves the app or the clipboard
-changed. Each check may fail alone:
+changed. The guide's text size button and the vibrator's « Vérifier › »
+are tapped: the size is not stored, and « Vérifier › » only stores
+« Matériel » as open, which open_hardware has already done. Each check
+may fail alone:
 
 - ``materiel``: Options › « Ressources système », the « Matériel »
   section opened when it is folded, shows at least one camera card
@@ -21,6 +24,13 @@ changed. Each check may fail alone:
   opens the guide: its title, « Votre téléphone » and « Diagnostiquer
   avant d'ouvrir »; whether the iFixit button searches the model or opens
   iFixit's home page is logged;
+- ``guide_taille_texte``: in the same guide, « Agrandir le texte » turns
+  into « Diminuer le texte » once tapped, and back into « Agrandir le
+  texte » on the second tap; the size is not stored, the page is left as
+  it opened;
+- ``guide_verifier``: the vibrator's « Vérifier › » of the same guide
+  opens Ressources with the « Vibreur » card title wholly on screen,
+  without a swipe: the page scrolls to the card by itself;
 - ``guide_systeme_libre``: « Installer un système libre » opens the
   guide, whose « État du chargeur d'amorçage » line reads one of the six
   states; the state and the « Déverrouillage OEM » line are logged;
@@ -80,6 +90,13 @@ REPAIR_TITLE = "Guide de réparation"  # guide.repair.title
 FREE_OS_TITLE = "Installer un système libre"  # guide.free_os.title
 PHONE_TITLE = "Votre téléphone"  # guide.repair.phone.title, guide.free_os.phone.title
 REPAIR_DIAG = "Diagnostiquer avant d'ouvrir"  # guide.repair.diag.title
+#: The text size button (guide.larger, guide.smaller): its label names what a tap does next.
+LARGER_RE = re.compile(r"^\s*Agrandir le texte\s*$")
+SMALLER_RE = re.compile(r"^\s*Diminuer le texte\s*$")
+#: The vibrator's « Vérifier › » by its aria-label (guide.repair.diag.check_aria with
+#: guide.repair.diag.vibrator.name), read as content-desc or as text.
+CHECK_VIBRATOR_RE = re.compile(r"^Vérifier : Vibreur$")
+VIBRATOR_TITLE = "Vibreur"  # resources.hw.vibrator: the card title in Ressources › Matériel
 #: The iFixit button (guide.repair.links.ifixit / ifixit_generic), as text or as its aria-label.
 IFIXIT_MODEL_RE = re.compile(r"^Chercher « .+ » sur iFixit")
 IFIXIT_HOME_RE = re.compile(r"^Ouvrir iFixit")
@@ -313,6 +330,25 @@ def boot_lock(nodes: list[Node]) -> str:
     raise UiError(tr(f"état du chargeur illisible : {value!r}", f"unreadable bootloader state: {value!r}"))
 
 
+def wholly_on_page(node: Node, top: int, bottom: int) -> bool:
+    """Whether node has an area on screen and lies wholly between the page's top edge top and bottom."""
+    return node.visible and node.bounds[1] >= top and node.bounds[3] <= bottom
+
+
+def vibrator_shown(nodes: list[Node], bottom: int) -> bool:
+    """Whether the dump is Ressources with the « Vibreur » card title wholly on the page.
+
+    The repair guide shows a « Vibreur » heading too: a dump that still
+    lists the guide's « Diagnostiquer avant d'ouvrir » is never taken for
+    Ressources. The page runs from page_top to bottom, the top of the
+    bottom navigation (safe_bottom).
+    """
+    if find_all(nodes, text=REPAIR_DIAG):
+        return False
+    top = app.page_top(nodes)
+    return any(wholly_on_page(n, top, bottom) for n in find_all(nodes, text=VIBRATOR_TITLE))
+
+
 def _dump_until(d, ready, what: tuple[str, str], timeout: float = READ_WAIT) -> list[Node]:
     """Dumps until ready(nodes) holds and returns that dump; UiTimeout naming what after timeout seconds."""
     deadline = time.monotonic() + timeout
@@ -422,20 +458,25 @@ def check_sheet(ctx) -> None:
         ctx.log(tr(f"puce {note[0]} : {note[1]}", f"chip {note[0]}: {note[1]}"))
 
 
-def check_repair_guide(ctx) -> None:
-    """Opens « Guide de réparation » from « Guides »; asserts its sections, logs the iFixit button's kind.
+def open_repair_guide(d) -> list[Node]:
+    """Opens « Guide de réparation » from « Guides »; returns the guide's dump once its phone card is read.
 
-    The page is read once its phone card no longer reads « … », as the
-    iFixit button names the model only once the chip is read.
+    The phone card reads « … » until the chip answers, and the iFixit
+    button names the model only then.
     """
-    d = ctx.device
     open_hardware(d)
     app.tap_in_view(d, regex=REPAIR_BUTTON_RE)
-    nodes = _dump_until(
+    return _dump_until(
         d,
         lambda n: bool(find_all(n, text=REPAIR_DIAG)) and not find_all(n, text=READING),
         ("le guide de réparation ne s'affiche pas", "the repair guide does not show"),
     )
+
+
+def check_repair_guide(ctx) -> None:
+    """Opens « Guide de réparation » from « Guides »; asserts its sections, logs the iFixit button's kind."""
+    d = ctx.device
+    nodes = open_repair_guide(d)
     missing = [text for text in (REPAIR_TITLE, PHONE_TITLE) if not find_all(nodes, text=text)]
     if missing:
         raise UiError(tr(f"absents du guide : {missing}", f"missing from the guide: {missing}"))
@@ -445,6 +486,38 @@ def check_repair_guide(ctx) -> None:
             "iFixit : recherche du modèle" if kind == "model" else "iFixit : page d'accueil (modèle inconnu)",
             "iFixit: model search" if kind == "model" else "iFixit: home page (model unknown)",
         )
+    )
+
+
+def check_text_size(ctx) -> None:
+    """Taps the repair guide's text size button twice; asserts its label after each tap.
+
+    « Agrandir le texte » becomes « Diminuer le texte », then « Agrandir le
+    texte » again: the page ends at the size it opened with.
+    """
+    d = ctx.device
+    nodes = open_repair_guide(d)
+    app.tap_in_view(d, nodes=nodes, regex=LARGER_RE)
+    d.wait_dump(timeout=10, regex=SMALLER_RE)
+    app.tap_in_view(d, regex=SMALLER_RE)
+    d.wait_dump(timeout=10, regex=LARGER_RE)
+
+
+def check_jump(ctx) -> None:
+    """Taps the vibrator's « Vérifier › » in the repair guide; asserts Ressources shows its card title unscrolled.
+
+    No swipe is made after the tap: the « Vibreur » title must come on
+    screen through the page's own scroll to the card, waited for READ_WAIT
+    seconds as the scroll is smooth and the cards above may still be
+    reading.
+    """
+    d = ctx.device
+    nodes = open_repair_guide(d)
+    app.tap_in_view(d, nodes=nodes, regex=CHECK_VIBRATOR_RE)
+    _dump_until(
+        d,
+        lambda n: vibrator_shown(n, app.safe_bottom(d, n)),
+        (f"la carte « {VIBRATOR_TITLE} » n'est pas à l'écran", f"the « {VIBRATOR_TITLE} » card is not on screen"),
     )
 
 
@@ -480,6 +553,8 @@ def run(ctx) -> None:
     ctx.check("materiel", lambda: check_hardware(ctx))
     ctx.check("fiche", lambda: check_sheet(ctx))
     ctx.check("guide_reparation", lambda: check_repair_guide(ctx))
+    ctx.check("guide_taille_texte", lambda: check_text_size(ctx))
+    ctx.check("guide_verifier", lambda: check_jump(ctx))
     ctx.check("guide_systeme_libre", lambda: check_free_os_guide(ctx))
     ctx.check("lampe", lambda: check_torch(ctx))
     for item in MANUAL:
