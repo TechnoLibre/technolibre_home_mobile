@@ -1,14 +1,17 @@
-@mixin button($color: blue) {
+// $color names a --btn-<color>-color fill: blue, red, green, grey or back,
+// quoted or not. An unquoted blue, red or green is a Sass colour, never
+// equal to a string: the name is compared as text.
+@mixin button($color: "blue") {
+	$name: "#{$color}";
 	@include button-clear;
 	@include ellipsis;
-	background-color: var(--btn-#{$color}-color);
+	background-color: var(--btn-#{$name}-color);
 	border-radius: 0.5rem;
-	// White on saturated brand fills (blue/red/green); follow the
-	// theme's text colour for muted fills (back/grey) whose
-	// background already follows the theme. Picking var(--text)
-	// across the board broke the light themes — dark text on a
-	// dark blue button was barely readable.
-	@if $color == "blue" or $color == "red" or $color == "green" {
+	// White on saturated brand fills (blue/red/green); the theme's
+	// text colour on muted fills (back/grey), whose background
+	// follows the theme. var(--text) on a blue fill is dark text on
+	// dark blue in the light themes.
+	@if $name == "blue" or $name == "red" or $name == "green" {
 		color: var(--btn-on-color-text);
 	} @else {
 		color: var(--text);
@@ -16,7 +19,7 @@
 	cursor: pointer;
 	padding: 0.75rem 1rem;
 	&:hover {
-		background-color: var(--btn-#{$color}-hover-color);
+		background-color: var(--btn-#{$name}-hover-color);
 	}
 }
 
