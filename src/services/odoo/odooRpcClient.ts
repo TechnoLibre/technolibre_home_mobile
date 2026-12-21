@@ -154,6 +154,19 @@ export interface SessionInfo {
    * whole request, form fields included.
    */
   maxUploadSize: number;
+  /**
+   * The server's major version as it reports it (`server_version_info[0]`
+   * of get_session_info) when that is a number, else null; null in key
+   * mode, which reads no session info. Never StoredSession.odooMajorVersion,
+   * whose 18 may be a default.
+   */
+  serverMajor: number | null;
+}
+
+/** `server_version_info[0]` when it is a number, else null. */
+function serverMajorOf(info: any): number | null {
+  const major = Array.isArray(info?.server_version_info) ? info.server_version_info[0] : null;
+  return typeof major === "number" && Number.isInteger(major) ? major : null;
 }
 
 /** Odoo's request size limit when the server sends none (`DEFAULT_MAX_CONTENT_LENGTH`). */
@@ -699,7 +712,7 @@ export class OdooRpcClient {
    * sessionInfo's answer read with the key of a key-mode record: the user
    * (`res.users`) gives the uid, the partner and the companies, named from
    * `res.company`. What only a session reports keeps its default: no bus
-   * version, not system, the server's default upload limit.
+   * version, not system, the server's default upload limit, no server major.
    */
   private async keySessionInfo(creds: SyncCredentials): Promise<SessionInfo> {
     const key = `${creds.odooUrl}|${creds.username}|${creds.database}|key`;
@@ -728,6 +741,7 @@ export class OdooRpcClient {
       isInternalUser: false,
       notificationType: null,
       maxUploadSize: DEFAULT_MAX_UPLOAD_SIZE,
+      serverMajor: null,
     };
     this._sessions.set(key, result);
     return result;
@@ -768,9 +782,11 @@ export class OdooRpcClient {
       isInternalUser: info?.is_internal_user === true,
       notificationType: notificationTypeOf(info),
       maxUploadSize: Number(info?.max_file_upload_size) > 0 ? Number(info.max_file_upload_size) : DEFAULT_MAX_UPLOAD_SIZE,
+      serverMajor: serverMajorOf(info),
     };
     // A fresh read renews only what an administrator or the user changes during a session (the account-wide
-    // mute, the general channel setting, the notification type, the upload limit); the rest stays as cached
+    // mute, the general channel setting, the notification type, the upload limit); the rest, the server
+    // major among it, stays as cached
     const kept = known && opts.fresh
       ? {
         ...known,

@@ -8,6 +8,7 @@ import { Events } from "../../constants/events";
 import { getCurrentLocale, t } from "../../i18n";
 import { bodyPreview, bodyText, isEdited, isEmptyBody, isEmptyMessage, renderBody } from "../../services/chat/chatBody";
 import { messageLink, unreadPin, type ChatSource } from "../../services/chat/chatService";
+import { chatCallKinds, type CallKinds } from "../../services/chat/call/callKinds";
 import { networkService } from "../../services/networkService";
 import { displayNameOf } from "../../services/chat/chatNames";
 import { messageKeyOf } from "../../models/chat";
@@ -52,7 +53,7 @@ import { MentionField, composerRows } from "./mentionField";
 import { ChatAvatarComponent, ThreadAvatars, type AuthorView } from "./chat_avatar_component";
 import { avatarHue } from "../../services/chat/chatAvatars";
 import { KeyboardInset } from "./chatKeyboardInset";
-import { CHAT_CALLS_ENABLED, WIDE_QUERY, headerActions, headerLayout, type HeaderAction, type HeaderActionId } from "./chatHeaderActions";
+import { WIDE_QUERY, headerActions, headerLayout, type HeaderAction, type HeaderActionId } from "./chatHeaderActions";
 import { ChatThreadSearchComponent, type ThreadSearch } from "./chat_thread_search_component";
 import { ChatGalleryComponent, type ThreadGallery } from "./chat_gallery_component";
 import type { GalleryTarget } from "../../services/chat/chatGallery";
@@ -541,7 +542,7 @@ export class ChatThreadComponent extends EnhancedComponent {
       <ChatPinnedComponent t-if="state.pinned" items="state.pinned.items" offline="state.pinned.offline"
                            onOpen.bind="onPinnedOpen" onClose.bind="closePinned"/>
       <ChatProfileComponent t-if="state.profile" t-key="state.profile.partnerId" person="state.profile" sheet="profileSheet"
-                            calls="calls" onWrite.bind="onProfileWrite" onCall.bind="onProfileCall"
+                            calls="callKinds().voice" onWrite.bind="onProfileWrite" onCall.bind="onProfileCall"
                             onOdoo.bind="onProfileOdoo" onClose.bind="closeProfile"/>
       <ChatGalleryComponent t-if="state.files" gallery="gallery" author.bind="authorName"
                             onJump.bind="onGalleryJump" onClose.bind="closeFiles"/>
@@ -1614,7 +1615,8 @@ export class ChatThreadComponent extends EnhancedComponent {
     /** The header's actions this conversation offers (headerActions), in Odoo Discuss's order. */
     headerItems(): HeaderAction[] {
         return headerActions({
-            calls: this.calls,
+            callKinds: this.callKinds(),
+            liveCall: false,
             found: this.state.found,
             member: this.state.member,
             direct: this.state.direct,
@@ -1632,7 +1634,7 @@ export class ChatThreadComponent extends EnhancedComponent {
      * screen at that part (`?s=notify`, `?s=invite`), the search, the
      * files and the pinned messages open their sheet over the thread, the
      * profile opens the correspondent's card (openProfile). A call
-     * action does nothing while calls are off (it is not shown then).
+     * action does nothing yet.
      */
     async onHeaderAction(id: HeaderActionId): Promise<void> {
         this.state.menu = false;
@@ -1755,8 +1757,17 @@ export class ChatThreadComponent extends EnhancedComponent {
         void this.jumpTo(target, true);
     }
 
-    /** Whether the app places calls: « Appeler » of a card shows with it (CHAT_CALLS_ENABLED). */
-    calls = CHAT_CALLS_ENABLED;
+    /**
+     * The kinds of call this conversation's account offers (chatCallKinds,
+     * the server major from ChatService.serverMajor): « Appeler » of a card
+     * shows with voice calls.
+     */
+    callKinds(): CallKinds {
+        return chatCallKinds({
+            peerConnection: typeof RTCPeerConnection === "function",
+            serverMajor: this.chatService.serverMajor(this.configId),
+        });
+    }
 
     /** What the open card reads (profileSheetOf), made when it opens. */
     profileSheet: ProfileSheet | null = null;

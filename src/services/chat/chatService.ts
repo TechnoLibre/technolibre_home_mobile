@@ -181,6 +181,9 @@ export class ChatService {
   /** Per account, the counter forgetSource moves: a load or page that began before it discards its answer. */
   private generations = new Map<string, number>();
 
+  /** Per account, the server major its last load read (SessionInfo.serverMajor). */
+  private majors = new Map<string, number | null>();
+
   /** Per account, the end of the queue of serial() tasks; settled tasks leave it. */
   private chains = new Map<string, Promise<void>>();
 
@@ -315,6 +318,15 @@ export class ChatService {
   }
 
   /**
+   * The major version the account's server reported at the last load
+   * (SessionInfo.serverMajor), from memory; null before the first load,
+   * after forgetSource, or when the server did not report it.
+   */
+  serverMajor(configId: string): number | null {
+    return this.majors.get(configId) ?? null;
+  }
+
+  /**
    * The largest request the account's server takes (its session's
    * max_file_upload_size, kept for the app's lifetime and renewed by each
    * load), so the composer names it before sending; null when the session
@@ -418,11 +430,11 @@ export class ChatService {
 
   /**
    * Reads the account from the server: the session (self partner, system
-   * right, websocket version), then /mail/data with the member channels and
-   * their last message, then the account-wide mute and the general channel
-   * setting (each kept when a bus or app change is newer than the load's
-   * start), then the server module state. A chat or a group comes with
-   * all its members: a cached member
+   * right, websocket version, server major kept in memory: serverMajor),
+   * then /mail/data with the member channels and their last message, then
+   * the account-wide mute and the general channel setting (each kept when
+   * a bus or app change is newer than the load's start), then the server
+   * module state. A chat or a group comes with all its members: a cached member
    * it does not carry (gone meanwhile) is dropped. A cached conversation the
    * server no longer lists (left or hidden meanwhile) is dropped, unless it is pinned locally, still being created
    * (createOpId), refused and not dismissed yet (createFailed) or still
@@ -451,6 +463,7 @@ export class ChatService {
     const startedAt = this.now().toISOString();
     const info = await this.rpc.sessionInfo(creds);
     if (erased()) return;
+    this.majors.set(configId, info.serverMajor);
     const self = info.partnerId || null;
     await this.repo.setSourceState({
       configId,
@@ -2054,6 +2067,7 @@ export class ChatService {
   async forgetSource(configId: string): Promise<void> {
     this.stopSourceRealtime(configId);
     this.unknownReloadAt.delete(configId);
+    this.majors.delete(configId);
     this.generations.set(configId, (this.generations.get(configId) ?? 0) + 1);
     await this.erase(configId);
     // The account is out of the mirror once its rows are gone

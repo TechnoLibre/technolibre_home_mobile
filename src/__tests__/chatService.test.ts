@@ -190,6 +190,7 @@ function fakeOdoo(opts: { version?: number; sessionMute?: string | false } = {})
         if (state.session) return ok(state.session);
         return ok({
           uid: 2, partner_id: SELF, is_system: false, websocket_worker_version: "18.0-7", is_internal_user: true,
+          server_version_info: [opts.version ?? 18, 0, 0, "final", 0, ""],
           ...(state.maxUpload !== null ? { max_file_upload_size: state.maxUpload } : {}),
           storeData: {
             Store: { internalUserGroupId: 11, settings: { mute_until_dt: state.sessionMute } },
@@ -1590,6 +1591,24 @@ describe("ChatService", () => {
     await loading;
     expect(await chat.repo.channels(config)).toEqual([]);
     expect(await chat.repo.hasSourceState(config)).toBe(false);
+  });
+
+  it("serverMajor is null before the first load, the server's major after it, gone with the account", async () => {
+    fakeOdoo();
+    const src = await source();
+    expect(chat.serverMajor(config)).toBeNull();
+    await chat.load(src);
+    expect(chat.serverMajor(config)).toBe(18);
+    await chat.forgetSource(config);
+    expect(chat.serverMajor(config)).toBeNull();
+  });
+
+  it("serverMajor stays null for a server whose session info names no version", async () => {
+    const odoo = fakeOdoo();
+    odoo.state.session = { uid: 2, partner_id: SELF, websocket_worker_version: "18.0-7", is_internal_user: true };
+    await chat.load(await source());
+    expect(odoo.on("/mail/data")).toHaveLength(1);
+    expect(chat.serverMajor(config)).toBeNull();
   });
 
   it("stopping one source's realtime leaves the others, starting it opens a single new bus", async () => {

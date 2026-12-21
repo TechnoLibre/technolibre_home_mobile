@@ -270,7 +270,7 @@ describe("OdooRpcClient helpers", () => {
       uid: 7, companies: [{ id: 1, name: "Main" }], currentCompany: 1,
       partnerId: 42, isSystem: true, websocketWorkerVersion: "18.0-7",
       internalUserGroupId: null, globalMuteUntil: null, channelNotifications: null, isInternalUser: false, notificationType: null,
-      maxUploadSize: 134217728,
+      maxUploadSize: 134217728, serverMajor: null,
     });
     await rpc.sessionInfo(CREDS);
     expect(calls).toHaveLength(1);
@@ -347,6 +347,40 @@ describe("OdooRpcClient helpers", () => {
       partnerId: 0, isSystem: false, websocketWorkerVersion: null,
       internalUserGroupId: null, globalMuteUntil: null, channelNotifications: null, isInternalUser: false,
     });
+  });
+
+  it("sessionInfo reads the server major from server_version_info, null unless it is a number", async () => {
+    server(() => ({ result: { uid: 7, server_version_info: [18, 0, 0, "final", 0, ""] } }));
+    expect((await rpc.sessionInfo(CREDS)).serverMajor).toBe(18);
+    server(() => ({ result: { uid: 7 } }));
+    expect((await new OdooRpcClient().sessionInfo(CREDS)).serverMajor).toBeNull();
+    server(() => ({ result: { uid: 7, server_version_info: ["18"] } }));
+    expect((await new OdooRpcClient().sessionInfo(CREDS)).serverMajor).toBeNull();
+  });
+
+  it("sessionInfo never takes the stored session's major for the server's", async () => {
+    await storeSession(18);
+    server(() => ({ result: { uid: 7 } }));
+    expect((await rpc.sessionInfo(CREDS)).serverMajor).toBeNull();
+  });
+
+  it("sessionInfo fresh keeps the cached server major", async () => {
+    let info: unknown = [18, 0, 0, "final", 0, ""];
+    server(() => ({ result: { uid: 7, server_version_info: info } }));
+    expect((await rpc.sessionInfo(CREDS)).serverMajor).toBe(18);
+    info = undefined;
+    expect((await rpc.sessionInfo(CREDS, { fresh: true })).serverMajor).toBe(18);
+  });
+
+  it("a key-mode record without a password has no server major", async () => {
+    const keyed: SyncCredentials = { ...CREDS, password: "", authMode: "apikey", key: { uid: 2, key: "k-example", deviceUuid: "d-example" } };
+    const kw = vi.spyOn(rpc, "callKw").mockImplementation(async (_c, model) =>
+      model === "res.users" ? [{ id: 2, partner_id: [11, "Demo"], company_id: [1, "One"], company_ids: [1] }] : [{ id: 1, name: "One" }]);
+    const calls = server(() => ({ result: { uid: 2, server_version_info: [18, 0, 0, "final", 0, ""] } }));
+    const info = await rpc.sessionInfo(keyed);
+    expect(info).toMatchObject({ uid: 2, partnerId: 11, serverMajor: null });
+    expect(kw).toHaveBeenCalled();
+    expect(calls).toEqual([]);
   });
 
   it("odooVersion reads the stored session", async () => {

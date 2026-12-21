@@ -8995,8 +8995,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "offers: notification settings and invite for a member, the profile for a direct chat. "
                         + "Below 48rem the two call buttons are icons and the others the ⋮ menu's items; from "
                         + "48rem every action is an icon of the bar, and the layout follows a change of width. "
-                        + "The calls, their buttons and « Call settings », hang on CHAT_CALLS_ENABLED, false "
-                        + "until the calls project turns it on. Notification settings and invite open the info "
+                        + "The call actions follow chatCallKinds: « Start a video call » with video calls, « Start "
+                        + "a call » with voice calls, « Call settings » with either; a kind is offered when the "
+                        + "build ships it (CALL_BUILD, nothing yet), the WebView has RTCPeerConnection and the "
+                        + "server itself reported major 18 in get_session_info (ChatService.serverMajor, read at "
+                        + "each load). Notification settings and invite open the info "
                         + "screen at that part (`?s=notify`, `?s=invite`). « Search messages » is a sheet that "
                         + "searches this conversation only: the phone's cache (messages, files by name) at "
                         + "once, then the server's search_read restricted to it, page by page; a hit goes to "
@@ -9006,9 +9009,13 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "conversation offre : paramètres de notification et invitation pour un membre, profil "
                         + "pour une conversation directe. Sous 48rem, les deux boutons d'appel sont des icônes et "
                         + "les autres les entrées du menu ⋮ ; dès 48rem, chaque action est une icône de la "
-                        + "barre, et la disposition suit un changement de largeur. Les appels, leurs boutons et "
-                        + "« Paramètres de l'appel », dépendent de CHAT_CALLS_ENABLED, faux tant que le projet "
-                        + "des appels ne l'active pas. Paramètres de notification et invitation ouvrent l'écran "
+                        + "barre, et la disposition suit un changement de largeur. Les actions d'appel suivent "
+                        + "chatCallKinds : « Démarrer un appel vidéo » avec les appels vidéo, « Démarrer un "
+                        + "appel » avec les appels vocaux, « Paramètres de l'appel » avec l'un ou l'autre ; un "
+                        + "type est offert quand la version de l'app le livre (CALL_BUILD, aucun encore), que "
+                        + "la WebView a RTCPeerConnection et que le serveur a lui-même déclaré la version "
+                        + "majeure 18 dans get_session_info (ChatService.serverMajor, lu à chaque chargement). "
+                        + "Paramètres de notification et invitation ouvrent l'écran "
                         + "d'infos à cette partie (`?s=notify`, `?s=invite`). « Rechercher des messages » est "
                         + "un panneau qui cherche dans cette seule conversation : le cache du téléphone "
                         + "(messages, fichiers par nom) tout de suite, puis le search_read du serveur restreint "
@@ -9032,9 +9039,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/components/chat/chat_pinned_component.ts",
                     "src/components/chat/chat_info_component.ts",
                     "src/services/chat/chatSearch.ts",
+                    "src/services/chat/call/callKinds.ts",
                 ],
                 tests: [
                     "src/__tests__/chatThreadHeader.test.ts",
+                    "src/__tests__/callKinds.test.ts",
                     "src/__tests__/chatThreadSearch.test.ts",
                     "src/__tests__/chatThreadComponent.test.ts",
                     "src/__tests__/chatInfoComponent.test.ts",
@@ -9115,7 +9124,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "server decides what the user may read. Offline it says the details are the phone's "
                         + "or that none was read yet. Email and phones are mailto: and tel: links. « Write a "
                         + "message » opens or creates the direct chat (startDirect) in place of the card's "
-                        + "history entry; « Call » shows only with CHAT_CALLS_ENABLED; « Open in Odoo » opens "
+                        + "history entry; « Call » shows only with voice calls (chatCallKinds); « Open in Odoo » opens "
                         + "the contact form in the web view, logged in (openRecordInApp). Migration 2026120601 "
                         + "adds chat_profiles.",
                     fr: "La fiche montre tout de suite la copie du téléphone (chat_partners pour le nom et la "
@@ -9126,7 +9135,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "ligne, elle dit que les coordonnées sont celles du téléphone, ou qu'aucune n'a été "
                         + "lue. Courriel et téléphones sont des liens mailto: et tel:. « Écrire un message » "
                         + "ouvre ou crée la conversation directe (startDirect) à la place de l'entrée "
-                        + "d'historique de la fiche ; « Appeler » n'apparaît qu'avec CHAT_CALLS_ENABLED ; "
+                        + "d'historique de la fiche ; « Appeler » n'apparaît qu'avec les appels vocaux (chatCallKinds) ; "
                         + "« Ouvrir dans Odoo » ouvre la fiche contact dans la vue web, connecté "
                         + "(openRecordInApp). La migration 2026120601 ajoute chat_profiles.",
                 },

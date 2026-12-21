@@ -38,6 +38,7 @@ function fakeChat(ch: any = channel(), opts: { features?: any; global?: string |
         members: vi.fn(async () => opts.members ?? [member(1), member(7), member(8)]),
         features: vi.fn().mockResolvedValue({ canRemoveMembers: false, idempotentCreate: false, ...opts.features }),
         realIdOf: vi.fn(async () => null),
+        serverMajor: vi.fn((_configId: string): number | null => 18),
         discardCreate: vi.fn().mockResolvedValue(undefined),
         invite: vi.fn(async (s: any, id: number) => ({ configId: s.configId, channelId: id })),
         rename: vi.fn().mockResolvedValue(undefined),
@@ -527,7 +528,8 @@ describe("ChatInfoComponent member card", () => {
         // No message to oneself
         await c.onProfileWrite();
         expect(chat.startDirect).not.toHaveBeenCalled();
-        expect(c.calls).toBe(false);
+        expect(c.callKinds()).toEqual({ voice: false, video: false });
+        expect(chat.serverMajor).toHaveBeenCalledWith("a");
     });
 
     it("« Écrire un message » opens the person's direct chat; a refusal shows the notice", async () => {
