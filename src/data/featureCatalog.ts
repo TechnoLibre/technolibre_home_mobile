@@ -7887,6 +7887,42 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
             },
             {
+                id: "chat.call-protocol",
+                label: { en: "Odoo 18 call protocol", fr: "Protocole d'appel d'Odoo 18" },
+                description: {
+                    en: "Reads and writes the messages of Odoo 18's peer-to-peer calls: call sessions and invitations of a Store result, peer messages, offer rules and the data channel's info.",
+                    fr: "Lit et écrit les messages des appels pair à pair d'Odoo 18 : sessions d'appel et invitations d'un résultat Store, messages entre pairs, règles des offres et info du canal de données.",
+                },
+                status: "experimental",
+                dependsOn: ["chat.store"],
+                demo: NONE_PLUMBING,
+                howItWorks: {
+                    en: "Pure functions, no network: parseRtcStore reads rtcSessions and invitedMembers in both "
+                        + "forms of Odoo's Store.many (ADD/DELETE commands applied in order, or a plain list that "
+                        + "replaces the set), rtcInvitingSession, the Rtc key of join_call and the session names "
+                        + "through the member and the partner. decodeMessage keeps the six peer events of the "
+                        + "call's channel only; NotifyBatcher sends one notify_call_members per 100 ms window, in "
+                        + "order; the higher session id wins an offer collision; an offer older than the "
+                        + "sender's known sequence is refused. Every shape is pinned by the seventeen captured "
+                        + "goldens of src/__tests__/fixtures/call/.",
+                    fr: "Fonctions pures, sans réseau : parseRtcStore lit rtcSessions et invitedMembers sous les "
+                        + "deux formes du Store.many d'Odoo (commandes ADD/DELETE appliquées dans l'ordre, ou "
+                        + "liste simple qui remplace l'ensemble), rtcInvitingSession, la clé Rtc de join_call et "
+                        + "le nom des sessions par le membre et le partenaire. decodeMessage ne garde que les six "
+                        + "événements entre pairs du canal de l'appel ; NotifyBatcher envoie un seul "
+                        + "notify_call_members par fenêtre de 100 ms, dans l'ordre ; l'identifiant de session le "
+                        + "plus grand l'emporte lors d'une collision d'offres ; une offre plus ancienne que la "
+                        + "séquence connue de l'expéditeur est refusée. Les dix-sept captures de "
+                        + "src/__tests__/fixtures/call/ figent chaque forme.",
+                },
+                files: [
+                    "src/services/chat/call/callProtocol.ts",
+                ],
+                tests: [
+                    "src/__tests__/callProtocol.test.ts",
+                ],
+            },
+            {
                 id: "chat.cache",
                 label: { en: "Chat cache", fr: "Cache du clavardage" },
                 description: {
