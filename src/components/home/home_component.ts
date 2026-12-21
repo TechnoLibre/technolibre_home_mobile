@@ -73,7 +73,7 @@ interface HomeState {
 }
 
 export class HomeComponent extends EnhancedComponent {
-    state!: HomeState;
+    declare state: HomeState;
 
     // Module-level constants exposed to the static template so the xml`...`
     // literal stays interpolation-free and AOT-precompilable.

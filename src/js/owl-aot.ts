@@ -28,12 +28,11 @@ export function xml(
     // backticks — i.e. the raw chars including escape sequences like
     // `\'`. Passing the full strings array to String.raw makes it
     // read `strings.raw[i]` rather than the cooked element, which is
-    // the same byte sequence the precompiler saw at build time. A
-    // previous version built `{ raw: strings }` which silently passed
-    // the cooked array and caused runtime lookups to miss whenever a
-    // template contained any escape sequence — that landed every
-    // affected component on Owl's runtime compile path, blocked by
-    // our `unsafe-eval`-free CSP, and blanked the page.
+    // the same byte sequence the precompiler saw at build time.
+    // `{ raw: strings }` would pass the cooked array instead: a
+    // template containing any escape sequence would then miss its
+    // lookup and land on Owl's runtime compile path, which the
+    // `unsafe-eval`-free CSP blocks, blanking the page.
     const xmlSrc = String.raw(strings, ...values);
     const name = origXml(strings, ...values);
     const fn = PRECOMPILED[xmlSrc];
@@ -41,7 +40,7 @@ export function xml(
         // Overrides the string previously stored by origXml with the pre-compiled
         // function. Owl's getTemplate() then short-circuits the compile step.
         (App as unknown as {
-            registerTemplate: (name: string, fn: typeof fn) => void;
+            registerTemplate: (name: string, template: typeof fn) => void;
         }).registerTemplate(name, fn);
     }
     return name;

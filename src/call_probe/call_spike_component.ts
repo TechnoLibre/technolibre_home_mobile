@@ -214,7 +214,7 @@ export class CallSpikeComponent extends EnhancedComponent {
 
   /** Whether this session runs the probe, read once when the page is built. */
   readonly open = probeActive();
-  state!: SpikeState;
+  declare state: SpikeState;
   video = useRef("video");
   private sources: ChatSource[] = [];
   private handles: PluginListenerHandle[] = [];

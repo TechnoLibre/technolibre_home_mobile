@@ -109,7 +109,7 @@ export class NoteEntryTrackComponent extends EnhancedComponent {
         </div>
     `;
 
-    state!: { viewVersion: number; loading: boolean; busy: boolean; message: string };
+    declare state: { viewVersion: number; loading: boolean; busy: boolean; message: string };
     /** Kept out of the reactive state: MapLibre posts them to its worker. */
     source: MapSource | null = null;
     style: object | null = null;

@@ -361,7 +361,7 @@ export class OptionsHomeComponent extends EnhancedComponent {
 
 	/** Reads what the own shortcuts lead to; a failure leaves them named after their kind. */
 	async loadOwnTargets(): Promise<void> {
-		const owns = this.state.prefs.shortcuts.flatMap((s) => (s.own ? [s.own] : []));
+		const owns = this.state.prefs.shortcuts.flatMap((s: HomeShortcutPref) => (s.own ? [s.own] : []));
 		if (owns.length === 0) return;
 		try {
 			this.state.own = Object.fromEntries(await resolveOwnShortcuts(owns, this.targetServices));
@@ -416,7 +416,7 @@ export class OptionsHomeComponent extends EnhancedComponent {
 	}
 
 	private get matchingChoices(): TargetChoice[] {
-		const { choices, query } = this.state.picker;
+		const { choices, query }: PickerState = this.state.picker;
 		const q = fold(query.trim());
 		return (choices ?? []).filter((c) => c.offered && (!q || fold(`${c.label} ${c.detail}`).includes(q)));
 	}
@@ -424,7 +424,7 @@ export class OptionsHomeComponent extends EnhancedComponent {
 	/** Whether the home page already holds a shortcut to the target. */
 	isAdded(c: TargetChoice): boolean {
 		const kind = this.state.picker.kind;
-		return !!kind && this.state.prefs.shortcuts.some((s) => s.id === ownShortcutId({ kind, target: c.target }));
+		return !!kind && this.state.prefs.shortcuts.some((s: HomeShortcutPref) => s.id === ownShortcutId({ kind, target: c.target }));
 	}
 
 	onSearch(ev: Event): void {
@@ -470,7 +470,7 @@ export class OptionsHomeComponent extends EnhancedComponent {
 
 	/** Takes the own shortcut `id` off the home page; the focus goes to the add button. */
 	onRemove(id: string): void {
-		const s = this.state.prefs.shortcuts.find((p) => p.id === id);
+		const s = this.state.prefs.shortcuts.find((p: HomeShortcutPref) => p.id === id);
 		if (!s?.own) return;
 		const name = this.name(s);
 		this.apply(removeOwnShortcut(this.state.prefs, id));
@@ -511,7 +511,7 @@ export class OptionsHomeComponent extends EnhancedComponent {
 	 * place; the button says so by aria-disabled and keeps its focus.
 	 */
 	onMoveClick(id: string, step: number, side: "up" | "down"): void {
-		const from = this.state.prefs.shortcuts.findIndex((s) => s.id === id);
+		const from = this.state.prefs.shortcuts.findIndex((s: HomeShortcutPref) => s.id === id);
 		const to = from + step;
 		if (to < 0 || to >= this.state.prefs.shortcuts.length) return;
 		this.focusAfterMove = { id, side };

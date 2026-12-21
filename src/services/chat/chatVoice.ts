@@ -165,7 +165,7 @@ export class ChatVoiceRecorder {
         if (gone()) {
             // Discarded while the native start ran: that recording is stopped and deleted
             await recorder.stopRecording()
-                .then((r) => r.value.path && files.remove(r.value.path))
+                .then((r) => (r.value.path ? files.remove(r.value.path) : undefined))
                 .catch(() => {});
             return "unavailable";
         }
@@ -193,7 +193,7 @@ export class ChatVoiceRecorder {
         } catch (e) {
             if (!isAlreadyRecording(e)) throw e;
             await recorder.stopRecording()
-                .then((r) => r.value.path && files.remove(r.value.path))
+                .then((r) => (r.value.path ? files.remove(r.value.path) : undefined))
                 .catch(() => {});
             if (gone()) throw e;
             await recorder.startRecording(options);

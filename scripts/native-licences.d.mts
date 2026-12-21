@@ -51,7 +51,7 @@ export function withMavenTexts(
 ): NativeNotice[];
 export function capacitorProjects(settingsText: string): CapacitorProject[];
 export function fromPackageJson(
-    pkg: { name: string; version: string; license?: string | { type?: string }; repository?: string | { url?: string }; homepage?: string },
+    pkg: { name: string; version: string; license?: string | { type?: string }; repository?: string | { type?: string; url?: string }; homepage?: string },
     licenseText: string | null,
 ): NativeNotice;
 export const NATIVE_CODE_COMPONENTS: NativeCodeComponent[];

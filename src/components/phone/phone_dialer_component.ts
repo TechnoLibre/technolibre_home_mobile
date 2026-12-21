@@ -78,7 +78,7 @@ export class PhoneDialerComponent extends EnhancedComponent {
 
 	static components = {HeadingComponent};
 
-	state!: DialerState;
+	declare state: DialerState;
 
 	get breadcrumbs() {
 		return BREADCRUMBS;

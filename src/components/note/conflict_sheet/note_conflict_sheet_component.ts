@@ -156,7 +156,7 @@ export class NoteConflictSheetComponent extends EnhancedComponent {
       </div>
     </div>`;
 
-    state!: {
+    declare state: {
         items: ConflictItem[];
         /** The first read has landed: before it, « no conflict left » does not show. */
         loaded: boolean;

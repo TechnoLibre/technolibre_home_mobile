@@ -98,7 +98,7 @@ interface InfoState {
  * opens their card (ChatProfileComponent) over the whole window.
  */
 export class ChatInfoComponent extends EnhancedComponent {
-    state!: InfoState;
+    declare state: InfoState;
 
     static components = { HeadingComponent, ChatProfileComponent };
 

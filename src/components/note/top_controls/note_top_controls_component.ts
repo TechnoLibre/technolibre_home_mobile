@@ -32,7 +32,7 @@ export class NoteTopControlsComponent extends EnhancedComponent {
     checkBoxIcon = CheckBoxIcon;
     checkBoxBlankIcon = CheckBoxBlankIcon;
 
-	state: any;
+	declare state: any;
 	_pressTimer: ReturnType<typeof setTimeout> | null = null;
 
 	setup() {

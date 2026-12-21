@@ -113,13 +113,15 @@ export class GestureRecognizer {
             return null;
         }
 
-        if (n < 3 || reanchored) return null;
+        // With 3 fingers or more and no reanchor, the anchor is set.
+        const origin = this.originCentroid;
+        if (n < 3 || reanchored || !origin) return null;
 
         const c = centroid(e.touches);
 
         if (this.axis === "none") {
-            const dx = c.x - this.originCentroid.x;
-            const dy = c.y - this.originCentroid.y;
+            const dx = c.x - origin.x;
+            const dy = c.y - origin.y;
             if (Math.hypot(dx, dy) < AXIS_PX) return null;
             if (Math.abs(dy) >= Math.abs(dx)) {
                 this.axis = "tilt";

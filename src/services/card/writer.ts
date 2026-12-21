@@ -7,9 +7,10 @@ import type { NfcWireTag } from "../../plugins/nfcPlugin";
 import type { ComposeError } from "../nfc/composer";
 import type { NfcSettings } from "../nfc/nfcSettings";
 import type { CardContent, Medium } from "./content";
+import type { t } from "../../i18n";
 
-/** The i18n lookup handed to pure code that builds labels. */
-export type Translate = (key: string, params?: Record<string, unknown>) => string;
+/** The i18n lookup handed to pure code that builds labels: the signature of `t`. */
+export type Translate = typeof t;
 
 /**
  * What a writer may read about the app when it is listed or starts a draft.

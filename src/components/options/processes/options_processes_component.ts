@@ -162,7 +162,7 @@ export class OptionsProcessesComponent extends EnhancedComponent {
 
     onItemClick(event: MouseEvent): void {
         const id  = (event.currentTarget as HTMLElement).dataset.recordId;
-        const rec = this.state.records.find(r => r.id === id);
+        const rec = this.state.records.find((r: ProcessRecord) => r.id === id);
         if (rec) this.state.detail = rec;
     }
 
@@ -180,7 +180,7 @@ export class OptionsProcessesComponent extends EnhancedComponent {
 
     onNavClick(event: MouseEvent): void {
         const id  = (event.currentTarget as HTMLElement).dataset.recordId;
-        const rec = this.state.records.find(r => r.id === id);
+        const rec = this.state.records.find((r: ProcessRecord) => r.id === id);
         if (!rec) return;
 
         if (rec.type === "transcription" && rec.noteId) {

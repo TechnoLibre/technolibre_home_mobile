@@ -209,7 +209,7 @@ export class MapSourcesComponent extends EnhancedComponent {
       </div>
     `;
 
-    state!: SourcesState;
+    declare state: SourcesState;
     breadcrumbs = [
         { label: t("nav.home"), url: "/" },
         { label: t("map.title"), url: "/map" },

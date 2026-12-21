@@ -53,7 +53,7 @@ interface ChatNewState {
  * server's id when the create settles.
  */
 export class ChatNewComponent extends EnhancedComponent {
-    state!: ChatNewState;
+    declare state: ChatNewState;
 
     static components = { HeadingComponent };
 

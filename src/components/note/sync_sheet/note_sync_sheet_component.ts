@@ -172,7 +172,7 @@ export class NoteSyncSheetComponent extends EnhancedComponent {
                                   onClose.bind="onConflictClose" onResolved.bind="onConflictResolved"/>
     </div>`;
 
-    state!: {
+    declare state: {
         servers: NoteSyncServer[];
         stop: NoteSyncStop | null;
         busy: boolean;

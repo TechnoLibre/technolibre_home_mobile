@@ -61,7 +61,7 @@ export class TrackMovePickerComponent extends EnhancedComponent {
       </div>
     </div>`;
 
-    state!: { query: string };
+    declare state: { query: string };
     private notes: Note[] = [];
     private panel = useRef("panel");
     private entry!: BackEntry;

@@ -202,7 +202,7 @@ export class NotesItemComponent extends EnhancedComponent {
 		const tagMap: Record<string, Tag> = this.props.tagMap ?? {};
 		return this.props.note.tags
 			.map((id: string) => tagMap[id])
-			.filter((t): t is Tag => t !== undefined);
+			.filter((t: Tag | undefined): t is Tag => t !== undefined);
 	}
 
 	formatDate(date: Date) {

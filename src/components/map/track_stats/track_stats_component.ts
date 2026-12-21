@@ -112,7 +112,7 @@ export class TrackStatsComponent extends EnhancedComponent {
       </div>
     `;
 
-    state!: TrackStatsState;
+    declare state: TrackStatsState;
 
     setup() {
         this.state = useState<TrackStatsState>({

@@ -173,7 +173,7 @@ export class MapZonesComponent extends EnhancedComponent {
       </div>
     `;
 
-    state!: ZonesState;
+    declare state: ZonesState;
     breadcrumbs = [
         { label: t("nav.home"), url: "/" },
         { label: t("map.title"), url: "/map" },

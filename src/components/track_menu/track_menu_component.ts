@@ -156,7 +156,7 @@ export class TrackMenuComponent extends EnhancedComponent {
                               onClose.bind="closeNoteSync" onChanged.bind="noteSyncChanged"/>
     </span>`;
 
-    state!: { busy: boolean; sheet: OpenSheet | null; flash: string; picker: boolean; noteSync: boolean };
+    declare state: { busy: boolean; sheet: OpenSheet | null; flash: string; picker: boolean; noteSync: boolean };
     private sheetCount = 0;
     /** The choice of the open sheet, run once it has closed. */
     private chosen: { kind: SheetKind; id: string } | null = null;

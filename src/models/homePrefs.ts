@@ -228,7 +228,8 @@ export function parseHomePrefs(raw: string | null | undefined): HomePrefs {
 	const stored = value as Record<string, unknown>;
 
 	if (Array.isArray(stored.shortcuts)) {
-		const seen = new Set<HomeShortcutId>();
+		// Built-in ids only; typed string so an own shortcut's id can be looked up too.
+		const seen = new Set<string>();
 		const ownSeen = new Set<string>();
 		let ownCount = 0;
 		const shortcuts: HomeShortcutPref[] = [];

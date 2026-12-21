@@ -152,7 +152,7 @@ export class ChatProfileComponent extends EnhancedComponent {
       </div>
     </div>`;
 
-    state!: ProfileState;
+    declare state: ProfileState;
     private panel = useRef("panel");
     private entry!: BackEntry;
     private focus = new SheetFocus();

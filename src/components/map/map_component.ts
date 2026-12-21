@@ -595,7 +595,7 @@ export class MapComponent extends EnhancedComponent {
       </div>
     `;
 
-    state!: MapState;
+    declare state: MapState;
     breadcrumbs = [{ label: t("nav.home"), url: "/" }];
     readonly formatKm = formatKm;
 

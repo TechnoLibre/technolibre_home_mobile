@@ -326,7 +326,8 @@ export class OptionsGraphicComponent extends EnhancedComponent {
   }
 
   get currentFontCss(): string {
-    return FONT_CSS_VALUES[this.state.fontFamily];
+    const fontFamily: FontFamily = this.state.fontFamily;
+    return FONT_CSS_VALUES[fontFamily];
   }
 
   get fontSizeLabel(): string {

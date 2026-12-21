@@ -239,6 +239,9 @@ export interface NoteSyncInfo {
   selectedSyncConfigIds: string[] | null;
 }
 
+/** The sync fields read from a notes row without decoding its selected targets. */
+export type NoteRowSyncInfo = Omit<NoteSyncInfo, "selectedSyncConfigIds">;
+
 const DB_NAME = "erplibre_mobile";
 
 /** Rows of chat_messages read per query when fillChatSearchText fills search_text. */
@@ -1280,7 +1283,7 @@ export class DatabaseService {
     await this.db.run(`UPDATE notes SET ${fields.join(", ")} WHERE id = ?`, values);
   }
 
-  async getNotesBySyncConfigId(syncConfigId: string): Promise<Array<Note & { syncInfo: NoteSyncInfo }>> {
+  async getNotesBySyncConfigId(syncConfigId: string): Promise<Array<Note & { syncInfo: NoteRowSyncInfo }>> {
     const result = await this.db.query(
       "SELECT * FROM notes WHERE sync_config_id = ?",
       [syncConfigId]
@@ -1297,7 +1300,7 @@ export class DatabaseService {
     return row ? this.rowToNote(row) : null;
   }
 
-  async getNotesByOdooUrl(odooUrl: string): Promise<Array<Note & { syncInfo: NoteSyncInfo }>> {
+  async getNotesByOdooUrl(odooUrl: string): Promise<Array<Note & { syncInfo: NoteRowSyncInfo }>> {
     const result = await this.db.query(
       "SELECT * FROM notes WHERE odoo_url = ?",
       [odooUrl]
@@ -1308,7 +1311,7 @@ export class DatabaseService {
     }));
   }
 
-  private rowToSyncInfo(row: any): NoteSyncInfo {
+  private rowToSyncInfo(row: any): NoteRowSyncInfo {
     return {
       odooId: row.odoo_id ?? null,
       odooUrl: row.odoo_url ?? null,
@@ -2193,7 +2196,7 @@ export class DatabaseService {
    * nothing.
    */
   async addChatPushPrefs(): Promise<void> {
-    const columns: Record<string, (readonly [string, string])[]> = {
+    const columns: Record<string, readonly (readonly [string, string])[]> = {
       chat_push: CHAT_PUSH_PREFS,
       chat_sources: [
         ["channel_notifications", "TEXT"],

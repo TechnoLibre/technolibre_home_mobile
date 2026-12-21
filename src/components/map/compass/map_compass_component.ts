@@ -417,7 +417,7 @@ export class MapCompassComponent extends EnhancedComponent {
       </div>
     `;
 
-    state!: CompassState;
+    declare state: CompassState;
     readonly segments = SEGMENTS;
     readonly figure = FIGURE_EIGHT;
     readonly rail = RAIL;

@@ -148,6 +148,7 @@ describe("featureCatalog", () => {
     const ORPHAN_ALLOWLIST = new Set<string>([
         "src/__owl-precompiled__.ts",
         "src/vite-env.d.ts",
+        "src/types/sortablejs.d.ts",  // named ESM export missing from @types/sortablejs
         "src/css/components.scss",   // imports every component scss; meta
         "src/css/mixins.scss",
         "src/css/style.scss",

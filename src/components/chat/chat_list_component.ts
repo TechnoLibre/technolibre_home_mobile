@@ -161,7 +161,7 @@ function fileNoticeText(file: NonNullable<ChatNotice["file"]>): string {
  * every server read says the user is not one.
  */
 export class ChatListComponent extends EnhancedComponent {
-    state!: ChatListState;
+    declare state: ChatListState;
 
     static components = { HeadingComponent, ChatSearchResultsComponent };
 

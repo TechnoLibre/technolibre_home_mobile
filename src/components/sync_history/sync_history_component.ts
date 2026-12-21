@@ -165,7 +165,7 @@ export class SyncHistoryComponent extends EnhancedComponent {
                                   onClose.bind="onConflictClose" onResolved.bind="onConflictResolved"/>
     </div>`;
 
-    state!: SyncHistoryState;
+    declare state: SyncHistoryState;
     readonly when = when;
     readonly kinds = KINDS;
     private reader!: CoalescedRead;

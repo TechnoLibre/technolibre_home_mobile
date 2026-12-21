@@ -86,7 +86,7 @@ export class ChatEmojiPickerComponent extends EnhancedComponent {
       </t>
     </div>`;
 
-    state!: PickerState;
+    declare state: PickerState;
     private _list = useRef("sections");
     private _gone = false;
     private _fill: number | null = null;

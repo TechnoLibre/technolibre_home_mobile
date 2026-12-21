@@ -20,7 +20,7 @@ interface TagNotesState {
 }
 
 export class TagNotesComponent extends EnhancedComponent {
-    state!: TagNotesState;
+    declare state: TagNotesState;
 
     static components = { NotesItemComponent, NoteDeleteDialogComponent };
 
