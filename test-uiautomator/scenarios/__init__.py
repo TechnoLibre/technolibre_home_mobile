@@ -23,6 +23,7 @@ from . import (
     pull_visible,
     qr_generate,
     resources,
+    security,
     sync_stars,
 )
 
@@ -46,6 +47,7 @@ SCENARIOS = {
         resources,
         hardware,
         keep_awake,
+        security,
         graphic,
     )
 }

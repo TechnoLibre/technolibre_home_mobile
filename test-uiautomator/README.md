@@ -769,6 +769,27 @@ WebView ne donne pas l'état coché), elle est ignorée et rien ne change.
 Écrit : les préférences `color_theme` et `font_family`, laissées telles que
 trouvées. Les captures se regardent à l'œil : le scénario ne lit pas les
 couleurs.
+### `security` — la page Sécurité et le guide des bonnes pratiques, lecture seule
+
+| Vérification | Ce qui est prouvé |
+|--------------|-------------------|
+| `page` | la ligne Sécurité des Options ouvre la page, qui montre sa carte « Par où commencer » et l'outil « Bonnes pratiques » |
+| `bonnes_pratiques` | « Lire les bonnes pratiques › » ouvre le guide sur son titre et son premier sujet, « Votre compte ERPLibre » ; « Sur cette page » liste le dernier, « Téléphone perdu ou volé » |
+| `taille_texte` | dans le guide, « Agrandir le texte » devient « Diminuer le texte » une fois touché, puis « Agrandir le texte » au second toucher ; la taille n'est pas gardée |
+| `bilan` | « Voir le bilan › » ouvre le Bilan de l'appareil, qui montre sa ligne « OK : n · À corriger : n · Inconnu : n », sa première ligne « Verrouillage de l'écran » et un état en mots |
+| `reseau` | l'outil « Réseau Wi-Fi courant » ouvre le bilan du réseau, qui montre sa ligne « OK : n · À corriger : n · Inconnu : n », sa première ligne « Wi-Fi courant » et un état en mots |
+| `serveurs` | l'outil « Serveurs Odoo et TLS » ouvre la vérification des serveurs, qui montre un bouton « Vérifier › » par serveur, ou dit qu'aucun serveur n'est configuré |
+| `appli` | l'outil « Sécurité de l'appli ERPLibre » ouvre le bilan de l'appli, qui montre sa ligne « OK : n · À corriger : n · Inconnu : n », sa première ligne « Base de données locale » et un état en mots |
+| `telephone_perdu` | l'outil « Téléphone perdu ou volé » ouvre son guide sur sa première partie, « Avant : préparer le téléphone », et sa première étape, « Un code de verrouillage » ; « Sur cette page » liste la dernière partie, « Après » |
+
+Les boutons qui ouvrent un écran (lignes d'Options, options pour les
+développeurs d'Android, « Corriger » et « Vérifier » des bilans, « Ouvrir … »
+du guide Téléphone perdu ou volé) ne sont jamais touchés : les réglages
+d'Android ou le navigateur quitteraient l'appli. « Autoriser
+la localisation » non plus : il accorderait une permission ; ni le
+« Vérifier » d'un serveur, qui le contacterait. Eux, et la
+lecture des pages par TalkBack, sortent en lignes `À LA MAIN :`. N'écrit
+rien.
 
 ### Ce que les tests ne touchent jamais
 
@@ -1255,6 +1276,24 @@ Python standard library only, nothing installed on the phone.
   and font are put back in a `finally` and read checked again. Without a
   readable start the switching checks are skipped. Writes the
   `color_theme` and `font_family` preferences, left as found.
+- `security`: Options › Security, read-only: the row opens the page,
+  which shows its « Par où commencer » card and the « Bonnes pratiques »
+  tool; « Lire les bonnes pratiques › » opens the guide on its title and
+  first topic, and its « Sur cette page » lists the last one; « Agrandir
+  le texte » turns into « Diminuer le texte » when tapped and back on the
+  second tap; « Voir le bilan › » opens the device check, which shows its
+  score line, its first finding and a status word; the « Réseau Wi-Fi
+  courant » tool opens the network check, which shows the same; the
+  « Serveurs Odoo et TLS » tool opens the server check, which shows a
+  « Vérifier › » per server or says no server is set up; the « Sécurité
+  de l'appli ERPLibre » tool opens the app check, which shows its score
+  line, its first finding and a status word; the « Téléphone perdu ou
+  volé » tool opens its guide on its first phase and step, and its « Sur
+  cette page » lists the last phase. The buttons that open a screen or
+  the browser (the guides', a finding's « Corriger » or « Vérifier »),
+  « Autoriser la localisation » and a server's « Vérifier », which would
+  contact it, are never touched; they and the reading by TalkBack are
+  MANUAL lines. Writes nothing.
 - `nfc_read_actions` (semi-automatic, `UIA_NFC_CARD`, nfc_card's prompts
   and waits): writes a Wi-Fi network `UIA-NFC-<stamp>` with an invented
   password on a test card (the secret warning accepted only when it names

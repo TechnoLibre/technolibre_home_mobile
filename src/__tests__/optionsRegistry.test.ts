@@ -77,10 +77,10 @@ describe("options registry", () => {
             "sync-odoo": ["sync", "sync-data", "erplibre", "sms-gateway"],
             communication: ["chat", "chat-notifications", "reminders"],
             display: ["language", "graphic", "code-style", "keep-awake"],
-            "security-device": ["biometry", "permissions", "device-info", "resources", "repair-guide", "free-os-guide"],
+            "security-device": ["security", "biometry", "permissions", "device-info", "resources", "repair-guide", "free-os-guide"],
             about: ["changelog", "features", "licenses", "migration-history", "clear-cache", "developer", "database"],
         });
-        expect(OPTIONS_ROWS).toHaveLength(33);
+        expect(OPTIONS_ROWS).toHaveLength(34);
     });
 
     it("keeps the rows of one section together, so the array order is the display order", () => {

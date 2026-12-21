@@ -1121,6 +1121,76 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   offerts, choisit tour à tour chaque nouveau thème et chaque nouvelle
   police, enregistre une capture de chacun, et remet le thème et la
   police de l'utilisateur
+- **Page Sécurité et bonnes pratiques** — Options › Sécurité & appareil
+  s'ouvre sur une ligne Sécurité : une page avec une carte « Par où
+  commencer » et la liste des outils et guides de sécurité. Son premier
+  guide, Bonnes pratiques, se lit hors ligne : le compte ERPLibre (mot de
+  passe unique, double authentification, code par courriel), appairer un
+  téléphone et le révoquer, des serveurs en https, des sujets ntfy
+  secrets, le verrouillage de l'appli, le verrouillage et les mises à jour
+  du téléphone, les sauvegardes, le Wi-Fi public, l'hameçonnage, le
+  partage de notes, le mode développeur et le téléphone perdu. Ses
+  boutons ouvrent la ligne d'Options concernée ou, sur le téléphone, les
+  options pour les développeurs d'Android ; le sommaire et le bouton de
+  taille du texte fonctionnent comme dans les guides du matériel
+- **Bilan de l'appareil** — Options › Sécurité › Bilan de l'appareil lit
+  les réglages de sécurité du téléphone, sur le téléphone, sans aucune
+  permission : verrouillage de l'écran, chiffrement du stockage, correctif
+  de sécurité et son âge (une mise à jour demandée au-delà de 90 jours,
+  une alerte au-delà d'un an), version d'Android, verrouillage du chargeur
+  d'amorçage, options pour les développeurs, débogage USB et sans fil,
+  applis autorisées à installer d'autres applis, et indices de root (un
+  binaire su, un système signé avec les clés de test d'AOSP), donnés comme
+  indices et jamais comme preuve. Chaque ligne montre son état par une
+  icône et un mot — OK, À corriger, Inconnu —, ce qu'il veut dire, et un
+  bouton « Corriger » qui ouvre l'écran de réglages d'Android concerné
+  quand il en existe un ; une valeur qu'Android ne donne pas se lit
+  inconnue. La page relit au retour dans l'appli, et la page Sécurité
+  affiche le nombre de lignes de chaque état
+- **Réseau Wi-Fi courant** — Options › Sécurité › Réseau Wi-Fi courant
+  lit, sur le téléphone, ce qui porte ses échanges : le type de sécurité
+  du Wi-Fi (ouvert, WEP et WPA à corriger ; avant Android 12, il faut la
+  localisation, que la ligne propose d'autoriser), le VPN, le DNS privé,
+  un proxy HTTP, les autorités de certification installées par
+  l'utilisateur avec leur échéance, et la configuration réseau de cette
+  version : celle de démonstration pour le réseau local, qui laisse passer
+  le http en clair, et celle du banc d'essai, qui fait confiance aux
+  autorités de l'utilisateur, sont signalées. Chaque ligne dit son état en
+  mots et mène à l'écran de réglages d'Android qui la change
+- **Serveurs Odoo et TLS** — Options › Sécurité › Serveurs Odoo et TLS
+  liste chaque serveur que connaît l'appli ; « Vérifier » l'interroge
+  depuis le téléphone sans cookie ni identifiant : http sur une adresse
+  locale est à corriger, sur une adresse publique une alerte ; en https,
+  si l'appli fait confiance au certificat (auto-signé distingué), les noms
+  qu'il couvre, ses dates (un certificat court dans le dernier tiers de
+  sa durée, ou un plus long à moins d'un mois de son échéance, est à
+  renouveler), la version de TLS, HSTS et une version de logiciel dans
+  les en-têtes. Rien n'est envoyé sur un certificat que l'appli refuse.
+  Puis les appareils appairés actifs de chaque compte appairé, lus avec sa
+  clé, chacun ouvrant sa page dans Odoo pour le révoquer
+- **Sécurité de l'appli ERPLibre** — Options › Sécurité › Sécurité de
+  l'appli ERPLibre lit comment l'appli protège ce qu'elle garde : base
+  locale chiffrée ou non, verrouillage biométrique (désactivé, ou activé
+  sans biométrie enregistrée, à corriger), ce qu'Android peut sauvegarder,
+  sujets ntfy joints en http ou courts sans jeton, comptes qui se
+  connectent par mot de passe plutôt que par une clé d'appairage, et mode
+  développeur. Une ligne mène à la ligne d'Options, à la page du compte
+  ou à l'écran d'Android qui la change, quand il y en a un. Des règles
+  d'extraction des données gardent désormais chaque fichier de l'appli
+  hors du transfert d'un téléphone à l'autre que certains appareils
+  Android 12 font encore, sauvegarde désactivée : la base, et les fichiers
+  joints aux notes et au clavardage, que l'appli ne chiffre pas
+- **Guide Téléphone perdu ou volé** — Options › Sécurité › Téléphone
+  perdu ou volé, hors ligne, en trois parties. Avant : un code de
+  verrouillage, Find Hub de Google vérifié une fois, l'IMEI noté
+  ailleurs, ce téléphone repéré parmi les appareils appairés. Quand il
+  disparaît : localiser, verrouiller, puis effacer par Find Hub, révoquer
+  l'appareil dans Odoo (où, et ce que la révocation efface ou non),
+  changer les mots de passe (la clé d'appairage survit à un changement de
+  mot de passe), le jeton ntfy, l'opérateur et la police. Après :
+  téléphone retrouvé ou nouveau. Des boutons ouvrent les réglages du
+  verrouillage et À propos du téléphone, Find Hub dans le navigateur et
+  Serveurs Odoo et TLS, qui liste les appareils appairés
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

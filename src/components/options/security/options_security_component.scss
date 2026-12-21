@@ -1,0 +1,149 @@
+// The security page: it reads like a guide (guide_page.scss gives its
+// column, lead, card and sections) and adds the list of tools. A tool is a
+// whole-width button of 48 px at least, on the theme's card surface: its
+// icon, its title over a line in the theme's grey, then a ›. Every colour
+// is a theme variable; sizes are in em so the larger font scale grows
+// them.
+
+.security__tools {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.security__tool {
+	align-items: center;
+	background: var(--card-bg);
+	border: 1px solid var(--section-border-color);
+	border-radius: 0.75rem;
+	box-sizing: border-box;
+	color: var(--text);
+	cursor: pointer;
+	display: flex;
+	font: inherit;
+	gap: 0.75rem;
+	min-height: 3rem;
+	padding: 0.75rem 1rem;
+	text-align: left;
+	width: 100%;
+}
+
+.security__tool-text {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: 0.125rem;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.security__tool-title {
+	font-weight: 600;
+}
+
+// 4.5:1 on the card surface, as .guide__muted.
+.security__tool-line {
+	color: var(--text-greyed-out);
+	font-size: 0.9375em;
+}
+
+.security__tool-next {
+	color: var(--text-greyed-out);
+	display: inline-flex;
+	flex: none;
+}
+
+// ─── The device check ───────────────────────────────────────────────────
+//
+// The score line, then one card per finding (guide__check). A status is a
+// framed pill holding an icon and a word: the word carries the meaning,
+// the frame only sets it apart — a thicker solid frame in the theme's
+// alert colour for « À corriger », a dashed frame for « Inconnu », the
+// plain frame for « OK ». A rule on one side only would follow the
+// pill's rounded corners and show as a detached crescent.
+
+.security__score {
+	font-weight: 600;
+	margin: 0;
+}
+
+.security__finding-title {
+	font-size: 1.0625em;
+	margin: 0;
+}
+
+.security__finding-text {
+	margin: 0;
+}
+
+.security__status[data-status="fix"] {
+	border: 2px solid var(--status-error-text);
+}
+
+.security__status[data-status="unknown"] {
+	border-style: dashed;
+}
+
+.security__status-icon {
+	display: inline-block;
+	min-width: 1em;
+	text-align: center;
+}
+
+// ─── The Odoo servers ───────────────────────────────────────────────────
+//
+// One card per server: its host, a line with its URL that wraps anywhere,
+// the « Vérifier » button, then its findings and, per paired account, a
+// list of devices, each a framed block with its name, a grey line and the
+// button that opens it in Odoo.
+
+.security__server-line {
+	overflow-wrap: anywhere;
+}
+
+.security__check[disabled] {
+	cursor: progress;
+}
+
+.security__devices {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+}
+
+.security__devices h3 {
+	font-size: 1em;
+	margin: 0;
+}
+
+.security__device-list {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.security__device {
+	border: 1px solid var(--section-border-color);
+	border-radius: 0.75rem;
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+	padding: 0.75rem 1rem;
+}
+
+.security__device-name {
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+
+// 4.5:1 on the card surface, as .guide__muted.
+.security__device-line {
+	color: var(--text-greyed-out);
+	font-size: 0.9375em;
+}

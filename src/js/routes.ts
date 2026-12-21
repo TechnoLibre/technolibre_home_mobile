@@ -39,6 +39,13 @@ import { OptionsTorchComponent } from "../components/options/torch/options_torch
 import { OptionsRepairGuideComponent } from "../components/options/guides/options_repair_guide_component";
 import { OptionsFreeOsGuideComponent } from "../components/options/guides/options_free_os_guide_component";
 import { LEGACY_GUIDE_ROUTES } from "../components/options/guides/guide_routes";
+import { OptionsSecurityComponent } from "../components/options/security/options_security_component";
+import { OptionsSecurityPracticesComponent } from "../components/options/security/options_security_practices_component";
+import { OptionsSecurityDeviceComponent } from "../components/options/security/options_security_device_component";
+import { OptionsSecurityNetworkComponent } from "../components/options/security/options_security_network_component";
+import { OptionsSecurityServersComponent } from "../components/options/security/options_security_servers_component";
+import { OptionsSecurityAppComponent } from "../components/options/security/options_security_app_component";
+import { OptionsSecurityLostComponent } from "../components/options/security/options_security_lost_component";
 import { ApplicationsGalleryComponent } from "../components/applications/gallery/applications_gallery_component";
 import { OptionsSmsGatewayComponent } from "../components/options/sms_gateway/options_sms_gateway_component";
 import { OptionsNfcComponent } from "../components/options/nfc/options_nfc_component";
@@ -122,6 +129,13 @@ export const routes: Route[] = gateDeveloperRoutes([
 	{ pathname: "/options/resources/top", component: OptionsResourcesTopComponent },
 	{ pathname: "/options/guides/repair", component: OptionsRepairGuideComponent },
 	{ pathname: "/options/guides/free-os", component: OptionsFreeOsGuideComponent },
+	{ pathname: "/options/security", component: OptionsSecurityComponent },
+	{ pathname: "/options/security/practices", component: OptionsSecurityPracticesComponent },
+	{ pathname: "/options/security/device", component: OptionsSecurityDeviceComponent },
+	{ pathname: "/options/security/network", component: OptionsSecurityNetworkComponent },
+	{ pathname: "/options/security/servers", component: OptionsSecurityServersComponent },
+	{ pathname: "/options/security/app", component: OptionsSecurityAppComponent },
+	{ pathname: "/options/security/lost", component: OptionsSecurityLostComponent },
 	{ pathname: "/options/code", component: OptionsCodeComponent },
 	{ pathname: "/options/features", component: OptionsFeaturesComponent },
 	{ pathname: "/options/sync_data", component: OptionsSyncDataComponent },

@@ -994,6 +994,69 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `test-uiautomator` checks that the eight themes and six fonts are
   offered, chooses each new theme and font in turn, saves a screenshot of
   each, and puts the user's theme and font back
+- **Security page and good practices** — Options › Security & device opens
+  with a Security row: a page with a « Where to start » card and the list
+  of security tools and guides. Its first guide, Good practices, reads
+  offline: the ERPLibre account (unique password, two-factor
+  authentication, the email code), pairing a phone and revoking it, https
+  servers, secret ntfy topics, the app lock, the phone's lock and updates,
+  backups, public Wi-Fi, phishing, sharing notes, developer mode and the
+  lost phone. Its buttons open the Options row concerned or, on the
+  phone, Android's developer options; a table of contents and the text
+  size button work as in the hardware guides
+- **Device check** — Options › Security › Device check reads the phone's
+  security settings on the phone, without any permission: screen lock,
+  storage encryption, security patch and its age (an update asked past
+  90 days, an alert past a year), Android version, bootloader lock,
+  developer options, USB and wireless debugging, the apps allowed to
+  install other apps, and root hints (an su binary, a system signed with
+  AOSP's test keys), given as hints and never as proof. Each line shows
+  its status as an icon and a word — OK, To fix, Unknown — what it means,
+  and a « Fix » button that opens Android's settings screen for it when
+  there is one; a value Android does not give reads as unknown. The page
+  reads again on return to the app, and the Security page shows the
+  count of each status
+- **Current Wi-Fi network** — Options › Security › Current Wi-Fi network
+  reads, on the phone, what carries its exchanges: the Wi-Fi's security
+  type (open, WEP and WPA to fix; below Android 12 it needs location,
+  which the line offers to allow), the VPN, private DNS, an HTTP proxy,
+  the certificate authorities the user installed with their expiry, and
+  this build's network config: the LAN demonstration build, which lets
+  cleartext through, and the test bench build, which trusts user
+  authorities, are flagged. Each line has its status in words and the
+  Android settings screen that changes it
+- **Odoo servers and TLS** — Options › Security › Odoo servers and TLS
+  lists each server the app knows; « Check » probes it from the phone
+  without any cookie or credential: http on a local address is to fix, on
+  a public one an alert; over https, whether the app trusts the
+  certificate (self-signed told apart), the names it covers, its dates
+  (a short certificate in the last third of its lifetime, or a longer one
+  with less than a month left, is to renew), the TLS version, HSTS and a
+  software version in the headers. Nothing is sent
+  over a certificate the app refuses. Then the active paired devices of
+  each paired account, read with its key, each opening its page in Odoo
+  to revoke it
+- **ERPLibre app security** — Options › Security › ERPLibre app security
+  reads how the app protects what it keeps: whether its local database is
+  encrypted, the biometric lock (off, or on without any enrolled
+  biometry, is to fix), what Android may back up, ntfy topics reached
+  over http or short without a token, the accounts that sign in with a
+  password rather than a paired key, and developer mode. A line leads to
+  the Options row, account page or Android screen that changes it when
+  there is one. Data extraction rules now keep every file of the app out
+  of the device-to-device transfer that some Android 12 devices still do
+  with backup off: the database, and the files attached to notes and
+  chat, which the app does not encrypt
+- **Lost or stolen phone guide** — Options › Security › Lost or stolen
+  phone, read offline, in three parts. Before: a screen lock, Google's
+  Find Hub checked once, the IMEI written down elsewhere, this phone
+  found among the paired devices. When it is gone: locate, lock, then
+  erase through Find Hub, revoke the device in Odoo (where, and what
+  revoking does and does not erase), change the passwords (the paired
+  key survives a password change), the ntfy token, the carrier and the
+  police. After: a phone found or a new one. Buttons open the screen lock
+  and About phone settings, Find Hub in the browser and Odoo servers and
+  TLS, which lists the paired devices
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
@@ -2903,6 +2966,76 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   offerts, choisit tour à tour chaque nouveau thème et chaque nouvelle
   police, enregistre une capture de chacun, et remet le thème et la
   police de l'utilisateur
+- **Page Sécurité et bonnes pratiques** — Options › Sécurité & appareil
+  s'ouvre sur une ligne Sécurité : une page avec une carte « Par où
+  commencer » et la liste des outils et guides de sécurité. Son premier
+  guide, Bonnes pratiques, se lit hors ligne : le compte ERPLibre (mot de
+  passe unique, double authentification, code par courriel), appairer un
+  téléphone et le révoquer, des serveurs en https, des sujets ntfy
+  secrets, le verrouillage de l'appli, le verrouillage et les mises à jour
+  du téléphone, les sauvegardes, le Wi-Fi public, l'hameçonnage, le
+  partage de notes, le mode développeur et le téléphone perdu. Ses
+  boutons ouvrent la ligne d'Options concernée ou, sur le téléphone, les
+  options pour les développeurs d'Android ; le sommaire et le bouton de
+  taille du texte fonctionnent comme dans les guides du matériel
+- **Bilan de l'appareil** — Options › Sécurité › Bilan de l'appareil lit
+  les réglages de sécurité du téléphone, sur le téléphone, sans aucune
+  permission : verrouillage de l'écran, chiffrement du stockage, correctif
+  de sécurité et son âge (une mise à jour demandée au-delà de 90 jours,
+  une alerte au-delà d'un an), version d'Android, verrouillage du chargeur
+  d'amorçage, options pour les développeurs, débogage USB et sans fil,
+  applis autorisées à installer d'autres applis, et indices de root (un
+  binaire su, un système signé avec les clés de test d'AOSP), donnés comme
+  indices et jamais comme preuve. Chaque ligne montre son état par une
+  icône et un mot — OK, À corriger, Inconnu —, ce qu'il veut dire, et un
+  bouton « Corriger » qui ouvre l'écran de réglages d'Android concerné
+  quand il en existe un ; une valeur qu'Android ne donne pas se lit
+  inconnue. La page relit au retour dans l'appli, et la page Sécurité
+  affiche le nombre de lignes de chaque état
+- **Réseau Wi-Fi courant** — Options › Sécurité › Réseau Wi-Fi courant
+  lit, sur le téléphone, ce qui porte ses échanges : le type de sécurité
+  du Wi-Fi (ouvert, WEP et WPA à corriger ; avant Android 12, il faut la
+  localisation, que la ligne propose d'autoriser), le VPN, le DNS privé,
+  un proxy HTTP, les autorités de certification installées par
+  l'utilisateur avec leur échéance, et la configuration réseau de cette
+  version : celle de démonstration pour le réseau local, qui laisse passer
+  le http en clair, et celle du banc d'essai, qui fait confiance aux
+  autorités de l'utilisateur, sont signalées. Chaque ligne dit son état en
+  mots et mène à l'écran de réglages d'Android qui la change
+- **Serveurs Odoo et TLS** — Options › Sécurité › Serveurs Odoo et TLS
+  liste chaque serveur que connaît l'appli ; « Vérifier » l'interroge
+  depuis le téléphone sans cookie ni identifiant : http sur une adresse
+  locale est à corriger, sur une adresse publique une alerte ; en https,
+  si l'appli fait confiance au certificat (auto-signé distingué), les noms
+  qu'il couvre, ses dates (un certificat court dans le dernier tiers de
+  sa durée, ou un plus long à moins d'un mois de son échéance, est à
+  renouveler), la version de TLS, HSTS et une version de logiciel dans
+  les en-têtes. Rien n'est envoyé sur un certificat que l'appli refuse.
+  Puis les appareils appairés actifs de chaque compte appairé, lus avec sa
+  clé, chacun ouvrant sa page dans Odoo pour le révoquer
+- **Sécurité de l'appli ERPLibre** — Options › Sécurité › Sécurité de
+  l'appli ERPLibre lit comment l'appli protège ce qu'elle garde : base
+  locale chiffrée ou non, verrouillage biométrique (désactivé, ou activé
+  sans biométrie enregistrée, à corriger), ce qu'Android peut sauvegarder,
+  sujets ntfy joints en http ou courts sans jeton, comptes qui se
+  connectent par mot de passe plutôt que par une clé d'appairage, et mode
+  développeur. Une ligne mène à la ligne d'Options, à la page du compte
+  ou à l'écran d'Android qui la change, quand il y en a un. Des règles
+  d'extraction des données gardent désormais chaque fichier de l'appli
+  hors du transfert d'un téléphone à l'autre que certains appareils
+  Android 12 font encore, sauvegarde désactivée : la base, et les fichiers
+  joints aux notes et au clavardage, que l'appli ne chiffre pas
+- **Guide Téléphone perdu ou volé** — Options › Sécurité › Téléphone
+  perdu ou volé, hors ligne, en trois parties. Avant : un code de
+  verrouillage, Find Hub de Google vérifié une fois, l'IMEI noté
+  ailleurs, ce téléphone repéré parmi les appareils appairés. Quand il
+  disparaît : localiser, verrouiller, puis effacer par Find Hub, révoquer
+  l'appareil dans Odoo (où, et ce que la révocation efface ou non),
+  changer les mots de passe (la clé d'appairage survit à un changement de
+  mot de passe), le jeton ntfy, l'opérateur et la police. Après :
+  téléphone retrouvé ou nouveau. Des boutons ouvrent les réglages du
+  verrouillage et À propos du téléphone, Find Hub dans le navigateur et
+  Serveurs Odoo et TLS, qui liste les appareils appairés
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

@@ -4185,11 +4185,309 @@ export const FEATURE_TREE: FeatureNode[] = [
         id: "security",
         label: { en: "🔒 Security", fr: "🔒 Sécurité" },
         description: {
-            en: "Biometry, secure storage, dev-mode unlock.",
-            fr: "Biométrie, secure storage, déverrouillage dev.",
+            en: "Security page and its guides, biometry, secure storage, dev-mode unlock.",
+            fr: "Page Sécurité et ses guides, biométrie, secure storage, déverrouillage dev.",
         },
         demo: { kind: "route", url: "/options" },
         children: [
+            {
+                id: "security.page",
+                label: { en: "Security page", fr: "Page Sécurité" },
+                description: {
+                    en: "Options › Security & device › Security: a summary card and the list of security tools and guides.",
+                    fr: "Options › Sécurité & appareil › Sécurité : une carte de bilan et la liste des outils et guides de sécurité.",
+                },
+                status: "experimental",
+                howItWorks: {
+                    en: "OptionsSecurityComponent, at /options/security, opened from the first row of "
+                        + "the Security & device section. It reads nothing: the summary card sends to the "
+                        + "good-practices guide, and each entry of SECURITY_TOOLS is one button whose text "
+                        + "is its title then its line, so a screen reader reads both. The page reuses the "
+                        + "guides' stylesheet for its column, card and sections.",
+                    fr: "OptionsSecurityComponent, à /options/security, ouvert depuis la première ligne "
+                        + "de la section Sécurité & appareil. Il ne lit rien : la carte de bilan mène au "
+                        + "guide des bonnes pratiques, et chaque entrée de SECURITY_TOOLS est un bouton dont "
+                        + "le texte est son titre puis sa ligne, lus tous deux par un lecteur d'écran. La "
+                        + "page reprend la feuille de style des guides pour sa colonne, sa carte et ses sections.",
+                },
+                demo: { kind: "route", url: "/options/security" },
+                files: [
+                    "src/components/options/security/options_security_component.ts",
+                    "src/components/options/security/options_security_component.scss",
+                ],
+                tests: [
+                    "src/__tests__/securityPage.test.ts",
+                    "test-uiautomator/scenarios/security.py",
+                ],
+            },
+            {
+                id: "security.practices",
+                label: { en: "Good practices guide", fr: "Guide « Bonnes pratiques »" },
+                description: {
+                    en: "Options › Security › Good practices: account, pairing and revocation, https, ntfy topics, app lock, phone lock and updates, backups, public Wi-Fi, phishing, sharing, developer mode, lost phone, offline.",
+                    fr: "Options › Sécurité › Bonnes pratiques : compte, appairage et révocation, https, sujets ntfy, verrouillage de l'appli, verrouillage et mises à jour du téléphone, sauvegardes, Wi-Fi public, hameçonnage, partage, mode développeur, téléphone perdu, hors ligne.",
+                },
+                dependsOn: ["security.page"],
+                status: "experimental",
+                howItWorks: {
+                    en: "OptionsSecurityPracticesComponent, at /options/security/practices, renders one "
+                        + "section per PRACTICE_TOPICS entry from the dictionaries and fetches nothing. A "
+                        + "topic's buttons navigate to the Options row or page concerned; the developer "
+                        + "options button shows on a native platform only and calls openDeveloperSettings, "
+                        + "a rejection leaving a line under it and in a live region. « Sur cette page » "
+                        + "and the text size button work as in the hardware guides (guide_toc.ts, "
+                        + "guide_page.scss).",
+                    fr: "OptionsSecurityPracticesComponent, à /options/security/practices, rend une "
+                        + "section par entrée de PRACTICE_TOPICS depuis les dictionnaires et ne télécharge "
+                        + "rien. Les boutons d'un sujet mènent à la ligne ou à la page d'Options concernée ; "
+                        + "le bouton des options pour les développeurs ne s'affiche que sur une plateforme "
+                        + "native et appelle openDeveloperSettings, un rejet laissant une ligne sous lui et "
+                        + "dans une région annoncée. « Sur cette page » et le bouton de taille du texte "
+                        + "fonctionnent comme dans les guides du matériel (guide_toc.ts, guide_page.scss).",
+                },
+                demo: { kind: "route", url: "/options/security/practices" },
+                files: [
+                    "src/components/options/security/options_security_practices_component.ts",
+                    "src/components/options/guides/guide_page.scss",
+                    "src/components/options/guides/guide_toc.ts",
+                ],
+                tests: [
+                    "src/__tests__/securityPage.test.ts",
+                    "test-uiautomator/scenarios/security.py",
+                ],
+            },
+            {
+                id: "security.device",
+                label: { en: "Device check", fr: "Bilan de l'appareil" },
+                description: {
+                    en: "Options › Security › Device check: screen lock, encryption, security patch and its age, Android version, bootloader, developer options, USB and wireless debugging, apps allowed to install apps, root hints; each with its status and the settings screen that fixes it.",
+                    fr: "Options › Sécurité › Bilan de l'appareil : verrouillage de l'écran, chiffrement, correctif de sécurité et son âge, version d'Android, chargeur d'amorçage, options pour les développeurs, débogage USB et sans fil, applis autorisées à installer des applis, indices de root ; chacun avec son état et l'écran de réglages qui le corrige.",
+                },
+                dependsOn: ["security.page"],
+                status: "experimental",
+                howItWorks: {
+                    en: "SecurityPlugin.getDeviceCheck reads the settings without any permission "
+                        + "(DeviceSecurityReader: KeyguardManager.isDeviceSecure, "
+                        + "DevicePolicyManager.getStorageEncryptionStatus, Build.VERSION.SECURITY_PATCH, "
+                        + "Settings.Global adb_enabled and adb_wifi_enabled, AppOps "
+                        + "request_install_packages per app, su paths and test-keys); the bootloader comes "
+                        + "from HardwarePlugin.getBootState through readBootLock. device_check.ts turns them "
+                        + "into findings: OK, to fix or unknown, a null always unknown; the patch asks for "
+                        + "an update past 90 days and alerts past a year. openSettings opens the finding's "
+                        + "screen, from the most precise intent to the broadest. The page reads again at "
+                        + "each App resume; the Security page shows the score.",
+                    fr: "SecurityPlugin.getDeviceCheck lit les réglages sans aucune permission "
+                        + "(DeviceSecurityReader : KeyguardManager.isDeviceSecure, "
+                        + "DevicePolicyManager.getStorageEncryptionStatus, Build.VERSION.SECURITY_PATCH, "
+                        + "Settings.Global adb_enabled et adb_wifi_enabled, AppOps "
+                        + "request_install_packages par appli, chemins de su et test-keys) ; le chargeur "
+                        + "d'amorçage vient de HardwarePlugin.getBootState par readBootLock. device_check.ts "
+                        + "en fait des constats : OK, à corriger ou inconnu, un null toujours inconnu ; le "
+                        + "correctif demande une mise à jour au-delà de 90 jours et alerte au-delà d'un an. "
+                        + "openSettings ouvre l'écran du constat, de l'intent le plus précis au plus large. "
+                        + "La page relit à chaque retour dans l'appli ; la page Sécurité affiche le bilan chiffré.",
+                },
+                demo: { kind: "route", url: "/options/security/device" },
+                files: [
+                    "src/components/options/security/options_security_device_component.ts",
+                    "src/components/options/security/device_check.ts",
+                    "src/components/options/security/security_findings_page.ts",
+                    "src/components/options/security/security_finding_card.ts",
+                    "src/components/options/security/findings.ts",
+                    "src/plugins/securityPlugin.ts",
+                    "android/app/src/main/java/ca/erplibre/home/SecurityPlugin.java",
+                    "android/app/src/main/java/ca/erplibre/home/DeviceSecurityReader.java",
+                    "android/app/src/main/java/ca/erplibre/home/SecurityMath.java",
+                ],
+                tests: [
+                    "src/__tests__/securityDeviceCheck.test.ts",
+                    "android/app/src/test/java/ca/erplibre/home/SecurityMathTest.java",
+                    "test-uiautomator/scenarios/security.py",
+                ],
+            },
+            {
+                id: "security.network",
+                label: { en: "Current Wi-Fi network", fr: "Réseau Wi-Fi courant" },
+                description: {
+                    en: "Options › Security › Current Wi-Fi network: the Wi-Fi's security type, VPN, private DNS, HTTP proxy, certificate authorities added by the user and this build's network config (cleartext, user CAs); each with its status and the settings screen that fixes it.",
+                    fr: "Options › Sécurité › Réseau Wi-Fi courant : type de sécurité du Wi-Fi, VPN, DNS privé, proxy HTTP, autorités de certification ajoutées par l'utilisateur et configuration réseau de cette version (http en clair, autorités de l'utilisateur) ; chacun avec son état et l'écran de réglages qui le corrige.",
+                },
+                dependsOn: ["security.page"],
+                status: "experimental",
+                howItWorks: {
+                    en: "SecurityPlugin.getNetworkCheck reads without asking any permission "
+                        + "(NetworkSecurityReader): WifiInfo.getCurrentSecurityType from Android 12, below "
+                        + "the access point's ScanResult.capabilities when location is granted and on; "
+                        + "LinkProperties.isPrivateDnsActive and getPrivateDnsServerName with the "
+                        + "Settings.Global private_dns_mode; the VPN transport; "
+                        + "ConnectivityManager.getDefaultProxy; the AndroidCAStore « user: » entries; "
+                        + "NetworkSecurityPolicy.isCleartextTrafficPermitted and BuildConfig.TRUST_USER_CA "
+                        + "(-PtrustUserCa). network_check.ts turns them into findings, a null always "
+                        + "unknown, and adds the « Allow http » option to the cleartext build's line. "
+                        + "security_findings_page.ts renders them as the device check does; below "
+                        + "Android 12 the Wi-Fi line asks for location through the Geolocation plugin.",
+                    fr: "SecurityPlugin.getNetworkCheck lit sans demander de permission "
+                        + "(NetworkSecurityReader) : WifiInfo.getCurrentSecurityType dès Android 12, en "
+                        + "dessous le ScanResult.capabilities de la borne quand la localisation est accordée "
+                        + "et activée ; LinkProperties.isPrivateDnsActive et getPrivateDnsServerName avec "
+                        + "Settings.Global private_dns_mode ; le transport VPN ; "
+                        + "ConnectivityManager.getDefaultProxy ; les entrées « user: » d'AndroidCAStore ; "
+                        + "NetworkSecurityPolicy.isCleartextTrafficPermitted et BuildConfig.TRUST_USER_CA "
+                        + "(-PtrustUserCa). network_check.ts en fait des constats, un null toujours inconnu, "
+                        + "et ajoute l'option « Autoriser http » à la ligne de la version en clair. "
+                        + "security_findings_page.ts les rend comme le bilan de l'appareil ; avant "
+                        + "Android 12, la ligne du Wi-Fi demande la localisation par le plugin Geolocation.",
+                },
+                demo: { kind: "route", url: "/options/security/network" },
+                files: [
+                    "src/components/options/security/options_security_network_component.ts",
+                    "src/components/options/security/network_check.ts",
+                    "src/components/options/security/security_findings_page.ts",
+                    "src/components/options/security/security_finding_card.ts",
+                    "src/plugins/securityPlugin.ts",
+                    "android/app/src/main/java/ca/erplibre/home/SecurityPlugin.java",
+                    "android/app/src/main/java/ca/erplibre/home/NetworkSecurityReader.java",
+                    "android/app/src/main/java/ca/erplibre/home/SecurityMath.java",
+                ],
+                tests: [
+                    "src/__tests__/securityNetworkCheck.test.ts",
+                    "android/app/src/test/java/ca/erplibre/home/SecurityMathTest.java",
+                    "test-uiautomator/scenarios/security.py",
+                ],
+            },
+            {
+                id: "security.servers",
+                label: { en: "Odoo servers and TLS", fr: "Serveurs Odoo et TLS" },
+                description: {
+                    en: "Options › Security › Odoo servers and TLS: for each server the app knows, checked on demand, http or https (http on a local or a public address), the certificate (trusted, covering the host, days left), the TLS version, HSTS and the software the server names; then the active paired devices of each paired account, each opening its page in Odoo to revoke it, and a button to pair an account that signs in by password.",
+                    fr: "Options › Sécurité › Serveurs Odoo et TLS : pour chaque serveur que l'appli connaît, vérifié sur demande, http ou https (http sur une adresse locale ou publique), le certificat (fiable, couvrant l'hôte, jours restants), la version de TLS, HSTS et le logiciel que le serveur nomme ; puis les appareils appairés actifs de chaque compte appairé, chacun ouvrant sa page dans Odoo pour le révoquer, et un bouton pour appairer un compte à mot de passe.",
+                },
+                dependsOn: ["security.page"],
+                status: "experimental",
+                howItWorks: {
+                    en: "SecurityPlugin.probeServer (ServerProbe), one thread per probe and within a "
+                        + "budget of three steps, resolves the host, tries each address with a raw socket "
+                        + "and, for https, a TLS handshake whose trust manager keeps the chain and judges it "
+                        + "with X509TrustManagerExtensions and the host, as the app's network security "
+                        + "config does: a refused chain fails the handshake and nothing is sent. Over a "
+                        + "trusted chain that the default verifier matches to the host, it sends one GET "
+                        + "/web/login without cookie or credential and keeps the status and the "
+                        + "Strict-Transport-Security, Server, X-Powered-By and Location headers. "
+                        + "server_check.ts turns the result into findings (a short certificate in its last "
+                        + "third, or a longer one with less than 30 days left, is to renew; a chain "
+                        + "accepted before a failed handshake is unknown), bounded by a page-side timeout. The paired devices come from "
+                        + "erplibre.mobile.device by search_read with the account's key, its own active "
+                        + "devices only, and only after a probe that lets the app send the key.",
+                    fr: "SecurityPlugin.probeServer (ServerProbe), un fil par sonde et dans un budget "
+                        + "de trois étapes, résout l'hôte, essaie chaque adresse par une socket brute "
+                        + "et, en https, une négociation TLS dont le gestionnaire de confiance garde la "
+                        + "chaîne et la juge par X509TrustManagerExtensions avec l'hôte, comme la "
+                        + "configuration réseau de l'appli : une chaîne refusée fait échouer la négociation "
+                        + "et rien n'est envoyé. Sur une chaîne de confiance que le vérificateur par défaut "
+                        + "accorde à l'hôte, elle envoie un GET /web/login sans cookie ni identifiant et "
+                        + "garde l'état et les en-têtes Strict-Transport-Security, Server, X-Powered-By et "
+                        + "Location. server_check.ts en fait des constats (un certificat court dans son "
+                        + "dernier tiers, ou un plus long à moins de 30 jours, est à renouveler ; une chaîne "
+                        + "acceptée avant une négociation échouée est inconnue), bornés par un délai côté "
+                        + "page. Les appareils appairés viennent de erplibre.mobile.device par search_read avec la clé du compte, "
+                        + "ses seuls appareils actifs, et seulement après une sonde qui laisse l'appli "
+                        + "envoyer la clé.",
+                },
+                demo: { kind: "route", url: "/options/security/servers" },
+                files: [
+                    "src/components/options/security/options_security_servers_component.ts",
+                    "src/components/options/security/server_check.ts",
+                    "src/components/options/security/security_finding_card.ts",
+                    "src/plugins/securityPlugin.ts",
+                    "android/app/src/main/java/ca/erplibre/home/SecurityPlugin.java",
+                    "android/app/src/main/java/ca/erplibre/home/ServerProbe.java",
+                    "android/app/src/main/java/ca/erplibre/home/ServerProbeMath.java",
+                ],
+                tests: [
+                    "src/__tests__/securityServersCheck.test.ts",
+                    "android/app/src/test/java/ca/erplibre/home/ServerProbeMathTest.java",
+                    "test-uiautomator/scenarios/security.py",
+                ],
+            },
+            {
+                id: "security.app",
+                label: { en: "ERPLibre app security", fr: "Sécurité de l'appli ERPLibre" },
+                description: {
+                    en: "Options › Security › ERPLibre app security: whether the local database is encrypted, the biometric lock, what Android may back up, the ntfy topics (http, short without a token), the accounts that sign in with a password rather than a paired key, and the app's developer mode; each with its status and the Options row, account page or Android screen that changes it.",
+                    fr: "Options › Sécurité › Sécurité de l'appli ERPLibre : base locale chiffrée ou non, verrouillage biométrique, ce qu'Android peut sauvegarder, sujets ntfy (http, courts sans jeton), comptes qui se connectent par mot de passe plutôt que par une clé d'appairage, et mode développeur de l'appli ; chacun avec son état et la ligne d'Options, la page du compte ou l'écran d'Android qui le change.",
+                },
+                dependsOn: ["security.page"],
+                status: "experimental",
+                howItWorks: {
+                    en: "app_check.ts reads each value on its own, an unreadable one giving unknown: "
+                        + "DatabaseService.isEncrypted (the SQLite plugin's isDatabaseEncrypted, which "
+                        + "tries the file without a key), BiometryUtils (the user's choice and the phone's "
+                        + "biometry), SecurityPlugin.getAppCheck (FLAG_ALLOW_BACKUP of the ApplicationInfo, "
+                        + "with the API levels where Android 12 changes what it covers), the applications "
+                        + "(ntfy URL, topic length against the 22 characters pairing draws, token, auth "
+                        + "mode) and readDevMode. security_findings_page.ts renders them. "
+                        + "res/xml/data_extraction_rules.xml excludes every domain from the cloud backup "
+                        + "and the device-to-device transfer, which the backup line states.",
+                    fr: "app_check.ts lit chaque valeur à part, une valeur illisible donnant inconnu : "
+                        + "DatabaseService.isEncrypted (isDatabaseEncrypted du plugin SQLite, qui essaie le "
+                        + "fichier sans clé), BiometryUtils (le choix de l'utilisateur et la biométrie du "
+                        + "téléphone), SecurityPlugin.getAppCheck (FLAG_ALLOW_BACKUP de l'ApplicationInfo, "
+                        + "avec les niveaux d'API où Android 12 change ce qu'il couvre), les applications "
+                        + "(URL ntfy, longueur du sujet comparée aux 22 caractères que tire l'appairage, "
+                        + "jeton, mode de connexion) et readDevMode. security_findings_page.ts les rend. "
+                        + "res/xml/data_extraction_rules.xml exclut chaque domaine de la sauvegarde dans le "
+                        + "nuage et du transfert d'un téléphone à l'autre, ce que dit la ligne Sauvegarde.",
+                },
+                demo: { kind: "route", url: "/options/security/app" },
+                files: [
+                    "src/components/options/security/options_security_app_component.ts",
+                    "src/components/options/security/app_check.ts",
+                    "src/components/options/security/security_findings_page.ts",
+                    "src/services/databaseService.ts",
+                    "src/plugins/securityPlugin.ts",
+                    "android/app/src/main/java/ca/erplibre/home/SecurityPlugin.java",
+                    "android/app/src/main/res/xml/data_extraction_rules.xml",
+                ],
+                tests: [
+                    "src/__tests__/securityAppCheck.test.ts",
+                    "test-uiautomator/scenarios/security.py",
+                ],
+            },
+            {
+                id: "security.lost",
+                label: { en: "Lost or stolen phone guide", fr: "Guide « Téléphone perdu ou volé »" },
+                description: {
+                    en: "Options › Security › Lost or stolen phone, offline: before (screen lock, Google's Find Hub, writing the IMEI down, finding this phone among the paired devices), when it is gone (locate, lock or erase through Find Hub, revoke the device in Odoo, change passwords, the ntfy token, carrier and police), after (found, new phone).",
+                    fr: "Options › Sécurité › Téléphone perdu ou volé, hors ligne : avant (verrouillage de l'écran, Find Hub de Google, noter l'IMEI, repérer ce téléphone parmi les appareils appairés), quand il disparaît (localiser, verrouiller ou effacer par Find Hub, révoquer l'appareil dans Odoo, changer les mots de passe, jeton ntfy, opérateur et police), après (retrouvé, nouveau téléphone).",
+                },
+                dependsOn: ["security.page"],
+                status: "experimental",
+                howItWorks: {
+                    en: "OptionsSecurityLostComponent, at /options/security/lost, renders LOST_PHASES "
+                        + "from the dictionaries, one section per phase and a panel per step, and fetches "
+                        + "nothing. A step's button navigates in the app, opens an Android settings screen "
+                        + "through SecurityPlugin.openSettings (screen_lock, device_info; native platform "
+                        + "only) or opens Find Hub through openInBrowser; a rejection leaves a line under "
+                        + "the button and in a live region.",
+                    fr: "OptionsSecurityLostComponent, à /options/security/lost, rend LOST_PHASES depuis "
+                        + "les dictionnaires, une section par phase et un panneau par étape, et ne "
+                        + "télécharge rien. Le bouton d'une étape navigue dans l'appli, ouvre un écran de "
+                        + "réglages d'Android par SecurityPlugin.openSettings (screen_lock, device_info ; "
+                        + "plateforme native seulement) ou ouvre Find Hub par openInBrowser ; un rejet "
+                        + "laisse une ligne sous le bouton et dans une région annoncée.",
+                },
+                demo: { kind: "route", url: "/options/security/lost" },
+                files: [
+                    "src/components/options/security/options_security_lost_component.ts",
+                    "src/plugins/securityPlugin.ts",
+                    "android/app/src/main/java/ca/erplibre/home/SecurityMath.java",
+                    "src/components/options/guides/guide_page.scss",
+                ],
+                tests: [
+                    "src/__tests__/securityLostGuide.test.ts",
+                    "test-uiautomator/scenarios/security.py",
+                ],
+            },
             {
                 id: "security.biometry",
                 label: { en: "Biometric auth", fr: "Authentification biométrique" },

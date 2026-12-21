@@ -1,0 +1,289 @@
+"""Options › Sécurité and its good-practices guide, read-only.
+
+Each check starts from the home screen, the Options page opened:
+
+- ``page``: the row « Sécurité » opens the security page, whose summary
+  card « Par où commencer » and tool « Bonnes pratiques » show;
+- ``bonnes_pratiques``: the card's « Lire les bonnes pratiques › » opens
+  the guide on its title and its first topic « Votre compte ERPLibre »,
+  and its « Sur cette page » lists the last, « Téléphone perdu ou volé »;
+- ``taille_texte``: the guide's « Agrandir le texte » turns into
+  « Diminuer le texte » once tapped, and back on the second tap; the size
+  is not stored;
+- ``bilan``: the page's « Voir le bilan › » opens the device check, which
+  shows its score line, its first finding « Verrouillage de l'écran » and
+  a status word (OK, À corriger or Inconnu);
+- ``reseau``: the tool « Réseau Wi-Fi courant » opens the network check,
+  which shows its score line, its first finding « Wi-Fi courant » and a
+  status word;
+- ``serveurs``: the tool « Serveurs Odoo et TLS » opens the server check,
+  which shows a « Vérifier › » button per server, or says that no server
+  is set up;
+- ``appli``: the tool « Sécurité de l'appli ERPLibre » opens the app
+  check, which shows its score line, its first finding « Base de données
+  locale » and a status word;
+- ``telephone_perdu``: the tool « Téléphone perdu ou volé » opens its
+  guide on its first phase « Avant : préparer le téléphone » and its first
+  step « Un code de verrouillage », and its « Sur cette page » lists the
+  last phase, « Après ».
+
+The buttons that open a screen (Options rows, Android's developer
+options, a finding's « Corriger » or « Vérifier », the lost phone guide's
+« Ouvrir … ») are never touched, as the settings or the browser would leave
+the app; nor is « Autoriser la localisation »,
+which would grant a permission, nor a server's « Vérifier », which would
+contact the server. They, and the reading of the pages by
+TalkBack, are MANUAL lines. Writes nothing: no note, no setting, nothing
+sent to a server.
+"""
+
+from __future__ import annotations
+
+import re
+
+from uia import app, options
+from uia.errors import UiError
+from uia.lang import tr
+from uia.nodes import Node, find_all
+
+NAME = "security"
+TITLE = ("Sécurité : la page et le guide des bonnes pratiques", "Security: the page and the good-practices guide")
+
+ROW_TITLE = "Sécurité"  # security.title: the Options row's content-desc and the page's title
+SUMMARY_TITLE = "Par où commencer"  # security.summary.title
+#: The summary card's button (security.summary.read); the « › » after the label is aria-hidden.
+READ_RE = re.compile(r"^\s*Lire les bonnes pratiques\s*›?\s*$")
+#: The tool's button: its title, alone or followed by its line (security.practices.title, security.tools.practices).
+TOOL_RE = re.compile(r"^\s*Bonnes pratiques(\s|$)")
+GUIDE_TITLE = "Bonnes pratiques"  # security.practices.title
+FIRST_TOPIC = "Votre compte ERPLibre"  # security.practices.account.title
+LAST_TOPIC = "Téléphone perdu ou volé"  # security.practices.lost.title
+#: The text size button (guide.larger, guide.smaller): its label names what a tap does next.
+LARGER_RE = re.compile(r"^\s*Agrandir le texte\s*$")
+SMALLER_RE = re.compile(r"^\s*Diminuer le texte\s*$")
+#: The « Sur cette page » chip of the last topic.
+LAST_TOC_RE = re.compile(rf"^\s*{re.escape(LAST_TOPIC)}\s*$")
+#: The device check card's button (security.device.open).
+DEVICE_OPEN_RE = re.compile(r"^\s*Voir le bilan\s*›?\s*$")
+DEVICE_TITLE = "Bilan de l'appareil"  # security.device.title
+FIRST_FINDING = "Verrouillage de l'écran"  # security.device.screen_lock.title
+#: The score line of both checks (security.score).
+SCORE_RE = re.compile(r"^\s*OK : \d+ · À corriger : \d+ · Inconnu : \d+\s*$")
+#: The network check's tool: its title, alone or followed by its line (security.network.title, security.tools.network).
+NETWORK_TOOL_RE = re.compile(r"^\s*Réseau Wi-Fi courant(\s|$)")
+FIRST_NETWORK_FINDING = "Wi-Fi courant"  # security.network.wifi.title
+#: The server check's tool: its title, alone or followed by its line (security.servers.title, security.tools.servers).
+SERVERS_TOOL_RE = re.compile(r"^\s*Serveurs Odoo et TLS(\s|$)")
+#: A server's « Vérifier › » (security.servers.check), alone or with the host a screen reader hears after it.
+SERVER_CHECK_RE = re.compile(r"^\s*Vérifier(\s*:\s*\S+)?\s*›?\s*$")
+NO_SERVER = "Aucun serveur Odoo n'est configuré dans l'appli."  # security.servers.none
+#: What shows once the server check is read: a server's button, or the line that says there is none.
+SERVERS_READY = {"check": {"regex": SERVER_CHECK_RE}, "none": {"text": NO_SERVER}}
+#: The app check's tool: its title, alone or followed by its line (security.app.title, security.tools.app).
+APP_TOOL_RE = re.compile(r"^\s*Sécurité de l'appli ERPLibre(\s|$)")
+FIRST_APP_FINDING = "Base de données locale"  # security.app.database.title
+#: The lost phone guide's tool: its title, alone or followed by its line (security.lost.title, security.tools.lost).
+LOST_TOOL_RE = re.compile(r"^\s*Téléphone perdu ou volé(\s|$)")
+LOST_FIRST_PHASE = "Avant : préparer le téléphone"  # security.lost.before.title
+LOST_FIRST_STEP = "Un code de verrouillage"  # security.lost.lock.title
+LOST_LAST_PHASE = "Après"  # security.lost.after.title
+#: The « Sur cette page » chip of the last phase.
+LOST_LAST_TOC_RE = re.compile(rf"^\s*{re.escape(LOST_LAST_PHASE)}\s*$")
+#: A status pill: its aria-hidden glyph may or may not reach the dump (security.status.*).
+STATUS_RE = re.compile(r"^\s*[✓⚠?]?\s*(OK|À corriger|Inconnu)\s*$")
+WAIT = 15
+
+MANUAL = (
+    (
+        "dans Bonnes pratiques, chaque bouton « Ouvrir … › » mène à la ligne ou à la page qu'il nomme",
+        "in Good practices, each « Open … › » button leads to the row or page it names",
+    ),
+    (
+        "sur le téléphone, « Ouvrir les options pour les développeurs » les ouvre, ou dit sous le bouton qu'Android ne l'a pas fait",
+        "on the phone, « Open developer options » opens them, or says under the button that Android did not",
+    ),
+    (
+        "TalkBack lit chaque outil de la page Sécurité par son titre puis sa ligne, et chaque avertissement par « Attention : »",
+        "TalkBack reads each tool of the Security page by its title then its line, and each warning by « Attention : »",
+    ),
+    (
+        "dans Bilan de l'appareil, chaque « Corriger › » ouvre l'écran de réglages qui change la ligne, et le bilan suit au retour dans l'appli",
+        "in Device check, each « Fix › » opens the settings screen that changes the line, and the check follows on return to the app",
+    ),
+    (
+        "TalkBack lit chaque état par son mot (OK, À corriger, Inconnu) et chaque « Corriger » avec le titre de sa ligne",
+        "TalkBack reads each status by its word (OK, To fix, Unknown) and each « Fix » with its line's title",
+    ),
+    (
+        "dans Réseau Wi-Fi courant, sur un Wi-Fi ouvert, la ligne « Wi-Fi courant » dit « À corriger » et « Corriger › » ouvre les réglages du Wi-Fi",
+        "in Current Wi-Fi network, on an open Wi-Fi, the « Current Wi-Fi » line says « To fix » and « Fix › » opens the Wi-Fi settings",
+    ),
+    (
+        "dans Serveurs Odoo et TLS, « Vérifier » d'un serveur en https montre ses constats, puis les appareils appairés de chaque compte appairé ; « Ouvrir dans Odoo pour révoquer » ouvre la fiche de l'appareil dans le navigateur",
+        "in Odoo servers and TLS, « Check » on an https server shows its findings, then the paired devices of each paired account; « Open in Odoo to revoke » opens the device's form in the browser",
+    ),
+    (
+        "dans Sécurité de l'appli ERPLibre, biométrie désactivée, « Ouvrir Biométrie › » mène à la ligne Biométrie des Options",
+        "in ERPLibre app security, with biometry off, « Open Biometry › » leads to the Biometry row of Options",
+    ),
+    (
+        "dans Téléphone perdu ou volé, « Ouvrir Find Hub (android.com/find) » ouvre la page dans le navigateur, et « Ouvrir À propos du téléphone » l'écran qui montre l'IMEI",
+        "in Lost or stolen phone, « Open Find Hub (android.com/find) » opens the page in the browser, and « Open About phone » the screen that shows the IMEI",
+    ),
+    (
+        "TalkBack lit chaque étape de Téléphone perdu ou volé par son titre, et le bouton Find Hub en disant qu'il ouvre le navigateur",
+        "TalkBack reads each step of Lost or stolen phone by its title, and the Find Hub button saying it opens the browser",
+    ),
+    (
+        "sur Android 11 ou moins, « Autoriser la localisation » de la ligne « Wi-Fi courant » demande la permission, puis la ligne donne le type de sécurité",
+        "on Android 11 or older, « Allow location » on the « Current Wi-Fi » line asks for the permission, then the line gives the security type",
+    ),
+)
+
+
+def page_ready(nodes: list[Node]) -> bool:
+    """Whether the dump is the security page: its summary card's title and the tool."""
+    return bool(find_all(nodes, text=SUMMARY_TITLE)) and bool(find_all(nodes, regex=TOOL_RE))
+
+
+def open_security(d) -> list[Node]:
+    """From anywhere: Options › « Sécurité »; returns the dump once the page shows its summary and tool."""
+    options.open_page(d, app.reset_to_home(d))
+    options.open_row(d, ROW_TITLE)
+    return d.wait_dump(timeout=WAIT, text=SUMMARY_TITLE)
+
+
+def open_guide(d) -> list[Node]:
+    """Opens the guide from the summary card; returns the dump once its first topic shows."""
+    open_security(d)
+    app.tap_in_view(d, regex=READ_RE)
+    return d.wait_dump(timeout=WAIT, text=FIRST_TOPIC)
+
+
+def check_page(ctx) -> None:
+    """Asserts the row opens the page with its summary card and its tool."""
+    nodes = open_security(ctx.device)
+    if not page_ready(nodes):
+        raise UiError(tr("la page Sécurité n'affiche pas sa carte et son outil", "the Security page lacks its card and tool"))
+
+
+def check_guide(ctx) -> None:
+    """Asserts the guide opens on its title and first topic, and « Sur cette page » lists the last one."""
+    d = ctx.device
+    nodes = open_guide(d)
+    if not find_all(nodes, text=GUIDE_TITLE):
+        raise UiError(tr(f"titre « {GUIDE_TITLE} » absent", f"title « {GUIDE_TITLE} » missing"))
+    if not find_all(nodes, regex=LAST_TOC_RE):
+        raise UiError(tr(f"« {LAST_TOPIC} » absent de « Sur cette page »", f"« {LAST_TOPIC} » missing from « On this page »"))
+
+
+def check_text_size(ctx) -> None:
+    """Taps the guide's text size button twice; asserts its label after each tap."""
+    d = ctx.device
+    nodes = open_guide(d)
+    app.tap_in_view(d, nodes=nodes, regex=LARGER_RE)
+    d.wait_dump(timeout=WAIT, regex=SMALLER_RE)
+    app.tap_in_view(d, regex=SMALLER_RE)
+    d.wait_dump(timeout=WAIT, regex=LARGER_RE)
+
+
+def device_ready(nodes: list[Node]) -> bool:
+    """Whether the dump is the device check read: its score line, its first finding and a status word."""
+    return (
+        bool(find_all(nodes, regex=SCORE_RE))
+        and bool(find_all(nodes, text=FIRST_FINDING))
+        and bool(find_all(nodes, regex=STATUS_RE))
+    )
+
+
+def check_device(ctx) -> None:
+    """Opens the device check from its card; asserts the score, the first finding and a status word."""
+    d = ctx.device
+    nodes = open_security(d)
+    app.tap_in_view(d, nodes=nodes, regex=DEVICE_OPEN_RE)
+    nodes = d.wait_dump(timeout=WAIT, text=FIRST_FINDING)
+    if not device_ready(nodes):
+        raise UiError(tr("le bilan de l'appareil n'affiche pas son bilan chiffré et ses états", "the device check lacks its score and statuses"))
+
+
+def check_network(ctx) -> None:
+    """Opens the network check from its tool; asserts the score, the first finding and a status word."""
+    d = ctx.device
+    nodes = open_security(d)
+    app.tap_in_view(d, nodes=nodes, regex=NETWORK_TOOL_RE)
+    nodes = d.wait_dump(timeout=WAIT, text=FIRST_NETWORK_FINDING)
+    if not network_ready(nodes):
+        raise UiError(tr("le bilan du réseau n'affiche pas son bilan chiffré et ses états", "the network check lacks its score and statuses"))
+
+
+def network_ready(nodes: list[Node]) -> bool:
+    """Whether the dump is the network check read: its score line, its first finding and a status word."""
+    return (
+        bool(find_all(nodes, regex=SCORE_RE))
+        and bool(find_all(nodes, text=FIRST_NETWORK_FINDING))
+        and bool(find_all(nodes, regex=STATUS_RE))
+    )
+
+
+def servers_ready(nodes: list[Node]) -> bool:
+    """Whether the dump is the server check: a server's « Vérifier › », or the line that says there is none."""
+    return any(find_all(nodes, **criteria) for criteria in SERVERS_READY.values())
+
+
+def check_servers(ctx) -> None:
+    """Opens the server check from its tool; waits for a server's « Vérifier › » or the no-server line, touching neither."""
+    d = ctx.device
+    nodes = open_security(d)
+    app.tap_in_view(d, nodes=nodes, regex=SERVERS_TOOL_RE)
+    d.wait_any(SERVERS_READY, timeout=WAIT)
+
+
+def app_ready(nodes: list[Node]) -> bool:
+    """Whether the dump is the app check read: its score line, its first finding and a status word."""
+    return (
+        bool(find_all(nodes, regex=SCORE_RE))
+        and bool(find_all(nodes, text=FIRST_APP_FINDING))
+        and bool(find_all(nodes, regex=STATUS_RE))
+    )
+
+
+def check_app(ctx) -> None:
+    """Opens the app check from its tool; asserts the score, the first finding and a status word."""
+    d = ctx.device
+    nodes = open_security(d)
+    app.tap_in_view(d, nodes=nodes, regex=APP_TOOL_RE)
+    nodes = d.wait_dump(timeout=WAIT, text=FIRST_APP_FINDING)
+    if not app_ready(nodes):
+        raise UiError(tr("le bilan de l'appli n'affiche pas son bilan chiffré et ses états", "the app check lacks its score and statuses"))
+
+
+def lost_ready(nodes: list[Node]) -> bool:
+    """Whether the dump is the lost phone guide: its first phase and step, and the last phase in « Sur cette page »."""
+    return (
+        bool(find_all(nodes, text=LOST_FIRST_PHASE))
+        and bool(find_all(nodes, text=LOST_FIRST_STEP))
+        and bool(find_all(nodes, regex=LOST_LAST_TOC_RE))
+    )
+
+
+def check_lost(ctx) -> None:
+    """Opens the lost phone guide from its tool; asserts its first phase and step and the TOC's last phase."""
+    d = ctx.device
+    nodes = open_security(d)
+    app.tap_in_view(d, nodes=nodes, regex=LOST_TOOL_RE)
+    nodes = d.wait_dump(timeout=WAIT, text=LOST_FIRST_PHASE)
+    if not lost_ready(nodes):
+        raise UiError(tr("le guide Téléphone perdu ou volé n'affiche pas ses parties", "the Lost or stolen phone guide lacks its phases"))
+
+
+def run(ctx) -> None:
+    ctx.check("page", lambda: check_page(ctx))
+    ctx.check("bonnes_pratiques", lambda: check_guide(ctx))
+    ctx.check("taille_texte", lambda: check_text_size(ctx))
+    ctx.check("bilan", lambda: check_device(ctx))
+    ctx.check("reseau", lambda: check_network(ctx))
+    ctx.check("serveurs", lambda: check_servers(ctx))
+    ctx.check("appli", lambda: check_app(ctx))
+    ctx.check("telephone_perdu", lambda: check_lost(ctx))
+    for item in MANUAL:
+        ctx.manual(tr(*item))

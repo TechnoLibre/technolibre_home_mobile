@@ -1,0 +1,178 @@
+"""Offline tests of the security scenario's readers: no phone, no adb."""
+
+from __future__ import annotations
+
+import os
+import re
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+os.environ["UIA_LANG"] = "fr"
+
+from test_bench_setup import dump, node  # noqa: E402
+
+from scenarios import DEFAULT, SCENARIOS  # noqa: E402
+from scenarios import security  # noqa: E402
+from uia.nodes import parse_dump  # noqa: E402
+
+FR = (Path(__file__).resolve().parents[2] / "src/i18n/fr.ts").read_text(encoding="utf-8")
+
+
+def fr_value(key: str) -> str:
+    """The French text of key in src/i18n/fr.ts; fails the test when the key is absent."""
+    m = re.search(rf'^\s*"{re.escape(key)}": "((?:[^"\\]|\\.)*)",?$', FR, re.MULTILINE)
+    if m is None:
+        raise AssertionError(f"{key} absent from fr.ts")
+    return m.group(1)
+
+
+def page(*texts: str):
+    return parse_dump(dump(*(node(text=t) for t in texts)))
+
+
+class TextsTest(unittest.TestCase):
+    def test_constants_follow_the_dictionary(self):
+        self.assertEqual(security.ROW_TITLE, fr_value("security.title"))
+        self.assertEqual(security.SUMMARY_TITLE, fr_value("security.summary.title"))
+        self.assertEqual(security.GUIDE_TITLE, fr_value("security.practices.title"))
+        self.assertEqual(security.FIRST_TOPIC, fr_value("security.practices.account.title"))
+        self.assertEqual(security.LAST_TOPIC, fr_value("security.practices.lost.title"))
+        self.assertRegex(fr_value("security.summary.read") + " ›", security.READ_RE)
+        self.assertRegex(fr_value("security.summary.read"), security.READ_RE)
+        self.assertRegex(fr_value("guide.larger"), security.LARGER_RE)
+        self.assertRegex(fr_value("guide.smaller"), security.SMALLER_RE)
+        self.assertEqual(security.DEVICE_TITLE, fr_value("security.device.title"))
+        self.assertEqual(security.FIRST_FINDING, fr_value("security.device.screen_lock.title"))
+        self.assertRegex(fr_value("security.device.open") + " ›", security.DEVICE_OPEN_RE)
+        score = fr_value("security.score").replace("{ok}", "7").replace("{fix}", "2").replace("{unknown}", "1")
+        self.assertRegex(score, security.SCORE_RE)
+        self.assertEqual(security.FIRST_NETWORK_FINDING, fr_value("security.network.wifi.title"))
+        for key in ("security.status.ok", "security.status.fix", "security.status.unknown"):
+            self.assertRegex(fr_value(key), security.STATUS_RE)
+            self.assertRegex("⚠" + fr_value(key), security.STATUS_RE)
+
+    def test_tool_read_alone_or_with_its_line(self):
+        title = fr_value("security.practices.title")
+        self.assertRegex(title, security.TOOL_RE)
+        self.assertRegex(f"{title} {fr_value('security.tools.practices')}", security.TOOL_RE)
+        self.assertNotRegex(f"{title}X", security.TOOL_RE)
+
+
+class PageReadyTest(unittest.TestCase):
+    def test_summary_and_tool(self):
+        self.assertTrue(security.page_ready(page("Sécurité", "Par où commencer", "Bonnes pratiques")))
+
+    def test_options_page_is_not_the_security_page(self):
+        self.assertFalse(security.page_ready(page("Sécurité", "Biométrie", "Permissions")))
+
+    def test_summary_without_tool(self):
+        self.assertFalse(security.page_ready(page("Par où commencer")))
+
+
+class DeviceReadyTest(unittest.TestCase):
+    def test_score_finding_and_status(self):
+        self.assertTrue(security.device_ready(page(
+            "OK : 7 · À corriger : 2 · Inconnu : 1", "Verrouillage de l'écran", "À corriger")))
+
+    def test_reading_is_not_ready(self):
+        self.assertFalse(security.device_ready(page("Bilan de l'appareil", "Lecture des réglages du téléphone…")))
+
+    def test_status_word_needed(self):
+        self.assertFalse(security.device_ready(page("OK : 7 · À corriger : 2 · Inconnu : 1", "Verrouillage de l'écran")))
+
+
+class NetworkReadyTest(unittest.TestCase):
+    def test_tool_read_alone_or_with_its_line(self):
+        title = fr_value("security.network.title")
+        self.assertRegex(title, security.NETWORK_TOOL_RE)
+        self.assertRegex(f"{title} {fr_value('security.tools.network')}", security.NETWORK_TOOL_RE)
+        self.assertNotRegex(fr_value("security.network.wifi.title"), security.NETWORK_TOOL_RE)
+
+    def test_score_finding_and_status(self):
+        self.assertTrue(security.network_ready(page(
+            "OK : 4 · À corriger : 1 · Inconnu : 1", "Wi-Fi courant", "Inconnu")))
+
+    def test_reading_is_not_ready(self):
+        self.assertFalse(security.network_ready(page("Réseau Wi-Fi courant", "Lecture du réseau du téléphone…")))
+
+
+class ServersReadyTest(unittest.TestCase):
+    def test_constants_follow_the_dictionary(self):
+        self.assertEqual(security.NO_SERVER, fr_value("security.servers.none"))
+        check = fr_value("security.servers.check")
+        self.assertRegex(check, security.SERVER_CHECK_RE)
+        self.assertRegex(f"{check} : odoo.example.org ›", security.SERVER_CHECK_RE)
+        self.assertNotRegex(fr_value("security.servers.check_again"), security.SERVER_CHECK_RE)
+
+    def test_tool_read_alone_or_with_its_line(self):
+        title = fr_value("security.servers.title")
+        self.assertRegex(title, security.SERVERS_TOOL_RE)
+        self.assertRegex(f"{title} {fr_value('security.tools.servers')}", security.SERVERS_TOOL_RE)
+
+    def test_a_server_or_none(self):
+        self.assertTrue(security.servers_ready(page("Serveurs Odoo et TLS", "Vérifier : odoo.example.org ›")))
+        self.assertTrue(security.servers_ready(page("Serveurs Odoo et TLS", security.NO_SERVER)))
+
+    def test_the_security_page_is_not_ready(self):
+        self.assertFalse(security.servers_ready(page("Sécurité", "Par où commencer", "Serveurs Odoo et TLS")))
+
+
+class AppReadyTest(unittest.TestCase):
+    def test_constants_follow_the_dictionary(self):
+        self.assertEqual(security.FIRST_APP_FINDING, fr_value("security.app.database.title"))
+        title = fr_value("security.app.title")
+        self.assertRegex(title, security.APP_TOOL_RE)
+        self.assertRegex(f"{title} {fr_value('security.tools.app')}", security.APP_TOOL_RE)
+
+    def test_score_finding_and_status(self):
+        self.assertTrue(security.app_ready(page(
+            "OK : 5 · À corriger : 1 · Inconnu : 0", "Base de données locale", "OK")))
+
+    def test_reading_is_not_ready(self):
+        self.assertFalse(security.app_ready(page("Sécurité de l'appli ERPLibre", "Lecture des réglages de l'appli…")))
+
+
+class LostReadyTest(unittest.TestCase):
+    def test_constants_follow_the_dictionary(self):
+        self.assertEqual(security.LOST_FIRST_PHASE, fr_value("security.lost.before.title"))
+        self.assertEqual(security.LOST_FIRST_STEP, fr_value("security.lost.lock.title"))
+        self.assertEqual(security.LOST_LAST_PHASE, fr_value("security.lost.after.title"))
+        title = fr_value("security.lost.title")
+        self.assertRegex(title, security.LOST_TOOL_RE)
+        self.assertRegex(f"{title} {fr_value('security.tools.lost')}", security.LOST_TOOL_RE)
+
+    def test_phases_and_step(self):
+        self.assertTrue(security.lost_ready(page(
+            "Téléphone perdu ou volé", "Avant : préparer le téléphone", "Un code de verrouillage", "Après")))
+
+    def test_the_practices_guide_is_not_ready(self):
+        self.assertFalse(security.lost_ready(page("Bonnes pratiques", "Téléphone perdu ou volé", "Votre compte ERPLibre")))
+
+    def test_last_phase_needed(self):
+        self.assertFalse(security.lost_ready(page("Avant : préparer le téléphone", "Un code de verrouillage")))
+
+
+class RegistryTest(unittest.TestCase):
+    def test_registered_and_default(self):
+        self.assertIs(SCENARIOS["security"], security)
+        self.assertIn("security", DEFAULT)
+        self.assertTrue(security.__doc__ and callable(security.run))
+
+    def test_runs_just_before_graphic(self):
+        # graphic, which switches the theme and the font, stays the last one
+        self.assertEqual(list(SCENARIOS)[-2:], ["security", "graphic"])
+
+    def test_manual_pairs(self):
+        self.assertTrue(security.MANUAL)
+        for item in security.MANUAL:
+            self.assertEqual(len(item), 2)
+            for text in item:
+                self.assertTrue(text.strip())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -132,6 +132,7 @@ export const OPTIONS_ROWS: OptionsRow[] = [
 	{ id: "code-style", section: "display", titleKey: "section.code_style", keywordsKey: kw("code-style"), icon: "lines", kind: "panel", component: OptionsCodeStyleComponent },
 	{ id: "keep-awake", section: "display", titleKey: "section.sleep", keywordsKey: kw("keep-awake"), icon: "sun", kind: "panel", component: OptionsKeepAwakeComponent, status: keepAwakeStatus },
 
+	{ id: "security", section: "security-device", titleKey: "security.title", keywordsKey: kw("security"), icon: "security", kind: "route", url: "/options/security" },
 	{
 		id: "biometry", section: "security-device", titleKey: "options.biometry", keywordsKey: kw("biometry"), icon: "fingerprint", kind: "action",
 		component: OptionsToggleBiometryComponent,

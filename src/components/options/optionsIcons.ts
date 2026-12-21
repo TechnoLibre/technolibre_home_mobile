@@ -30,6 +30,8 @@ export const OPTIONS_ICONS = {
 	sun: "M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM12 1v2M12 21v2M1 12h2M21 12h2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4",
 	fingerprint: "M7 11a5 5 0 0 1 10 0v2a9 9 0 0 1-2 6M12 11v3a7 7 0 0 1-3 6M4 9a8 8 0 0 1 16 0",
 	shield: "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z",
+	// The same shield with a check mark inside (the security page)
+	security: "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM8.5 12l2.5 2.5 4.5-5",
 	phone: "M7 2h10v20H7zM12 18h.01",
 	cpu: "M7 7h10v10H7zM10 10h4v4h-4zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4",
 	// A screwdriver: its handle, then its shaft down to the tip
