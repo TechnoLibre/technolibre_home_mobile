@@ -5809,7 +5809,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "ui.theme",
                 label: { en: "Theme & graphic prefs", fr: "Thème & préférences graphiques" },
                 status: "stable",
-                tests: ["src/__tests__/graphicPrefs.test.ts", "src/__tests__/themeControls.test.ts", "src/__tests__/themeCoverage.test.ts"],
+                tests: ["src/__tests__/graphicPrefs.test.ts", "src/__tests__/themeControls.test.ts", "src/__tests__/themeCoverage.test.ts", "src/__tests__/graphicFonts.test.ts"],
                 description: {
                     en: "Colours, fonts, motion preferences stored in DB.",
                     fr: "Couleurs, polices, motion stockées en DB.",
@@ -5829,7 +5829,14 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + " muted, link, navigation, tag and status text reach 4.5:1; the high-contrast"
                         + " theme reaches 7:1 with black borders, and the OLED theme draws page,"
                         + " cards, fields and navigation bar in pure black with 3:1 borders. A stored"
-                        + " theme the app does not know leaves the Night look.",
+                        + " theme the app does not know leaves the Night look."
+                        + " Six font families: the bundled Open Sans (default), the system serif"
+                        + " and monospace, and three reading fonts bundled for offline use under"
+                        + " the OFL 1.1, each an @font-face of style.scss: Atkinson Hyperlegible"
+                        + " (low vision, regular and bold TTF), OpenDyslexic (dyslexia, regular"
+                        + " and bold WOFF2) and Lexend (reading fluency, one variable TTF). The"
+                        + " picker draws each name in its own font, and each reading font with"
+                        + " the readers it serves; the note's title and text follow --app-font-family.",
                     fr: "GraphicPrefs lit un petit set de clés localStorage (color theme, font "
                         + "scale, density) et les applique comme propriétés CSS sur "
                         + "documentElement au boot. Les writers updatent à la fois localStorage "
@@ -5845,7 +5852,15 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + " les étiquettes et les états atteignent 4,5:1 ; le thème contraste"
                         + " élevé atteint 7:1 avec des bordures noires, et le Noir OLED peint la"
                         + " page, les cartes, les champs et la navigation en noir pur, bordés à"
-                        + " 3:1. Un thème enregistré que l'app ne connaît pas garde l'aspect Nuit.",
+                        + " 3:1. Un thème enregistré que l'app ne connaît pas garde l'aspect Nuit."
+                        + " Six familles de polices : Open Sans embarquée (par défaut), le sérif"
+                        + " et le monospace du système, et trois polices de lecture embarquées"
+                        + " pour le hors-ligne sous l'OFL 1.1, chacune un @font-face de"
+                        + " style.scss : Atkinson Hyperlegible (basse vision, TTF normal et gras),"
+                        + " OpenDyslexic (dyslexie, WOFF2 normal et gras) et Lexend (fluidité de"
+                        + " lecture, un TTF variable). Le sélecteur dessine chaque nom dans sa"
+                        + " police, avec le public d'une police de lecture ; le titre et le texte"
+                        + " de la note suivent --app-font-family.",
                 },
                 demo: { kind: "options", sectionId: "graphic" },
                 files: [
@@ -5854,6 +5869,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/models/graphicPrefs.ts",
                     "src/css/vars.scss",
                     "src/css/style.scss",
+                    "src/assets/fonts/AtkinsonHyperlegible-Regular.ttf",
+                    "src/assets/fonts/AtkinsonHyperlegible-Bold.ttf",
+                    "src/assets/fonts/OpenDyslexic-Regular.woff2",
+                    "src/assets/fonts/OpenDyslexic-Bold.woff2",
+                    "src/assets/fonts/LexendVariable.ttf",
                 ],
             },
             {
@@ -6090,7 +6110,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "the MP3 encoder @breezystack/lamejs (LGPL-3.0), the chat's emoji data (Unicode "
                         + "license of CLDR, converted from the Odoo 18 web module), the QR code generator "
                         + "qrcode and dijkstrajs, the one of its dependencies the browser bundle carries "
-                        + "(MIT). A row shows the name, the version, a license badge and a purpose line, "
+                        + "(MIT), and the bundled fonts Open Sans, Atkinson Hyperlegible, OpenDyslexic and "
+                        + "Lexend (OFL-1.1, at the version their font file names). A row shows the name, the version, a license badge and a purpose line, "
                         + "and opens /options/licenses/<id> (noticeById; an unknown id says so with a "
                         + "button back), after returnToOptionsAt('licenses') so Back lands on the row "
                         + "open. The reading page shows a card with what the app uses the library for, "
@@ -6118,7 +6139,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "bibliothèque : l'encodeur MP3 @breezystack/lamejs (LGPL-3.0), les données "
                         + "d'émojis du clavardage (licence Unicode de CLDR, converties depuis le module web "
                         + "d'Odoo 18), le générateur de codes QR qrcode et dijkstrajs, la seule de ses "
-                        + "dépendances que porte le paquet du navigateur (MIT). Une ligne montre le nom, "
+                        + "dépendances que porte le paquet du navigateur (MIT), et les polices embarquées "
+                        + "Open Sans, Atkinson Hyperlegible, OpenDyslexic et Lexend (OFL-1.1, à la version "
+                        + "que nomme leur fichier). Une ligne montre le nom, "
                         + "la version, une pastille de licence et une ligne d'usage, et ouvre "
                         + "/options/licenses/<id> (noticeById ; un id inconnu le dit avec un bouton de "
                         + "retour), après returnToOptionsAt('licenses') pour que Retour revienne sur la "
@@ -6174,6 +6197,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/assets/licenses/EPL-1.0.txt",
                     "src/assets/licenses/MIT.txt",
                     "src/assets/licenses/MPL-2.0.txt",
+                    "src/assets/licenses/open-sans.OFL.txt",
+                    "src/assets/licenses/atkinson-hyperlegible.OFL.txt",
+                    "src/assets/licenses/opendyslexic.OFL.txt",
+                    "src/assets/licenses/lexend.OFL.txt",
                 ],
                 tests: [
                     "src/__tests__/optionsLicensesComponent.test.ts",
@@ -6181,6 +6208,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/nativeLicencesScript.test.ts",
                     "src/__tests__/nativeLicences.test.ts",
                     "src/__tests__/optionsNativeLicenseReader.test.ts",
+                    "src/__tests__/graphicFonts.test.ts",
                 ],
             },
             {

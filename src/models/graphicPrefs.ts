@@ -1,6 +1,6 @@
 import { t } from "../i18n";
 
-export type FontFamily = "sans" | "serif" | "mono";
+export type FontFamily = "sans" | "serif" | "mono" | "atkinson" | "opendyslexic" | "lexend";
 export type ColorTheme =
   | "dark" | "dark-grey" | "dark-oled" | "dark-navy"
   | "light-warm" | "light" | "light-sepia" | "light-contrast";
@@ -19,17 +19,36 @@ export const DEFAULT_GRAPHIC_PREFS: GraphicPrefs = {
   reduceMotion: false,
 };
 
+/** The font stack of each family; the bundled ones are @font-face rules of style.scss. */
 export const FONT_CSS_VALUES: Record<FontFamily, string> = {
-  sans:  '"VarOpenSans", system-ui, sans-serif',
-  serif: 'Georgia, "Times New Roman", serif',
-  mono:  '"Courier New", Courier, monospace',
+  sans:         '"VarOpenSans", system-ui, sans-serif',
+  serif:        'Georgia, "Times New Roman", serif',
+  mono:         '"Courier New", Courier, monospace',
+  atkinson:     '"Atkinson Hyperlegible", system-ui, sans-serif',
+  opendyslexic: '"OpenDyslexic", system-ui, sans-serif',
+  lexend:       '"Lexend", system-ui, sans-serif',
 };
 
 export const FONT_LABELS: Record<FontFamily, string> = {
-  get sans()  { return t("font.sans"); },
-  get serif() { return t("font.serif"); },
-  get mono()  { return t("font.mono"); },
+  get sans()         { return t("font.sans"); },
+  get serif()        { return t("font.serif"); },
+  get mono()         { return t("font.mono"); },
+  get atkinson()     { return t("font.atkinson"); },
+  get opendyslexic() { return t("font.opendyslexic"); },
+  get lexend()       { return t("font.lexend"); },
 } as Record<FontFamily, string>;
+
+/** The i18n key of the line under a reading font's name in the picker: the readers it serves. */
+export const FONT_HINT_KEYS: Partial<Record<FontFamily, string>> = {
+  atkinson: "font_hint.atkinson",
+  opendyslexic: "font_hint.opendyslexic",
+  lexend: "font_hint.lexend",
+};
+
+/** Whether `value`, as read from storage, names a family of FONT_CSS_VALUES. */
+export function isFontFamily(value: string | null | undefined): value is FontFamily {
+  return typeof value === "string" && Object.prototype.hasOwnProperty.call(FONT_CSS_VALUES, value);
+}
 
 export const FONT_SIZE_STEPS: number[] = [0.8, 0.9, 1, 1.15, 1.3];
 

@@ -21,10 +21,44 @@
 
 // ─── Theme picker ─────────────────────────────────────────────────────────────
 
-// The themes on two columns of the segmented choice.
+// The themes on two columns of the segmented choice, or on one when a
+// column would be narrower than its longest word and the icon: `ch` grows
+// with the font size and with a wide font such as OpenDyslexic, so the
+// grid narrows to one column on its own and a word is never cut.
 #options-component .options-segmented.options-graphic__theme-grid {
 	display: grid;
-	grid-template-columns: repeat(2, minmax(0, 1fr));
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, max(calc(10ch + 3rem), calc(50% - 0.1875rem))), 1fr));
+}
+
+// A word breaks between syllables (the page is lang="fr"), and only when
+// even a whole row cannot hold it.
+#options-component .options-graphic__theme-grid > .options-segmented__item,
+#options-component .options-graphic__font-grid > .options-segmented__item {
+	hyphens: auto;
+	overflow-wrap: break-word;
+}
+
+// ─── Font picker ──────────────────────────────────────────────────────────────
+
+// Each name is drawn in its own font. Sans, Sérif and Mono share the first
+// row, on fewer columns when a third of the row cannot hold one; a
+// reading font takes a whole row, and a second line names the readers it
+// serves, in the button's colour.
+#options-component .options-segmented.options-graphic__font-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, max(calc(4ch + 1rem), calc(33.333% - 0.25rem))), 1fr));
+}
+
+#options-component .options-segmented__item.options-graphic__font--reading {
+	flex-direction: column;
+	gap: 0.125rem;
+	grid-column: 1 / -1;
+}
+
+.options-graphic__font-hint {
+	font-size: 0.8rem;
+	font-weight: 400;
+	line-height: 1.2;
 }
 
 .options-graphic__theme-icon {
