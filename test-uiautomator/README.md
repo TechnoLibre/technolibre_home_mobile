@@ -750,7 +750,7 @@ route la retouche jusqu'à cet état, sinon une ligne `À LA MAIN :` le dit.
 Écrit : le choix « Empêcher la mise en veille », remis. Aucune note, aucun
 autre réglage, rien vers un serveur.
 
-### `graphic` — Apparence : thèmes et polices, choix remis
+### `graphic` — Apparence : thèmes, accents et polices, choix remis
 
 Options cherchée sur « Apparence », la section dépliée. Chaque vérification
 part de l'accueil et peut échouer seule. Le choix coché se lit par
@@ -758,17 +758,22 @@ l'accessibilité, sinon dans le DOM d'un APK de débogage :
 
 | Vérification | Ce qui est prouvé |
 |--------------|-------------------|
-| `choix_listes` | les huit thèmes (« Clair », « Coloré », « Sépia », « Clair contraste élevé », « Anthracite », « Nuit », « Bleu nuit », « Noir OLED ») et les six polices, chaque police de lecture avec son public (« Atkinson Hyperlegible » « Basse vision », « OpenDyslexic » « Dyslexie », « Lexend » « Fluidité de lecture ») ; le thème et la police cochés sont lus et gardés |
+| `choix_listes` | les huit thèmes (« Clair », « Coloré », « Sépia », « Clair contraste élevé », « Anthracite », « Nuit », « Bleu nuit », « Noir OLED ») et les six polices, chaque police de lecture avec son public (« Atkinson Hyperlegible » « Basse vision », « OpenDyslexic » « Dyslexie », « Lexend » « Fluidité de lecture ») ; les sept couleurs d'accent (« Celle du thème », « Vert », « Bleu », « Violet », « Rose », « Orange », « Turquoise ») se montrent sans rien toucher ; le thème, la police et l'accent cochés sont lus et gardés, ainsi que la couleur personnalisée quand « Personnalisée » est offerte, lue dans le champ hexadécimal de la roue, refermée par « Annuler » |
 | `themes_nouveaux` | « Sépia », « Clair contraste élevé », « Noir OLED » et « Bleu nuit », touchés tour à tour, se lisent cochés ; l'écran de chacun est enregistré en PNG sous `out/` |
 | `polices_nouvelles` | les trois polices de lecture de la même façon |
-| `choix_remis` | le thème et la police lus au départ se lisent cochés de nouveau |
+| `accent_garde` | une couleur touchée se lit cochée, une capture PNG ; un thème de l'autre famille (« Nuit » depuis un thème clair, « Clair » depuis un sombre), puis le thème de départ, choisis tour à tour, lisent cette couleur cochée, une capture pour chacun : changer de thème garde l'accent |
+| `accent_perso` | « Choisir une couleur personnalisée » ouvre la roue ; une couleur inventée tapée dans son champ hexadécimal, « Appliquer » touché, « Personnalisée » se lit cochée, une capture PNG |
+| `choix_remis` | le thème, la police et l'accent lus au départ se lisent cochés de nouveau |
 
-Chaque vérification qui change de choix remet, dans un `finally`, le thème
-et la police lus par `choix_listes` ; sans eux (un APK de version dont la
-WebView ne donne pas l'état coché), elle est ignorée et rien ne change.
-Écrit : les préférences `color_theme` et `font_family`, laissées telles que
-trouvées. Les captures se regardent à l'œil : le scénario ne lit pas les
-couleurs.
+Chaque vérification qui change de choix remet, dans un `finally`, le thème,
+la couleur personnalisée, l'accent et la police lus par `choix_listes` ;
+sans eux (un APK de version dont la WebView ne donne pas l'état coché),
+elle est ignorée et rien ne change. Écrit : les préférences `color_theme`,
+`font_family`, `accent_color` et `accent_custom`, laissées telles que
+trouvées, sauf sur un téléphone qui n'avait pas de couleur personnalisée :
+l'app n'offre pas de l'oublier, la couleur inventée reste donc offerte sous
+« Personnalisée », non choisie, et le journal le dit. Les captures se
+regardent à l'œil : le scénario ne lit pas les couleurs.
 ### `security` — la page Sécurité et le guide des bonnes pratiques, lecture seule
 
 | Vérification | Ce qui est prouvé |
@@ -1273,9 +1278,17 @@ Python standard library only, nothing installed on the phone.
   debug APK's DOM) are kept; « Sépia », « Clair contraste élevé »,
   « Noir OLED » and « Bleu nuit », then the three reading fonts, touched
   in turn read checked, each screen saved as a PNG; the starting theme
-  and font are put back in a `finally` and read checked again. Without a
+  and font are put back in a `finally` and read checked again.
+  The seven accents show without a touch; a hue touched reads checked,
+  and a theme of the other family, then the starting theme, read it
+  checked, each screen saved: switching theme keeps the accent. « Choisir
+  une couleur personnalisée » opens the wheel, an invented colour typed in
+  its hex field and applied reads « Personnalisée » checked; the starting
+  custom colour (read in that field) and accent are put back. Without a
   readable start the switching checks are skipped. Writes the
-  `color_theme` and `font_family` preferences, left as found.
+  `color_theme`, `font_family`, `accent_color` and `accent_custom`
+  preferences, left as found, but for a phone that had no custom colour:
+  the invented one stays offered, not chosen, as the log says.
 - `security`: Options › Security, read-only: the row opens the page,
   which shows its « Par où commencer » card and the « Bonnes pratiques »
   tool; « Lire les bonnes pratiques › » opens the guide on its title and

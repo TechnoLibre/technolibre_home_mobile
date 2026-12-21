@@ -86,7 +86,8 @@ describe("applyGraphicPrefs", () => {
   function makeDocStub() {
     const dataset: Record<string, string> = {};
     const setProperty = vi.fn();
-    vi.stubGlobal("document", { documentElement: { style: { setProperty }, dataset } });
+    const removeProperty = vi.fn();
+    vi.stubGlobal("document", { documentElement: { style: { setProperty, removeProperty }, dataset } });
     return { setProperty, dataset };
   }
 

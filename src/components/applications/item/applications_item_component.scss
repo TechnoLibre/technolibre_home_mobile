@@ -307,7 +307,7 @@
 	}
 
 	&__version {
-		color: #31d53d;
+		color: var(--accent-color);
 		font-size: 0.9rem;
 		font-weight: 600;
 	}
@@ -381,7 +381,7 @@
 	}
 
 	&__model-count {
-		color: #31d53d;
+		color: var(--accent-color);
 		flex-shrink: 0;
 		font-size: 0.75rem;
 	}

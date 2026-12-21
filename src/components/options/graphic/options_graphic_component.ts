@@ -3,8 +3,13 @@ import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { useFeatureSection } from "../../../utils/featureSection";
 import { useOptionsFold, type OptionsFold } from "../fold/optionsFold";
 import { OptionsIconComponent } from "../optionsIcons";
+import { AccentWheelSheetComponent } from "./accent_wheel_sheet_component";
+import { colourNameKey, parseHexColor } from "../../../models/accentCustom";
 import {
+  ACCENT_LABELS,
+  ACCENT_PREF,
   COLOR_THEME_LABELS,
+  CUSTOM_ACCENT_PREF,
   DEFAULT_GRAPHIC_PREFS,
   FONT_CSS_VALUES,
   FONT_HINT_KEYS,
@@ -14,8 +19,10 @@ import {
   applyGraphicPrefs,
   isColorTheme,
   isFontFamily,
+  readAccent,
+  resolveAccent,
 } from "../../../models/graphicPrefs";
-import type { ColorTheme, FontFamily, GraphicPrefs } from "../../../models/graphicPrefs";
+import type { AccentId, ColorTheme, FontFamily, GraphicPrefs } from "../../../models/graphicPrefs";
 
 /** Each family of the picker, drawn in its own font; a reading font adds the readers it serves. */
 export const FONT_OPTIONS: { key: FontFamily; label: string; cssValue: string; hintKey?: string }[] = (
@@ -33,6 +40,12 @@ export const THEME_OPTIONS: { key: ColorTheme; label: string; icon: string }[] =
   { key: "dark-navy",      label: COLOR_THEME_LABELS["dark-navy"],      icon: "🌌" },
   { key: "dark-oled",      label: COLOR_THEME_LABELS["dark-oled"],      icon: "🌑" },
 ];
+
+/** The accents of the picker, in its order: each theme's own, then the six hues; « Personnalisée » follows once a colour is picked. */
+export const ACCENT_OPTIONS = (Object.keys(ACCENT_LABELS) as AccentId[]).filter((k) => k !== "custom");
+
+/** The colour the wheel opens on when no custom colour was picked yet. */
+const WHEEL_DEFAULT = "#3a7bd5";
 
 export class OptionsGraphicComponent extends EnhancedComponent {
   static template = xml`
@@ -63,6 +76,33 @@ export class OptionsGraphicComponent extends EnhancedComponent {
               ><span class="options-graphic__theme-icon" aria-hidden="true" t-esc="opt.icon"/><span t-esc="opt.label"/></button>
             </t>
           </div>
+        </div>
+
+        <div class="options-graphic__section options-graphic__accent">
+          <p class="options-graphic__label" aria-hidden="true" t-esc="t('label.accent')"/>
+          <div class="options-segmented options-graphic__accent-choices" role="radiogroup" t-att-aria-label="t('label.accent')"
+               t-att-data-font="state.fontFamily">
+            <t t-foreach="accentChoices" t-as="key" t-key="key">
+              <button
+                type="button"
+                class="options-segmented__item options-graphic__accent-option"
+                t-att-class="{ 'options-graphic__accent-option--custom': key === 'custom' }"
+                role="radio"
+                t-att-aria-checked="currentAccent === key ? 'true' : 'false'"
+                t-att-data-accent-option="key"
+                t-on-click="() => this.setAccent(key)"
+              ><span class="options-graphic__swatch" t-att-class="{ 'options-graphic__swatch--own': key === 'theme' }"
+                     aria-hidden="true" t-att-style="swatchStyle(key)"/><span class="options-graphic__accent-name"><span t-esc="accentLabel(key)"/><span
+                     t-if="key === 'custom'" class="options-graphic__accent-hint" t-esc="customColourName"/></span></button>
+            </t>
+          </div>
+          <button type="button" class="options-graphic__accent-wheel-open" aria-haspopup="dialog"
+                  t-on-click="openWheel">
+            <span class="options-graphic__wheel-icon" aria-hidden="true"/>
+            <span t-esc="t('accent.choose_custom')"/>
+          </button>
+          <AccentWheelSheetComponent t-if="state.wheelOpen" initial="wheelStart" theme="state.colorTheme"
+                                     onApply.bind="applyCustom" onClose.bind="closeWheel"/>
         </div>
 
         <div class="options-graphic__section">
@@ -125,8 +165,9 @@ export class OptionsGraphicComponent extends EnhancedComponent {
     </li>
   `;
 
-  static components = { OptionsIconComponent };
+  static components = { OptionsIconComponent, AccentWheelSheetComponent };
 
+  accentOptions = ACCENT_OPTIONS;
   fontOptions = FONT_OPTIONS;
   fontSizeSteps = FONT_SIZE_STEPS;
   themeOptions = THEME_OPTIONS;
@@ -145,6 +186,9 @@ export class OptionsGraphicComponent extends EnhancedComponent {
       fontSizeStepIndex: 2, // index of 1.0 in FONT_SIZE_STEPS
       colorTheme: DEFAULT_GRAPHIC_PREFS.colorTheme as ColorTheme,
       reduceMotion: DEFAULT_GRAPHIC_PREFS.reduceMotion,
+      accent: DEFAULT_GRAPHIC_PREFS.accent as AccentId,
+      customAccent: null as string | null,
+      wheelOpen: false,
     });
     onMounted(() => this.loadPrefs());
   }
@@ -161,6 +205,8 @@ export class OptionsGraphicComponent extends EnhancedComponent {
       if (idx !== -1) this.state.fontSizeStepIndex = idx;
     }
     if (isColorTheme(colorTheme)) this.state.colorTheme = colorTheme;
+    this.state.customAccent = parseHexColor(await this.databaseService.getUserGraphicPref(CUSTOM_ACCENT_PREF));
+    this.state.accent = resolveAccent(await readAccent(this.databaseService, this.state.colorTheme), this.state.customAccent);
     if (reduceMotionRaw !== null) {
       this.state.reduceMotion = reduceMotionRaw === "true";
     }
@@ -176,6 +222,8 @@ export class OptionsGraphicComponent extends EnhancedComponent {
       fontSizeScale: FONT_SIZE_STEPS[this.state.fontSizeStepIndex],
       colorTheme: this.state.colorTheme,
       reduceMotion: this.state.reduceMotion,
+      accent: this.state.accent,
+      customAccent: this.state.customAccent ?? undefined,
     };
   }
 
@@ -183,6 +231,45 @@ export class OptionsGraphicComponent extends EnhancedComponent {
     this.state.colorTheme = key;
     await this.databaseService.setUserGraphicPref("color_theme", key);
     applyGraphicPrefs({ ...this.currentPrefs(), colorTheme: key });
+  }
+
+  /** Chooses the accent of every theme and applies it at once. */
+  async setAccent(key: AccentId) {
+    this.state.accent = key;
+    await this.databaseService.setUserGraphicPref(ACCENT_PREF, key);
+    applyGraphicPrefs(this.currentPrefs());
+  }
+
+  openWheel() {
+    this.state.wheelOpen = true;
+  }
+
+  closeWheel() {
+    this.state.wheelOpen = false;
+  }
+
+  /** The colour picked on the wheel becomes the custom colour and the accent of every theme. */
+  async applyCustom(hex: string) {
+    this.state.customAccent = hex;
+    this.state.accent = "custom";
+    await this.databaseService.setUserGraphicPref(CUSTOM_ACCENT_PREF, hex);
+    await this.databaseService.setUserGraphicPref(ACCENT_PREF, "custom");
+    applyGraphicPrefs(this.currentPrefs());
+  }
+
+  /** The choices of the radio group: the seven presets, then « Personnalisée » once a colour was picked. */
+  get accentChoices(): AccentId[] {
+    return this.state.customAccent ? [...ACCENT_OPTIONS, "custom"] : ACCENT_OPTIONS;
+  }
+
+  /**
+   * The colour the wheel opens on: the custom one, else the shade of the
+   * accent in force on the page, else a mid blue.
+   */
+  get wheelStart(): string {
+    if (this.state.customAccent) return this.state.customAccent;
+    const drawn = getComputedStyle(document.documentElement).getPropertyValue("--accent-color");
+    return parseHexColor(drawn) ?? WHEEL_DEFAULT;
   }
 
   async setFont(key: FontFamily) {
@@ -213,6 +300,29 @@ export class OptionsGraphicComponent extends EnhancedComponent {
     if (this.state.fontSizeStepIndex > 0) {
       await this.setFontSizeStep(this.state.fontSizeStepIndex - 1);
     }
+  }
+
+  /** The accent in force, on every theme. */
+  get currentAccent(): AccentId {
+    return this.state.accent;
+  }
+
+  accentLabel(key: AccentId): string {
+    return ACCENT_LABELS[key];
+  }
+
+  /** The custom colour in a word (« violet », « gris »), written under « Personnalisée »: its disc is not its only sign. */
+  get customColourName(): string {
+    return this.state.customAccent ? this.t(colourNameKey(this.state.customAccent)) : "";
+  }
+
+  /**
+   * The disc of `key`: its shade in the theme in force, the custom colour's
+   * being set on <html> by applyGraphicPrefs; the theme's own is split in
+   * two by its CSS class.
+   */
+  swatchStyle(key: AccentId): string {
+    return `background-color: var(--accent-swatch-${key})`;
   }
 
   get currentFontCss(): string {

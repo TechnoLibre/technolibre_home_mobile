@@ -308,7 +308,7 @@
         &--active {
             background-color: var(--accent-color);
             border-color: var(--accent-color);
-            color: #fff;
+            color: var(--on-accent);
         }
     }
 
@@ -423,7 +423,7 @@
         &--active {
             background-color: var(--accent-color);
             border-color: var(--accent-color);
-            color: #fff;
+            color: var(--on-accent);
         }
     }
 
@@ -508,9 +508,9 @@
         &--active {
             background-color: var(--accent-color);
             border-color: var(--accent-color);
-            color: #fff;
+            color: var(--on-accent);
 
-            .code-setup__chip-rev { color: rgba(255, 255, 255, 0.75); }
+            .code-setup__chip-rev { color: color-mix(in srgb, var(--on-accent) 75%, transparent); }
         }
     }
 
@@ -546,10 +546,10 @@
         font-weight: 700;
         padding: 0.1rem 0.35rem;
 
-        // Invert colours on the active (blue) chip for legibility.
+        // On the active chip, the text drawn on the accent, over a tint of itself.
         .code-setup__chip--active & {
-            background-color: rgba(255, 255, 255, 0.25);
-            color: #fff;
+            background-color: color-mix(in srgb, var(--on-accent) 25%, transparent);
+            color: var(--on-accent);
         }
     }
 

@@ -88,14 +88,15 @@ describe("Options expandable rows", () => {
         expect(src).not.toMatch(/<p[^>]*\n?[^>]*t-esc="t\('camera_stream\.hint'\)"/);
     });
 
-    it("Apparence offers theme and font as radio groups", () => {
+    it("Apparence offers theme, accent and font as radio groups", () => {
         const src = source("graphic");
-        expect(src.match(/role="radiogroup"/g)).toHaveLength(2);
+        expect(src.match(/role="radiogroup"/g)).toHaveLength(3);
         expect(src).toContain(`t-att-aria-label="t('label.theme')"`);
+        expect(src).toContain(`t-att-aria-label="t('label.accent')"`);
         expect(src).toContain(`t-att-aria-label="t('label.font')"`);
-        expect(src.match(/role="radio"\s/g)).toHaveLength(2);
-        expect(src.match(/t-att-aria-checked=/g)).toHaveLength(2);
-        expect(src.match(/class="options-segmented__item"/g)).toHaveLength(2);
+        expect(src.match(/role="radio"\s/g)).toHaveLength(3);
+        expect(src.match(/t-att-aria-checked=/g)).toHaveLength(3);
+        expect(src.match(/class="options-segmented__item[" ]/g)).toHaveLength(3);
     });
 
     it("Style du code writes no French of its own", () => {

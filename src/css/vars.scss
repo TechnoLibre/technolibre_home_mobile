@@ -1,3 +1,7 @@
+@use "sass:color";
+@use "sass:map";
+@use "sass:math";
+
 // ─── Shared non-theme variables ───────────────────────────────────────────────
 :root {
 	--app-font-family: "VarOpenSans", system-ui, sans-serif;
@@ -536,4 +540,95 @@
 	--status-debug-bg: #0c2a1e;
 	// What a sync brought from Odoo, lit up in the open note; --text on it is at least 11:1
 	--pulled-bg: #142a4d;
+}
+
+// ─── Accent colour chosen ───────────────────────────────────────────────────
+// <html data-accent="<hue>"> replaces the accent of the current theme by one
+// of six hues; without the attribute the theme keeps its own. Each theme
+// takes the shade of its family: a 400 on the dark pages with black on it,
+// a 700 or 800 on the light pages with white on it, an 800 on the high
+// contrast page. Every shade reads at 4.5:1 as text on the page, the cards
+// and the options rows (7:1 on the high contrast page), at 4.5:1 on its own
+// soft fill laid on them (12 %, a New or a Confirm button), and its
+// --on-accent at 4.5:1 on it: accentColors.test.ts measures them. --accent-tint and
+// --accent-tint-border are the accent mixed into the options rows' colour,
+// for the open row and the favourites. The green of the action buttons
+// (--btn-green-*) belongs to the theme and never follows the accent.
+$accent-dark: (
+	"green": #4ade80,
+	"blue": #60a5fa,
+	"violet": #ab90fa,
+	"pink": #f472b6,
+	"orange": #fb923c,
+	"teal": #2dd4bf,
+);
+$accent-light: (
+	"green": #166534,
+	"blue": #1d4ed8,
+	"violet": #6d28d9,
+	"pink": #ad1457,
+	"orange": #9a3412,
+	"teal": #115e59,
+);
+$accent-contrast: (
+	"green": #166534,
+	"blue": #1e40af,
+	"violet": #5b21b6,
+	"pink": #9d174d,
+	"orange": #9a3412,
+	"teal": #115e59,
+);
+
+// Per theme: its own accent (the « Celle du thème » swatch), the shades of
+// its family, the text on them, and the opaque colour of its options rows
+// the tints are mixed into.
+$accent-themes: (
+	"dark": (own: #31d53d, shades: $accent-dark, on: #000, rows: #282828),
+	"dark-grey": (own: #60a5fa, shades: $accent-dark, on: #000, rows: #1c1c1c),
+	"dark-oled": (own: #4cc9f0, shades: $accent-dark, on: #000, rows: #000),
+	"dark-navy": (own: #f5b942, shades: $accent-dark, on: #000, rows: #122038),
+	"light-warm": (own: #b45309, shades: $accent-light, on: #fff, rows: #fef5e8),
+	"light": (own: #16a34a, shades: $accent-light, on: #fff, rows: #fff),
+	"light-sepia": (own: #7a4419, shades: $accent-light, on: #fff, rows: #f9f2e2),
+	"light-contrast": (own: #003a8c, shades: $accent-contrast, on: #fff, rows: #fff),
+);
+
+// `$weight` of `$shade` mixed into `$base`, its channels rounded so that the
+// CSS holds a #rrggbb colour.
+@function accent-mix($shade, $base, $weight) {
+	$c: color.mix($shade, $base, $weight);
+	@return rgb(
+		math.round(color.channel($c, "red", $space: rgb)),
+		math.round(color.channel($c, "green", $space: rgb)),
+		math.round(color.channel($c, "blue", $space: rgb))
+	);
+}
+
+@each $theme, $t in $accent-themes {
+	// The swatches of the accent picker, drawn in the current theme's shades;
+	// Nuit's are also the defaults :root holds before a theme is set.
+	$swatches: ':root[data-theme="#{$theme}"]';
+	@if $theme == "dark" {
+		$swatches: ":root, #{$swatches}";
+	}
+	#{$swatches} {
+		--accent-swatch-theme: #{map.get($t, own)};
+		@each $hue, $shade in map.get($t, shades) {
+			--accent-swatch-#{$hue}: #{$shade};
+		}
+	}
+
+	@each $hue, $shade in map.get($t, shades) {
+		:root[data-theme="#{$theme}"][data-accent="#{$hue}"] {
+			--accent-color: #{$shade};
+			--on-accent: #{map.get($t, on)};
+			--accent-tint: #{accent-mix($shade, map.get($t, rows), 14%)};
+			// The high contrast page outlines with the accent itself.
+			@if $theme == "light-contrast" {
+				--accent-tint-border: #{$shade};
+			} @else {
+				--accent-tint-border: #{accent-mix($shade, map.get($t, rows), 55%)};
+			}
+		}
+	}
 }

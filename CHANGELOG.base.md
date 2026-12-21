@@ -990,10 +990,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   name in its own font, and each reading font with the readers it serves.
   Options › Third-party licenses names them and Open Sans, with their SIL
   Open Font License 1.1 text
+- **Accent colour across themes, six choices or a custom one** —
+  Options › Appearance always shows the accent choices: « The theme's
+  own », the default, Green, Blue, Violet, Pink, Orange and Teal, each
+  with its written name, then « Custom » once a colour was picked, the
+  colour named in a word under it. A
+  choice applies at once; switching theme keeps it, and it applies before
+  the first screen draws. « Choose a custom colour » opens a colour wheel,
+  with Hue and Saturation sliders and a hex field for the keyboard and
+  TalkBack, and a preview of the colour on the current theme. Each colour
+  has a shade per theme, 4.5:1 or more as text on the page and the cards
+  of all eight themes (7:1 in High-contrast light) and on its own light
+  fill over them, with black or white
+  text on it at 4.5:1; a custom colour keeps its hue and saturation and
+  moves its lightness only as far as that takes, and the preview says
+  when it was adjusted. The functional green of Save and of success states stays
+  green
 - **UI check of Appearance** — the `graphic` scenario of
-  `test-uiautomator` checks that the eight themes and six fonts are
-  offered, chooses each new theme and font in turn, saves a screenshot of
-  each, and puts the user's theme and font back
+  `test-uiautomator` checks that the eight themes, seven accents and six
+  fonts are offered, chooses each new theme and font in turn, saves a
+  screenshot of each, chooses an accent and checks that switching theme
+  keeps it, applies an invented colour typed in the custom wheel's hex
+  field and reads « Custom » checked, and puts the user's theme, custom
+  colour, accent and font back
 - **Security page and good practices** — Options › Security & device opens
   with a Security row: a page with a « Where to start » card and the list
   of security tools and guides. Its first guide, Good practices, reads
@@ -1212,6 +1231,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   name promised more contrast than its pale buttons give
 
 ### Fixed
+- **Text on an accent fill** — the active chips and buttons of the
+  options (code setup, camera stream, Stream Deck, synced data) and the
+  count of a calendar day write their text in the black or white each
+  theme pairs with its accent. They wrote white, under 2:1 on the light
+  accents of the dark themes and of the accent picker
 - **Workspace bundle under a git hook** — the build lists the files the
   workspace tracks even when started from `git rebase --exec` or a hook,
   which export `GIT_DIR`; it no longer reads that repository instead, and
@@ -2961,11 +2985,30 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   sélecteur dessine chaque nom dans sa police, une police de lecture avec
   son public. Options › Licences tierces les nomme, ainsi qu'Open Sans,
   avec le texte de la SIL Open Font License 1.1
+- **Couleur d'accent d'un thème à l'autre, six choix ou une
+  personnalisée** — Options › Apparence montre toujours les choix
+  d'accent : « Celle du thème », par défaut, Vert, Bleu, Violet, Rose,
+  Orange et Turquoise, chacune avec son nom écrit, puis « Personnalisée »
+  une fois une couleur choisie, la couleur nommée en un mot dessous. Un choix s'applique aussitôt ; changer de
+  thème le garde, et il s'applique avant le premier affichage. « Choisir
+  une couleur personnalisée » ouvre une roue de couleurs, avec des
+  curseurs Teinte et Saturation et un champ hexadécimal pour le clavier et
+  TalkBack, et un aperçu de la couleur sur le thème en cours. Chaque
+  couleur a une nuance par thème, à 4,5:1 ou plus comme texte sur la page
+  et les cartes des huit thèmes (7:1 en Clair contraste élevé) et sur son
+  propre fond léger posé sur elles, avec un
+  texte noir ou blanc dessus à 4,5:1 ; une couleur personnalisée garde sa
+  teinte et sa saturation et ne déplace sa luminosité que d'autant, et
+  l'aperçu signale quand elle a été ajustée. Le vert fonctionnel
+  d'Enregistrer et des états réussis reste vert
 - **Vérification UI d'Apparence** — le scénario `graphic` de
-  `test-uiautomator` vérifie que les huit thèmes et les six polices sont
-  offerts, choisit tour à tour chaque nouveau thème et chaque nouvelle
-  police, enregistre une capture de chacun, et remet le thème et la
-  police de l'utilisateur
+  `test-uiautomator` vérifie que les huit thèmes, les sept accents et les
+  six polices sont offerts, choisit tour à tour chaque nouveau thème et
+  chaque nouvelle police, enregistre une capture de chacun, choisit un
+  accent et vérifie que changer de thème le garde, applique une couleur
+  inventée tapée dans le champ hexadécimal de la roue et lit
+  « Personnalisée » cochée, et remet le thème, la couleur personnalisée,
+  l'accent et la police de l'utilisateur
 - **Page Sécurité et bonnes pratiques** — Options › Sécurité & appareil
   s'ouvre sur une ligne Sécurité : une page avec une carte « Par où
   commencer » et la liste des outils et guides de sécurité. Son premier
@@ -3213,6 +3256,12 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   boutons pâles
 
 ### Corrigé
+- **Texte sur un fond d'accent** — les puces et boutons actifs des
+  options (configuration du code, flux caméra, Stream Deck, données
+  synchronisées) et le compteur d'un jour du calendrier écrivent leur
+  texte dans le noir ou le blanc que chaque thème associe à son accent.
+  Ils écrivaient en blanc, sous 2:1 sur les accents clairs des thèmes
+  sombres et du sélecteur d'accent
 - **Bundle de l'espace de travail sous un hook git** — le build liste les
   fichiers que suit l'espace de travail même lancé par `git rebase --exec`
   ou un hook, qui exportent `GIT_DIR` ; il ne lit plus ce dépôt à la place,

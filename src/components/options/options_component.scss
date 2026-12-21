@@ -8,13 +8,15 @@
 }
 
 // ── Colours of the page, per theme ────────────────────────────────────────────
-// The green of the icons, the grey of states, titles and hints, the tints of
-// the favourites, the recents and the open expandable row, and the star.
+// The green of the icons and of the « ok » state, the grey of states,
+// titles and hints, the tints of the favourites, the recents and the open
+// expandable row, and the star.
 // Every text colour keeps 4.5:1 on its background, every icon and the star
 // 3:1. The dark theme's values are the defaults, for a page drawn before a
 // theme is set.
 #options-component {
 	--options-icon: #31d53d;
+	--options-ok: #31d53d;
 	--options-on-icon: #000;
 	--options-muted: #b8b8b8;
 	--options-separator: #333;
@@ -35,6 +37,7 @@
 
 :root[data-theme="dark-grey"] #options-component {
 	--options-icon: #4ade80;
+	--options-ok: #4ade80;
 	--options-muted: #b0b0b0;
 	--options-separator: #383838;
 	--options-field-bg: #262626;
@@ -49,6 +52,7 @@
 
 :root[data-theme="light"] #options-component {
 	--options-icon: #15803d;
+	--options-ok: #15803d;
 	--options-on-icon: #fff;
 	--options-muted: #555;
 	--options-separator: #e5e5e5;
@@ -69,6 +73,7 @@
 
 :root[data-theme="light-warm"] #options-component {
 	--options-icon: #15803d;
+	--options-ok: #15803d;
 	--options-on-icon: #fff;
 	--options-muted: #6b4c28;
 	--options-separator: #ead9c1;
@@ -89,6 +94,7 @@
 // Black page, black fields: their borders carry the shapes.
 :root[data-theme="dark-oled"] #options-component {
 	--options-icon: #3ddc6a;
+	--options-ok: #3ddc6a;
 	--options-muted: #b3b3b3;
 	--options-separator: #333;
 	--options-field-bg: #000;
@@ -105,6 +111,7 @@
 
 :root[data-theme="dark-navy"] #options-component {
 	--options-icon: #4ade80;
+	--options-ok: #4ade80;
 	--options-muted: #a9b8cf;
 	--options-separator: #22365a;
 	--options-field-bg: #0f1c31;
@@ -122,6 +129,7 @@
 
 :root[data-theme="light-sepia"] #options-component {
 	--options-icon: #46621c;
+	--options-ok: #46621c;
 	--options-on-icon: #fff;
 	--options-muted: #5e4a34;
 	--options-separator: #e0cfa9;
@@ -142,6 +150,7 @@
 // Fields, recent rows and the open row take black borders.
 :root[data-theme="light-contrast"] #options-component {
 	--options-icon: #005a1c;
+	--options-ok: #005a1c;
 	--options-on-icon: #fff;
 	--options-muted: #333;
 	--options-separator: #595959;
@@ -157,6 +166,18 @@
 	--options-star-off: #595959;
 	--options-open-bg: #e8e8e8;
 	--options-open-border: #000;
+}
+
+// An accent chosen for the theme (<html data-accent>) takes the place of the
+// green: icons, the checked choice, the open row and the favourites. The
+// « ok » state keeps the theme's green, --options-ok.
+:root[data-accent] #options-component {
+	--options-icon: var(--accent-color);
+	--options-on-icon: var(--on-accent);
+	--options-favorite-bg: var(--accent-tint);
+	--options-favorite-border: var(--accent-tint-border);
+	--options-open-bg: var(--accent-tint);
+	--options-open-border: var(--accent-tint-border);
 }
 
 // A filtered, unavailable or developer-only row keeps its component mounted

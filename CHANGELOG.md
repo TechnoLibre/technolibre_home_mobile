@@ -984,10 +984,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   name in its own font, and each reading font with the readers it serves.
   Options › Third-party licenses names them and Open Sans, with their SIL
   Open Font License 1.1 text
+- **Accent colour across themes, six choices or a custom one** —
+  Options › Appearance always shows the accent choices: « The theme's
+  own », the default, Green, Blue, Violet, Pink, Orange and Teal, each
+  with its written name, then « Custom » once a colour was picked, the
+  colour named in a word under it. A
+  choice applies at once; switching theme keeps it, and it applies before
+  the first screen draws. « Choose a custom colour » opens a colour wheel,
+  with Hue and Saturation sliders and a hex field for the keyboard and
+  TalkBack, and a preview of the colour on the current theme. Each colour
+  has a shade per theme, 4.5:1 or more as text on the page and the cards
+  of all eight themes (7:1 in High-contrast light) and on its own light
+  fill over them, with black or white
+  text on it at 4.5:1; a custom colour keeps its hue and saturation and
+  moves its lightness only as far as that takes, and the preview says
+  when it was adjusted. The functional green of Save and of success states stays
+  green
 - **UI check of Appearance** — the `graphic` scenario of
-  `test-uiautomator` checks that the eight themes and six fonts are
-  offered, chooses each new theme and font in turn, saves a screenshot of
-  each, and puts the user's theme and font back
+  `test-uiautomator` checks that the eight themes, seven accents and six
+  fonts are offered, chooses each new theme and font in turn, saves a
+  screenshot of each, chooses an accent and checks that switching theme
+  keeps it, applies an invented colour typed in the custom wheel's hex
+  field and reads « Custom » checked, and puts the user's theme, custom
+  colour, accent and font back
 - **Security page and good practices** — Options › Security & device opens
   with a Security row: a page with a « Where to start » card and the list
   of security tools and guides. Its first guide, Good practices, reads
@@ -1206,6 +1225,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   name promised more contrast than its pale buttons give
 
 ### Fixed
+- **Text on an accent fill** — the active chips and buttons of the
+  options (code setup, camera stream, Stream Deck, synced data) and the
+  count of a calendar day write their text in the black or white each
+  theme pairs with its accent. They wrote white, under 2:1 on the light
+  accents of the dark themes and of the accent picker
 - **Workspace bundle under a git hook** — the build lists the files the
   workspace tracks even when started from `git rebase --exec` or a hook,
   which export `GIT_DIR`; it no longer reads that repository instead, and

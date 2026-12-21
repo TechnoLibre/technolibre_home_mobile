@@ -1116,11 +1116,30 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   sélecteur dessine chaque nom dans sa police, une police de lecture avec
   son public. Options › Licences tierces les nomme, ainsi qu'Open Sans,
   avec le texte de la SIL Open Font License 1.1
+- **Couleur d'accent d'un thème à l'autre, six choix ou une
+  personnalisée** — Options › Apparence montre toujours les choix
+  d'accent : « Celle du thème », par défaut, Vert, Bleu, Violet, Rose,
+  Orange et Turquoise, chacune avec son nom écrit, puis « Personnalisée »
+  une fois une couleur choisie, la couleur nommée en un mot dessous. Un choix s'applique aussitôt ; changer de
+  thème le garde, et il s'applique avant le premier affichage. « Choisir
+  une couleur personnalisée » ouvre une roue de couleurs, avec des
+  curseurs Teinte et Saturation et un champ hexadécimal pour le clavier et
+  TalkBack, et un aperçu de la couleur sur le thème en cours. Chaque
+  couleur a une nuance par thème, à 4,5:1 ou plus comme texte sur la page
+  et les cartes des huit thèmes (7:1 en Clair contraste élevé) et sur son
+  propre fond léger posé sur elles, avec un
+  texte noir ou blanc dessus à 4,5:1 ; une couleur personnalisée garde sa
+  teinte et sa saturation et ne déplace sa luminosité que d'autant, et
+  l'aperçu signale quand elle a été ajustée. Le vert fonctionnel
+  d'Enregistrer et des états réussis reste vert
 - **Vérification UI d'Apparence** — le scénario `graphic` de
-  `test-uiautomator` vérifie que les huit thèmes et les six polices sont
-  offerts, choisit tour à tour chaque nouveau thème et chaque nouvelle
-  police, enregistre une capture de chacun, et remet le thème et la
-  police de l'utilisateur
+  `test-uiautomator` vérifie que les huit thèmes, les sept accents et les
+  six polices sont offerts, choisit tour à tour chaque nouveau thème et
+  chaque nouvelle police, enregistre une capture de chacun, choisit un
+  accent et vérifie que changer de thème le garde, applique une couleur
+  inventée tapée dans le champ hexadécimal de la roue et lit
+  « Personnalisée » cochée, et remet le thème, la couleur personnalisée,
+  l'accent et la police de l'utilisateur
 - **Page Sécurité et bonnes pratiques** — Options › Sécurité & appareil
   s'ouvre sur une ligne Sécurité : une page avec une carte « Par où
   commencer » et la liste des outils et guides de sécurité. Son premier
@@ -1368,6 +1387,12 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   boutons pâles
 
 ### Corrigé
+- **Texte sur un fond d'accent** — les puces et boutons actifs des
+  options (configuration du code, flux caméra, Stream Deck, données
+  synchronisées) et le compteur d'un jour du calendrier écrivent leur
+  texte dans le noir ou le blanc que chaque thème associe à son accent.
+  Ils écrivaient en blanc, sous 2:1 sur les accents clairs des thèmes
+  sombres et du sélecteur d'accent
 - **Bundle de l'espace de travail sous un hook git** — le build liste les
   fichiers que suit l'espace de travail même lancé par `git rebase --exec`
   ou un hook, qui exportent `GIT_DIR` ; il ne lit plus ce dépôt à la place,
