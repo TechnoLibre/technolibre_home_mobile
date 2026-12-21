@@ -136,6 +136,26 @@ class AppReadyTest(unittest.TestCase):
         self.assertFalse(security.app_ready(page("Sécurité de l'appli ERPLibre", "Lecture des réglages de l'appli…")))
 
 
+class LostReadyTest(unittest.TestCase):
+    def test_constants_follow_the_dictionary(self):
+        self.assertEqual(security.LOST_FIRST_PHASE, fr_value("security.lost.before.title"))
+        self.assertEqual(security.LOST_FIRST_STEP, fr_value("security.lost.lock.title"))
+        self.assertEqual(security.LOST_LAST_PHASE, fr_value("security.lost.after.title"))
+        title = fr_value("security.lost.title")
+        self.assertRegex(title, security.LOST_TOOL_RE)
+        self.assertRegex(f"{title} {fr_value('security.tools.lost')}", security.LOST_TOOL_RE)
+
+    def test_phases_and_step(self):
+        self.assertTrue(security.lost_ready(page(
+            "Téléphone perdu ou volé", "Avant : préparer le téléphone", "Un code de verrouillage", "Après")))
+
+    def test_the_practices_guide_is_not_ready(self):
+        self.assertFalse(security.lost_ready(page("Bonnes pratiques", "Téléphone perdu ou volé", "Votre compte ERPLibre")))
+
+    def test_last_phase_needed(self):
+        self.assertFalse(security.lost_ready(page("Avant : préparer le téléphone", "Un code de verrouillage")))
+
+
 class RegistryTest(unittest.TestCase):
     def test_registered_and_default(self):
         self.assertIs(SCENARIOS["security"], security)

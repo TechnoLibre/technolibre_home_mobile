@@ -26,6 +26,9 @@ export const SECURITY_SERVERS_ROUTE = "/options/security/servers";
 /** The check of the app's own protections, opened from the tool list. */
 export const SECURITY_APP_ROUTE = "/options/security/app";
 
+/** The lost or stolen phone guide, opened from the tool list and from the best practices. */
+export const SECURITY_LOST_ROUTE = "/options/security/lost";
+
 /**
  * One entry of the page's tool list: the page it opens, its icon, its
  * title and the line under it, both dictionary keys.
@@ -74,6 +77,13 @@ export const SECURITY_TOOLS: readonly SecurityTool[] = [
         icon: "shield",
         titleKey: "security.app.title",
         textKey: "security.tools.app",
+    },
+    {
+        id: "lost",
+        url: SECURITY_LOST_ROUTE,
+        icon: "where",
+        titleKey: "security.lost.title",
+        textKey: "security.tools.lost",
     },
 ];
 

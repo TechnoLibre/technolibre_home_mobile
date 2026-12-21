@@ -90,6 +90,8 @@ public class SecurityMathTest {
         assertArrayEquals(new String[] {"android.settings.SYSTEM_UPDATE_SETTINGS",
                 "android.settings.DEVICE_INFO_SETTINGS", "android.settings.SETTINGS"},
             SecurityMath.settingsActions("system_update", 30));
+        assertArrayEquals(new String[] {"android.settings.DEVICE_INFO_SETTINGS", "android.settings.SETTINGS"},
+            SecurityMath.settingsActions("device_info", 24));
     }
 
     @Test

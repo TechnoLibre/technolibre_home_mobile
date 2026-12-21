@@ -1047,6 +1047,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   of the device-to-device transfer that some Android 12 devices still do
   with backup off: the database, and the files attached to notes and
   chat, which the app does not encrypt
+- **Lost or stolen phone guide** — Options › Security › Lost or stolen
+  phone, read offline, in three parts. Before: a screen lock, Google's
+  Find Hub checked once, the IMEI written down elsewhere, this phone
+  found among the paired devices. When it is gone: locate, lock, then
+  erase through Find Hub, revoke the device in Odoo (where, and what
+  revoking does and does not erase), change the passwords (the paired
+  key survives a password change), the ntfy token, the carrier and the
+  police. After: a phone found or a new one. Buttons open the screen lock
+  and About phone settings, Find Hub in the browser and Odoo servers and
+  TLS, which lists the paired devices
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
@@ -3015,6 +3025,17 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   hors du transfert d'un téléphone à l'autre que certains appareils
   Android 12 font encore, sauvegarde désactivée : la base, et les fichiers
   joints aux notes et au clavardage, que l'appli ne chiffre pas
+- **Guide Téléphone perdu ou volé** — Options › Sécurité › Téléphone
+  perdu ou volé, hors ligne, en trois parties. Avant : un code de
+  verrouillage, Find Hub de Google vérifié une fois, l'IMEI noté
+  ailleurs, ce téléphone repéré parmi les appareils appairés. Quand il
+  disparaît : localiser, verrouiller, puis effacer par Find Hub, révoquer
+  l'appareil dans Odoo (où, et ce que la révocation efface ou non),
+  changer les mots de passe (la clé d'appairage survit à un changement de
+  mot de passe), le jeton ntfy, l'opérateur et la police. Après :
+  téléphone retrouvé ou nouveau. Des boutons ouvrent les réglages du
+  verrouillage et À propos du téléphone, Find Hub dans le navigateur et
+  Serveurs Odoo et TLS, qui liste les appareils appairés
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

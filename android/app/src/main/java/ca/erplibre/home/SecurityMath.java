@@ -71,6 +71,7 @@ final class SecurityMath {
     static final String SCREEN_PRIVATE_DNS = "private_dns";
     static final String SCREEN_USER_CREDENTIALS = "user_credentials";
     static final String SCREEN_LOCATION = "location";
+    static final String SCREEN_DEVICE_INFO = "device_info";
 
     /**
      * The user certificates list of the Settings app, exported by AOSP's
@@ -202,6 +203,8 @@ final class SecurityMath {
                     Settings.ACTION_SETTINGS};
             case SCREEN_LOCATION:
                 return new String[] {Settings.ACTION_LOCATION_SOURCE_SETTINGS, Settings.ACTION_SETTINGS};
+            case SCREEN_DEVICE_INFO:
+                return new String[] {Settings.ACTION_DEVICE_INFO_SETTINGS, Settings.ACTION_SETTINGS};
             default:
                 return null;
         }

@@ -6,7 +6,7 @@ import { HeadingComponent } from "../../heading/heading_component";
 import { HardwarePlugin } from "../../../plugins/hardwarePlugin";
 import { scrollToHeading } from "../guides/guide_toc";
 import type { TocEntry } from "../guides/guide_toc";
-import { SECURITY_ROUTE } from "./options_security_component";
+import { SECURITY_LOST_ROUTE, SECURITY_ROUTE } from "./options_security_component";
 
 /**
  * A button under a topic: `url` navigates in the app (a hash names the
@@ -54,7 +54,11 @@ export const PRACTICE_TOPICS: readonly PracticeTopic[] = [
         points: ["android", "authorizations", "app"],
         actions: [{ id: "dev_settings", devSettings: true }, { id: "app_developer", url: "/options#developer" }],
     },
-    { id: "lost", points: ["revoke", "password", "find", "ntfy", "block"] },
+    {
+        id: "lost",
+        points: ["revoke", "password", "find", "ntfy", "block"],
+        actions: [{ id: "lost_guide", url: SECURITY_LOST_ROUTE }],
+    },
 ];
 
 /** The id of a topic's heading: the target of « Sur cette page ». */

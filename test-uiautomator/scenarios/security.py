@@ -21,11 +21,16 @@ Each check starts from the home screen, the Options page opened:
   is set up;
 - ``appli``: the tool « Sécurité de l'appli ERPLibre » opens the app
   check, which shows its score line, its first finding « Base de données
-  locale » and a status word.
+  locale » and a status word;
+- ``telephone_perdu``: the tool « Téléphone perdu ou volé » opens its
+  guide on its first phase « Avant : préparer le téléphone » and its first
+  step « Un code de verrouillage », and its « Sur cette page » lists the
+  last phase, « Après ».
 
 The buttons that open a screen (Options rows, Android's developer
-options, a finding's « Corriger » or « Vérifier ») are never touched, as
-the settings would leave the app; nor is « Autoriser la localisation »,
+options, a finding's « Corriger » or « Vérifier », the lost phone guide's
+« Ouvrir … ») are never touched, as the settings or the browser would leave
+the app; nor is « Autoriser la localisation »,
 which would grant a permission, nor a server's « Vérifier », which would
 contact the server. They, and the reading of the pages by
 TalkBack, are MANUAL lines. Writes nothing: no note, no setting, nothing
@@ -77,6 +82,13 @@ SERVERS_READY = {"check": {"regex": SERVER_CHECK_RE}, "none": {"text": NO_SERVER
 #: The app check's tool: its title, alone or followed by its line (security.app.title, security.tools.app).
 APP_TOOL_RE = re.compile(r"^\s*Sécurité de l'appli ERPLibre(\s|$)")
 FIRST_APP_FINDING = "Base de données locale"  # security.app.database.title
+#: The lost phone guide's tool: its title, alone or followed by its line (security.lost.title, security.tools.lost).
+LOST_TOOL_RE = re.compile(r"^\s*Téléphone perdu ou volé(\s|$)")
+LOST_FIRST_PHASE = "Avant : préparer le téléphone"  # security.lost.before.title
+LOST_FIRST_STEP = "Un code de verrouillage"  # security.lost.lock.title
+LOST_LAST_PHASE = "Après"  # security.lost.after.title
+#: The « Sur cette page » chip of the last phase.
+LOST_LAST_TOC_RE = re.compile(rf"^\s*{re.escape(LOST_LAST_PHASE)}\s*$")
 #: A status pill: its aria-hidden glyph may or may not reach the dump (security.status.*).
 STATUS_RE = re.compile(r"^\s*[✓⚠?]?\s*(OK|À corriger|Inconnu)\s*$")
 WAIT = 15
@@ -113,6 +125,14 @@ MANUAL = (
     (
         "dans Sécurité de l'appli ERPLibre, biométrie désactivée, « Ouvrir Biométrie › » mène à la ligne Biométrie des Options",
         "in ERPLibre app security, with biometry off, « Open Biometry › » leads to the Biometry row of Options",
+    ),
+    (
+        "dans Téléphone perdu ou volé, « Ouvrir Find Hub (android.com/find) » ouvre la page dans le navigateur, et « Ouvrir À propos du téléphone » l'écran qui montre l'IMEI",
+        "in Lost or stolen phone, « Open Find Hub (android.com/find) » opens the page in the browser, and « Open About phone » the screen that shows the IMEI",
+    ),
+    (
+        "TalkBack lit chaque étape de Téléphone perdu ou volé par son titre, et le bouton Find Hub en disant qu'il ouvre le navigateur",
+        "TalkBack reads each step of Lost or stolen phone by its title, and the Find Hub button saying it opens the browser",
     ),
     (
         "sur Android 11 ou moins, « Autoriser la localisation » de la ligne « Wi-Fi courant » demande la permission, puis la ligne donne le type de sécurité",
@@ -237,6 +257,25 @@ def check_app(ctx) -> None:
         raise UiError(tr("le bilan de l'appli n'affiche pas son bilan chiffré et ses états", "the app check lacks its score and statuses"))
 
 
+def lost_ready(nodes: list[Node]) -> bool:
+    """Whether the dump is the lost phone guide: its first phase and step, and the last phase in « Sur cette page »."""
+    return (
+        bool(find_all(nodes, text=LOST_FIRST_PHASE))
+        and bool(find_all(nodes, text=LOST_FIRST_STEP))
+        and bool(find_all(nodes, regex=LOST_LAST_TOC_RE))
+    )
+
+
+def check_lost(ctx) -> None:
+    """Opens the lost phone guide from its tool; asserts its first phase and step and the TOC's last phase."""
+    d = ctx.device
+    nodes = open_security(d)
+    app.tap_in_view(d, nodes=nodes, regex=LOST_TOOL_RE)
+    nodes = d.wait_dump(timeout=WAIT, text=LOST_FIRST_PHASE)
+    if not lost_ready(nodes):
+        raise UiError(tr("le guide Téléphone perdu ou volé n'affiche pas ses parties", "the Lost or stolen phone guide lacks its phases"))
+
+
 def run(ctx) -> None:
     ctx.check("page", lambda: check_page(ctx))
     ctx.check("bonnes_pratiques", lambda: check_guide(ctx))
@@ -245,5 +284,6 @@ def run(ctx) -> None:
     ctx.check("reseau", lambda: check_network(ctx))
     ctx.check("serveurs", lambda: check_servers(ctx))
     ctx.check("appli", lambda: check_app(ctx))
+    ctx.check("telephone_perdu", lambda: check_lost(ctx))
     for item in MANUAL:
         ctx.manual(tr(*item))

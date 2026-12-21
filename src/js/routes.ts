@@ -45,6 +45,7 @@ import { OptionsSecurityDeviceComponent } from "../components/options/security/o
 import { OptionsSecurityNetworkComponent } from "../components/options/security/options_security_network_component";
 import { OptionsSecurityServersComponent } from "../components/options/security/options_security_servers_component";
 import { OptionsSecurityAppComponent } from "../components/options/security/options_security_app_component";
+import { OptionsSecurityLostComponent } from "../components/options/security/options_security_lost_component";
 import { ApplicationsGalleryComponent } from "../components/applications/gallery/applications_gallery_component";
 import { OptionsSmsGatewayComponent } from "../components/options/sms_gateway/options_sms_gateway_component";
 import { OptionsNfcComponent } from "../components/options/nfc/options_nfc_component";
@@ -134,6 +135,7 @@ export const routes: Route[] = gateDeveloperRoutes([
 	{ pathname: "/options/security/network", component: OptionsSecurityNetworkComponent },
 	{ pathname: "/options/security/servers", component: OptionsSecurityServersComponent },
 	{ pathname: "/options/security/app", component: OptionsSecurityAppComponent },
+	{ pathname: "/options/security/lost", component: OptionsSecurityLostComponent },
 	{ pathname: "/options/code", component: OptionsCodeComponent },
 	{ pathname: "/options/features", component: OptionsFeaturesComponent },
 	{ pathname: "/options/sync_data", component: OptionsSyncDataComponent },

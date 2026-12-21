@@ -4454,6 +4454,41 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
             },
             {
+                id: "security.lost",
+                label: { en: "Lost or stolen phone guide", fr: "Guide « Téléphone perdu ou volé »" },
+                description: {
+                    en: "Options › Security › Lost or stolen phone, offline: before (screen lock, Google's Find Hub, writing the IMEI down, finding this phone among the paired devices), when it is gone (locate, lock or erase through Find Hub, revoke the device in Odoo, change passwords, the ntfy token, carrier and police), after (found, new phone).",
+                    fr: "Options › Sécurité › Téléphone perdu ou volé, hors ligne : avant (verrouillage de l'écran, Find Hub de Google, noter l'IMEI, repérer ce téléphone parmi les appareils appairés), quand il disparaît (localiser, verrouiller ou effacer par Find Hub, révoquer l'appareil dans Odoo, changer les mots de passe, jeton ntfy, opérateur et police), après (retrouvé, nouveau téléphone).",
+                },
+                dependsOn: ["security.page"],
+                status: "experimental",
+                howItWorks: {
+                    en: "OptionsSecurityLostComponent, at /options/security/lost, renders LOST_PHASES "
+                        + "from the dictionaries, one section per phase and a panel per step, and fetches "
+                        + "nothing. A step's button navigates in the app, opens an Android settings screen "
+                        + "through SecurityPlugin.openSettings (screen_lock, device_info; native platform "
+                        + "only) or opens Find Hub through openInBrowser; a rejection leaves a line under "
+                        + "the button and in a live region.",
+                    fr: "OptionsSecurityLostComponent, à /options/security/lost, rend LOST_PHASES depuis "
+                        + "les dictionnaires, une section par phase et un panneau par étape, et ne "
+                        + "télécharge rien. Le bouton d'une étape navigue dans l'appli, ouvre un écran de "
+                        + "réglages d'Android par SecurityPlugin.openSettings (screen_lock, device_info ; "
+                        + "plateforme native seulement) ou ouvre Find Hub par openInBrowser ; un rejet "
+                        + "laisse une ligne sous le bouton et dans une région annoncée.",
+                },
+                demo: { kind: "route", url: "/options/security/lost" },
+                files: [
+                    "src/components/options/security/options_security_lost_component.ts",
+                    "src/plugins/securityPlugin.ts",
+                    "android/app/src/main/java/ca/erplibre/home/SecurityMath.java",
+                    "src/components/options/guides/guide_page.scss",
+                ],
+                tests: [
+                    "src/__tests__/securityLostGuide.test.ts",
+                    "test-uiautomator/scenarios/security.py",
+                ],
+            },
+            {
                 id: "security.biometry",
                 label: { en: "Biometric auth", fr: "Authentification biométrique" },
                 description: {

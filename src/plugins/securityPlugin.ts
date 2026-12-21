@@ -204,7 +204,8 @@ export type SettingsScreen =
     | "vpn"
     | "private_dns"
     | "user_credentials"
-    | "location";
+    | "location"
+    | "device_info";
 
 export interface SecurityPluginInterface {
     getDeviceCheck(): Promise<DeviceCheck>;
