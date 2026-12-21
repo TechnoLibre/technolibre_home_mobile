@@ -7,6 +7,7 @@
 
 #applications-component #applications-options {
 	@include mixins.flex(center, flex-end);
+	flex-wrap: wrap;
 	gap: 0.5rem;
 }
 
@@ -18,19 +19,24 @@
 	padding: 0 1rem 1rem;
 }
 
-#applications-component #applications-add {
-	background-color: var(--btn-blue-color);
+// The page's two « Ajouter » buttons are its main actions: accent fill,
+// --on-accent text. A pressed one loses its shadow.
+#applications-component #applications-add,
+#applications-component #servers-add {
+	align-items: center;
+	background-color: var(--accent-color);
 	border: none;
 	border-radius: 0.25em;
-	box-shadow: 0px 4px 4px 0 rgba(0, 0, 0, 0.35);
-	color: var(--btn-on-color-text);
+	box-shadow: var(--shadow-raised);
+	color: var(--on-accent);
 	cursor: pointer;
-	outline: none;
+	display: inline-flex;
+	font-weight: 600;
+	min-height: 3rem;
 	padding: 0.75em 1em;
 	text-decoration: none;
-	transition: background-color 150ms ease-in-out;
-	&:hover {
-		background-color: var(--btn-blue-hover-color);
+	&:active {
+		box-shadow: none;
 	}
 }
 
@@ -58,21 +64,23 @@
 }
 
 // ── Toggle button (shared for apps & servers) ─────────────────────────────────
+// The rows of buttons above a list wrap, and a button's words with them,
+// when a larger text leaves them no room on one line.
 
 #applications-component .section__btn-toggle {
 	background-color: var(--surface-btn);
 	border: 1px solid var(--section-border-color);
 	border-radius: 0.25em;
-	box-shadow: 0px 4px 4px 0 rgba(0, 0, 0, 0.35);
-	color: var(--text-greyed-out);
+	box-shadow: var(--shadow-raised);
+	color: var(--text);
 	cursor: pointer;
-	outline: none;
+	min-height: 3rem;
 	padding: 0.75em 1em;
-	transition: background-color 150ms ease-in-out, color 150ms ease-in-out;
-	white-space: nowrap;
-	&:hover {
-		background-color: var(--section-border-color);
-		color: var(--text);
+	transition: background-color 150ms ease-in-out;
+	max-width: 100%;
+	&:hover,
+	&:active {
+		background-color: var(--surface-btn-active);
 	}
 }
 
@@ -88,75 +96,80 @@
 
 #applications-component #servers-options {
 	@include mixins.flex(center, flex-end);
+	flex-wrap: wrap;
 	gap: 0.5rem;
 }
 
 // ── Scan button ───────────────────────────────────────────────────────────────
 
 #applications-component #servers-scan {
-	background-color: #1565c0;
-	border: none;
+	background-color: var(--surface-btn);
+	border: 1px solid var(--section-border-color);
 	border-radius: 0.25em;
-	box-shadow: 0px 4px 4px 0 rgba(0, 0, 0, 0.35);
-	color: var(--btn-on-color-text);
+	box-shadow: var(--shadow-raised);
+	color: var(--text);
 	cursor: pointer;
-	outline: none;
+	min-height: 3rem;
 	padding: 0.75em 1em;
 	transition: background-color 150ms ease-in-out;
-	white-space: nowrap;
-	&:not(:disabled):hover { background-color: #1976d2; }
+	max-width: 100%;
+	&:not(:disabled):hover,
+	&:not(:disabled):active { background-color: var(--surface-btn-active); }
 	&:disabled { opacity: 0.7; cursor: not-allowed; }
 }
 
 #applications-component #servers-scan-cancel {
 	background-color: var(--surface-btn-active);
-	border: 1px solid #555;
+	border: 1px solid var(--section-border-color);
 	border-radius: 0.25em;
-	color: var(--text-greyed-out);
+	color: var(--text);
 	cursor: pointer;
-	outline: none;
+	min-height: 3rem;
 	padding: 0.75em 1em;
-	transition: background-color 150ms ease-in-out, color 150ms ease-in-out;
-	white-space: nowrap;
-	&:hover { background-color: var(--surface-subtle); color: var(--text); }
+	transition: background-color 150ms ease-in-out;
+	max-width: 100%;
+	&:hover,
+	&:active { background-color: var(--surface-btn); }
 }
 
 // ── Scan results panel ────────────────────────────────────────────────────────
 
+// The panel of the machines a scan found: a card outlined by the accent,
+// its header on 14 % of the accent over the card.
 #applications-component #servers-scan-results {
 	margin: 0.75rem 0 0;
-	border: 1.5px solid #1565c0;
+	border: 2px solid var(--accent-color);
 	border-radius: 0.5rem;
-	background: var(--background);
+	background: var(--card-bg);
 	overflow: hidden;
 }
 
 #applications-component .scan-results__header {
 	@include mixins.flex(center, space-between);
-	padding: 0.5rem 0.75rem;
-	background: rgba(21, 101, 192, 0.18);
+	padding: 0 0 0 0.75rem;
+	background: color-mix(in srgb, var(--accent-color) 14%, var(--card-bg));
 	font-size: 0.82rem;
 	font-weight: 600;
-	color: #90caf9;
+	color: var(--text);
 }
 
 #applications-component .scan-results__close {
 	background: none;
 	border: none;
-	color: #666;
+	color: var(--text);
 	cursor: pointer;
 	font-size: 1rem;
 	line-height: 1;
-	padding: 0 0.2rem;
-	transition: color 100ms;
-	&:hover { color: #fff; }
+	min-height: 3rem;
+	min-width: 3rem;
+	padding: 0;
 }
 
 #applications-component .scan-host {
 	@include mixins.flex(center, space-between);
 	gap: 0.75rem;
 	padding: 0.55rem 0.75rem;
-	border-top: 1px solid #111827;
+	border-top: 1px solid var(--section-border-color);
 
 	&__info {
 		display: flex;
@@ -173,7 +186,7 @@
 	}
 
 	&__hostname {
-		color: #8ab4d4;
+		color: var(--text);
 		font-size: 0.8rem;
 		font-weight: 500;
 		overflow: hidden;
@@ -183,7 +196,7 @@
 
 	&__banner {
 		font-size: 0.7rem;
-		color: #5a7a9a;
+		color: var(--text-greyed-out);
 		font-family: monospace;
 		white-space: nowrap;
 		overflow: hidden;
@@ -191,18 +204,17 @@
 	}
 
 	&__btn {
-		background: #2e7d32;
+		background: var(--accent-color);
 		border: none;
 		border-radius: 0.25rem;
-		color: #fff;
+		color: var(--on-accent);
 		cursor: pointer;
 		flex-shrink: 0;
 		font-size: 0.8rem;
 		font-weight: 700;
+		min-height: 3rem;
 		padding: 0.4rem 0.75rem;
-		transition: background 150ms;
 		white-space: nowrap;
-		&:hover { background: #388e3c; }
 	}
 
 	&__tag {
@@ -213,24 +225,9 @@
 		padding: 0.25rem 0.5rem;
 		border-radius: 0.25rem;
 		white-space: nowrap;
-		&--added  { background: rgba(46, 125, 50, 0.18); color: #81c784; }
-		&--exists { background: rgba(255,255,255,0.04); color: #666; }
-	}
-}
-
-#applications-component #servers-add {
-	background-color: #2e7d32;
-	border: none;
-	border-radius: 0.25em;
-	box-shadow: 0px 4px 4px 0 rgba(0, 0, 0, 0.35);
-	color: var(--btn-on-color-text);
-	cursor: pointer;
-	outline: none;
-	padding: 0.75em 1em;
-	text-decoration: none;
-	transition: background-color 150ms ease-in-out;
-	&:hover {
-		background-color: #388e3c;
+		// Told apart by their words and their border, solid or dashed.
+		&--added  { border: 1px solid var(--status-ok-text); color: var(--status-ok-text); }
+		&--exists { border: 1px dashed var(--section-border-color); color: var(--text-greyed-out); }
 	}
 }
 
@@ -257,16 +254,19 @@
 #applications-component .services-tools__item {
 	margin: 0.5em 0;
 	& > a {
+		align-items: center;
 		background-color: var(--card-bg);
+		border: 1px solid var(--section-border-color);
 		border-radius: 0.25em;
-		color: var(--text-primary, var(--btn-on-color-text));
-		display: block;
+		color: var(--link);
+		display: flex;
 		font-size: 1.05em;
+		min-height: 3rem;
 		padding: 0.85em 1em;
 		text-decoration: none;
-		transition: background-color 150ms ease-in-out;
-		&:hover, &:focus {
-			background-color: var(--btn-back-color);
+		&:hover, &:active {
+			border-color: var(--accent-color);
+			text-decoration: underline;
 		}
 	}
 }

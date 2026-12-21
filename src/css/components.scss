@@ -3,6 +3,7 @@
 @use "../components/navbar/navbar_component.scss";
 @use "../components/navbar/item/navbar_item_component.scss";
 @use "../components/home/home_component.scss";
+@use "../components/home/home_widgets_component.scss";
 
 @use "../components/applications/applications_component.scss";
 @use "../components/applications/item/applications_item_component.scss";
@@ -75,6 +76,7 @@
 @use "../components/options/reminders/options_reminders_component.scss";
 @use "../components/options/graphic/options_graphic_component.scss";
 @use "../components/options/graphic/accent_wheel_sheet_component.scss";
+@use "../components/options/home/options_home_component.scss";
 @use "../components/options/code_style/options_code_style_component.scss";
 @use "../components/options/streamdeck/options_streamdeck_component.scss";
 @use "../components/options/streamdeck/options_streamdeck_log_component.scss";

@@ -90,7 +90,7 @@ from .nodes import Node, describe, find_all
 
 # ── Labels (src/i18n/fr.ts) ──────────────────────────────────────────────
 
-HOME_CARD = re.compile(r"(?i)^cartes$")  # map.title on the home card, upper-cased by the CSS
+HOME_CARD = re.compile(r"(?i)^cartes$")  # map.title, the home card's aria-label
 TITLE = "Cartes"  # map.title, the heading of /map
 CANVAS = re.compile(r"^Map$")  # MapLibre's aria-label of its canvas (Map.Title, not translated)
 LOADING = "Chargement de la carte…"  # map.loading

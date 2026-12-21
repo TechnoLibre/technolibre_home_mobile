@@ -12,6 +12,7 @@ from . import (
     data_map,
     graphic,
     hardware,
+    home_custom,
     keep_awake,
     maps,
     migration_history,
@@ -47,6 +48,7 @@ SCENARIOS = {
         resources,
         hardware,
         keep_awake,
+        home_custom,
         security,
         graphic,
     )

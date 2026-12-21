@@ -3,6 +3,7 @@ import {
   COLOR_THEME_LABELS,
   DEFAULT_GRAPHIC_PREFS,
   FONT_CSS_VALUES,
+  FONT_WIDTHS,
   FONT_LABELS,
   FONT_SIZE_STEPS,
   FONT_SIZE_LABELS,
@@ -101,6 +102,14 @@ describe("applyGraphicPrefs", () => {
     const { setProperty } = makeDocStub();
     applyGraphicPrefs({ fontFamily: "serif", fontSizeScale: 1.3, colorTheme: "dark", reduceMotion: false });
     expect(setProperty).toHaveBeenCalledWith("--app-font-scale", "1.3");
+  });
+
+  it("sets --app-font-width from the family, wider for OpenDyslexic", () => {
+    const { setProperty } = makeDocStub();
+    applyGraphicPrefs({ fontFamily: "opendyslexic", fontSizeScale: 1, colorTheme: "dark", reduceMotion: false });
+    expect(setProperty).toHaveBeenCalledWith("--app-font-width", String(FONT_WIDTHS.opendyslexic));
+    expect(FONT_WIDTHS.opendyslexic).toBeGreaterThan(1);
+    for (const family of Object.keys(FONT_CSS_VALUES)) expect(FONT_WIDTHS[family as keyof typeof FONT_WIDTHS], family).toBeGreaterThanOrEqual(1);
   });
 
   it("sets data-theme attribute on documentElement", () => {

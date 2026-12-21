@@ -17,8 +17,10 @@
 		margin: 0 0 0.35em;
 	}
 
+	// The row's own text colour: the muted grey reads under 4.5:1 on the
+	// options rows of the older dark themes.
 	.app-pairing__line {
-		color: var(--text-greyed-out);
+		color: var(--options__item__color);
 		font-size: 0.9em;
 		margin: 0.2em 0;
 	}
@@ -32,7 +34,7 @@
 	.app-pairing__status--needs_code,
 	.app-pairing__status--needs_login,
 	.app-pairing__status--revoked {
-		color: var(--btn-red-color);
+		color: var(--status-error-text);
 	}
 
 	.app-pairing__password {
@@ -61,15 +63,17 @@
 	}
 
 	.app-pairing__btn {
-		background-color: var(--btn-grey-color);
+		background-color: var(--surface-btn);
 		border: none;
 		border-radius: 0.25em;
-		color: var(--btn-on-color-text);
+		color: var(--text);
 		cursor: pointer;
 		font-size: 0.95em;
+		min-height: 3rem;
 		padding: 0.6em 0.9em;
-		&:hover:not(:disabled) {
-			background-color: var(--btn-grey-hover-color);
+		&:hover:not(:disabled),
+		&:active:not(:disabled) {
+			background-color: var(--surface-btn-active);
 		}
 		&:disabled {
 			cursor: default;
@@ -78,14 +82,17 @@
 	}
 
 	.app-pairing__btn--main {
-		background-color: var(--btn-blue-color);
-		&:hover:not(:disabled) {
-			background-color: var(--btn-blue-hover-color);
+		background-color: var(--accent-color);
+		color: var(--on-accent);
+		font-weight: 600;
+		&:hover:not(:disabled),
+		&:active:not(:disabled) {
+			background-color: var(--accent-color);
 		}
 	}
 
 	.app-pairing__message {
-		color: var(--btn-red-color);
+		color: var(--status-error-text);
 		font-size: 0.9em;
 		margin: 0.5em 0 0;
 	}

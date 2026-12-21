@@ -5,9 +5,9 @@ with the source that renders it. What the WebView exposes was read on a
 device dump, and differs from the HTML in three ways the helpers rely on:
 
 - a ``<button>`` or ``role="button"`` keeps its ``aria-label`` as
-  content-desc, but an element with ``role="listitem"`` loses it: the home
-  cards only expose their visible text, upper-cased by the CSS
-  (``NOTES``, ``NOUVELLE``);
+  content-desc, but an element with ``role="listitem"`` loses it. The home
+  cards are buttons inside list items: each exposes its aria-label
+  (« 4 notes — ouvrir la liste », « Cartes »), not its visible text;
 - a ``<label>`` that WRAPS a checkbox exposes neither its text nor the
   checkbox's state: the CheckBox node has no text, ``checkable="false"`` and
   ``checked="false"`` even when ticked. A ``<label for=…>`` keeps its text;
@@ -38,7 +38,9 @@ from .nodes import Node, find_all
 
 NAV_HOME = "Accueil"  # nav.home, NavbarComponent
 NAV_OPTIONS = "Options"  # nav.options
-HOME_NOTES_CARD = re.compile(r"(?i)^notes$")  # home card, text upper-cased by CSS
+# The home card of the notes: its aria-label (aria.open_note_list_one/_many),
+# or its text on a build whose cards were list items, upper-cased by the CSS.
+HOME_NOTES_CARD = re.compile(r"(?i)^(notes|\d+ notes? — ouvrir la liste)$")
 HOME_ID = "home-component"  # HomeComponent root <div id="home-component">
 CONTENT_ID = "content-component"  # ContentComponent, the routed page of the mounted app
 BOOT_SCREEN_ID = "boot-screen"  # src/index.html, shown until the interface mounts

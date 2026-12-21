@@ -213,6 +213,8 @@ class AtHomeTest(unittest.TestCase):
         self.assertFalse(app.at_home(parse_dump(SCREENS["editor"])))
         card_only = dump(CONTENT, node("NOTES", cls="android.widget.TextView"), *NAV)
         self.assertTrue(app.at_home(parse_dump(card_only)))
+        button_only = dump(CONTENT, node("", desc="4 notes — ouvrir la liste", cls="android.widget.Button"), *NAV)
+        self.assertTrue(app.at_home(parse_dump(button_only)))
 
 
 if __name__ == "__main__":

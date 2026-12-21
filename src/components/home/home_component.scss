@@ -48,11 +48,15 @@
 
 /* ── Stats bar ─────────────────────────────────────────── */
 
+// The counts wrap onto several lines, centred, when a larger text needs it.
 #home-stats {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
-	gap: 0.5rem;
+	justify-content: center;
+	gap: 0.25rem 0.5rem;
 	margin-bottom: 1.25rem;
+	max-width: 100%;
 	font-size: 0.82rem;
 	color: var(--text-greyed-out);
 }
@@ -70,10 +74,10 @@
 	display: flex;
 	align-items: center;
 	gap: 0.3rem;
-	color: #f5a623;
+	color: var(--status-warning-text);
 
 	.home-stats__value {
-		color: #f5a623;
+		color: var(--status-warning-text);
 	}
 }
 
@@ -81,7 +85,7 @@
 	width: 6px;
 	height: 6px;
 	border-radius: 50%;
-	background: #f5a623;
+	background: var(--status-warning-text);
 	animation: pulse-dot 1.4s ease-in-out infinite;
 }
 
@@ -91,14 +95,88 @@
 }
 
 /* ── Action grid ───────────────────────────────────────── */
+// The cards sit on --card-bg with the theme's text, each with a stripe of
+// the accent along its top edge (--accent-stripe, 3:1 on the card), a
+// decoration that shows the accent chosen on the whole grid, the border
+// outlining the card; a pressed card takes
+// --card-hover-bg and an accent border. The « Nouvelle » card is the one
+// the accent marks out: its fill is 14 % of the accent over the card, its
+// border the accent itself, its label --text.
+
+// The layout and the icon size come from the home preferences
+// (models/homePrefs.ts): a grid of two, three or four columns, or one
+// compact row per shortcut; --home-icon-scale sizes the icons.
+//
+// A grid's layout gives its most columns (--home-cols); a column is never
+// narrower than --home-col-min: the longest name of a shortcut in the sans,
+// in em, times --app-font-width (graphicPrefs), plus the card's padding. A
+// larger text or a wider font drops columns instead of cutting a name
+// inside a word. The names keep their own case, easier to read than
+// capitals. Each card fills its list item.
 
 #home-actions {
+	--home-icon-scale: 1;
+	--home-cols: 2;
+	--home-col-min: calc(4.5em * var(--app-font-width) + 1.75em);
+	--home-gap: 0.75rem;
 	display: grid;
-	grid-template-columns: 1fr 1fr;
-	gap: 0.75rem;
+	grid-template-columns: repeat(
+		auto-fill,
+		minmax(min(100%, max(var(--home-col-min), (100% - (var(--home-cols) - 1) * var(--home-gap)) / var(--home-cols))), 1fr)
+	);
+	gap: var(--home-gap);
+	list-style: none;
 	width: 100%;
 	max-width: 360px;
 	margin-bottom: 1.5rem;
+}
+
+.home-actions__item {
+	display: grid;
+	min-width: 0;
+}
+
+#home-actions.home-actions--icons-small { --home-icon-scale: 0.75; }
+#home-actions.home-actions--icons-large { --home-icon-scale: 1.35; }
+
+#home-actions.home-actions--grid3 {
+	--home-cols: 3;
+	--home-col-min: calc(3.8em * var(--app-font-width) + 0.95em);
+	--home-gap: 0.5rem;
+
+	.home-action-card { padding: 1rem 0.35rem; }
+	.home-action-card__label { font-size: 0.72rem; letter-spacing: 0; }
+}
+
+// Four columns leave about 75 px a card. The large icons stay a little
+// smaller there, clear of the badge in the corner.
+#home-actions.home-actions--grid4 {
+	--home-cols: 4;
+	--home-col-min: calc(3.8em * var(--app-font-width) + 0.65em);
+	--home-gap: 0.4rem;
+	max-width: 420px;
+
+	&.home-actions--icons-large { --home-icon-scale: 1.1; }
+
+	.home-action-card { padding: 0.8rem 0.2rem; }
+	.home-action-card__label { font-size: 0.72rem; letter-spacing: 0; }
+	.home-action-card__badge { right: 0.15rem; top: 0.15rem; }
+}
+
+// One row per shortcut: the icon, the name, the badge at the end of the row.
+#home-actions.home-actions--list {
+	--home-cols: 1;
+	--home-gap: 0.4rem;
+
+	.home-action-card {
+		flex-direction: row;
+		gap: 0.75rem;
+		justify-content: flex-start;
+		padding: 0.4rem 0.9rem;
+	}
+	.home-action-card__icon { font-size: calc(1.4rem * var(--home-icon-scale)); }
+	.home-action-card__label { font-size: 0.9rem; letter-spacing: 0; text-align: left; }
+	.home-action-card__badge { margin-left: auto; position: static; }
 }
 
 .home-action-card {
@@ -108,50 +186,74 @@
 	align-items: center;
 	justify-content: center;
 	gap: 0.4rem;
-	background: var(--card-hover-bg);
-	border: 1px solid var(--section-border-color);
+	background: var(--card-bg);
+	border: 2px solid var(--section-border-color);
 	border-radius: 0.75rem;
+	box-shadow: inset 0 3px 0 var(--accent-stripe);
 	color: var(--text);
 	cursor: pointer;
+	min-height: 3rem;
 	padding: 1.25rem 0.75rem;
 	transition: background 0.18s, border-color 0.18s;
+	width: 100%;
 
 	&:hover,
 	&:active {
-		background: var(--btn-back-hover-color);
-		border-color: var(--text-greyed-out);
+		background: var(--card-hover-bg);
+		border-color: var(--accent-color);
 	}
 
 	&--accent {
-		background: color-mix(in srgb, var(--btn-blue-color) 20%, var(--card-hover-bg));
-		border-color: color-mix(in srgb, var(--btn-blue-color) 50%, var(--section-border-color));
+		background: color-mix(in srgb, var(--accent-color) 14%, var(--card-bg));
+		border-color: var(--accent-color);
 
 		&:hover,
 		&:active {
-			background: color-mix(in srgb, var(--btn-blue-color) 30%, var(--card-hover-bg));
+			background: color-mix(in srgb, var(--accent-color) 24%, var(--card-bg));
 		}
 	}
 }
 
 .home-action-card__icon {
-	font-size: 2rem;
+	font-size: calc(2rem * var(--home-icon-scale));
 	line-height: 1;
 }
 
 .home-action-card__label {
 	font-size: 0.82rem;
 	letter-spacing: 0.03em;
-	text-transform: uppercase;
-	color: var(--text-greyed-out);
+	hyphens: auto;
+	max-width: 100%;
+	overflow-wrap: break-word;
+	text-align: center;
+	color: var(--text);
+}
+
+// An own shortcut's name (a note's title, a conversation's name) may be
+// long: two lines at most, then an ellipsis; its accessible name keeps all
+// of it.
+.home-action-card__label--own {
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	display: -webkit-box;
+	line-clamp: 2;
+	overflow: hidden;
+}
+
+// An own shortcut whose target is gone: a dashed border, a warning sign
+// and « introuvable » in its name, so that colour is never the only sign.
+.home-action-card--missing {
+	border-color: var(--status-error-text);
+	border-style: dashed;
 }
 
 .home-action-card__badge {
 	position: absolute;
 	top: 0.5rem;
 	right: 0.6rem;
-	background: var(--btn-blue-color, #2563eb);
+	background: var(--accent-color);
 	border-radius: 999px;
-	color: #fff;
+	color: var(--on-accent);
 	font-size: 0.68rem;
 	font-weight: 700;
 	line-height: 1;
@@ -160,8 +262,25 @@
 	text-align: center;
 }
 
+// Unread messages: the theme's error red, the page colour written on it.
 .home-action-card__badge--unread {
-	background: #d93025;
+	background: var(--status-error-text);
+	color: var(--background);
+}
+
+// Every shortcut hidden: a button leads to the page that shows them again.
+.home-customize {
+	background: var(--surface-btn);
+	border: 1px solid var(--accent-color);
+	border-radius: 0.75rem;
+	color: var(--text);
+	cursor: pointer;
+	font-weight: 600;
+	margin-bottom: 1.5rem;
+	min-height: 3rem;
+	padding: 0.5rem 1.25rem;
+
+	&:active { background: var(--surface-btn-active); }
 }
 
 /* ── Quick-access notes ────────────────────────────────── */
@@ -184,6 +303,9 @@
 	display: flex;
 	flex-direction: column;
 	gap: 0.4rem;
+	list-style: none;
+	margin: 0;
+	padding: 0;
 }
 
 .home-quick-note {
@@ -196,14 +318,16 @@
 	color: var(--text);
 	cursor: pointer;
 	font-size: 0.88rem;
+	min-height: 3rem;
 	padding: 0.55rem 0.75rem;
 	text-align: left;
 	transition: background 0.15s, border-color 0.15s;
+	width: 100%;
 
 	&:hover,
 	&:active {
-		background: var(--btn-back-color);
-		border-color: var(--surface-btn-active);
+		background: var(--card-hover-bg);
+		border-color: var(--accent-color);
 	}
 }
 
@@ -227,14 +351,16 @@
 }
 
 .home-quick-note__done {
-	color: #4caf50;
+	color: var(--status-ok-text);
 	flex-shrink: 0;
 	font-size: 0.85rem;
 }
 
-.home-quick-note--priority-1 { border-left: 4px solid #e03030; }
-.home-quick-note--priority-2 { border-left: 4px solid #e0a020; }
-.home-quick-note--priority-3 { border-left: 4px solid #2080e0; }
+// The priority stripe takes the theme's status colours, 3:1 at least on the
+// card; the button's accessible name also says the priority.
+.home-quick-note--priority-1 { border-left: 4px solid var(--status-error-text); }
+.home-quick-note--priority-2 { border-left: 4px solid var(--status-warning-text); }
+.home-quick-note--priority-3 { border-left: 4px solid var(--link); }
 .home-quick-note--priority-4 { border-left: 4px solid var(--text-greyed-out); }
 
 /* ── Tags section ──────────────────────────────────────── */
@@ -246,7 +372,7 @@
 }
 
 .home-tags__heading {
-	color: #555;
+	color: var(--text-greyed-out);
 	font-size: 0.72rem;
 	letter-spacing: 0.06em;
 	text-transform: uppercase;
@@ -257,25 +383,41 @@
 	display: flex;
 	flex-wrap: wrap;
 	gap: 0.4rem;
+	list-style: none;
+	margin: 0;
+	padding: 0;
 }
 
+// A tag's own colour is a dot before its name: the chip keeps the theme's
+// card and text, readable whatever colour the tag was given.
 .home-tag-chip {
 	align-items: center;
-	border: none;
+	background: var(--card-bg);
+	border: 1px solid var(--section-border-color);
 	border-radius: 999px;
-	color: #fff;
+	color: var(--text);
 	cursor: pointer;
 	display: inline-flex;
 	font-size: 0.8rem;
 	font-weight: 600;
-	outline: none;
-	padding: 0.3rem 0.75rem;
-	transition: opacity 0.15s;
+	gap: 0.4rem;
+	min-height: 3rem;
+	padding: 0.3rem 0.9rem;
+	transition: background 0.15s, border-color 0.15s;
 
 	&:hover,
 	&:active {
-		opacity: 0.8;
+		background: var(--card-hover-bg);
+		border-color: var(--accent-color);
 	}
+}
+
+.home-tag-chip__dot {
+	border: 1px solid var(--text-greyed-out);
+	border-radius: 50%;
+	flex-shrink: 0;
+	height: 0.75rem;
+	width: 0.75rem;
 }
 
 /* ── Footer ────────────────────────────────────────────── */

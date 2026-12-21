@@ -1070,6 +1070,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   police. After: a phone found or a new one. Buttons open the screen lock
   and About phone settings, Find Hub in the browser and Odoo servers and
   TLS, which lists the paired devices
+- **Customisable home page** — Options › Display › Customise the home
+  page chooses the shortcuts the home page shows, « New » off and the
+  others on by default, and their order, by Move up and Move down buttons
+  or by dragging a handle, each move announced. Shortcuts of your own lead
+  to a note, a tag's notes, an Odoo app, a row of Options or a
+  conversation; one whose target is gone says so and offers to remove it.
+  Four information cards, each switched on or off: the next event and the
+  sync of each server, with its conflicts, errors and a « Sync now »
+  button, both on by default; the unread conversations; the battery, the
+  free storage and the device check. They read the phone only, once the
+  page is drawn. The page also sets the sections, the number of
+  quick-access notes, a grid of 2, 3 or 4 columns or a compact list, the
+  icon size, and the page the app opens on: home, notes, chat, calendar,
+  map or Services; a link, a share or a notification tap still opens its
+  own page. « Restore the default home page » puts it all back after a
+  confirmation
+- **UI check of the home page** — the `home_custom` scenario of
+  `test-uiautomator` shows then hides « New », moves a shortcut, adds and
+  removes a shortcut of your own and switches a card, reading the home
+  page after each, starts the app again on another page, and puts the
+  layout back as found
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
@@ -1223,6 +1244,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   encrypted on this phone
 - **Contrast theme renamed Charcoal** — beside High-contrast light, its
   name promised more contrast than its pale buttons give
+- **Home page and Services in the theme's colours** — the home page, the
+  Services tab and its pages take the theme's variables only, where they
+  drew fixed blues, greens and whites, some under 2:1 on a light theme: the
+  accent marks the « New » shortcut, the badges, the pressed cards and the
+  main actions, with text on it in the colour the theme pairs with it,
+  and priorities and statuses use the theme's warning and success
+  colours; a quick note says its priority to TalkBack. Their text reaches
+  4.5:1 in the eight themes with each accent
 
 ### Fixed
 - **Text on an accent fill** — the active chips and buttons of the

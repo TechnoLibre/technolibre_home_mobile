@@ -6,6 +6,7 @@
 :root {
 	--app-font-family: "VarOpenSans", system-ui, sans-serif;
 	--app-font-scale: 1;
+	--app-font-width: 1;
 
 	// Text colour for buttons whose background is a saturated brand
 	// shade (blue / red / green). var(--text) is dark on the light themes,
@@ -14,6 +15,15 @@
 	// themes keep fills that carry it at less: the pale ones of Anthracite
 	// (dark-grey), the green of Nuit and of Clair.
 	--btn-on-color-text: #fff;
+
+	// The drop shadow of a raised control, the same in every theme.
+	--shadow-raised: 0 4px 4px 0 rgba(0, 0, 0, 0.35);
+	// The veil laid over the page behind a modal dialog.
+	--scrim: rgba(0, 0, 0, 0.75);
+	// A photo shown full screen sits on black whatever the theme; the text
+	// and the buttons laid over it are white.
+	--media-bg: #000;
+	--on-media: #fff;
 }
 
 // ─── Nuit (dark night) — AMOLED deep black, original look ────────────────────
@@ -31,6 +41,9 @@
 	--accent-color: #31d53d;
 	// Text and icons drawn on a fill of --accent-color, 4.5:1 or more.
 	--on-accent: #000;
+	// The stripe of the accent atop the home's shortcuts and cards, 3:1
+	// at least on --card-bg and --card-hover-bg.
+	--accent-stripe: var(--accent-color);
 
 	--surface-btn: #2a2a2a;
 	--surface-btn-active: #3a3a3a;
@@ -80,9 +93,12 @@
 	--tag-bg: #1e2e93;
 	--tag-color: #f0f0f0;
 
-	// Status backgrounds, and the error text on the theme background
+	// Status backgrounds, and the error, warning and success text on the theme
+	// background and the cards
 	--status-error-bg: #1a0000;
 	--status-error-text: #ff8a80;
+	--status-warning-text: #ffb74d;
+	--status-ok-text: #81c784;
 	--status-warning-bg: #1a1100;
 	--status-debug-bg: #0d1a12;
 	// What a sync brought from Odoo, lit up in the open note; --text on it is at least 11:1
@@ -99,6 +115,7 @@
 	--accent-color: #60a5fa;
 	// Text and icons drawn on a fill of --accent-color, 4.5:1 or more.
 	--on-accent: #000;
+	--accent-stripe: var(--accent-color);
 
 	--surface-btn: #303030;
 	--surface-btn-active: #404040;
@@ -144,9 +161,12 @@
 	--tag-bg: #2038a0;
 	--tag-color: #dbeafe;
 
-	// Status backgrounds, and the error text on the theme background
+	// Status backgrounds, and the error, warning and success text on the theme
+	// background and the cards
 	--status-error-bg: #2a0808;
 	--status-error-text: #ff8a80;
+	--status-warning-text: #fbbf24;
+	--status-ok-text: #4ade80;
 	--status-warning-bg: #2a1a00;
 	--status-debug-bg: #0d1a12;
 	// What a sync brought from Odoo, lit up in the open note; --text on it is at least 11:1
@@ -163,6 +183,7 @@
 	--accent-color: #b45309;
 	// Text and icons drawn on a fill of --accent-color, 4.5:1 or more.
 	--on-accent: #fff;
+	--accent-stripe: var(--accent-color);
 
 	--surface-btn: #fde8c4;
 	--surface-btn-active: #fad5a0;
@@ -208,9 +229,12 @@
 	--tag-bg: #fde68a;
 	--tag-color: #78350f;
 
-	// Status backgrounds, and the error text on the theme background
+	// Status backgrounds, and the error, warning and success text on the theme
+	// background and the cards
 	--status-error-bg: #fee2e2;
 	--status-error-text: #b3261e;
+	--status-warning-text: #92400e;
+	--status-ok-text: #166534;
 	--status-warning-bg: #fef3c7;
 	--status-debug-bg: #dcfce7;
 	// What a sync brought from Odoo, lit up in the open note; --text on it is at least 11:1
@@ -227,6 +251,8 @@
 	--accent-color: #16a34a;
 	// Text and icons drawn on a fill of --accent-color, 4.5:1 or more.
 	--on-accent: #000;
+	// The green itself is 2.7:1 on --card-bg, this shade of it 4:1.
+	--accent-stripe: #15803d;
 
 	--surface-btn: #e5e5e5;
 	--surface-btn-active: #d0d0d0;
@@ -272,9 +298,12 @@
 	--tag-bg: #dbeafe;
 	--tag-color: #1e3a8a;
 
-	// Status backgrounds, and the error text on the theme background
+	// Status backgrounds, and the error, warning and success text on the theme
+	// background and the cards
 	--status-error-bg: #fef2f2;
 	--status-error-text: #b3261e;
+	--status-warning-text: #92400e;
+	--status-ok-text: #166534;
 	--status-warning-bg: #fefce8;
 	--status-debug-bg: #f0fdf4;
 	// What a sync brought from Odoo, lit up in the open note; --text on it is at least 11:1
@@ -292,6 +321,7 @@
 	--accent-color: #7a4419;
 	// Text and icons drawn on a fill of --accent-color, 4.5:1 or more.
 	--on-accent: #fff;
+	--accent-stripe: var(--accent-color);
 
 	--surface-btn: #e4d4b1;
 	--surface-btn-active: #d8c49b;
@@ -337,9 +367,12 @@
 	--tag-bg: #e2cfa4;
 	--tag-color: #43301a;
 
-	// Status backgrounds, and the error text on the theme background
+	// Status backgrounds, and the error, warning and success text on the theme
+	// background and the cards
 	--status-error-bg: #f4dccf;
 	--status-error-text: #8f1d14;
+	--status-warning-text: #7c3a0a;
+	--status-ok-text: #2f5a1a;
 	--status-warning-bg: #f1e0b0;
 	--status-debug-bg: #dfe6c9;
 	// What a sync brought from Odoo, lit up in the open note; --text on it is at least 11:1
@@ -357,6 +390,7 @@
 	--accent-color: #003a8c;
 	// Text and icons drawn on a fill of --accent-color, 4.5:1 or more.
 	--on-accent: #fff;
+	--accent-stripe: var(--accent-color);
 
 	--surface-btn: #e0e0e0;
 	--surface-btn-active: #c4c4c4;
@@ -402,9 +436,12 @@
 	--tag-bg: #1f1f1f;
 	--tag-color: #fff;
 
-	// Status backgrounds, and the error text on the theme background
+	// Status backgrounds, and the error, warning and success text on the theme
+	// background and the cards
 	--status-error-bg: #fff0f0;
 	--status-error-text: #9e0000;
+	--status-warning-text: #7a3d00;
+	--status-ok-text: #005a1c;
 	--status-warning-bg: #fff5d1;
 	--status-debug-bg: #ebf7ec;
 	// What a sync brought from Odoo, lit up in the open note; --text on it is at least 11:1
@@ -424,6 +461,7 @@
 	--accent-color: #4cc9f0;
 	// Text and icons drawn on a fill of --accent-color, 4.5:1 or more.
 	--on-accent: #000;
+	--accent-stripe: var(--accent-color);
 
 	--surface-btn: #1c1c1c;
 	--surface-btn-active: #303030;
@@ -469,9 +507,12 @@
 	--tag-bg: #16356e;
 	--tag-color: #e8eefc;
 
-	// Status backgrounds, and the error text on the theme background
+	// Status backgrounds, and the error, warning and success text on the theme
+	// background and the cards
 	--status-error-bg: #1f0000;
 	--status-error-text: #ff8a80;
+	--status-warning-text: #ffb74d;
+	--status-ok-text: #81c784;
 	--status-warning-bg: #1f1400;
 	--status-debug-bg: #00190c;
 	// What a sync brought from Odoo, lit up in the open note; --text on it is at least 11:1
@@ -488,6 +529,7 @@
 	--accent-color: #f5b942;
 	// Text and icons drawn on a fill of --accent-color, 4.5:1 or more.
 	--on-accent: #000;
+	--accent-stripe: var(--accent-color);
 
 	--surface-btn: #1b2a44;
 	--surface-btn-active: #263a5c;
@@ -533,9 +575,12 @@
 	--tag-bg: #2b4a85;
 	--tag-color: #eef3ff;
 
-	// Status backgrounds, and the error text on the theme background
+	// Status backgrounds, and the error, warning and success text on the theme
+	// background and the cards
 	--status-error-bg: #2a0d14;
 	--status-error-text: #ff9a8f;
+	--status-warning-text: #ffcc80;
+	--status-ok-text: #86efac;
 	--status-warning-bg: #2a2008;
 	--status-debug-bg: #0c2a1e;
 	// What a sync brought from Odoo, lit up in the open note; --text on it is at least 11:1
@@ -631,4 +676,10 @@ $accent-themes: (
 			}
 		}
 	}
+}
+
+// A chosen accent, a hue or a custom colour, draws the stripe in its own
+// shade for the theme, which reaches 3:1 on the cards of every theme.
+:root[data-accent] {
+	--accent-stripe: var(--accent-color);
 }

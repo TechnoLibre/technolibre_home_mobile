@@ -8,6 +8,8 @@ import { Component, xml } from "@odoo/owl";
  */
 export const OPTIONS_ICONS = {
 	// Rows
+	// A house: its roof, its walls, its door
+	home: "M3 11l9-8 9 8M5 9v12h14V9M10 21v-6h4v6",
 	nfc: "M6 8a6 6 0 0 1 0 8M10 6a9 9 0 0 1 0 12M14 4a12 12 0 0 1 0 16",
 	qr: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2z",
 	mic: "M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3",

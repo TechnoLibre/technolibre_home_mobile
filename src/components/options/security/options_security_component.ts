@@ -6,6 +6,7 @@ import { HeadingComponent } from "../../heading/heading_component";
 import { OptionsIconComponent } from "../optionsIcons";
 import type { OptionsIconName } from "../optionsIcons";
 import { countFindings, readFindings } from "./device_check";
+import { rememberDeviceCounts } from "./device_check_cache";
 import type { CheckCounts } from "./device_check";
 
 /** Options › Sécurité & appareil › Sécurité. */
@@ -168,7 +169,10 @@ export class OptionsSecurityComponent extends EnhancedComponent {
         onMounted(() => {
             if (!native) return;
             void readFindings(new Date(), (key, params) => this.t(key, params)).then((findings) => {
-                if (!this.unmounted) this.state.counts = findings ? countFindings(findings) : null;
+                const counts = findings ? countFindings(findings) : null;
+                // The home page's device card shows these counts in turn
+                rememberDeviceCounts(counts);
+                if (!this.unmounted) this.state.counts = counts;
             });
         });
         onWillUnmount(() => {

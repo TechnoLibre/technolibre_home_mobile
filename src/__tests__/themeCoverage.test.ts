@@ -43,7 +43,7 @@ function colour(vars: Record<string, string>, name: string): string {
 
 const isLight = (theme: Theme) => themeVars(theme)["color-scheme"] === "light";
 
-/** Text pairs every theme keeps at 4.5:1 at least: body, muted, links, navigation, tags, accent and tinted surfaces. */
+/** Text pairs every theme keeps at 4.5:1 at least: body, muted, links, navigation, tags, accent, status and tinted surfaces. */
 const TEXT_PAIRS: [string, string][] = [
     ["--text", "--background"],
     ["--text", "--card-bg"],
@@ -66,7 +66,12 @@ const TEXT_PAIRS: [string, string][] = [
     ["--tag-color", "--tag-bg"],
     ["--on-accent", "--accent-color"],
     ["--status-error-text", "--background"],
+    ["--status-error-text", "--card-bg"],
     ["--status-error-text", "--status-error-bg"],
+    ["--status-warning-text", "--background"],
+    ["--status-warning-text", "--card-bg"],
+    ["--status-ok-text", "--background"],
+    ["--status-ok-text", "--card-bg"],
     ["--text", "--status-error-bg"],
     ["--text", "--status-warning-bg"],
     ["--text", "--status-debug-bg"],
