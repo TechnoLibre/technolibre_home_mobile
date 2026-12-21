@@ -1,14 +1,19 @@
-"""The hardware cards of Options › Ressources système, the guides and Options › Lampe, read-only.
+"""The hardware cards of Options › Ressources système, the guides and Options › Lampe.
 
-The scenario opens the pages and reads them; it never touches the torch
-switch, the strength slider, « Aperçu », « Tester », « Démarrer le
-test », « Relire », a link, « Copier » nor the developer options button:
-switching the torch would leave the flash on, or off, as the owner did
-not set it, a preview asks for the camera, and a link or a copy leaves
-the app or the clipboard changed. The guide's text size button and the vibrator's « Vérifier › »
-are tapped: the size is not stored, and « Vérifier › » only stores
-« Boutons et vibreur » as open, as the checks here store the sections
-they unfold. Each check may fail alone:
+The scenario opens the pages and mostly reads them; it never touches the
+torch switch, the strength slider, a brightness or volume slider, the
+vibrator's « Tester », « Aperçu », « Relire », a link, « Copier » nor
+the developer options button: switching the torch would leave the flash
+on, or off, as the owner did not set it, a preview asks for the camera,
+and a link or a copy leaves the app or the clipboard changed. The
+guide's text size button and the vibrator's « Vérifier › » are tapped:
+the size is not stored, and « Vérifier › » only stores « Boutons et
+vibreur » as open, as the checks here store the sections they unfold.
+Two checks run a test: the first microphone's « Tester », only when the
+microphone access is already granted, so that nothing asks for it and
+nothing is recorded; and the button test, with Volume + and Volume −
+sent once each, so that the stream they move ends where it began. Each
+check may fail alone:
 
 - ``materiel``: Options › « Ressources système », the « Caméras et
   lampe » section unfolded when it is folded, shows at least one camera
@@ -26,21 +31,42 @@ they unfold. Each check may fail alone:
   disponible » (waited for while it reads « … »); the brightness in %,
   the delay, the ambient light line and whether the app may change the
   brightness are logged, nothing is touched;
+- ``curseur_luminosite``: in the same card, the « Luminosité » slider is
+  there, enabled when the app may change the brightness and disabled
+  when « Autoriser la modification » shows; a row reading « Non
+  disponible » instead is logged and passes; the slider is not moved;
 - ``son_reglages``: with « Son et micros » unfolded, the « Réglages du
   son » card answers: its « Ne pas déranger » line reads a filter or
   « Non disponible » (waited for while it reads « … »); that line, the
   ringer mode, the music volume and the microphone box are logged,
   nothing is touched;
+- ``curseur_volume``: in the same card, the « Musique et médias » slider
+  is there with its « N / M » value, disabled only when the note on a
+  fixed volume shows; a row reading « Non disponible » instead is logged
+  and passes; the slider is not moved;
 - ``micros``: in « Son et micros », the « Micros » heading card answers
   with its count, « Micros (N) » (waited for while it reads « Micros »
   alone); the count and the place of each microphone card shown are
-  logged; « Tester » is never touched, as it asks for the microphone;
+  logged; « Tester » is not touched here;
+- ``micro_test``: with the microphone access already granted, the first
+  microphone's « Tester » shows the « Niveau du micro » meter and turns
+  into « Arrêter le test », which stops it: the meter goes and « Tester »
+  comes back. A failure line of the test fails the check; the access not
+  granted, or no microphone listed, skips it, as « Tester » would then
+  ask for the access;
 - ``boutons``: with « Boutons et vibreur » unfolded, the « Boutons du
   téléphone » card answers: its « Touches détectées » line reads a list
   of keys, « Aucune » or « Non disponible » (waited for while it reads
   « … »); that line and the tiles of the test grid are logged;
-  « Démarrer le test » is never touched, as Back would then count rather
-  than go back;
+  « Démarrer le test » is not touched here;
+- ``test_boutons``: « Démarrer le test » turns into « Arrêter le test »;
+  Volume + and Volume −, sent through adb, each light their tile,
+  « appuyé ✓ · N fois »; « Arrêter le test » brings « Démarrer le test »
+  back, so that Back goes back again. Up comes first, unless a stream
+  sits at its maximum and none at 0: the first key then moves nothing
+  and the second would lower that stream for good. The volumes of
+  « Réglages du son » are read before and after, and any that moved is
+  logged so that it can be put back;
 - ``guide_reparation``: the Options row « Guide de réparation », under
   « Sécurité & appareil », opens the guide: its title, « Votre téléphone »
   and « Diagnostiquer avant d'ouvrir »; whether the iFixit button
@@ -65,18 +91,20 @@ they unfold. Each check may fail alone:
 
 Left to a person (MANUAL): everything that switches the torch, opens a
 preview, vibrates, moves the brightness or a volume, changes the ringer
-mode or the microphone mute, tests a microphone or the buttons, needs
-earphones plugged, opens a link or the settings, and the comparison of
-the device sheet with the maker's specs.
+mode or the microphone mute, needs a voice, a finger or a hand on a
+button, needs earphones plugged, opens a link or the settings, and the
+comparison of the device sheet with the maker's specs.
 """
 
 from __future__ import annotations
 
+import contextlib
 import re
 import time
 
 from uia import app, options
-from uia.errors import UiError, UiTimeout
+from uia.device import PACKAGE
+from uia.errors import ScenarioSkipped, UiError, UiTimeout
 from uia.lang import tr
 from uia.nodes import Node, find_all
 
@@ -84,8 +112,8 @@ from . import resources
 
 NAME = "hardware"
 TITLE = (
-    "Matériel du téléphone : fiche, caméras, guides et lampe",
-    "Phone hardware: device sheet, cameras, guides and flashlight",
+    "Matériel du téléphone : fiche, réglages, tests, caméras, guides et lampe",
+    "Phone hardware: device sheet, settings, tests, cameras, guides and flashlight",
 )
 
 CAMERAS_TITLE = "Caméras"  # resources.hw.cameras: card title, shown only while its section is open
@@ -138,6 +166,44 @@ BUTTONS_TITLE = "Boutons du téléphone"  # resources.buttons.heading: the first
 KEYS_LABEL = "Touches détectées"  # resources.buttons.present
 #: The test grid's state of a tile not pressed (resources.buttons.idle): the tile's name precedes it.
 KEY_IDLE = "pas encore appuyé"
+#: A tile's state once pressed (resources.buttons.seen, then count_one or count_other).
+KEY_SEEN_RE = re.compile(r"^appuyé ✓ · \d+ fois$")
+KEY_START = "Démarrer le test"  # resources.buttons.start
+#: The stop button of a running test: the button test's (resources.buttons.stop) and a
+#: microphone's (resources.mic.stop) read the same.
+TEST_STOP = "Arrêter le test"
+VOLUME_UP = "Volume +"  # resources.buttons.key.volume_up: the tile's name
+VOLUME_DOWN = "Volume −"  # resources.buttons.key.volume_down, with a minus sign (U+2212)
+KEYCODE_VOLUME_UP = 24
+KEYCODE_VOLUME_DOWN = 25
+#: Seconds Android's volume panel, opened by the keys, is left to fade: a tap where it lies
+#: would close it rather than reach the page.
+VOLUME_PANEL_WAIT = 4.0
+#: The slider of an <input type="range">, as both the DOM read and uiautomator name it.
+SLIDER_CLASS = "SeekBar"
+BRIGHTNESS_ID = "devres-screen-brightness"  # the brightness slider's id
+#: A volume slider's id (devres-sound-<stream>); group 1 is the stream.
+STREAM_ID_RE = re.compile(r"^devres-sound-(music|ring|alarm|notification|voice_call|system|accessibility)$")
+MUSIC_ID = "devres-sound-music"
+VOLUME_FIXED_ID = "devres-sound-fixed"  # the note shown when the phone's volume is fixed (resources.sound.fixed)
+MIC_TEST = "Tester"  # resources.mic.test; the vibrator's button, in a later section, reads the same
+#: « Tester » and « Arrêter le test » as text, or as a name that goes on with the
+#: microphone card's title (aria-labelledby), should the dump give the name.
+MIC_TEST_RE = re.compile(rf"^{re.escape(MIC_TEST)}(?: |$)")
+TEST_STOP_RE = re.compile(rf"^{re.escape(TEST_STOP)}(?: |$)")
+MIC_LEVEL = "Niveau du micro"  # resources.mic.level: the meter's label, shown while a test runs
+#: The lines a stopped microphone test leaves (resources.mic.failed.*).
+MIC_FAILURES = (
+    "Accès au micro refusé : le test en a besoin. Touchez Tester pour le demander de nouveau.",
+    "Ce micro n'est plus branché.",
+    "Le micro ne s'ouvre pas pour le test : une autre application l'utilise peut-être.",
+    "Test arrêté après 2 minutes.",
+    "Le test s'est arrêté : le micro ne répond plus.",
+)
+#: Seconds the meter runs before « Arrêter le test ».
+MIC_LISTEN = 2.0
+RECORD_AUDIO_RE = re.compile(r"android\.permission\.RECORD_AUDIO: granted=(true|false)")
+BUTTONS_HEAD_ID = "res-buttons-head"  # the fold button of « Boutons et vibreur » (resources.section_head_id)
 READING = "…"  # a card's line while its read has not answered
 UNAVAILABLE = resources.UNAVAILABLE  # a card whose read failed
 #: How long the cards and the guides' phone card may read before the check fails.
@@ -583,6 +649,169 @@ def button_tiles(nodes: list[Node]) -> list[str]:
     return [texts[i - 1] for i, text in enumerate(texts) if text == KEY_IDLE and i > 0]
 
 
+def tile_state(nodes: list[Node], name: str) -> str | None:
+    """The state of the test's tile named name: the text right after it, None when no node reads name.
+
+    The name alone, as a whole text, is the tile's: the « Touches
+    détectées » line and the last press line hold it within longer texts.
+    """
+    texts = _texts(nodes)
+    if name not in texts:
+        return None
+    at = texts.index(name)
+    return texts[at + 1] if at + 1 < len(texts) else None
+
+
+def keys_seen(nodes: list[Node]) -> bool:
+    """Whether the Volume + and Volume − tiles both read « appuyé ✓ · N fois »."""
+    return all(KEY_SEEN_RE.match(tile_state(nodes, name) or "") for name in (VOLUME_UP, VOLUME_DOWN))
+
+
+def slider_state(nodes: list[Node], rid: str) -> str | None:
+    """ "enabled" or "disabled" for the slider whose id is rid, None when the dump shows no slider of that id."""
+    for n in find_all(nodes, resource_id=rid, class_name=SLIDER_CLASS):
+        return "enabled" if n.enabled else "disabled"
+    return None
+
+
+def _after(nodes: list[Node], node: Node, pattern: re.Pattern[str]) -> str | None:
+    """The first text after node, in the dump's order, that matches pattern; None when none does."""
+    return next(
+        (n.text.strip() for n in nodes if n.index > node.index and pattern.match(n.text.strip())),
+        None,
+    )
+
+
+def brightness_slider(nodes: list[Node]) -> str:
+    """The state of the « Luminosité » slider: "enabled", "disabled", or "unread" when its row reads « Non disponible ».
+
+    The slider is disabled exactly while « Autoriser la modification »
+    shows. Raises UiError when neither the slider nor that row is in the
+    dump, or when the slider's state and the button disagree.
+    """
+    state = slider_state(nodes, BRIGHTNESS_ID)
+    if state is None:
+        if value_after(nodes, BRIGHTNESS_LABEL) == UNAVAILABLE:
+            return "unread"
+        raise UiError(tr("curseur « Luminosité » introuvable", "the « Luminosité » slider not found"))
+    asks = bool(find_all(nodes, text=ALLOW_WRITE))
+    if (state == "disabled") != asks:
+        raise UiError(
+            tr(
+                f"curseur de luminosité {state} alors que « {ALLOW_WRITE} » est "
+                f"{'affiché' if asks else 'absent'}",
+                f"brightness slider {state} while « {ALLOW_WRITE} » is {'shown' if asks else 'absent'}",
+            )
+        )
+    return state
+
+
+def volume_slider(nodes: list[Node]) -> tuple[str, str | None]:
+    """(state, value) of the « Musique et médias » slider: its state as brightness_slider's, its « N / M ».
+
+    The state is "unread", and the value None, when its row reads « Non
+    disponible ». The slider is disabled exactly while the fixed volume
+    note shows. Raises UiError when neither the slider nor that row is in
+    the dump, when the slider has no « N / M » after it, or when its state
+    and the note disagree.
+    """
+    state = slider_state(nodes, MUSIC_ID)
+    if state is None:
+        if value_after(nodes, MUSIC_LABEL) == UNAVAILABLE:
+            return "unread", None
+        raise UiError(tr(f"curseur « {MUSIC_LABEL} » introuvable", f"the « {MUSIC_LABEL} » slider not found"))
+    slider = find_all(nodes, resource_id=MUSIC_ID, class_name=SLIDER_CLASS)[0]
+    value = _after(nodes, slider, VOLUME_RE)
+    if value is None:
+        raise UiError(tr(f"aucun volume lu après « {MUSIC_LABEL} »", f"no volume read after « {MUSIC_LABEL} »"))
+    fixed = bool(find_all(nodes, resource_id=VOLUME_FIXED_ID))
+    if (state == "disabled") != fixed:
+        is_fr = "est" if fixed else "n'est pas"
+        is_en = "is" if fixed else "is not"
+        raise UiError(
+            tr(
+                f"curseur « {MUSIC_LABEL} » {state} alors que le volume {is_fr} fixe",
+                f"the « {MUSIC_LABEL} » slider {state} while the volume {is_en} fixed",
+            )
+        )
+    return state, value
+
+
+def stream_volumes(nodes: list[Node]) -> dict[str, tuple[int, int]]:
+    """The (value, max) each volume slider of « Réglages du son » shows, by stream (STREAM_ID_RE).
+
+    The value is the « N / M » right after the slider; a stream whose
+    slider is absent, or has no such value, is left out.
+    """
+    volumes: dict[str, tuple[int, int]] = {}
+    for n in nodes:
+        m = STREAM_ID_RE.match(n.resource_id.split(":id/")[-1])
+        if m is None or m.group(1) in volumes:
+            continue
+        value = _after(nodes, n, VOLUME_RE)
+        if value is not None:
+            now, top = re.findall(r"\d+", value)
+            volumes[m.group(1)] = (int(now), int(top))
+    return volumes
+
+
+def key_order(volumes: dict[str, tuple[int, int]]) -> tuple[int, int]:
+    """The two volume key codes in the order to send them, so that the stream they move ends where it began.
+
+    Up then down, unless a stream sits at its maximum and none at 0: up
+    would move nothing there and down would then lower it for good. The
+    stream the keys move is Android's choice; when streams sit at both
+    ends, no order is safe for all and up comes first.
+    """
+    at_max = any(now == top and top > 0 for now, top in volumes.values())
+    at_zero = any(now == 0 for now, _ in volumes.values())
+    if at_max and not at_zero:
+        return KEYCODE_VOLUME_DOWN, KEYCODE_VOLUME_UP
+    return KEYCODE_VOLUME_UP, KEYCODE_VOLUME_DOWN
+
+
+def changed_volumes(
+    before: dict[str, tuple[int, int]], after: dict[str, tuple[int, int]]
+) -> dict[str, tuple[int, int]]:
+    """{stream: (value before, value after)} for each stream read both times whose value differs."""
+    return {
+        key: (before[key][0], after[key][0])
+        for key in before
+        if key in after and before[key][0] != after[key][0]
+    }
+
+
+def record_audio_granted(package_dump: str) -> bool:
+    """Whether ``dumpsys package`` shows RECORD_AUDIO granted; False when it is not listed."""
+    m = RECORD_AUDIO_RE.search(package_dump)
+    return m is not None and m.group(1) == "true"
+
+
+def first_mic_test(nodes: list[Node]) -> bool:
+    """Whether the dump's first « Tester » belongs to a microphone card, after the « Micros (N) » heading.
+
+    The vibrator's « Tester », in « Boutons et vibreur », reads the same:
+    the first one must come before that section's fold button, so that a
+    tap on the first « Tester » shown can only reach a microphone.
+    """
+    tests = find_all(nodes, regex=MIC_TEST_RE)
+    headings = find_all(nodes, regex=MICS_HEADING_RE)
+    if not tests or not headings or tests[0].index < headings[0].index:
+        return False
+    heads = find_all(nodes, resource_id=BUTTONS_HEAD_ID)
+    return not heads or tests[0].index < heads[0].index
+
+
+def mic_running(nodes: list[Node]) -> bool:
+    """Whether a microphone test runs: its « Niveau du micro » meter and « Arrêter le test » show."""
+    return bool(find_all(nodes, contains=MIC_LEVEL)) and bool(find_all(nodes, regex=TEST_STOP_RE))
+
+
+def mic_failure(nodes: list[Node]) -> str | None:
+    """The failure line of a microphone test the dump shows (MIC_FAILURES), None without one."""
+    return next((t for t in _texts(nodes) if t in MIC_FAILURES), None)
+
+
 def ifixit_kind(nodes: list[Node]) -> str:
     """ "model" when the iFixit button searches the phone's model, "home" when it opens iFixit's home page.
 
@@ -856,6 +1085,192 @@ def check_buttons(ctx) -> None:
     ctx.log(tr(f"touches : {keys} ; cases : {tiles}", f"keys: {keys}; tiles: {tiles}"))
 
 
+def check_brightness_slider(ctx) -> None:
+    """Asserts the « Luminosité » slider of « Écran › Réglages » and its state; logs it. The slider is not moved.
+
+    The card is opened and waited for as in check_screen.
+    """
+    d = ctx.device
+    resources.open_section(d, "display", SCREEN_TITLE, resources.open_resources(d))
+    d.scroll_to(text=TIMEOUT_LABEL)
+    nodes = _dump_until(
+        d,
+        screen_answered,
+        (f"la ligne « {TIMEOUT_LABEL} » ne se lit pas", f"the « {TIMEOUT_LABEL} » line does not read"),
+    )
+    state = brightness_slider(nodes)
+    ctx.log(
+        tr(
+            {
+                "enabled": "curseur de luminosité actif",
+                "disabled": "curseur de luminosité désactivé, modification non autorisée",
+                "unread": "luminosité non disponible, pas de curseur",
+            }[state],
+            {
+                "enabled": "brightness slider enabled",
+                "disabled": "brightness slider disabled, write not allowed",
+                "unread": "brightness not available, no slider",
+            }[state],
+        )
+    )
+
+
+def check_volume_slider(ctx) -> None:
+    """Asserts the « Musique et médias » slider of « Réglages du son », its value and state; logs them.
+
+    The card is opened and waited for as in check_sound; the slider is not moved.
+    """
+    d = ctx.device
+    resources.open_section(d, "audio", SOUND_TITLE, resources.open_resources(d))
+    d.scroll_to(text=DND_LABEL)
+    nodes = _dump_until(
+        d,
+        sound_answered,
+        (f"la ligne « {DND_LABEL} » ne se lit pas", f"the « {DND_LABEL} » line does not read"),
+    )
+    state, value = volume_slider(nodes)
+    if state == "unread":
+        ctx.log(tr("volume de la musique non disponible, pas de curseur", "music volume not available, no slider"))
+    else:
+        fixed_fr = "" if state == "enabled" else ", désactivé : volume fixe"
+        fixed_en = "" if state == "enabled" else ", disabled: fixed volume"
+        ctx.log(tr(f"curseur de la musique à {value}{fixed_fr}", f"music slider at {value}{fixed_en}"))
+
+
+def stop_test(d) -> None:
+    """Taps « Arrêter le test » while the dump shows it, twice at most; waits READ_WAIT seconds for it to go.
+
+    A first tap may land on a panel of Android's, such as the volume
+    panel, and only close it: the button is then tapped again. Raises
+    UiTimeout when it still shows after the second wait.
+    """
+    for attempt in range(2):
+        nodes = d.dump()
+        if not find_all(nodes, regex=TEST_STOP_RE):
+            return
+        app.tap_in_view(d, nodes=nodes, regex=TEST_STOP_RE)
+        try:
+            _dump_until(
+                d,
+                lambda n: not find_all(n, regex=TEST_STOP_RE),
+                ("« Arrêter le test » ne s'en va pas", "« Arrêter le test » does not go"),
+                timeout=READ_WAIT / 3 if attempt == 0 else READ_WAIT,
+            )
+            return
+        except UiTimeout:
+            if attempt == 1:
+                raise
+
+
+def check_mic_test(ctx) -> None:
+    """Starts then stops the first microphone's test; asserts the meter comes and goes.
+
+    Skipped when the microphone access is not granted (« Tester » would
+    ask for it) or when no microphone is listed. A test left running by a
+    failed step is stopped before the check ends.
+    """
+    d = ctx.device
+    if not record_audio_granted(d.shell("dumpsys", "package", PACKAGE, timeout=60)):
+        raise ScenarioSkipped(
+            tr(
+                "accès au micro non accordé : « Tester » le demanderait, rien n'est touché",
+                "microphone access not granted: « Tester » would ask for it, nothing is touched",
+            )
+        )
+    resources.open_section(d, "audio", SOUND_TITLE, resources.open_resources(d))
+    d.scroll_to(regex=r"^Micros( \(\d+\))?$")
+    nodes = _dump_until(
+        d,
+        mics_answered,
+        ("la carte « Micros » ne se lit pas", "the « Micros » card does not read"),
+    )
+    if not mics_reading(nodes)["count"]:
+        raise ScenarioSkipped(tr("aucun micro listé", "no microphone listed"))
+    if not first_mic_test(nodes):
+        raise UiError(tr("« Tester » du premier micro introuvable", "the first microphone's « Tester » not found"))
+    app.tap_in_view(d, nodes=nodes, regex=MIC_TEST_RE)
+    try:
+        nodes = _dump_until(
+            d,
+            lambda n: mic_running(n) or mic_failure(n) is not None,
+            ("le test du micro ne démarre pas", "the microphone test does not start"),
+        )
+        failure = mic_failure(nodes)
+        if failure is not None:
+            raise UiError(tr(f"le test du micro s'arrête : {failure}", f"the microphone test stops: {failure}"))
+        time.sleep(MIC_LISTEN)
+    except BaseException:
+        with contextlib.suppress(UiError):
+            stop_test(d)
+        raise
+    stop_test(d)
+    _dump_until(
+        d,
+        lambda n: bool(find_all(n, regex=MIC_TEST_RE)) and not find_all(n, contains=MIC_LEVEL),
+        ("le test du micro ne s'arrête pas", "the microphone test does not stop"),
+    )
+    ctx.log(tr("test du premier micro démarré puis arrêté", "first microphone's test started then stopped"))
+
+
+def check_key_test(ctx) -> None:
+    """Runs the button test with Volume + and Volume − sent by adb; asserts both tiles light, then stops it.
+
+    « Son et micros » is unfolded too, for the volumes read before and
+    after: key_order picks the order of the keys, and a volume that moved
+    is logged. The volume panel the keys open is left VOLUME_PANEL_WAIT
+    seconds to fade before « Arrêter le test ». A test left running by a
+    failed step is stopped before the check ends, as Back would count
+    rather than go back.
+    """
+    d = ctx.device
+    nodes = resources.open_section(d, "audio", SOUND_TITLE, resources.open_resources(d))
+    resources.open_section(d, "buttons", BUTTONS_TITLE, nodes)
+    d.scroll_to(text=BUTTONS_TITLE)
+    nodes = _dump_until(
+        d,
+        lambda n: buttons_answered(n) and (sound_answered(n) or value_after(n, SOUND_TITLE) == UNAVAILABLE),
+        (f"la ligne « {KEYS_LABEL} » ne se lit pas", f"the « {KEYS_LABEL} » line does not read"),
+    )
+    buttons_keys(nodes)
+    before = stream_volumes(nodes)
+    first, second = key_order(before)
+    app.tap_in_view(d, nodes=nodes, text=KEY_START)
+    try:
+        _dump_until(
+            d,
+            lambda n: bool(find_all(n, regex=TEST_STOP_RE)),
+            ("le test des boutons ne démarre pas", "the button test does not start"),
+        )
+        d.keyevent(first)
+        d.keyevent(second)
+        nodes = _dump_until(
+            d,
+            keys_seen,
+            (f"« {VOLUME_UP} » et « {VOLUME_DOWN} » ne s'allument pas",
+             f"« {VOLUME_UP} » and « {VOLUME_DOWN} » do not light"),
+        )
+        tiles = {name: tile_state(nodes, name) for name in (VOLUME_UP, VOLUME_DOWN)}
+        time.sleep(VOLUME_PANEL_WAIT)
+    except BaseException:
+        with contextlib.suppress(UiError):
+            stop_test(d)
+        raise
+    stop_test(d)
+    nodes = _dump_until(
+        d,
+        lambda n: bool(find_all(n, text=KEY_START)),
+        (f"« {KEY_START} » ne revient pas", f"« {KEY_START} » does not come back"),
+    )
+    ctx.log(tr(f"cases : {tiles}", f"tiles: {tiles}"))
+    for stream, (was, now) in changed_volumes(before, stream_volumes(nodes)).items():
+        ctx.log(
+            tr(
+                f"volume {stream} passé de {was} à {now} : à remettre à la main",
+                f"{stream} volume moved from {was} to {now}: to put back by hand",
+            )
+        )
+
+
 def open_guide(d, title: str) -> None:
     """Opens the guide titled title from its Options row, from anywhere."""
     options.open_page(d, app.reset_to_home(d))
@@ -972,9 +1387,13 @@ def run(ctx) -> None:
     ctx.check("materiel", lambda: check_hardware(ctx))
     ctx.check("fiche", lambda: check_sheet(ctx))
     ctx.check("ecran_reglages", lambda: check_screen(ctx))
+    ctx.check("curseur_luminosite", lambda: check_brightness_slider(ctx))
     ctx.check("son_reglages", lambda: check_sound(ctx))
+    ctx.check("curseur_volume", lambda: check_volume_slider(ctx))
     ctx.check("micros", lambda: check_mics(ctx))
+    ctx.check("micro_test", lambda: check_mic_test(ctx))
     ctx.check("boutons", lambda: check_buttons(ctx))
+    ctx.check("test_boutons", lambda: check_key_test(ctx))
     ctx.check("guide_reparation", lambda: check_repair_guide(ctx))
     ctx.check("guide_taille_texte", lambda: check_text_size(ctx))
     ctx.check("guide_verifier", lambda: check_jump(ctx))

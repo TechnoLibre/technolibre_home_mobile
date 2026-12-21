@@ -288,6 +288,16 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   adaptateur OTG, avec leur type et leur identifiant, et les accessoires
   USB. Il se relit au rythme d'actualisation de la page tant qu'il est
   ouvert ; aucun numéro de série n'est montré
+- **Vérifications uiautomator des familles et des tests de Ressources** —
+  le scénario `resources` vérifie les quatre familles, qu'aucun des deux
+  guides n'y figure plus, « Tout ouvrir », « Sur cette page », qui amène
+  le titre d'une famille à l'écran sans glissement, et « Tout fermer ».
+  `hardware` vérifie les curseurs de luminosité et de la musique,
+  désactivés exactement quand l'appli ne peut pas les changer ; lance le
+  test du premier micro, seulement si l'accès au micro est déjà accordé ;
+  et lance le test des boutons avec Volume + et Volume − envoyés par
+  adb, dans l'ordre qui remet le volume en place, tout volume qui a
+  bougé étant consigné
 - **QR codes** (Options › QR code) — Lire scanne un QR code par l'écran
   caméra propre à l'app, ou en lit un dans une image avec « Depuis une
   image… », et le montre avec les mêmes vues et actions qu'une carte NFC :

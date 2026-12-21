@@ -71,6 +71,80 @@ class SectionsTest(unittest.TestCase):
         self.assertEqual(resources.section_head_id("system"), "res-system-head")
 
 
+COMPONENT = (
+    Path(__file__).resolve().parents[2] / "src/components/options/resources/options_resources_component.ts"
+).read_text(encoding="utf-8")
+
+
+def scroller(bounds="[0,200][1080,2200]"):
+    """The page's scrollable column: page_top reads its top edge."""
+    return node(bounds=bounds, extra='scrollable="true"')
+
+
+class FamiliesTest(unittest.TestCase):
+    def test_ids_follow_the_app(self):
+        block = re.search(r"export const FAMILIES: .*? = \[(.*?)\];", VIEW, re.DOTALL)
+        self.assertIsNotNone(block)
+        self.assertEqual(resources.FAMILY_IDS, tuple(re.findall(r'id: "([a-z]+)"', block.group(1))))
+        self.assertTrue(set(resources.TOC_FAMILIES) <= set(resources.FAMILY_IDS))
+        self.assertIn("return `res-family-${id}`;", VIEW)
+        self.assertEqual(resources.family_anchor("energy"), "res-family-energy")
+        self.assertIn("t-att-id=\"'res-toc-' + family.id\"", COMPONENT)
+        self.assertEqual(resources.toc_id("connectivity"), "res-toc-connectivity")
+        self.assertIn(f'id="{resources.OPEN_ALL_ID}"', COMPONENT)
+        self.assertIn(f'id="{resources.CLOSE_ALL_ID}"', COMPONENT)
+
+    def test_markers_are_the_app_texts_of_known_sections(self):
+        keys = {
+            "system": "resources.top.open",
+            "chip": "resources.hw.memory",
+            "usb": "resources.usb.power",
+            "display": "resources.hw.display",
+            "audio": "resources.sound.settings",
+            "buttons": "resources.buttons.heading",
+            "cameras": "resources.hw.cameras",
+        }
+        self.assertEqual(dict(resources.OPEN_MARKERS), {s: fr_value(k) for s, k in keys.items()})
+        ids = section_ids()
+        self.assertEqual([s for s, _ in resources.OPEN_MARKERS], [i for i in ids if i in keys])
+        # A marker never names a section or a family: the folded page would show it.
+        for _, marker in resources.OPEN_MARKERS:
+            self.assertNotIn(marker, (*resources.FAMILY_TITLES, *resources.SECTION_TITLES))
+
+    def test_open_sections(self):
+        self.assertEqual(resources.open_sections(page(*resources.SECTION_TITLES)), [])
+        nodes = page("Système", "Classement des applis", "Son et micros", "Réglages du son", "Caméras et lampe")
+        self.assertEqual(resources.open_sections(nodes), ["system", "audio"])
+        every = page(*(marker for _, marker in resources.OPEN_MARKERS))
+        self.assertEqual(resources.open_sections(every), [s for s, _ in resources.OPEN_MARKERS])
+
+    def test_guides_listed(self):
+        self.assertEqual(resources.GUIDE_TITLES, (fr_value("guide.repair.title"), fr_value("guide.free_os.title")))
+        self.assertEqual(resources.guides_listed(page(*resources.SECTION_TITLES)), [])
+        self.assertEqual(resources.guides_listed(page("Matériel", "Guide de réparation")), ["Guide de réparation"])
+
+
+class HeadingOnPageTest(unittest.TestCase):
+    BOTTOM = 2100
+
+    def shown(self, bounds: str, family: str = "energy") -> bool:
+        nodes = parse_dump(dump(scroller(), node(text="Énergie", rid="res-family-energy", bounds=bounds)))
+        return resources.heading_on_page(nodes, family, self.BOTTOM)
+
+    def test_heading_at_the_page_top(self):
+        self.assertTrue(self.shown("[40,200][600,260]"))
+        # Rounded a few pixels above the page's top edge.
+        self.assertTrue(self.shown("[40,197][600,257]"))
+
+    def test_heading_off_the_page(self):
+        # Under the title bar, below the navigation, collapsed.
+        for bounds in ("[40,150][600,210]", "[40,2080][600,2140]", "[0,0][0,0]"):
+            self.assertFalse(self.shown(bounds), msg=bounds)
+
+    def test_another_family(self):
+        self.assertFalse(self.shown("[40,200][600,260]", family="connectivity"))
+
+
 class BatteryLevelTest(unittest.TestCase):
     def test_reads_the_value_after_the_label(self):
         self.assertEqual(resources.battery_level(page("Batterie", "Niveau", "87 %", "Alimentation", "42 %")), 87)
@@ -193,6 +267,15 @@ class RegistryTest(unittest.TestCase):
         self.assertIs(SCENARIOS["resources"], resources)
         self.assertIn("resources", DEFAULT)
         self.assertTrue(resources.__doc__ and callable(resources.run))
+
+    def test_checks_in_order(self):
+        source = (ROOT / "scenarios/resources.py").read_text(encoding="utf-8")
+        names = re.findall(r'ctx\.check\("([a-z_]+)"', source)
+        self.assertEqual(
+            names,
+            ["sections_ressources", "tout_ouvrir", "sur_cette_page", "tout_fermer", "niveau_batterie", "port_usb",
+             "classements"],
+        )
 
 
 if __name__ == "__main__":

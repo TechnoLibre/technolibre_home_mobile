@@ -1,12 +1,25 @@
-"""Options › Ressources système: the sections, a battery level read, the USB port, the rankings.
+"""Options › Ressources système: the sections, their families, a battery level read, the USB port, the rankings.
 
-Read-only: the scenario opens the Options tab, the « Ressources système »
-page, and reads it; nothing is changed or granted. Each check may fail
-alone:
+The scenario opens the Options tab, the « Ressources système » page, and
+reads it; nothing is changed or granted. The page stores which sections
+are open: they stay as the checks leave them, all folded after
+``tout_fermer``, then the few the later checks unfold. Each check may
+fail alone:
 
 - ``sections_ressources``: the page lists its four family headings,
   « Système », « Énergie », « Matériel » and « Connectivité », and its
-  thirteen sections, from « Système » to « Localisation (GPS) »;
+  thirteen sections, from « Système » to « Localisation (GPS) »; neither
+  guide's title is on the page, as both open from Options › « Sécurité &
+  appareil »;
+- ``tout_ouvrir``: « Tout ouvrir » unfolds every section: the text only
+  an open section shows (OPEN_MARKERS) appears for each of the seven
+  sections that have one;
+- ``sur_cette_page``: with every section open, the « Énergie » then the
+  « Connectivité » button of « Sur cette page » brings its family heading
+  wholly on screen, under the page's top edge, without a swipe after the
+  tap;
+- ``tout_fermer``: « Tout fermer » folds every section: no OPEN_MARKERS
+  text is left, and the thirteen section titles are still listed;
 - ``niveau_batterie``: the « Batterie et charge » section, opened when it
   is folded, shows a « Niveau » row whose value reads « N % » (0 to 100), or
   « Non disponible » on a phone that reports no battery level, which is
@@ -28,7 +41,8 @@ alone:
 Left to a person (MANUAL): the live sensor values and the satellite list,
 which need a hand moving the phone and a sky in view; the rankings
 filling in on returning from the usage access setting once it is granted;
-and the USB port with a cable, a computer or an OTG device plugged in.
+the USB port with a cable, a computer or an OTG device plugged in; and
+what TalkBack reads after a « Sur cette page » button.
 """
 
 from __future__ import annotations
@@ -43,12 +57,38 @@ from uia.nodes import Node, find_all
 
 NAME = "resources"
 TITLE = (
-    "Ressources système : sections, batterie, port USB et classements",
-    "System resources: sections, battery, USB port and rankings",
+    "Ressources système : familles, sections, batterie, port USB et classements",
+    "System resources: families, sections, battery, USB port and rankings",
 )
 
 #: The family headings, as the app writes them (resources.family.*), in the page's order.
 FAMILY_TITLES = ("Système", "Énergie", "Matériel", "Connectivité")
+#: The families' ids (FAMILIES in resources_view.ts), in the same order: they name the « Sur cette
+#: page » buttons (res-toc-<id>) and the family headings (familyAnchor: res-family-<id>).
+FAMILY_IDS = ("system", "energy", "hardware", "connectivity")
+OPEN_ALL_ID = "res-open-all"  # the « Tout ouvrir » button (resources.open_all)
+CLOSE_ALL_ID = "res-close-all"  # the « Tout fermer » button (resources.close_all)
+#: The families « sur_cette_page » goes to, in turn: the first lies a few screens down from the
+#: buttons, the last at the page's end, where the page may run out before its heading reaches the top.
+TOC_FAMILIES = ("energy", "connectivity")
+#: How far a heading may lie above the page's top edge, in pixels: the dump rounds CSS pixels.
+EDGE_SLACK = 4
+#: (section id, a text only the open section shows, right away, before any read answers). Stockage,
+#: Batterie et charge, Capteurs, Autres composants, Réseaux and Localisation show rows only once read.
+OPEN_MARKERS = (
+    ("system", "Classement des applis"),  # resources.top.open
+    ("chip", "Mémoire vive"),  # resources.hw.memory
+    ("usb", "Courant et charge"),  # resources.usb.power
+    ("display", "Caractéristiques"),  # resources.hw.display
+    ("audio", "Réglages du son"),  # resources.sound.settings
+    ("buttons", "Boutons du téléphone"),  # resources.buttons.heading
+    ("cameras", "Caméras"),  # resources.hw.cameras
+)
+#: The guides' titles (guide.repair.title, guide.free_os.title): Options › « Sécurité & appareil »
+#: opens them, Ressources no longer lists them.
+GUIDE_TITLES = ("Guide de réparation", "Installer un système libre")
+#: How long the page may take to unfold, fold or scroll, in seconds.
+PAGE_WAIT = 15
 #: The section titles, as the app writes them (resources.section.*), in the page's order.
 SECTION_TITLES = (
     "Système",
@@ -90,6 +130,12 @@ MEMORY_RE = re.compile(r"^\d+(\.\d+)? (o|Ko|Mo|Go)$")
 # Each item is a (French, English) pair.
 MANUAL = (
     (
+        "« Sur cette page » avec TalkBack : après un bouton de famille, TalkBack lit le titre de cette famille "
+        "et le balayage suivant passe à sa première section",
+        "« Sur cette page » with TalkBack: after a family button, TalkBack reads that family's heading and the "
+        "next swipe moves to its first section",
+    ),
+    (
         "section Capteurs ouverte, téléphone bougé : les valeurs changent, et cessent en quittant la page",
         "Sensors section open, phone moved: the values change, and stop when the page is left",
     ),
@@ -130,6 +176,51 @@ MANUAL = (
 def missing_sections(nodes: list[Node]) -> list[str]:
     """The family and section titles of FAMILY_TITLES and SECTION_TITLES that no node of the dump shows."""
     return [title for title in (*FAMILY_TITLES, *SECTION_TITLES) if not find_all(nodes, contains=title)]
+
+
+def guides_listed(nodes: list[Node]) -> list[str]:
+    """The titles of GUIDE_TITLES that a node of the dump shows."""
+    return [title for title in GUIDE_TITLES if find_all(nodes, contains=title)]
+
+
+def open_sections(nodes: list[Node]) -> list[str]:
+    """The ids of OPEN_MARKERS whose text the dump shows, in OPEN_MARKERS' order: the sections open."""
+    return [section for section, marker in OPEN_MARKERS if find_all(nodes, text=marker)]
+
+
+def toc_id(family: str) -> str:
+    """The id of the « Sur cette page » button that goes to family."""
+    return f"res-toc-{family}"
+
+
+def family_anchor(family: str) -> str:
+    """The id of family's heading (familyAnchor in resources_view.ts)."""
+    return f"res-family-{family}"
+
+
+def heading_on_page(nodes: list[Node], family: str, bottom: int) -> bool:
+    """Whether family's heading lies wholly on the page: from page_top, EDGE_SLACK above allowed, to bottom.
+
+    bottom is the top of the bottom navigation (app.safe_bottom). A heading
+    still sliding in, or hidden under the title bar, is not on the page.
+    """
+    top = app.page_top(nodes) - EDGE_SLACK
+    return any(
+        n.visible and n.bounds[1] >= top and n.bounds[3] <= bottom
+        for n in find_all(nodes, resource_id=family_anchor(family))
+    )
+
+
+def _dump_until(d, ready, what: tuple[str, str], timeout: float = PAGE_WAIT) -> list[Node]:
+    """Dumps until ready(nodes) holds and returns that dump; UiTimeout naming what after timeout seconds."""
+    deadline = time.monotonic() + timeout
+    while True:
+        nodes = d.dump()
+        if ready(nodes):
+            return nodes
+        if time.monotonic() > deadline:
+            raise UiTimeout(tr(f"{what[0]} après {timeout:.0f}s", f"{what[1]} after {timeout:.0f}s"))
+        time.sleep(0.5)
 
 
 def section_head_id(section: str) -> str:
@@ -283,8 +374,74 @@ def open_resources(d) -> list[Node]:
 
 
 def check_sections(ctx) -> None:
-    """Asserts the page shows its four families and thirteen sections."""
+    """Asserts the page shows its four families and thirteen sections, and neither guide."""
     nodes = open_resources(ctx.device)
+    missing = missing_sections(nodes)
+    if missing:
+        raise UiError(tr(f"sections absentes : {missing}", f"sections missing: {missing}"))
+    guides = guides_listed(nodes)
+    if guides:
+        raise UiError(tr(f"guides encore dans Ressources : {guides}", f"guides still in Resources: {guides}"))
+
+
+def open_all(d, nodes: list[Node] | None = None) -> list[Node]:
+    """Taps « Tout ouvrir » and returns the first dump that shows every OPEN_MARKERS text.
+
+    nodes, when given, is the dump just read of the page. Raises UiTimeout
+    naming the sections still folded after PAGE_WAIT seconds.
+    """
+    app.tap_in_view(d, nodes=nodes, resource_id=OPEN_ALL_ID)
+    every = [section for section, _ in OPEN_MARKERS]
+    seen: list[str] = []
+
+    def ready(dumped: list[Node]) -> bool:
+        seen[:] = open_sections(dumped)
+        return seen == every
+
+    try:
+        return _dump_until(d, ready, ("« Tout ouvrir » n'ouvre pas tout", "« Tout ouvrir » does not open all"))
+    except UiTimeout as exc:
+        folded = [section for section in every if section not in seen]
+        raise UiTimeout(f"{exc} : {folded}") from None
+
+
+def check_open_all(ctx) -> None:
+    """Taps « Tout ouvrir »; asserts every section of OPEN_MARKERS shows its marker."""
+    d = ctx.device
+    open_all(d, open_resources(d))
+    ctx.log(tr(f"{len(OPEN_MARKERS)} sections ouvertes", f"{len(OPEN_MARKERS)} sections open"))
+
+
+def check_toc(ctx) -> None:
+    """Opens every section, then taps each family of TOC_FAMILIES in « Sur cette page »; asserts its heading.
+
+    Every section open makes the page several screens long, so a jump is
+    seen to move. The buttons sit at the page's top: tap_in_view swipes
+    back to them between two jumps. After each tap no swipe is made: the
+    heading must come on the page by the page's own scroll, waited for
+    PAGE_WAIT seconds as the scroll may be smooth.
+    """
+    d = ctx.device
+    open_all(d, open_resources(d))
+    for family in TOC_FAMILIES:
+        app.tap_in_view(d, max_swipes=20, resource_id=toc_id(family))
+        _dump_until(
+            d,
+            lambda n, f=family: heading_on_page(n, f, app.safe_bottom(d, n)),
+            (f"le titre de la famille {family} n'est pas à l'écran", f"the {family} family heading is not on screen"),
+        )
+        ctx.log(tr(f"« Sur cette page » mène à la famille {family}", f"« On this page » leads to the {family} family"))
+
+
+def check_close_all(ctx) -> None:
+    """Taps « Tout fermer »; asserts no OPEN_MARKERS text is left and the thirteen sections are still listed."""
+    d = ctx.device
+    app.tap_in_view(d, nodes=open_resources(d), resource_id=CLOSE_ALL_ID)
+    nodes = _dump_until(
+        d,
+        lambda n: not open_sections(n),
+        ("« Tout fermer » laisse des sections ouvertes", "« Tout fermer » leaves sections open"),
+    )
     missing = missing_sections(nodes)
     if missing:
         raise UiError(tr(f"sections absentes : {missing}", f"sections missing: {missing}"))
@@ -364,6 +521,9 @@ def check_rankings(ctx) -> None:
 
 def run(ctx) -> None:
     ctx.check("sections_ressources", lambda: check_sections(ctx))
+    ctx.check("tout_ouvrir", lambda: check_open_all(ctx))
+    ctx.check("sur_cette_page", lambda: check_toc(ctx))
+    ctx.check("tout_fermer", lambda: check_close_all(ctx))
     ctx.check("niveau_batterie", lambda: check_battery(ctx))
     ctx.check("port_usb", lambda: check_usb(ctx))
     ctx.check("classements", lambda: check_rankings(ctx))

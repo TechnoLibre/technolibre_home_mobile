@@ -255,6 +255,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   latter; and the USB devices plugged in through an OTG adapter, with
   their kind and id, and the USB accessories. It reads again at the
   page's refresh rate while open; no serial number is shown
+- **uiautomator checks of the Resources families and tests** — the
+  `resources` scenario checks the four families, that neither guide is
+  listed there any more, « Open all », « On this page », which brings a
+  family heading on screen without a swipe, and « Close all ».
+  `hardware` checks the brightness and music sliders, disabled exactly
+  when the app may not change them; runs the first microphone's test,
+  only when the microphone access is already granted; and runs the
+  button test with Volume + and Volume − sent through adb, in the order
+  that puts the volume back, any volume that moved being logged
 - **QR codes** (Options › QR codes) — Read scans a QR code with the app's
   own camera screen, or reads one from a picture with « From an image… »,
   and shows it with the same views and actions as an NFC card: new note,

@@ -17,6 +17,7 @@ from test_bench_setup import dump, node  # noqa: E402
 
 from scenarios import DEFAULT, SCENARIOS  # noqa: E402
 from scenarios import hardware  # noqa: E402
+from scenarios import resources  # noqa: E402
 from uia.errors import UiError  # noqa: E402
 from uia.nodes import parse_dump  # noqa: E402
 
@@ -515,11 +516,217 @@ class VibratorCheckShownTest(unittest.TestCase):
         self.assertFalse(self.shown(scroller(), node(desc=self.CHECK, bounds="[40,900][400,1040]")))
 
 
+SRC = Path(__file__).resolve().parents[2] / "src/components/options/resources"
+
+
+def slider(rid: str, enabled: bool = True, text: str = "") -> str:
+    """A range input as the dump reads it: a SeekBar with its id."""
+    return node(text=text, rid=rid, cls="android.widget.SeekBar", extra=f'enabled="{str(enabled).lower()}"')
+
+
+class SlidersTest(unittest.TestCase):
+    def test_ids_follow_the_app(self):
+        screen = (SRC / "screen_settings_component.ts").read_text(encoding="utf-8")
+        sound = (SRC / "sound_settings_component.ts").read_text(encoding="utf-8")
+        self.assertIn(f'<input id="{hardware.BRIGHTNESS_ID}" type="range"', screen)
+        self.assertIn("id: `devres-sound-${st.key}`,", sound)
+        self.assertIn(f'id="{hardware.VOLUME_FIXED_ID}"', sound)
+        self.assertRegex(hardware.MUSIC_ID, hardware.STREAM_ID_RE)
+        self.assertEqual(hardware.ALLOW_WRITE, fr_value("resources.screen.allow"))
+        for stream in ("music", "ring", "alarm", "notification", "voice_call", "system", "accessibility"):
+            fr_value(f"resources.sound.stream.{stream}")
+            self.assertRegex(f"devres-sound-{stream}", hardware.STREAM_ID_RE)
+        self.assertNotRegex("devres-sound-ringer", hardware.STREAM_ID_RE)
+
+    def test_slider_state(self):
+        nodes = parse_dump(dump(slider("devres-screen-brightness"), slider("devres-sound-music", enabled=False)))
+        self.assertEqual(hardware.slider_state(nodes, hardware.BRIGHTNESS_ID), "enabled")
+        self.assertEqual(hardware.slider_state(nodes, hardware.MUSIC_ID), "disabled")
+        self.assertIsNone(hardware.slider_state(nodes, "devres-sound-ring"))
+        # An element of that id that is not a slider is no slider.
+        plain = parse_dump(dump(node(rid=hardware.BRIGHTNESS_ID)))
+        self.assertIsNone(hardware.slider_state(plain, hardware.BRIGHTNESS_ID))
+
+    def test_brightness_slider(self):
+        label = node(text="Luminosité")
+        enabled = parse_dump(dump(label, slider(hardware.BRIGHTNESS_ID), node(text="40 %")))
+        self.assertEqual(hardware.brightness_slider(enabled), "enabled")
+        disabled = parse_dump(
+            dump(
+                label,
+                slider(hardware.BRIGHTNESS_ID, enabled=False),
+                node(text="40 %"),
+                node(text=hardware.ALLOW_WRITE),
+            )
+        )
+        self.assertEqual(hardware.brightness_slider(disabled), "disabled")
+        self.assertEqual(hardware.brightness_slider(page("Réglages", "Luminosité", "Non disponible")), "unread")
+
+    def test_brightness_slider_wrong_or_missing(self):
+        # Enabled while the app asks for the access, disabled without it, or no slider and no row.
+        cases = (
+            dump(slider(hardware.BRIGHTNESS_ID), node(text=hardware.ALLOW_WRITE)),
+            dump(slider(hardware.BRIGHTNESS_ID, enabled=False)),
+            dump(node(text="Réglages"), node(text="Luminosité"), node(text="40 %")),
+        )
+        for xml in cases:
+            with self.assertRaises(UiError):
+                hardware.brightness_slider(parse_dump(xml))
+
+    def test_volume_slider(self):
+        label = node(text=hardware.MUSIC_LABEL)
+        nodes = parse_dump(dump(label, slider(hardware.MUSIC_ID, text="7 sur 15"), node(text="7 / 15")))
+        self.assertEqual(hardware.volume_slider(nodes), ("enabled", "7 / 15"))
+        fixed = parse_dump(
+            dump(node(rid=hardware.VOLUME_FIXED_ID, text=fr_value("resources.sound.fixed")), label,
+                 slider(hardware.MUSIC_ID, enabled=False), node(text="15 / 15"))
+        )
+        self.assertEqual(hardware.volume_slider(fixed), ("disabled", "15 / 15"))
+        self.assertEqual(hardware.volume_slider(page(hardware.MUSIC_LABEL, "Non disponible")), ("unread", None))
+
+    def test_volume_slider_wrong_or_missing(self):
+        label = node(text=hardware.MUSIC_LABEL)
+        cases = (
+            dump(label, slider(hardware.MUSIC_ID)),  # no value
+            dump(label, slider(hardware.MUSIC_ID, enabled=False), node(text="7 / 15")),  # disabled, not fixed
+            dump(node(rid=hardware.VOLUME_FIXED_ID), label, slider(hardware.MUSIC_ID), node(text="7 / 15")),
+            dump(label, node(text="7 / 15")),  # no slider
+        )
+        for xml in cases:
+            with self.assertRaises(UiError):
+                hardware.volume_slider(parse_dump(xml))
+
+
+class VolumesTest(unittest.TestCase):
+    def card(self, music="7 / 15", ring="5 / 7"):
+        return parse_dump(
+            dump(
+                node(text="Réglages du son"),
+                node(rid="devres-sound-ringer", text="Sonnerie"),
+                node(text="Musique et médias"),
+                slider("devres-sound-music", text="7 sur 15"),
+                node(text=music),
+                node(text="Sonnerie"),
+                slider("devres-sound-ring"),
+                node(text=ring),
+                node(text="Alarmes"),
+                node(text="Non disponible"),
+            )
+        )
+
+    def test_stream_volumes(self):
+        self.assertEqual(hardware.stream_volumes(self.card()), {"music": (7, 15), "ring": (5, 7)})
+        self.assertEqual(hardware.stream_volumes(page("Réglages du son", "…")), {})
+
+    def test_key_order(self):
+        up, down = hardware.KEYCODE_VOLUME_UP, hardware.KEYCODE_VOLUME_DOWN
+        self.assertEqual(hardware.key_order({"music": (7, 15), "ring": (5, 7)}), (up, down))
+        self.assertEqual(hardware.key_order({"music": (15, 15), "ring": (5, 7)}), (down, up))
+        # Streams at both ends: up first.
+        self.assertEqual(hardware.key_order({"music": (15, 15), "ring": (0, 7)}), (up, down))
+        self.assertEqual(hardware.key_order({}), (up, down))
+        self.assertEqual(hardware.key_order({"music": (0, 0)}), (up, down))
+        self.assertEqual((up, down), (24, 25))
+
+    def test_changed_volumes(self):
+        before = hardware.stream_volumes(self.card())
+        self.assertEqual(hardware.changed_volumes(before, before), {})
+        after = hardware.stream_volumes(self.card(music="8 / 15"))
+        self.assertEqual(hardware.changed_volumes(before, after), {"music": (7, 8)})
+        self.assertEqual(hardware.changed_volumes(before, {"music": (7, 15)}), {})
+
+
+class KeyTestTest(unittest.TestCase):
+    GRID = ("Test des boutons", "Volume +", "appuyé ✓ · 1 fois", "Volume −", "pas encore appuyé", "Marche",
+            "pas encore appuyé")
+
+    def test_tile_state(self):
+        nodes = page("Touches détectées", "Volume +, Volume −, Marche", *self.GRID, "Volume + : appuyé ✓, 1 fois")
+        self.assertEqual(hardware.tile_state(nodes, "Volume +"), "appuyé ✓ · 1 fois")
+        self.assertEqual(hardware.tile_state(nodes, "Volume −"), "pas encore appuyé")
+        self.assertIsNone(hardware.tile_state(nodes, "Appareil photo"))
+        self.assertFalse(hardware.keys_seen(nodes))
+
+    def test_keys_seen(self):
+        grid = list(self.GRID)
+        grid[4] = "appuyé ✓ · 2 fois"
+        self.assertTrue(hardware.keys_seen(page(*grid)))
+        grid[4] = "enfoncé"
+        self.assertFalse(hardware.keys_seen(page(*grid)))
+
+    def test_texts_are_the_app_texts(self):
+        self.assertEqual(hardware.VOLUME_UP, fr_value("resources.buttons.key.volume_up"))
+        self.assertEqual(hardware.VOLUME_DOWN, fr_value("resources.buttons.key.volume_down"))
+        self.assertEqual(hardware.KEY_START, fr_value("resources.buttons.start"))
+        self.assertEqual(hardware.TEST_STOP, fr_value("resources.buttons.stop"))
+        self.assertEqual(hardware.TEST_STOP, fr_value("resources.mic.stop"))
+        seen = fr_value("resources.buttons.seen")
+        counts = (fr_value("resources.buttons.count_one"), fr_value("resources.buttons.count_other").format(count=3))
+        for count in counts:
+            self.assertRegex(f"{seen} · {count}", hardware.KEY_SEEN_RE)
+        self.assertNotRegex(fr_value("resources.buttons.idle"), hardware.KEY_SEEN_RE)
+        self.assertNotRegex(fr_value("resources.buttons.held"), hardware.KEY_SEEN_RE)
+        component = (SRC / "buttons_component.ts").read_text(encoding="utf-8")
+        self.assertIn('`${this.t("resources.buttons.seen")} · ${this.countText(p.count)}`', component)
+
+
+class MicTestTest(unittest.TestCase):
+    def test_record_audio_granted(self):
+        granted = "    runtime permissions:\n      android.permission.RECORD_AUDIO: granted=true, flags=[ USER_SET ]\n"
+        self.assertTrue(hardware.record_audio_granted(granted))
+        self.assertFalse(hardware.record_audio_granted(granted.replace("granted=true", "granted=false")))
+        self.assertFalse(hardware.record_audio_granted("android.permission.CAMERA: granted=true"))
+
+    def test_first_mic_test(self):
+        mic = ("Micros (2)", "Micro 1 · bas du téléphone", "Tester", "Micro 2 · haut du téléphone", "Tester")
+        vibrator = (node(text="Boutons et vibreur", rid=hardware.BUTTONS_HEAD_ID), node(text="Vibreur"),
+                    node(text="Tester"))
+        self.assertTrue(hardware.first_mic_test(parse_dump(dump(*(node(text=t) for t in mic), *vibrator))))
+        # No microphone card: the first « Tester » is the vibrator's.
+        self.assertFalse(hardware.first_mic_test(parse_dump(dump(node(text="Micros (0)"), *vibrator))))
+        self.assertFalse(hardware.first_mic_test(page("Tester", *mic)))
+        self.assertFalse(hardware.first_mic_test(page("Micros (1)")))
+
+    def test_running_and_failure(self):
+        running = parse_dump(dump(node(text="Arrêter le test"), node(desc="Niveau du micro", text="-42 dB")))
+        self.assertTrue(hardware.mic_running(running))
+        self.assertFalse(hardware.mic_running(page("Tester")))
+        self.assertFalse(hardware.mic_running(page("Arrêter le test")))
+        self.assertIsNone(hardware.mic_failure(running))
+        self.assertEqual(hardware.mic_failure(page("Tester", hardware.MIC_FAILURES[2])), hardware.MIC_FAILURES[2])
+
+    def test_texts_are_the_app_texts(self):
+        self.assertEqual(hardware.MIC_TEST, fr_value("resources.mic.test"))
+
+    def test_mic_buttons_match_their_text_or_a_name_with_the_card_title(self):
+        named = parse_dump(dump(node(text="Micros (2)"), node(desc="Tester Micro 1 · bas")))
+        self.assertTrue(hardware.first_mic_test(named))
+        self.assertTrue(hardware.MIC_TEST_RE.match("Tester"))
+        self.assertFalse(hardware.MIC_TEST_RE.match("Testeur"))
+        self.assertTrue(hardware.TEST_STOP_RE.match("Arrêter le test Micro 1 · bas"))
+        self.assertTrue(hardware.TEST_STOP_RE.match("Arrêter le test"))
+        self.assertEqual(hardware.MIC_LEVEL, fr_value("resources.mic.level"))
+        failures = ("denied", "unknown_device", "unavailable", "time_limit", "read_failed")
+        self.assertEqual(hardware.MIC_FAILURES, tuple(fr_value(f"resources.mic.failed.{f}") for f in failures))
+        self.assertIn("return `res-${id}-head`;", (SRC / "resources_view.ts").read_text(encoding="utf-8"))
+        self.assertEqual(hardware.BUTTONS_HEAD_ID, resources.section_head_id("buttons"))
+
+
 class RegistryTest(unittest.TestCase):
     def test_registered_and_default(self):
         self.assertIs(SCENARIOS["hardware"], hardware)
         self.assertIn("hardware", DEFAULT)
         self.assertTrue(hardware.__doc__ and callable(hardware.run))
+
+    def test_checks_in_order(self):
+        source = (ROOT / "scenarios/hardware.py").read_text(encoding="utf-8")
+        names = re.findall(r'ctx\.check\("([a-z_]+)"', source)
+        self.assertEqual(
+            names,
+            ["materiel", "fiche", "ecran_reglages", "curseur_luminosite", "son_reglages", "curseur_volume", "micros",
+             "micro_test", "boutons", "test_boutons", "guide_reparation", "guide_taille_texte", "guide_verifier",
+             "guide_retour", "guide_systeme_libre", "lampe"],
+        )
 
     def test_runs_after_resources(self):
         names = list(SCENARIOS)
