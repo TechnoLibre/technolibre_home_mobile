@@ -12,7 +12,7 @@
     text-align: center;
 
     &--error {
-        color: #ef5350;
+        color: var(--status-error-text);
     }
 }
 
@@ -45,7 +45,7 @@
     transition: transform 0.1s, box-shadow 0.1s;
 
     &:hover, &:focus {
-        outline: 2px solid var(--btn-blue-color);
+        outline: 2px solid var(--accent-color);
         outline-offset: -2px;
     }
     &:active {
@@ -63,7 +63,7 @@
 // ── Fullscreen viewer ─────────────────────────────────────────────────
 .gallery__viewer {
     align-items: center;
-    background: #000;
+    background: var(--media-bg);
     display: flex;
     flex: 1;
     flex-direction: column;
@@ -94,10 +94,10 @@
 }
 
 .gallery__viewer__btn {
-    background: rgba(0, 0, 0, 0.5);
+    background: color-mix(in srgb, var(--media-bg) 50%, transparent);
     border: none;
     border-radius: 50%;
-    color: var(--btn-on-color-text);
+    color: var(--on-media);
     cursor: pointer;
     font-size: 2rem;
     height: 3rem;
@@ -110,7 +110,7 @@
     z-index: 2;
 
     &:hover:not(:disabled) {
-        background: rgba(0, 0, 0, 0.75);
+        background: color-mix(in srgb, var(--media-bg) 75%, transparent);
     }
     &:disabled {
         opacity: 0.3;
@@ -126,8 +126,10 @@
         left: 0.5rem;
         top: 0.5rem;
     }
+    // Rotation on: the accent fill.
     &--rotate-on {
-        background: rgba(14, 116, 144, 0.85);  // teal — feature on
+        background: var(--accent-color);
+        color: var(--on-accent);
     }
     &--prev {
         left: 0.5rem;
@@ -142,9 +144,9 @@
 }
 
 .gallery__viewer__caption {
-    background: rgba(0, 0, 0, 0.7);
+    background: color-mix(in srgb, var(--media-bg) 70%, transparent);
     bottom: 0;
-    color: #fff;
+    color: var(--on-media);
     display: flex;
     font-size: 0.85rem;
     gap: 1rem;
@@ -163,6 +165,6 @@
 }
 
 .gallery__viewer__counter {
-    color: #aaa;
+    color: color-mix(in srgb, var(--on-media) 70%, var(--media-bg));
     font-variant-numeric: tabular-nums;
 }

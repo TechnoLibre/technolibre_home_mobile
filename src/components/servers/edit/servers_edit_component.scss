@@ -23,7 +23,7 @@
             background-color: var(--input-bg);
             border: 2px solid var(--input-border);
             border-radius: 0.25em;
-            box-shadow: 0px 4px 4px 0 rgba(0, 0, 0, 0.35);
+            box-shadow: var(--shadow-raised);
             color: var(--text);
             font-size: 1em;
             margin-top: 0.5em;
@@ -38,28 +38,30 @@
             resize: vertical;
         }
 
+        // Submit is the accent action, Cancel a plain surface button.
         & #server-edit__submit {
-            background-color: var(--btn-blue-color);
+            background-color: var(--accent-color);
             border: none;
             border-radius: 0.25em;
-            color: var(--btn-on-color-text);
+            color: var(--on-accent);
             cursor: pointer;
             font-size: 1em;
-            outline: none;
+            font-weight: 600;
+            min-height: 3rem;
             padding: 0.75em 1em;
-            &:hover { background-color: var(--btn-blue-hover-color); }
         }
 
         & #server-edit__cancel {
-            background-color: var(--btn-grey-color);
+            background-color: var(--surface-btn);
             border: none;
             border-radius: 0.25em;
-            color: var(--btn-on-color-text);
+            color: var(--text);
             cursor: pointer;
             font-size: 1em;
-            outline: none;
+            min-height: 3rem;
             padding: 0.75em 1em;
-            &:hover { background-color: var(--btn-grey-hover-color); }
+            &:hover,
+            &:active { background-color: var(--surface-btn-active); }
         }
 
         &.server-edit__form-actions {

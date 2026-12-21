@@ -48,11 +48,15 @@
 
 /* ── Stats bar ─────────────────────────────────────────── */
 
+// The counts wrap onto several lines, centred, when a larger text needs it.
 #home-stats {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
-	gap: 0.5rem;
+	justify-content: center;
+	gap: 0.25rem 0.5rem;
 	margin-bottom: 1.25rem;
+	max-width: 100%;
 	font-size: 0.82rem;
 	color: var(--text-greyed-out);
 }
@@ -70,10 +74,10 @@
 	display: flex;
 	align-items: center;
 	gap: 0.3rem;
-	color: #f5a623;
+	color: var(--status-warning-text);
 
 	.home-stats__value {
-		color: #f5a623;
+		color: var(--status-warning-text);
 	}
 }
 
@@ -81,7 +85,7 @@
 	width: 6px;
 	height: 6px;
 	border-radius: 50%;
-	background: #f5a623;
+	background: var(--status-warning-text);
 	animation: pulse-dot 1.4s ease-in-out infinite;
 }
 
@@ -91,6 +95,13 @@
 }
 
 /* ── Action grid ───────────────────────────────────────── */
+// The cards sit on --card-bg with the theme's text, each with a stripe of
+// the accent along its top edge (--accent-stripe, 3:1 on the card), a
+// decoration that shows the accent chosen on the whole grid, the border
+// outlining the card; a pressed card takes
+// --card-hover-bg and an accent border. The « Nouvelle » card is the one
+// the accent marks out: its fill is 14 % of the accent over the card, its
+// border the accent itself, its label --text.
 
 #home-actions {
 	display: grid;
@@ -108,27 +119,29 @@
 	align-items: center;
 	justify-content: center;
 	gap: 0.4rem;
-	background: var(--card-hover-bg);
-	border: 1px solid var(--section-border-color);
+	background: var(--card-bg);
+	border: 2px solid var(--section-border-color);
 	border-radius: 0.75rem;
+	box-shadow: inset 0 3px 0 var(--accent-stripe);
 	color: var(--text);
 	cursor: pointer;
+	min-height: 3rem;
 	padding: 1.25rem 0.75rem;
 	transition: background 0.18s, border-color 0.18s;
 
 	&:hover,
 	&:active {
-		background: var(--btn-back-hover-color);
-		border-color: var(--text-greyed-out);
+		background: var(--card-hover-bg);
+		border-color: var(--accent-color);
 	}
 
 	&--accent {
-		background: color-mix(in srgb, var(--btn-blue-color) 20%, var(--card-hover-bg));
-		border-color: color-mix(in srgb, var(--btn-blue-color) 50%, var(--section-border-color));
+		background: color-mix(in srgb, var(--accent-color) 14%, var(--card-bg));
+		border-color: var(--accent-color);
 
 		&:hover,
 		&:active {
-			background: color-mix(in srgb, var(--btn-blue-color) 30%, var(--card-hover-bg));
+			background: color-mix(in srgb, var(--accent-color) 24%, var(--card-bg));
 		}
 	}
 }
@@ -142,16 +155,16 @@
 	font-size: 0.82rem;
 	letter-spacing: 0.03em;
 	text-transform: uppercase;
-	color: var(--text-greyed-out);
+	color: var(--text);
 }
 
 .home-action-card__badge {
 	position: absolute;
 	top: 0.5rem;
 	right: 0.6rem;
-	background: var(--btn-blue-color, #2563eb);
+	background: var(--accent-color);
 	border-radius: 999px;
-	color: #fff;
+	color: var(--on-accent);
 	font-size: 0.68rem;
 	font-weight: 700;
 	line-height: 1;
@@ -160,8 +173,10 @@
 	text-align: center;
 }
 
+// Unread messages: the theme's error red, the page colour written on it.
 .home-action-card__badge--unread {
-	background: #d93025;
+	background: var(--status-error-text);
+	color: var(--background);
 }
 
 /* ── Quick-access notes ────────────────────────────────── */
@@ -184,6 +199,9 @@
 	display: flex;
 	flex-direction: column;
 	gap: 0.4rem;
+	list-style: none;
+	margin: 0;
+	padding: 0;
 }
 
 .home-quick-note {
@@ -196,14 +214,16 @@
 	color: var(--text);
 	cursor: pointer;
 	font-size: 0.88rem;
+	min-height: 3rem;
 	padding: 0.55rem 0.75rem;
 	text-align: left;
 	transition: background 0.15s, border-color 0.15s;
+	width: 100%;
 
 	&:hover,
 	&:active {
-		background: var(--btn-back-color);
-		border-color: var(--surface-btn-active);
+		background: var(--card-hover-bg);
+		border-color: var(--accent-color);
 	}
 }
 
@@ -227,14 +247,16 @@
 }
 
 .home-quick-note__done {
-	color: #4caf50;
+	color: var(--status-ok-text);
 	flex-shrink: 0;
 	font-size: 0.85rem;
 }
 
-.home-quick-note--priority-1 { border-left: 4px solid #e03030; }
-.home-quick-note--priority-2 { border-left: 4px solid #e0a020; }
-.home-quick-note--priority-3 { border-left: 4px solid #2080e0; }
+// The priority stripe takes the theme's status colours, 3:1 at least on the
+// card; the button's accessible name also says the priority.
+.home-quick-note--priority-1 { border-left: 4px solid var(--status-error-text); }
+.home-quick-note--priority-2 { border-left: 4px solid var(--status-warning-text); }
+.home-quick-note--priority-3 { border-left: 4px solid var(--link); }
 .home-quick-note--priority-4 { border-left: 4px solid var(--text-greyed-out); }
 
 /* ── Tags section ──────────────────────────────────────── */
@@ -246,7 +268,7 @@
 }
 
 .home-tags__heading {
-	color: #555;
+	color: var(--text-greyed-out);
 	font-size: 0.72rem;
 	letter-spacing: 0.06em;
 	text-transform: uppercase;
@@ -257,25 +279,41 @@
 	display: flex;
 	flex-wrap: wrap;
 	gap: 0.4rem;
+	list-style: none;
+	margin: 0;
+	padding: 0;
 }
 
+// A tag's own colour is a dot before its name: the chip keeps the theme's
+// card and text, readable whatever colour the tag was given.
 .home-tag-chip {
 	align-items: center;
-	border: none;
+	background: var(--card-bg);
+	border: 1px solid var(--section-border-color);
 	border-radius: 999px;
-	color: #fff;
+	color: var(--text);
 	cursor: pointer;
 	display: inline-flex;
 	font-size: 0.8rem;
 	font-weight: 600;
-	outline: none;
-	padding: 0.3rem 0.75rem;
-	transition: opacity 0.15s;
+	gap: 0.4rem;
+	min-height: 3rem;
+	padding: 0.3rem 0.9rem;
+	transition: background 0.15s, border-color 0.15s;
 
 	&:hover,
 	&:active {
-		opacity: 0.8;
+		background: var(--card-hover-bg);
+		border-color: var(--accent-color);
 	}
+}
+
+.home-tag-chip__dot {
+	border: 1px solid var(--text-greyed-out);
+	border-radius: 50%;
+	flex-shrink: 0;
+	height: 0.75rem;
+	width: 0.75rem;
 }
 
 /* ── Footer ────────────────────────────────────────────── */

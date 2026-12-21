@@ -39,37 +39,41 @@
 
     &__actions {
         display: flex;
+        flex-wrap: wrap;
         gap: 0.5rem;
         padding: 0 0.75rem 0.75rem;
     }
 
+    // Delete in the theme's error colours, Edit a surface button, Settings,
+    // the main action, filled with the accent.
     &__btn {
-        border: none;
+        border: 2px solid var(--section-border-color);
         border-radius: 0.25rem;
-        // delete/edit/settings variants all sit on saturated fills —
-        // white reads on every theme.
-        color: var(--btn-on-color-text);
         cursor: pointer;
         font-size: 0.85rem;
-        outline: none;
-        padding: 0.6rem 0.9rem;
+        min-height: 3rem;
+        padding: 0.6rem 0.75rem;
         transition: background-color 150ms ease-in-out;
 
         &--delete {
-            background-color: var(--btn-red-color);
-            &:hover { background-color: var(--btn-red-hover-color); }
+            background-color: var(--status-error-bg);
+            border-color: var(--status-error-text);
+            color: var(--status-error-text);
         }
 
         &--edit {
-            background-color: var(--btn-blue-color);
-            &:hover { background-color: var(--btn-blue-hover-color); }
+            background-color: var(--surface-btn);
+            color: var(--text);
+            &:hover,
+            &:active { background-color: var(--surface-btn-active); }
         }
 
         &--settings {
-            background-color: #37474f;
+            background-color: var(--accent-color);
+            border-color: var(--accent-color);
+            color: var(--on-accent);
             flex: 1;
             font-weight: 600;
-            &:hover { background-color: #455a64; }
         }
     }
 }

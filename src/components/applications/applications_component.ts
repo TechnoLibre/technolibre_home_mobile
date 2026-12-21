@@ -115,7 +115,7 @@ export class ApplicationsComponent extends EnhancedComponent {
           <div t-if="state.scannedHosts.length > 0" id="servers-scan-results">
             <div class="scan-results__header">
               <span><t t-esc="t('section.ssh_machines')"/> (<t t-esc="state.scannedHosts.length" />)</span>
-              <button class="scan-results__close" t-on-click="clearScanResults">✕</button>
+              <button class="scan-results__close" t-att-aria-label="t('button.close')" t-on-click="clearScanResults"><span aria-hidden="true">✕</span></button>
             </div>
             <t t-foreach="state.scannedHosts" t-as="found" t-key="found.host">
               <div class="scan-host">

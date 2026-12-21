@@ -21,7 +21,7 @@
 			background-color: var(--input-bg);
 			border: 2px solid var(--input-border);
 			border-radius: 0.25em;
-			box-shadow: 0px 4px 4px 0 rgba(0, 0, 0, 0.35);
+			box-shadow: var(--shadow-raised);
 			color: var(--text);
 			font-size: 1em;
 			margin-top: 0;
@@ -30,34 +30,35 @@
 			padding: 0.75em;
 			width: 100%;
 		}
+		// Submit is the accent action, Cancel a plain surface button.
 		& #app-#{$action}__submit {
 			min-height: 3rem;
-			background-color: var(--btn-blue-color);
+			background-color: var(--accent-color);
 			border: none;
 			border-radius: 0.25em;
-			box-shadow: 0px 4px 4px 0 rgba(0, 0, 0, 0.35);
-			color: var(--btn-on-color-text);
+			box-shadow: var(--shadow-raised);
+			color: var(--on-accent);
 			cursor: pointer;
 			font-size: 1em;
-			outline: none;
+			font-weight: 600;
 			padding: 0.75em 1em;
-			&:hover {
-				background-color: var(--btn-blue-hover-color);
+			&:active {
+				box-shadow: none;
 			}
 		}
 		& #app-#{$action}__cancel {
 			min-height: 3rem;
-			background-color: var(--btn-grey-color);
+			background-color: var(--surface-btn);
 			border: none;
 			border-radius: 0.25em;
-			box-shadow: 0px 4px 4px 0 rgba(0, 0, 0, 0.35);
-			color: var(--btn-on-color-text);
+			box-shadow: var(--shadow-raised);
+			color: var(--text);
 			cursor: pointer;
 			font-size: 1em;
-			outline: none;
 			padding: 0.75em 1em;
-			&:hover {
-				background-color: var(--btn-grey-hover-color);
+			&:hover,
+			&:active {
+				background-color: var(--surface-btn-active);
 			}
 		}
 		&.app-#{$action}__form-actions {
@@ -80,7 +81,7 @@
 			margin-top: 0.35em;
 		}
 		& .app-#{$action}__chat-error {
-			color: var(--text-error, #c0392b);
+			color: var(--status-error-text);
 			display: block;
 			font-size: 0.8em;
 			margin-top: 0.35em;
@@ -98,18 +99,19 @@
 			margin: 0 0 0.35em;
 		}
 		& .app-#{$action}__autocomplete-btn {
-			background-color: var(--btn-grey-color);
+			background-color: var(--surface-btn);
 			border: none;
 			border-radius: 0.25em;
-			color: var(--btn-on-color-text);
+			color: var(--text);
 			cursor: pointer;
 			font-size: 0.85em;
 			margin-top: 0;
 			min-height: 3rem;
 			padding: 0.6em 0.75em;
 			white-space: nowrap;
-			&:hover:not(:disabled) {
-				background-color: var(--btn-grey-hover-color);
+			&:hover:not(:disabled),
+			&:active:not(:disabled) {
+				background-color: var(--surface-btn-active);
 			}
 			&:disabled {
 				opacity: 0.5;
@@ -138,8 +140,9 @@
 			user-select: none;
 			&::-webkit-details-marker { display: none; }
 			&::marker { display: none; }
-			&:hover {
-				background-color: var(--card-hover-bg);
+			&:hover,
+			&:active {
+				box-shadow: inset 0.25rem 0 0 var(--accent-color);
 			}
 		}
 	}

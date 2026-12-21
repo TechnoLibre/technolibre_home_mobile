@@ -6001,6 +6001,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/noteOfflineManual.test.ts",
                     "src/__tests__/noteSyncSheetMount.test.ts",
                     "src/__tests__/applicationsFollowOdoo.test.ts",
+                    "src/__tests__/homeServicesTheme.test.ts",
                 ],
                 description: {
                     en: "Manage Odoo instances (URL, version, sync flags).",
@@ -6794,6 +6795,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                 },
                 status: "stable",
                 demo: { kind: "route", url: "/" },
+                tests: ["src/__tests__/homeServicesTheme.test.ts"],
                 files: [
                     "src/components/home/home_component.ts",
                     "src/components/home/home_component.scss",

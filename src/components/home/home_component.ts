@@ -155,12 +155,12 @@ export class HomeComponent extends EnhancedComponent {
                       'home-quick-note--priority-3': note.priority === 3,
                       'home-quick-note--priority-4': note.priority === 4,
                     }"
-                    t-att-aria-label="note.title || t('label.untitled')"
+                    t-att-aria-label="quickNoteLabel(note)"
                     t-on-click="() => this.onNoteClick(note.id)">
-              <span t-if="note.pinned" class="home-quick-note__pin" t-att-aria-label="t('label.pinned')">📌</span>
+              <span t-if="note.pinned" class="home-quick-note__pin" aria-hidden="true">📌</span>
               <span class="home-quick-note__title" t-esc="note.title || t('label.untitled')" />
               <span t-if="note.date" class="home-quick-note__date" t-esc="formatNoteDate(note.date)" />
-              <span t-if="note.done" class="home-quick-note__done" t-att-aria-label="t('label.done')">✓</span>
+              <span t-if="note.done" class="home-quick-note__done" aria-hidden="true">✓</span>
             </button>
           </li>
         </ul>
@@ -172,10 +172,11 @@ export class HomeComponent extends EnhancedComponent {
           <li t-foreach="state.rootTags" t-as="tag" t-key="tag.id">
             <button
               class="home-tag-chip"
-              t-att-style="'background-color:' + tag.color"
               t-att-aria-label="t('aria.tag_named', { name: tag.name })"
               t-on-click="() => this.onTagClick(tag.id)"
             >
+              <span class="home-tag-chip__dot" aria-hidden="true"
+                    t-att-style="'background-color:' + tag.color"/>
               <t t-esc="tag.name" />
             </button>
           </li>
@@ -375,6 +376,19 @@ export class HomeComponent extends EnhancedComponent {
 
     onTagClick(tagId: string) {
         this.eventBus.trigger(Events.ROUTER_NAVIGATION, {url: `/tags/${tagId}`});
+    }
+
+    /**
+     * The accessible name of a quick-access note: its title, then pinned,
+     * its priority and done when they apply. The pin, the stripe and the
+     * check mark only show them; the name says them.
+     */
+    quickNoteLabel(note: Note): string {
+        const parts = [note.title || this.t("label.untitled")];
+        if (note.pinned) parts.push(this.t("label.pinned"));
+        if (note.priority) parts.push(this.t(`home.priority.${note.priority}`));
+        if (note.done) parts.push(this.t("label.done"));
+        return parts.join(", ");
     }
 
     formatNoteDate(date: string): string {

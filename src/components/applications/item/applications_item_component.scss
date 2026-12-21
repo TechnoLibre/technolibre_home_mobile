@@ -59,6 +59,7 @@
 		min-width: 0;
 		width: 100%;
 		& img {
+			filter: var(--icon-filter);
 			height: 2rem;
 			width: 2rem;
 		}
@@ -68,19 +69,26 @@
 		padding: 0 0 0 0.5rem;
 		width: 100%;
 	}
+	// The actions are theme surfaces with the theme's text; their white
+	// SVG icons take --icon-filter, dark on the light themes. Delete is
+	// drawn in the theme's error colours, Open, the main action, outlined
+	// by the accent.
 	&__action {
-		border: none;
+		background-color: var(--surface-btn);
+		border: 2px solid var(--section-border-color);
 		border-radius: 0.25rem;
-		// __action sits over a saturated brand fill via __edit/__delete
-		// — white text reads on every theme; the open variant uses a
-		// muted grey fill but its content is an icon, not text.
-		color: var(--btn-on-color-text);
+		color: var(--text);
 		cursor: pointer;
-		outline: none;
+		min-height: 3rem;
 		padding: 0.75rem;
 		transition: background-color 150ms ease-in-out;
+		&:hover,
+		&:active {
+			background-color: var(--surface-btn-active);
+		}
 		& img {
 			display: block;
+			filter: var(--icon-filter);
 			height: 1.75em;
 			margin: 0 auto;
 			pointer-events: none;
@@ -88,37 +96,27 @@
 		}
 	}
 	&__delete {
-		background-color: var(--btn-red-color);
+		background-color: var(--status-error-bg);
+		border-color: var(--status-error-text);
 		grid-area: delete;
-		&:hover {
-			background-color: var(--btn-red-hover-color);
+		&:hover,
+		&:active {
+			background-color: color-mix(in srgb, var(--status-error-text) 20%, var(--status-error-bg));
 		}
 	}
 	&__info {
-		background-color: var(--section-border-color);
-		color: var(--text);
 		font-size: 1.1rem;
 		grid-area: info;
-		&:hover {
-			background-color: var(--surface-subtle);
-		}
 	}
 	&__edit {
-		background-color: var(--btn-blue-color);
 		grid-area: edit;
-		&:hover {
-			background-color: var(--btn-blue-hover-color);
-		}
 	}
 	&__open {
-		background-color: var(--btn-grey-color);
+		border-color: var(--accent-color);
 		grid-area: open;
 		& img {
 			height: 2rem;
 			width: 2rem;
-		}
-		&:hover {
-			background-color: var(--btn-grey-hover-color);
 		}
 	}
 	p {
@@ -135,7 +133,7 @@
 
 .app-address-overlay {
 	align-items: center;
-	background: rgba(0, 0, 0, 0.75);
+	background: var(--scrim);
 	bottom: 0;
 	display: flex;
 	justify-content: center;
@@ -194,7 +192,7 @@
 
 .app-info-overlay {
 	align-items: center;
-	background: rgba(0, 0, 0, 0.75);
+	background: var(--scrim);
 	bottom: 0;
 	display: flex;
 	justify-content: center;
@@ -260,11 +258,14 @@
 	}
 
 	&__error-text {
-		color: #ff8080;
+		background: var(--status-error-bg);
+		border-radius: 0.25rem;
+		color: var(--status-error-text);
 		font-family: monospace;
 		font-size: 0.8rem;
 		line-height: 1.5;
 		margin: 0;
+		padding: 0.5rem;
 		white-space: pre-wrap;
 		word-break: break-all;
 	}
@@ -281,12 +282,14 @@
 		color: var(--text);
 		cursor: pointer;
 		font-size: 0.85rem;
+		min-height: 3rem;
 		padding: 0.5rem 0.75rem;
-		&:hover { border-color: #666; }
+		&:hover,
+		&:active { border-color: var(--accent-color); }
 		&--issue {
-			border-color: #e03030;
-			color: #ff8080;
-			&:hover { background: rgba(224, 48, 48, 0.15); }
+			background: var(--status-error-bg);
+			border-color: var(--status-error-text);
+			color: var(--status-error-text);
 		}
 	}
 
@@ -307,9 +310,12 @@
 	}
 
 	&__version {
-		color: var(--accent-color);
+		background: var(--accent-color);
+		border-radius: 999px;
+		color: var(--on-accent);
 		font-size: 0.9rem;
 		font-weight: 600;
+		padding: 0.1rem 0.6rem;
 	}
 
 	&__model-total {
@@ -333,7 +339,7 @@
 		margin-bottom: 0.5rem;
 		padding: 0.5rem 0.75rem;
 		width: 100%;
-		&:focus { border-color: #666; outline: none; }
+		&:focus { border-color: var(--accent-color); }
 	}
 
 	&__model-list {
@@ -359,11 +365,12 @@
 		padding: 0.6rem 0.25rem;
 		text-align: left;
 		width: 100%;
-		&:hover { background: rgba(255, 255, 255, 0.04); }
+		&:hover,
+		&:active { background: color-mix(in srgb, var(--text) 6%, transparent); }
 	}
 
 	&__model-technical {
-		color: #ccc;
+		color: var(--text);
 		flex-shrink: 0;
 		font-family: monospace;
 		font-size: 0.8rem;
@@ -381,7 +388,7 @@
 	}
 
 	&__model-count {
-		color: var(--accent-color);
+		color: var(--text-greyed-out);
 		flex-shrink: 0;
 		font-size: 0.75rem;
 	}
@@ -417,7 +424,7 @@
 		flex-direction: column;
 		gap: 0.1rem;
 		padding: 0.35rem 0.75rem;
-		&:hover { background: rgba(255, 255, 255, 0.03); }
+		&:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
 	}
 
 	&__field-header {
@@ -428,7 +435,7 @@
 	}
 
 	&__field-name {
-		color: #aad4ff;
+		color: var(--link);
 		font-family: monospace;
 		font-size: 0.8rem;
 		min-width: 0;
@@ -438,9 +445,9 @@
 	}
 
 	&__field-type {
-		background: rgba(224, 160, 32, 0.15);
+		background: var(--status-warning-bg);
 		border-radius: 0.25rem;
-		color: #e0a020;
+		color: var(--text);
 		flex-shrink: 0;
 		font-size: 0.7rem;
 		font-weight: 600;
