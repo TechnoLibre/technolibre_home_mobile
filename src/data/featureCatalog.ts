@@ -4291,6 +4291,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                 files: [
                     "src/components/options/security/options_security_device_component.ts",
                     "src/components/options/security/device_check.ts",
+                    "src/components/options/security/security_findings_page.ts",
+                    "src/components/options/security/findings.ts",
                     "src/plugins/securityPlugin.ts",
                     "android/app/src/main/java/ca/erplibre/home/SecurityPlugin.java",
                     "android/app/src/main/java/ca/erplibre/home/DeviceSecurityReader.java",
@@ -4298,6 +4300,55 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
                 tests: [
                     "src/__tests__/securityDeviceCheck.test.ts",
+                    "android/app/src/test/java/ca/erplibre/home/SecurityMathTest.java",
+                    "test-uiautomator/scenarios/security.py",
+                ],
+            },
+            {
+                id: "security.network",
+                label: { en: "Current Wi-Fi network", fr: "Réseau Wi-Fi courant" },
+                description: {
+                    en: "Options › Security › Current Wi-Fi network: the Wi-Fi's security type, VPN, private DNS, HTTP proxy, certificate authorities added by the user and this build's network config (cleartext, user CAs); each with its status and the settings screen that fixes it.",
+                    fr: "Options › Sécurité › Réseau Wi-Fi courant : type de sécurité du Wi-Fi, VPN, DNS privé, proxy HTTP, autorités de certification ajoutées par l'utilisateur et configuration réseau de cette version (http en clair, autorités de l'utilisateur) ; chacun avec son état et l'écran de réglages qui le corrige.",
+                },
+                dependsOn: ["security.page"],
+                status: "experimental",
+                howItWorks: {
+                    en: "SecurityPlugin.getNetworkCheck reads without asking any permission "
+                        + "(NetworkSecurityReader): WifiInfo.getCurrentSecurityType from Android 12, below "
+                        + "the access point's ScanResult.capabilities when location is granted and on; "
+                        + "LinkProperties.isPrivateDnsActive and getPrivateDnsServerName with the "
+                        + "Settings.Global private_dns_mode; the VPN transport; "
+                        + "ConnectivityManager.getDefaultProxy; the AndroidCAStore « user: » entries; "
+                        + "NetworkSecurityPolicy.isCleartextTrafficPermitted and BuildConfig.TRUST_USER_CA "
+                        + "(-PtrustUserCa). network_check.ts turns them into findings, a null always "
+                        + "unknown, and adds the « Allow http » option to the cleartext build's line. "
+                        + "security_findings_page.ts renders them as the device check does; below "
+                        + "Android 12 the Wi-Fi line asks for location through the Geolocation plugin.",
+                    fr: "SecurityPlugin.getNetworkCheck lit sans demander de permission "
+                        + "(NetworkSecurityReader) : WifiInfo.getCurrentSecurityType dès Android 12, en "
+                        + "dessous le ScanResult.capabilities de la borne quand la localisation est accordée "
+                        + "et activée ; LinkProperties.isPrivateDnsActive et getPrivateDnsServerName avec "
+                        + "Settings.Global private_dns_mode ; le transport VPN ; "
+                        + "ConnectivityManager.getDefaultProxy ; les entrées « user: » d'AndroidCAStore ; "
+                        + "NetworkSecurityPolicy.isCleartextTrafficPermitted et BuildConfig.TRUST_USER_CA "
+                        + "(-PtrustUserCa). network_check.ts en fait des constats, un null toujours inconnu, "
+                        + "et ajoute l'option « Autoriser http » à la ligne de la version en clair. "
+                        + "security_findings_page.ts les rend comme le bilan de l'appareil ; avant "
+                        + "Android 12, la ligne du Wi-Fi demande la localisation par le plugin Geolocation.",
+                },
+                demo: { kind: "route", url: "/options/security/network" },
+                files: [
+                    "src/components/options/security/options_security_network_component.ts",
+                    "src/components/options/security/network_check.ts",
+                    "src/components/options/security/security_findings_page.ts",
+                    "src/plugins/securityPlugin.ts",
+                    "android/app/src/main/java/ca/erplibre/home/SecurityPlugin.java",
+                    "android/app/src/main/java/ca/erplibre/home/NetworkSecurityReader.java",
+                    "android/app/src/main/java/ca/erplibre/home/SecurityMath.java",
+                ],
+                tests: [
+                    "src/__tests__/securityNetworkCheck.test.ts",
                     "android/app/src/test/java/ca/erplibre/home/SecurityMathTest.java",
                     "test-uiautomator/scenarios/security.py",
                 ],

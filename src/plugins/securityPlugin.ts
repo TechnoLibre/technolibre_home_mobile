@@ -5,8 +5,9 @@ import { registerPlugin } from "@capacitor/core";
  * once per call without any permission, and the settings screen that fixes
  * each of them.
  *
- * getDeviceCheck rejects `read_failed` when native cannot read. A null
- * field is one Android does not give on this phone or this version.
+ * getDeviceCheck and getNetworkCheck reject `read_failed` when native
+ * cannot read. A null field is one Android does not give on this phone or
+ * this version.
  *
  * openSettings starts the first settings screen that opens for `screen`
  * and resolves once it is started, without waiting for the user to come
@@ -59,11 +60,84 @@ export interface DeviceCheck {
     root: RootHints;
 }
 
+/**
+ * The security of the Wi-Fi network the phone is on: open, owe (Enhanced
+ * Open, encrypted without a password), wep, wpa (WPA alone), psk (WPA or
+ * WPA2 personal), sae (WPA3 personal), enterprise (EAP, WPA3-Enterprise,
+ * Passpoint), wapi, dpp (Easy Connect).
+ */
+export type WifiSecurity = "open" | "owe" | "wep" | "wpa" | "psk" | "sae" | "enterprise" | "wapi" | "dpp";
+
+export interface WifiCheck {
+    /** A network with the Wi-Fi transport is up. */
+    connected: boolean;
+    security: WifiSecurity | null;
+    /** "connection" from Android 12, "scan" below (the access point's scan result). */
+    source: "connection" | "scan" | null;
+    /** Below Android 12: the location permission the scan results need is not granted. */
+    needsPermission: boolean;
+    /** Location turned off, read below Android 12 from Android 9; null when not read. */
+    locationOff: boolean | null;
+}
+
+export interface PrivateDnsCheck {
+    /** Android 9 and later. */
+    supported: boolean;
+    /** The chosen mode: "opportunistic" is Android's « Automatic ». */
+    mode: "off" | "opportunistic" | "hostname" | null;
+    /** The provider's host name, in hostname mode. */
+    specifier: string | null;
+    /** DNS over TLS in use on the active network. */
+    active: boolean | null;
+    /** The provider the active network uses, in hostname mode. */
+    serverName: string | null;
+}
+
+export interface ProxyCheck {
+    /** null when unreadable. */
+    set: boolean | null;
+    host: string | null;
+    port: number | null;
+    /** The URL of an automatic configuration (PAC) file. */
+    pac: string | null;
+}
+
+export interface UserCa {
+    /** The certificate's CN, else its O, else its whole subject. */
+    subject: string | null;
+    /** Expiry, in epoch milliseconds. */
+    notAfter: number | null;
+}
+
+export interface NetworkCheck {
+    sdk: number;
+    wifi: WifiCheck;
+    privateDns: PrivateDnsCheck;
+    /** A network with the VPN transport is up. */
+    vpn: boolean | null;
+    proxy: ProxyCheck;
+    /** The certificate authorities the user installed (AndroidCAStore « user: »). */
+    userCas: { readable: boolean; certs: UserCa[] };
+    /** This build: cleartext let through by its network config, user CAs trusted (bench build). */
+    app: { cleartext: boolean | null; trustsUserCa: boolean };
+}
+
 /** The settings screens openSettings accepts. */
-export type SettingsScreen = "screen_lock" | "security" | "developer" | "unknown_sources" | "system_update";
+export type SettingsScreen =
+    | "screen_lock"
+    | "security"
+    | "developer"
+    | "unknown_sources"
+    | "system_update"
+    | "wifi"
+    | "vpn"
+    | "private_dns"
+    | "user_credentials"
+    | "location";
 
 export interface SecurityPluginInterface {
     getDeviceCheck(): Promise<DeviceCheck>;
+    getNetworkCheck(): Promise<NetworkCheck>;
     openSettings(o: { screen: SettingsScreen; packageName?: string }): Promise<void>;
 }
 

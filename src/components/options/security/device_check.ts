@@ -4,6 +4,10 @@ import { SecurityPlugin } from "../../../plugins/securityPlugin";
 import type { DeviceCheck, SettingsScreen } from "../../../plugins/securityPlugin";
 import { readBootLock } from "../guides/boot_state";
 import { FREE_OS_GUIDE_ROUTE } from "../guides/guide_routes";
+import type { Finding as AnyFinding } from "./findings";
+
+export { countFindings } from "./findings";
+export type { CheckCounts, CheckStatus } from "./findings";
 
 /**
  * Pure reading of getDeviceCheck and getBootState into the findings of the
@@ -11,9 +15,6 @@ import { FREE_OS_GUIDE_ROUTE } from "../guides/guide_routes";
  * explains it and, where Android has one, the settings screen that fixes
  * it. A value Android does not give reads as unknown, never as OK.
  */
-
-/** OK, to fix, or unknown: the three words a finding shows. */
-export type CheckStatus = "ok" | "fix" | "unknown";
 
 export type FindingId =
     | "screen_lock"
@@ -41,19 +42,8 @@ export const FINDING_IDS: readonly FindingId[] = [
     "root",
 ];
 
-/**
- * One line of the check. Its title is security.device.<id>.title; its text
- * is `textKey` with `textParams`. `fix` names the settings screen that
- * changes the setting, `link` an in-app page that explains more.
- */
-export interface Finding {
-    id: FindingId;
-    status: CheckStatus;
-    textKey: string;
-    textParams?: Record<string, string | number>;
-    fix?: { screen: SettingsScreen; packageName?: string };
-    link?: { url: string; labelKey: string };
-}
+/** One line of the check; its title is security.device.<id>.title. */
+export type Finding = AnyFinding<FindingId>;
 
 /** Days after which a security patch asks for an update. */
 export const PATCH_WARN_DAYS = 90;
@@ -233,18 +223,6 @@ export function buildFindings(
         unknownSources(c),
         root(c, t),
     ];
-}
-
-export interface CheckCounts {
-    ok: number;
-    fix: number;
-    unknown: number;
-}
-
-export function countFindings(findings: readonly Finding[]): CheckCounts {
-    const counts: CheckCounts = { ok: 0, fix: 0, unknown: 0 };
-    for (const f of findings) counts[f.status]++;
-    return counts;
 }
 
 /**

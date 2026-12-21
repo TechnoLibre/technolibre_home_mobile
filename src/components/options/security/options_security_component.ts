@@ -17,6 +17,9 @@ export const SECURITY_PRACTICES_ROUTE = "/options/security/practices";
 /** The device check, opened from its summary card and from the tool list. */
 export const SECURITY_DEVICE_ROUTE = "/options/security/device";
 
+/** The network check, opened from the tool list. */
+export const SECURITY_NETWORK_ROUTE = "/options/security/network";
+
 /**
  * One entry of the page's tool list: the page it opens, its icon, its
  * title and the line under it, both dictionary keys.
@@ -44,6 +47,13 @@ export const SECURITY_TOOLS: readonly SecurityTool[] = [
         icon: "phone",
         titleKey: "security.device.title",
         textKey: "security.tools.device",
+    },
+    {
+        id: "network",
+        url: SECURITY_NETWORK_ROUTE,
+        icon: "globe",
+        titleKey: "security.network.title",
+        textKey: "security.tools.network",
     },
 ];
 
@@ -86,7 +96,7 @@ export class OptionsSecurityComponent extends EnhancedComponent {
           <p t-if="!native" class="guide__muted" t-esc="t('security.device.native_only')"/>
           <p t-elif="state.counts === undefined" class="guide__muted" t-esc="t('security.device.reading')"/>
           <p t-elif="state.counts === null" class="guide__error" t-esc="t('security.device.failed')"/>
-          <p t-else="" class="security__score" t-esc="t('security.device.score', state.counts)"/>
+          <p t-else="" class="security__score" t-esc="t('security.score', state.counts)"/>
           <button t-if="native" type="button" class="guide__action guide__go security__device-open"
                   t-on-click="() => this.navigate(deviceRoute)">
             <t t-esc="t('security.device.open')"/> <span aria-hidden="true">›</span>

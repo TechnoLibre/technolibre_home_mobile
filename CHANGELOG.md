@@ -1010,6 +1010,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   there is one; a value Android does not give reads as unknown. The page
   reads again on return to the app, and the Security page shows the
   count of each status
+- **Current Wi-Fi network** — Options › Security › Current Wi-Fi network
+  reads, on the phone, what carries its exchanges: the Wi-Fi's security
+  type (open, WEP and WPA to fix; below Android 12 it needs location,
+  which the line offers to allow), the VPN, private DNS, an HTTP proxy,
+  the certificate authorities the user installed with their expiry, and
+  this build's network config: the LAN demonstration build, which lets
+  cleartext through, and the test bench build, which trusts user
+  authorities, are flagged. Each line has its status in words and the
+  Android settings screen that changes it
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared

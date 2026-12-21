@@ -210,8 +210,8 @@ describe("buildFindings", () => {
 describe("device check texts", () => {
     const keys = [
         "security.device.title", "security.device.intro", "security.device.native_only", "security.device.reading",
-        "security.device.failed", "security.device.score", "security.device.open", "security.device.fix",
-        "security.device.verify", "security.device.fix_failed", "security.device.free_os", "security.tools.device",
+        "security.device.failed", "security.score", "security.device.open", "security.finding.fix",
+        "security.finding.verify", "security.finding.fix_failed", "security.device.free_os", "security.tools.device",
         "security.status.ok", "security.status.fix", "security.status.unknown",
         "security.device.root.hint_su", "security.device.root.hint_test_keys",
         ...FINDING_IDS.map((id) => `security.device.${id}.title`),
@@ -319,7 +319,7 @@ describe("OptionsSecurityDeviceComponent", () => {
     it("counts each status on the score line and says it in the live region", async () => {
         await mountPage(OptionsSecurityDeviceComponent);
         // screen lock to fix; patch and android unknown; the rest OK
-        const score = t("security.device.score", { ok: FINDING_IDS.length - 3, fix: 1, unknown: 2 });
+        const score = t("security.score", { ok: FINDING_IDS.length - 3, fix: 1, unknown: 2 });
         expect(text(host.querySelector(".security__score"))).toBe(score);
         expect(text(host.querySelector('[role="status"]'))).toBe(score);
     });
@@ -328,7 +328,7 @@ describe("OptionsSecurityDeviceComponent", () => {
         await mountPage(OptionsSecurityDeviceComponent);
         const fixes = [...host.querySelectorAll<HTMLElement>("[data-fix]")];
         expect(fixes.map((b) => b.dataset.fix)).toEqual(["screen_lock"]);
-        expect(text(fixes[0])).toBe(`${t("security.device.fix")} : ${t("security.device.screen_lock.title")} ›`);
+        expect(text(fixes[0])).toBe(`${t("security.finding.fix")} : ${t("security.device.screen_lock.title")} ›`);
         expect(fixes[0].classList.contains("guide__go")).toBe(true);
         fixes[0].click();
         await settle();
@@ -341,7 +341,7 @@ describe("OptionsSecurityDeviceComponent", () => {
         }));
         await mountPage(OptionsSecurityDeviceComponent);
         const b = host.querySelector<HTMLElement>('[data-fix="unknown_sources"]')!;
-        expect(text(b)).toBe(`${t("security.device.verify")} : ${t("security.device.unknown_sources.title")} ›`);
+        expect(text(b)).toBe(`${t("security.finding.verify")} : ${t("security.device.unknown_sources.title")} ›`);
         expect(b.classList.contains("guide__go")).toBe(false);
     });
 
@@ -351,7 +351,7 @@ describe("OptionsSecurityDeviceComponent", () => {
         sec.openSettings.mockRejectedValueOnce(new Error("no_settings"));
         host.querySelector<HTMLButtonElement>('[data-fix="screen_lock"]')!.click();
         await settle();
-        const failed = t("security.device.fix_failed");
+        const failed = t("security.finding.fix_failed");
         expect(text(card("screen_lock").querySelector(".guide__error"))).toBe(failed);
         expect(text(host.querySelector('[role="status"]'))).toBe(failed);
     });
@@ -414,7 +414,7 @@ describe("the hub's device card", () => {
         await mountPage(OptionsSecurityComponent);
         const box = host.querySelector(".security__device")!;
         expect(text(box.querySelector("h2"))).toBe(t("security.device.title"));
-        expect(text(box.querySelector(".security__score"))).toBe(t("security.device.score", { ok: FINDING_IDS.length - 3, fix: 1, unknown: 2 }));
+        expect(text(box.querySelector(".security__score"))).toBe(t("security.score", { ok: FINDING_IDS.length - 3, fix: 1, unknown: 2 }));
         box.querySelector<HTMLButtonElement>(".security__device-open")!.click();
         expect(urls).toEqual([SECURITY_DEVICE_ROUTE]);
     });

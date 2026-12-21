@@ -1147,6 +1147,16 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   quand il en existe un ; une valeur qu'Android ne donne pas se lit
   inconnue. La page relit au retour dans l'appli, et la page Sécurité
   affiche le nombre de lignes de chaque état
+- **Réseau Wi-Fi courant** — Options › Sécurité › Réseau Wi-Fi courant
+  lit, sur le téléphone, ce qui porte ses échanges : le type de sécurité
+  du Wi-Fi (ouvert, WEP et WPA à corriger ; avant Android 12, il faut la
+  localisation, que la ligne propose d'autoriser), le VPN, le DNS privé,
+  un proxy HTTP, les autorités de certification installées par
+  l'utilisateur avec leur échéance, et la configuration réseau de cette
+  version : celle de démonstration pour le réseau local, qui laisse passer
+  le http en clair, et celle du banc d'essai, qui fait confiance aux
+  autorités de l'utilisateur, sont signalées. Chaque ligne dit son état en
+  mots et mène à l'écran de réglages d'Android qui la change
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

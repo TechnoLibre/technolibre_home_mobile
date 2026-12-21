@@ -368,6 +368,21 @@
         <intent>
             <action android:name="android.settings.DEVICE_INFO_SETTINGS" />
         </intent>
+        <intent>
+            <action android:name="android.settings.WIFI_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.WIRELESS_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.VPN_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="com.android.settings.TRUSTED_CREDENTIALS_USER" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.LOCATION_SOURCE_SETTINGS" />
+        </intent>
     </queries>
 
     <!-- Permissions -->

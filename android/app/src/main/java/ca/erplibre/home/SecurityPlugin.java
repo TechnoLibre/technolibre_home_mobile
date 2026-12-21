@@ -25,6 +25,10 @@ import java.util.List;
  * throws rejects {@code read_failed}. Capacitor runs plugin methods off
  * the main thread, so the package list it walks never blocks the UI.
  *
+ * getNetworkCheck reads the network the phone is on through
+ * {@link NetworkSecurityReader}, without any permission either; it
+ * rejects {@code read_failed} the same way.
+ *
  * openSettings({screen, packageName?}) starts the settings screen of a
  * finding, from {@link SecurityMath#settingsActions}: the first action a
  * system app handles wins, started by that app's component so that no other
@@ -46,6 +50,18 @@ public class SecurityPlugin extends Plugin {
             ret = DeviceSecurityReader.deviceCheck(getContext());
         } catch (RuntimeException e) {
             call.reject("device check unreadable: " + e.getMessage(), "read_failed");
+            return;
+        }
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void getNetworkCheck(PluginCall call) {
+        JSObject ret;
+        try {
+            ret = NetworkSecurityReader.networkCheck(getContext());
+        } catch (RuntimeException e) {
+            call.reject("network check unreadable: " + e.getMessage(), "read_failed");
             return;
         }
         call.resolve(ret);

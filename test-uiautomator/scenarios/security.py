@@ -12,11 +12,15 @@ Each check starts from the home screen, the Options page opened:
   is not stored;
 - ``bilan``: the page's « Voir le bilan › » opens the device check, which
   shows its score line, its first finding « Verrouillage de l'écran » and
-  a status word (OK, À corriger or Inconnu).
+  a status word (OK, À corriger or Inconnu);
+- ``reseau``: the tool « Réseau Wi-Fi courant » opens the network check,
+  which shows its score line, its first finding « Wi-Fi courant » and a
+  status word.
 
 The buttons that open a screen (Options rows, Android's developer
-options, a finding's « Corriger » or « Vérifier ») are never touched: the
-settings would leave the app. They, and the reading of the pages by
+options, a finding's « Corriger » or « Vérifier ») are never touched, as
+the settings would leave the app; nor is « Autoriser la localisation »,
+which would grant a permission. They, and the reading of the pages by
 TalkBack, are MANUAL lines. Writes nothing: no note, no setting, nothing
 sent to a server.
 """
@@ -51,8 +55,11 @@ LAST_TOC_RE = re.compile(rf"^\s*{re.escape(LAST_TOPIC)}\s*$")
 DEVICE_OPEN_RE = re.compile(r"^\s*Voir le bilan\s*›?\s*$")
 DEVICE_TITLE = "Bilan de l'appareil"  # security.device.title
 FIRST_FINDING = "Verrouillage de l'écran"  # security.device.screen_lock.title
-#: The score line (security.device.score).
+#: The score line of both checks (security.score).
 SCORE_RE = re.compile(r"^\s*OK : \d+ · À corriger : \d+ · Inconnu : \d+\s*$")
+#: The network check's tool: its title, alone or followed by its line (security.network.title, security.tools.network).
+NETWORK_TOOL_RE = re.compile(r"^\s*Réseau Wi-Fi courant(\s|$)")
+FIRST_NETWORK_FINDING = "Wi-Fi courant"  # security.network.wifi.title
 #: A status pill: its aria-hidden glyph may or may not reach the dump (security.status.*).
 STATUS_RE = re.compile(r"^\s*[✓⚠?]?\s*(OK|À corriger|Inconnu)\s*$")
 WAIT = 15
@@ -77,6 +84,14 @@ MANUAL = (
     (
         "TalkBack lit chaque état par son mot (OK, À corriger, Inconnu) et chaque « Corriger » avec le titre de sa ligne",
         "TalkBack reads each status by its word (OK, To fix, Unknown) and each « Fix » with its line's title",
+    ),
+    (
+        "dans Réseau Wi-Fi courant, sur un Wi-Fi ouvert, la ligne « Wi-Fi courant » dit « À corriger » et « Corriger › » ouvre les réglages du Wi-Fi",
+        "in Current Wi-Fi network, on an open Wi-Fi, the « Current Wi-Fi » line says « To fix » and « Fix › » opens the Wi-Fi settings",
+    ),
+    (
+        "sur Android 11 ou moins, « Autoriser la localisation » de la ligne « Wi-Fi courant » demande la permission, puis la ligne donne le type de sécurité",
+        "on Android 11 or older, « Allow location » on the « Current Wi-Fi » line asks for the permission, then the line gives the security type",
     ),
 )
 
@@ -146,10 +161,30 @@ def check_device(ctx) -> None:
         raise UiError(tr("le bilan de l'appareil n'affiche pas son bilan chiffré et ses états", "the device check lacks its score and statuses"))
 
 
+def check_network(ctx) -> None:
+    """Opens the network check from its tool; asserts the score, the first finding and a status word."""
+    d = ctx.device
+    nodes = open_security(d)
+    app.tap_in_view(d, nodes=nodes, regex=NETWORK_TOOL_RE)
+    nodes = d.wait_dump(timeout=WAIT, text=FIRST_NETWORK_FINDING)
+    if not network_ready(nodes):
+        raise UiError(tr("le bilan du réseau n'affiche pas son bilan chiffré et ses états", "the network check lacks its score and statuses"))
+
+
+def network_ready(nodes: list[Node]) -> bool:
+    """Whether the dump is the network check read: its score line, its first finding and a status word."""
+    return (
+        bool(find_all(nodes, regex=SCORE_RE))
+        and bool(find_all(nodes, text=FIRST_NETWORK_FINDING))
+        and bool(find_all(nodes, regex=STATUS_RE))
+    )
+
+
 def run(ctx) -> None:
     ctx.check("page", lambda: check_page(ctx))
     ctx.check("bonnes_pratiques", lambda: check_guide(ctx))
     ctx.check("taille_texte", lambda: check_text_size(ctx))
     ctx.check("bilan", lambda: check_device(ctx))
+    ctx.check("reseau", lambda: check_network(ctx))
     for item in MANUAL:
         ctx.manual(tr(*item))

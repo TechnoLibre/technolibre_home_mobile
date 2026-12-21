@@ -93,6 +93,9 @@ android {
         if (trustUserCa) {
             logger.warn("trustUserCa : APK du banc, autorites utilisateur acceptees, HTTP en clair tolere")
         }
+        // Options > Securite > Reseau dit si l'APK fait confiance aux autorites
+        // de l'utilisateur : aucune API publique ne le lit dans la configuration.
+        buildConfigField "boolean", "TRUST_USER_CA", "${trustUserCa}"
         // `-PsyncTest` produit l'app des tests de synchro d'ERPLibre
         // (long_test/mobile_sync_device.py) : un autre paquet, donc d'autres
         // donnees, a cote de l'app de l'utilisateur, qu'il ne touche pas.

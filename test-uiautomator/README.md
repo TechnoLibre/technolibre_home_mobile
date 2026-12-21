@@ -777,10 +777,12 @@ couleurs.
 | `bonnes_pratiques` | « Lire les bonnes pratiques › » ouvre le guide sur son titre et son premier sujet, « Votre compte ERPLibre » ; « Sur cette page » liste le dernier, « Téléphone perdu ou volé » |
 | `taille_texte` | dans le guide, « Agrandir le texte » devient « Diminuer le texte » une fois touché, puis « Agrandir le texte » au second toucher ; la taille n'est pas gardée |
 | `bilan` | « Voir le bilan › » ouvre le Bilan de l'appareil, qui montre sa ligne « OK : n · À corriger : n · Inconnu : n », sa première ligne « Verrouillage de l'écran » et un état en mots |
+| `reseau` | l'outil « Réseau Wi-Fi courant » ouvre le bilan du réseau, qui montre sa ligne « OK : n · À corriger : n · Inconnu : n », sa première ligne « Wi-Fi courant » et un état en mots |
 
 Les boutons qui ouvrent un écran (lignes d'Options, options pour les
-développeurs d'Android, « Corriger » et « Vérifier » du bilan) ne sont
-jamais touchés : les réglages d'Android quitteraient l'appli. Eux, et la
+développeurs d'Android, « Corriger » et « Vérifier » des bilans) ne sont
+jamais touchés : les réglages d'Android quitteraient l'appli. « Autoriser
+la localisation » non plus : il accorderait une permission. Eux, et la
 lecture des pages par TalkBack, sortent en lignes `À LA MAIN :`. N'écrit
 rien.
 
@@ -1275,10 +1277,11 @@ Python standard library only, nothing installed on the phone.
   first topic, and its « Sur cette page » lists the last one; « Agrandir
   le texte » turns into « Diminuer le texte » when tapped and back on the
   second tap; « Voir le bilan › » opens the device check, which shows its
-  score line, its first finding and a status word. The buttons that open
-  a screen (the guide's, a finding's « Corriger » or « Vérifier ») are
-  never touched; they and the reading by TalkBack are MANUAL lines.
-  Writes nothing.
+  score line, its first finding and a status word; the « Réseau Wi-Fi
+  courant » tool opens the network check, which shows the same. The
+  buttons that open a screen (the guide's, a finding's « Corriger » or
+  « Vérifier ») and « Autoriser la localisation » are never touched; they
+  and the reading by TalkBack are MANUAL lines. Writes nothing.
 - `nfc_read_actions` (semi-automatic, `UIA_NFC_CARD`, nfc_card's prompts
   and waits): writes a Wi-Fi network `UIA-NFC-<stamp>` with an invented
   password on a test card (the secret warning accepted only when it names

@@ -48,8 +48,9 @@ class TextsTest(unittest.TestCase):
         self.assertEqual(security.DEVICE_TITLE, fr_value("security.device.title"))
         self.assertEqual(security.FIRST_FINDING, fr_value("security.device.screen_lock.title"))
         self.assertRegex(fr_value("security.device.open") + " ›", security.DEVICE_OPEN_RE)
-        score = fr_value("security.device.score").replace("{ok}", "7").replace("{fix}", "2").replace("{unknown}", "1")
+        score = fr_value("security.score").replace("{ok}", "7").replace("{fix}", "2").replace("{unknown}", "1")
         self.assertRegex(score, security.SCORE_RE)
+        self.assertEqual(security.FIRST_NETWORK_FINDING, fr_value("security.network.wifi.title"))
         for key in ("security.status.ok", "security.status.fix", "security.status.unknown"):
             self.assertRegex(fr_value(key), security.STATUS_RE)
             self.assertRegex("⚠" + fr_value(key), security.STATUS_RE)
@@ -82,6 +83,21 @@ class DeviceReadyTest(unittest.TestCase):
 
     def test_status_word_needed(self):
         self.assertFalse(security.device_ready(page("OK : 7 · À corriger : 2 · Inconnu : 1", "Verrouillage de l'écran")))
+
+
+class NetworkReadyTest(unittest.TestCase):
+    def test_tool_read_alone_or_with_its_line(self):
+        title = fr_value("security.network.title")
+        self.assertRegex(title, security.NETWORK_TOOL_RE)
+        self.assertRegex(f"{title} {fr_value('security.tools.network')}", security.NETWORK_TOOL_RE)
+        self.assertNotRegex(fr_value("security.network.wifi.title"), security.NETWORK_TOOL_RE)
+
+    def test_score_finding_and_status(self):
+        self.assertTrue(security.network_ready(page(
+            "OK : 4 · À corriger : 1 · Inconnu : 1", "Wi-Fi courant", "Inconnu")))
+
+    def test_reading_is_not_ready(self):
+        self.assertFalse(security.network_ready(page("Réseau Wi-Fi courant", "Lecture du réseau du téléphone…")))
 
 
 class RegistryTest(unittest.TestCase):

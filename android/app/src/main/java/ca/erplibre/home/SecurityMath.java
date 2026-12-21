@@ -3,17 +3,19 @@ package ca.erplibre.home;
 import android.app.AppOpsManager;
 import android.app.admin.DevicePolicyManager;
 import android.content.pm.ApplicationInfo;
+import android.net.wifi.WifiInfo;
 import android.provider.Settings;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 /**
  * Pure rules behind SecurityPlugin, run without Android: the names of the
- * storage encryption states, the root hints, and the settings screens each
- * finding opens. The Android names used here are compile-time constants,
+ * storage encryption states, the root hints, the Wi-Fi security types and
+ * private DNS modes, and the settings screens each finding opens. The Android names used here are compile-time constants,
  * inlined by javac, so the JVM tests never touch the platform.
  */
 final class SecurityMath {
@@ -64,6 +66,31 @@ final class SecurityMath {
     static final String SCREEN_DEVELOPER = "developer";
     static final String SCREEN_UNKNOWN_SOURCES = "unknown_sources";
     static final String SCREEN_SYSTEM_UPDATE = "system_update";
+    static final String SCREEN_WIFI = "wifi";
+    static final String SCREEN_VPN = "vpn";
+    static final String SCREEN_PRIVATE_DNS = "private_dns";
+    static final String SCREEN_USER_CREDENTIALS = "user_credentials";
+    static final String SCREEN_LOCATION = "location";
+
+    /**
+     * The user certificates list of the Settings app, exported by AOSP's
+     * TrustedCredentialsSettingsActivity; a maker may leave it out, hence
+     * the broader screens after it.
+     */
+    static final String ACTION_TRUSTED_CREDENTIALS_USER = "com.android.settings.TRUSTED_CREDENTIALS_USER";
+
+    /** First API level of WifiInfo.getCurrentSecurityType (Android 12). */
+    static final int CURRENT_SECURITY_TYPE_SDK = 31;
+
+    /** First API level of private DNS (Android 9), and of LinkProperties.isPrivateDnsActive. */
+    static final int PRIVATE_DNS_SDK = 28;
+
+    /** Settings.Global keys of private DNS: readable by apps, hidden from the SDK. */
+    static final String PRIVATE_DNS_MODE = "private_dns_mode";
+    static final String PRIVATE_DNS_SPECIFIER = "private_dns_specifier";
+
+    /** Prefix of the AndroidCAStore aliases of the certificates the user installed. */
+    static final String USER_CA_PREFIX = "user:";
 
     private static final Pattern PACKAGE_NAME = Pattern.compile("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$");
 
@@ -161,6 +188,20 @@ final class SecurityMath {
             case SCREEN_SYSTEM_UPDATE:
                 return new String[] {ACTION_SYSTEM_UPDATE, Settings.ACTION_DEVICE_INFO_SETTINGS,
                     Settings.ACTION_SETTINGS};
+            case SCREEN_WIFI:
+                return new String[] {Settings.ACTION_WIFI_SETTINGS, Settings.ACTION_WIRELESS_SETTINGS,
+                    Settings.ACTION_SETTINGS};
+            case SCREEN_VPN:
+                return new String[] {Settings.ACTION_VPN_SETTINGS, Settings.ACTION_WIRELESS_SETTINGS,
+                    Settings.ACTION_SETTINGS};
+            case SCREEN_PRIVATE_DNS:
+                // No public action opens the private DNS dialog: it sits in « Network & internet »
+                return new String[] {Settings.ACTION_WIRELESS_SETTINGS, Settings.ACTION_SETTINGS};
+            case SCREEN_USER_CREDENTIALS:
+                return new String[] {ACTION_TRUSTED_CREDENTIALS_USER, Settings.ACTION_SECURITY_SETTINGS,
+                    Settings.ACTION_SETTINGS};
+            case SCREEN_LOCATION:
+                return new String[] {Settings.ACTION_LOCATION_SOURCE_SETTINGS, Settings.ACTION_SETTINGS};
             default:
                 return null;
         }
@@ -172,5 +213,128 @@ final class SecurityMath {
      */
     static boolean perAppScreen(String screen, int sdk) {
         return SCREEN_UNKNOWN_SOURCES.equals(screen) && sdk >= PER_APP_INSTALL_SDK;
+    }
+
+    /**
+     * WifiInfo.getCurrentSecurityType as a word: open, owe (Enhanced Open),
+     * wep, psk (WPA or WPA2 personal, which Android does not tell apart),
+     * sae (WPA3 personal), enterprise (EAP, WPA3-Enterprise, its 192-bit
+     * mode, Passpoint, OSEN), wapi, dpp (Easy Connect); null for unknown
+     * or a value Android does not document.
+     */
+    static String wifiSecurity(int type) {
+        switch (type) {
+            case WifiInfo.SECURITY_TYPE_OPEN: return "open";
+            case WifiInfo.SECURITY_TYPE_OWE: return "owe";
+            case WifiInfo.SECURITY_TYPE_WEP: return "wep";
+            case WifiInfo.SECURITY_TYPE_PSK: return "psk";
+            case WifiInfo.SECURITY_TYPE_SAE: return "sae";
+            case WifiInfo.SECURITY_TYPE_EAP:
+            case WifiInfo.SECURITY_TYPE_EAP_WPA3_ENTERPRISE:
+            case WifiInfo.SECURITY_TYPE_EAP_WPA3_ENTERPRISE_192_BIT:
+            case WifiInfo.SECURITY_TYPE_PASSPOINT_R1_R2:
+            case WifiInfo.SECURITY_TYPE_PASSPOINT_R3:
+            case WifiInfo.SECURITY_TYPE_OSEN:
+                return "enterprise";
+            case WifiInfo.SECURITY_TYPE_WAPI_PSK:
+            case WifiInfo.SECURITY_TYPE_WAPI_CERT:
+                return "wapi";
+            case WifiInfo.SECURITY_TYPE_DPP: return "dpp";
+            default: return null;
+        }
+    }
+
+    /**
+     * The security word of a ScanResult.capabilities string such as
+     * {@code [WPA2-PSK-CCMP][RSN-PSK-CCMP][ESS]}, as {@link #wifiSecurity}
+     * names it, plus wpa for WPA alone (TKIP era). A network offering two
+     * modes reads as the weaker one, which any client may connect with:
+     * WPA3 in transition mode (PSK and SAE) reads psk. Null for a null
+     * string.
+     */
+    static String scanSecurity(String caps) {
+        if (caps == null) return null;
+        String c = caps.toUpperCase(Locale.ROOT);
+        if (c.contains("WEP")) return "wep";
+        if (c.contains("EAP")) return "enterprise";
+        if (c.contains("WAPI")) return "wapi";
+        if (c.contains("PSK")) {
+            boolean rsn = c.contains("RSN-") || c.contains("WPA2-");
+            return rsn ? "psk" : "wpa";
+        }
+        if (c.contains("SAE")) return "sae";
+        if (c.contains("OWE")) return "owe";
+        return "open";
+    }
+
+    /** The private DNS mode, off, opportunistic or hostname; null for any other value. */
+    static String privateDnsMode(String raw) {
+        if (raw == null) return null;
+        switch (raw) {
+            case "off":
+            case "opportunistic":
+            case "hostname":
+                return raw;
+            default:
+                return null;
+        }
+    }
+
+    /** True for an AndroidCAStore alias of a certificate the user installed. */
+    static boolean userCa(String alias) {
+        return alias != null && alias.startsWith(USER_CA_PREFIX);
+    }
+
+    /**
+     * A readable name for an X.500 subject in RFC 2253 form, as
+     * X500Principal.getName gives it: the value of its CN, else of its O,
+     * else the whole name; escaped commas and quotes are kept as text.
+     * Null for a null or empty subject.
+     */
+    static String subjectLabel(String rfc2253) {
+        if (rfc2253 == null || rfc2253.isEmpty()) return null;
+        String cn = null;
+        String o = null;
+        for (String rdn : splitUnescaped(rfc2253)) {
+            int eq = rdn.indexOf('=');
+            if (eq <= 0) continue;
+            String type = rdn.substring(0, eq).trim().toUpperCase(Locale.ROOT);
+            String value = unescape(rdn.substring(eq + 1).trim());
+            if (value.isEmpty()) continue;
+            if (cn == null && "CN".equals(type)) cn = value;
+            if (o == null && "O".equals(type)) o = value;
+        }
+        if (cn != null) return cn;
+        return o != null ? o : rfc2253;
+    }
+
+    /** The parts of an RFC 2253 name between the commas that no backslash escapes. */
+    private static List<String> splitUnescaped(String name) {
+        List<String> parts = new ArrayList<>();
+        StringBuilder cur = new StringBuilder();
+        for (int i = 0; i < name.length(); i++) {
+            char ch = name.charAt(i);
+            if (ch == '\\' && i + 1 < name.length()) {
+                cur.append(ch).append(name.charAt(++i));
+            } else if (ch == ',') {
+                parts.add(cur.toString());
+                cur.setLength(0);
+            } else {
+                cur.append(ch);
+            }
+        }
+        parts.add(cur.toString());
+        return parts;
+    }
+
+    /** An RFC 2253 value without its backslash escapes. */
+    private static String unescape(String value) {
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < value.length(); i++) {
+            char ch = value.charAt(i);
+            if (ch == '\\' && i + 1 < value.length()) ch = value.charAt(++i);
+            out.append(ch);
+        }
+        return out.toString();
     }
 }

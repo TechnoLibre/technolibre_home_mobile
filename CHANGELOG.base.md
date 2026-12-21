@@ -1016,6 +1016,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   there is one; a value Android does not give reads as unknown. The page
   reads again on return to the app, and the Security page shows the
   count of each status
+- **Current Wi-Fi network** — Options › Security › Current Wi-Fi network
+  reads, on the phone, what carries its exchanges: the Wi-Fi's security
+  type (open, WEP and WPA to fix; below Android 12 it needs location,
+  which the line offers to allow), the VPN, private DNS, an HTTP proxy,
+  the certificate authorities the user installed with their expiry, and
+  this build's network config: the LAN demonstration build, which lets
+  cleartext through, and the test bench build, which trusts user
+  authorities, are flagged. Each line has its status in words and the
+  Android settings screen that changes it
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
@@ -2951,6 +2960,16 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   quand il en existe un ; une valeur qu'Android ne donne pas se lit
   inconnue. La page relit au retour dans l'appli, et la page Sécurité
   affiche le nombre de lignes de chaque état
+- **Réseau Wi-Fi courant** — Options › Sécurité › Réseau Wi-Fi courant
+  lit, sur le téléphone, ce qui porte ses échanges : le type de sécurité
+  du Wi-Fi (ouvert, WEP et WPA à corriger ; avant Android 12, il faut la
+  localisation, que la ligne propose d'autoriser), le VPN, le DNS privé,
+  un proxy HTTP, les autorités de certification installées par
+  l'utilisateur avec leur échéance, et la configuration réseau de cette
+  version : celle de démonstration pour le réseau local, qui laisse passer
+  le http en clair, et celle du banc d'essai, qui fait confiance aux
+  autorités de l'utilisateur, sont signalées. Chaque ligne dit son état en
+  mots et mène à l'écran de réglages d'Android qui la change
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un
