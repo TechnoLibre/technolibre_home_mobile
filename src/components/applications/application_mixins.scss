@@ -89,6 +89,14 @@
 			font-size: 0.85em;
 			margin: 0.35em 0 0;
 		}
+		& .app-#{$action}__sync-manual {
+			font-size: 0.85em;
+			margin: 0.35em 0 0;
+		}
+		& .app-#{$action}__sync-source-line {
+			font-size: 0.85em;
+			margin: 0 0 0.35em;
+		}
 		& .app-#{$action}__autocomplete-btn {
 			background-color: var(--btn-grey-color);
 			border: none;

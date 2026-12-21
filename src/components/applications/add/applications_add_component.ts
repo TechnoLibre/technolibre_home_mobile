@@ -9,7 +9,7 @@ import { ErrorMessages } from "../../../constants/errorMessages";
 import { HeadingComponent } from "../../heading/heading_component";
 import { OptionsHelpComponent } from "../../options/help/options_help_component";
 import { OptionsIconComponent } from "../../options/optionsIcons";
-import { PASSWORD_MODE } from "../../../models/application";
+import { DEFAULT_AUTO_SYNC, DEFAULT_POLL_MINUTES, PASSWORD_MODE } from "../../../models/application";
 
 /**
  * The Ajouter page of Applications: pairing first (scan a QR, log in), then
@@ -101,7 +101,11 @@ export class ApplicationsAddComponent extends EnhancedComponent {
                     </t>
                   </div>
 
-                  <label class="options-check"><input type="checkbox" id="app-add__auto_sync" t-model="state.app.autoSync"/><t t-esc="t('label.auto_sync')"/></label>
+                  <label class="options-check"><input type="checkbox" id="app-add__auto_sync" t-model="state.app.autoSync" aria-describedby="app-add__sync-manual"/><t t-esc="t('label.auto_sync')"/></label>
+                  <!-- Always in the page: unticking fills it, and a live region inserted with its text is often not read -->
+                  <div id="app-add__sync-manual" role="status" aria-live="polite">
+                    <p class="app-add__sync-manual" t-if="!state.app.autoSync" t-esc="t('applications.sync_manual')"/>
+                  </div>
 
                   <t t-if="state.app.autoSync">
                     <div class="app-add__form-group">
@@ -159,8 +163,8 @@ export class ApplicationsAddComponent extends EnhancedComponent {
 				password: "",
 				database: "",
 				odooVersion: "",
-				autoSync: false,
-				pollIntervalMinutes: 5,
+				autoSync: DEFAULT_AUTO_SYNC,
+				pollIntervalMinutes: DEFAULT_POLL_MINUTES,
 				ntfyUrl: "",
 				ntfyTopic: "",
 				...PASSWORD_MODE,
@@ -235,7 +239,12 @@ export class ApplicationsAddComponent extends EnhancedComponent {
 			return;
 		}
 
-		const newApp = Object.assign({}, this.state.app);
+		// Settings changed from the app's defaults are a choice of this phone,
+		// kept should the record later pair and follow Odoo.
+		const newApp = Object.assign({}, this.state.app, {
+			syncPrefsLocal: !!this.state.app.autoSync !== DEFAULT_AUTO_SYNC
+				|| Number(this.state.app.pollIntervalMinutes) !== DEFAULT_POLL_MINUTES,
+		});
 
 		let saveSucceeded: boolean = false;
 
@@ -268,7 +277,8 @@ export class ApplicationsAddComponent extends EnhancedComponent {
 		this.state.app.password = "";
 		this.state.app.database = "";
 		this.state.app.odooVersion = "";
-		this.state.app.autoSync = false;
+		this.state.app.autoSync = DEFAULT_AUTO_SYNC;
+		this.state.app.pollIntervalMinutes = DEFAULT_POLL_MINUTES;
 		this.state.app.ntfyUrl = "";
 		this.state.app.ntfyTopic = "";
 	}

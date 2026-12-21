@@ -81,6 +81,41 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
+describe("a pull that lands while the note saves", () => {
+    it("is merged once the save has written, so the text typed is not put back", async () => {
+        const typed = () => [text("e1", "One typed"), text("e2", "Two"), text("e3", "Three"), text("e4", "Maman")];
+        // The pull wrote Odoo's title over what was stored before the save (S2); the save then wrote the typing (S3)
+        const s2 = note(FOUR(), "Odoo");
+        const s3 = note(typed(), "Odoo");
+        const { c, editSince } = screen(s2, null);
+        let saveDone = false;
+        let release!: () => void;
+        const gate = new Promise<void>((r) => { release = r; });
+        editSince.mockImplementation(async (_id: string, current: Note) => {
+            await gate;
+            saveDone = true;
+            return { mine: copy(current), saved: copy(current) };
+        });
+        c.refreshSyncStatusFromDb = vi.fn(async () => "pending");
+        // Read when the reload runs; resolved once the save has ended, as a slow read would be
+        c.env.databaseService.getNoteById = vi.fn(() => {
+            const value = saveDone ? s3 : s2;
+            return gate.then(() => copy(value));
+        });
+        c.state.note.entries = typed();
+        const save = c.saveNoteData();
+        const reload = c.queuePulledReload();
+        await vi.advanceTimersByTimeAsync(0);
+        // The reload waits for the save: it has not read the note yet
+        expect(c.env.databaseService.getNoteById).not.toHaveBeenCalled();
+        release();
+        await save;
+        await reload;
+        expect((c.state.note.entries[0].params as any).text).toBe("One typed");
+        expect(c.state.note.title).toBe("Odoo");
+    });
+});
+
 describe("the open note after a pull", () => {
     it("a pull on the open note lights its changes 3 s and sums them up 10 s", async () => {
         const { c, setNotePulledChanges } = screen(note(PULLED(), "Plan 2"), CHANGES);

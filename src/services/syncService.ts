@@ -111,6 +111,14 @@ export interface SyncResult {
    * as by the pull phase (see SyncService.collectPulls).
    */
   pulledNoteIds: string[];
+  /**
+   * The notes whose link on this server got a conflict during the run
+   * that it did not hold before (see applyPulled), each once, in the
+   * order found: a conflict alone, which changes nothing in the note,
+   * counts too; one found again while it waits for the user does not. A
+   * note both changed and in conflict is in both lists.
+   */
+  conflictNoteIds: string[];
 }
 
 /** Remote model a note is mirrored to by pushNote / pullNotes. */
@@ -609,13 +617,18 @@ function mergeKind(kind: MirrorKind, fields: MirrorField[], base: MirrorBase, lo
   return mergeFields(fields, base, local, remote, PULL_ONLY[kind] ?? [], PUSH_ONLY[kind] ?? []);
 }
 
-/** One of a note's conflicts: on link, the fields changed in the app and on the server. */
+/**
+ * One of a note's conflicts: on link, the fields changed in the app and on
+ * the server, and for each its value at the last exchange on each side
+ * (the base, which a conflict leaves where it was).
+ */
 export interface NoteConflict {
   linkId: string;
   configId: string;
   model: string;
   resId: number;
   fields: MergeResult["conflicts"];
+  base: Partial<Record<MirrorField, { mine: any; theirs: any }>>;
 }
 
 /** A date a server proposes for a note: see SyncService.dateProposals; to null removes it. */
@@ -636,11 +649,32 @@ export interface SkippedFile {
 }
 
 /**
+ * Whether conflict holds exactly the fields of shown, each with the
+ * server's value shown (values compared as JSON, as mergeFields does);
+ * no conflict never matches.
+ */
+function sameTheirs(conflict: MergeResult["conflicts"] | undefined, shown: MirrorValues): boolean {
+  if (!conflict) return false;
+  const fields = Object.keys(conflict);
+  const seen = Object.keys(shown);
+  if (fields.length !== seen.length || fields.some((f) => !(f in shown))) return false;
+  return fields.every((f) => JSON.stringify(conflict[f as MirrorField]!.theirs ?? null)
+    === JSON.stringify(shown[f as MirrorField] ?? null));
+}
+
+/**
  * Raised by a push that finds a field changed in the app and on the
  * server since their last exchange: nothing is written until the user
  * chooses (see resolveConflict).
  */
 export class SyncConflictError extends Error {}
+
+/**
+ * Raised by resolveConflict when the conflict no longer holds the
+ * server's values the user saw: a pull rewrote it, settled it, or added a
+ * field. Nothing is written; the choice is to be made again.
+ */
+export class ConflictChangedError extends Error {}
 
 /**
  * The history's code for an error a push raised (see logPushError), or
@@ -663,7 +697,7 @@ const PULL_PAGE_SIZE = 100;
 const PULL_MAX_PAGES = 50;
 
 /**
- * search_read context of pull and poll: archived tasks are returned too,
+ * search_read context of a pull: archived tasks are returned too,
  * otherwise archiving a task on the server never reaches the note.
  */
 const WITH_ARCHIVED = { active_test: false };
@@ -947,10 +981,13 @@ export class SyncService {
    */
   private _pushInFlight = new Map<string, Promise<void>>();
   /**
-   * Tail of the syncAll runs per config id: a reconnect and a return to
-   * the foreground firing together run one after the other.
+   * Tail of the syncAll and pullDue runs per config id (inSyncChain): a
+   * reconnect and a return to the foreground firing together run one
+   * after the other.
    */
   private _syncAllChain = new Map<string, Promise<unknown>>();
+  /** See lastPullAt: per config id, when its last pull phase with no kind failing began. */
+  private _lastPullAt = new Map<string, number>();
   /**
    * Per config id, the operations running that end by sending the trace
    * (withTrace): only the last one to end sends, so the pushes of a
@@ -959,9 +996,10 @@ export class SyncService {
   private _traceScopes = new Map<string, number>();
   /**
    * One per running collectPulls: applyPulled adds to each one of the
-   * link's server the id of a note it changed.
+   * link's server the id of a note it changed (ids), and of a note whose
+   * link it put in a conflict it did not hold (conflicts).
    */
-  private pullCollectors: { configId: string; ids: Set<string> }[] = [];
+  private pullCollectors: { configId: string; ids: Set<string>; conflicts: Set<string> }[] = [];
   /**
    * Called with the id of each note a pull changed, so a screen showing
    * that note reloads it instead of saving its older copy over it.
@@ -1346,6 +1384,17 @@ export class SyncService {
         this.onAfterSync?.();
       }
     });
+  }
+
+  /**
+   * pushNote in the queue of creds' server (inSyncChain): a push the user
+   * taps waits for the syncAll or pullDue of that server in progress, and
+   * the runs queued after it wait for it, so a pull that read the record
+   * before this push wrote it never applies that older copy after it.
+   * Never called from a run of that queue, which it would wait for.
+   */
+  pushNoteQueued(creds: SyncCredentials, noteId: string, options: PushOptions = {}): Promise<void> {
+    return this.inSyncChain(syncConfigIdOf(creds), () => this.pushNote(creds, noteId, options));
   }
 
   /**
@@ -2289,7 +2338,7 @@ export class SyncService {
   // ─── Stopped sync ─────────────────────────────────────────────────────────
 
   /**
-   * Stops the sync of one note: from now on no push, pull or poll touches
+   * Stops the sync of one note: from now on no push or pull touches
    * it and its status reads « local » (see DatabaseService.getNoteSyncStop),
    * until resumeNoteSync. Its tracks are held with the same mode
    * (TrackSyncService.noteStops).
@@ -3152,34 +3201,6 @@ export class SyncService {
     return hidden === html ? {} : { [bodyKey]: hidden };
   }
 
-  // ─── Poll ────────────────────────────────────────────────────────────────
-
-  /**
-   * Lightweight poll — fetches only the ids of the tasks linked on this
-   * server (any project) written since lastSync. Returns those ids; no
-   * linked task means no request.
-   */
-  async pollForChanges(creds: SyncCredentials, lastSync: Date): Promise<number[]> {
-    const linkedIds = [...(await this.linkedTaskIds(syncConfigIdOf(creds))).keys()];
-    if (linkedIds.length === 0) return [];
-    return this.callWithAuth(creds, async (sessionId, _odooVersion) => {
-      const results: { id: number; write_date: string }[] = await this.jsonRpc(
-        creds.odooUrl, sessionId, "project.task", "search_read",
-        [],
-        {
-          domain: [
-            ["id", "in", linkedIds],
-            ["write_date", ">", lastSync.toISOString()],
-          ],
-          fields: ["id", "write_date"],
-          limit: 200,
-          context: WITH_ARCHIVED,
-        }
-      );
-      return results.map((r) => r.id);
-    });
-  }
-
   // ─── Pull ────────────────────────────────────────────────────────────────
 
   /**
@@ -3207,16 +3228,21 @@ export class SyncService {
   /**
    * Runs run while collecting the notes applyPulled changes from configId's
    * records, whichever path calls it (the read before a push, a pull), and
-   * returns them with run's value, each once in the order first changed.
-   * Each caller has its own collector, removed when run ends or throws, so
-   * two runs on two servers never mix their notes.
+   * returns them with run's value, each once in the order first changed;
+   * conflictNoteIds, likewise, the notes it put in a new conflict (see
+   * SyncResult.conflictNoteIds). Each caller has its own collector,
+   * removed when run ends or throws, so two runs on two servers never mix
+   * their notes.
    */
-  private async collectPulls<T>(configId: string, run: () => Promise<T>): Promise<{ value: T; noteIds: string[] }> {
-    const collector = { configId, ids: new Set<string>() };
+  private async collectPulls<T>(
+    configId: string,
+    run: () => Promise<T>
+  ): Promise<{ value: T; noteIds: string[]; conflictNoteIds: string[] }> {
+    const collector = { configId, ids: new Set<string>(), conflicts: new Set<string>() };
     this.pullCollectors.push(collector);
     try {
       const value = await run();
-      return { value, noteIds: [...collector.ids] };
+      return { value, noteIds: [...collector.ids], conflictNoteIds: [...collector.conflicts] };
     } finally {
       this.pullCollectors = this.pullCollectors.filter((c) => c !== collector);
     }
@@ -3304,18 +3330,21 @@ export class SyncService {
    * opportunity, an invoice, an activity) has its record read by id,
    * archived ones included, and merged as a sync's pull does
    * (mergePulledRow). Sends nothing: no write, no create. read counts the
-   * records the server returned, a record deleted there reading as none.
-   * A note whose sync is stopped is refused without a call ({ changed:
-   * false, read: 0 }); a transport failure is thrown. A pull that read
-   * sends the trace at its end (withTrace).
+   * records the server returned, a record deleted there reading as none;
+   * conflicts, the note's links on that server holding a conflict once the
+   * pull is done, new or not. A note whose sync is stopped is refused
+   * without a call (all zero); a transport failure is thrown. A pull that read
+   * sends the trace at its end (withTrace). It waits its turn in the
+   * server's queue (inSyncChain), so a syncAll or pullDue that read the
+   * same record earlier never applies that older copy after this one.
    */
-  async pullNote(creds: SyncCredentials, noteId: string): Promise<{ changed: boolean; read: number }> {
-    if (await this.db.getNoteSyncStop(noteId)) return { changed: false, read: 0 };
+  async pullNote(creds: SyncCredentials, noteId: string): Promise<{ changed: boolean; read: number; conflicts: number }> {
+    if (await this.db.getNoteSyncStop(noteId)) return { changed: false, read: 0, conflicts: 0 };
     const configId = syncConfigIdOf(creds);
     const links = (await this.db.getNoteLinks(noteId))
       .filter((l) => l.configId === configId && l.remoteState === "ok" && mirrorKindOf(l) !== null);
-    if (links.length === 0) return { changed: false, read: 0 };
-    return this.withTrace(creds, configId, () => this.callWithAuth(creds, async (sessionId, odooVersion) => {
+    if (links.length === 0) return { changed: false, read: 0, conflicts: 0 };
+    return this.inSyncChain(configId, () => this.withTrace(creds, configId, () => this.callWithAuth(creds, async (sessionId, odooVersion) => {
       let changed = false;
       let read = 0;
       for (const link of links) {
@@ -3332,8 +3361,10 @@ export class SyncService {
           if (await this.mergePulledRow(link, kind, row, tagNames, odooVersion)) changed = true;
         }
       }
-      return { changed, read };
-    }));
+      const conflicts = (await this.db.getNoteLinks(noteId))
+        .filter((l) => l.configId === configId && l.remoteState === "ok" && l.params?.conflict).length;
+      return { changed, read, conflicts };
+    })));
   }
 
   /** The names of the tags the rows name (tag_ids), read on tagModel. */
@@ -3346,15 +3377,9 @@ export class SyncService {
     return new Map((Array.isArray(tags) ? tags : []).map((t) => [t.id, t.name]));
   }
 
-  /** Live task links of one config, by task id. */
-  private async linkedTaskIds(configId: string): Promise<Map<number, NoteLink>> {
-    return this.linkedIds(configId, "task");
-  }
-
   /**
    * Live links of one kind on one config, by record id, those of the notes
-   * whose sync is stopped left out: neither a pull nor a poll reads their
-   * records.
+   * whose sync is stopped left out: no pull reads their records.
    */
   private async linkedIds(configId: string, kind: MirrorKind): Promise<Map<number, NoteLink>> {
     const spec = MIRROR_SPECS[kind];
@@ -3402,7 +3427,9 @@ export class SyncService {
    * the record, is no change. What it changed is merged, under the same
    * lock, into the note's pulled changes kept until it is opened, and the
    * note is named to every running collectPulls of the link's server; the
-   * receive traced carries what diffPulled counted (receiveChanges).
+   * receive traced carries what diffPulled counted (receiveChanges). A
+   * conflict the link did not hold yet names the note to them too, as a
+   * conflict, whether the note changed or not.
    * Returns whether the note changed; a changed note becomes pending for
    * its other servers, and for this one when another of its records there
    * holds the older values.
@@ -3410,8 +3437,8 @@ export class SyncService {
    * Under the same lock, the sync history gets a "pulled" row for a note
    * that changed: what changed, the note before (with its tag ids) and as
    * written. A conflict the link did not hold yet writes a "conflict" error
-   * row naming its fields, once: the pulls that find it again while it
-   * waits for the user write nothing. The rows exist before the lock is
+   * row naming its fields (fields), once: the pulls that find it again
+   * while it waits for the user write nothing. The rows exist before the lock is
    * released, so a deleteNote waiting on it (« Supprimer », « Oublier sur
    * ce téléphone ») always clears their snapshots: none keeps a copy of a
    * deleted note's content.
@@ -3423,6 +3450,8 @@ export class SyncService {
     let applied = false;
     let proposed = false;
     let repaired = false;
+    let newConflict = false;
+    let conflictMoved = false;
     await this.db.updateNotePerServerStatus(link.noteId, async (perServer) => {
       const history: NewSyncHistoryEntry[] = [];
       const note = await this.db.getNoteById(link.noteId);
@@ -3483,10 +3512,12 @@ export class SyncService {
         remote: { ...base.remote, ...pick(remote, [...settled, ...pushOnly]) },
       };
       const conflicts = Object.keys(merge.conflicts).length > 0 ? { fields: merge.conflicts } : null;
-      if (conflicts && !fresh.params?.conflict) {
+      newConflict = !!conflicts && !fresh.params?.conflict;
+      conflictMoved = JSON.stringify(conflicts) !== JSON.stringify(fresh.params?.conflict ?? null);
+      if (newConflict) {
         history.push({
           ...where, noteTitle: written.title ?? "", kind: "error", action: "conflict",
-          reason: Object.keys(conflicts.fields).join(", "),
+          fields: Object.keys(conflicts!.fields),
         });
       }
       await this.db.setNoteLinkParams(fresh.id, { ...(fresh.params ?? {}), base: nextBase, conflict: conflicts, dateProposal });
@@ -3503,6 +3534,10 @@ export class SyncService {
     if (!applied) return false;
     const now = new Date().toISOString();
     await this.db.setNoteLinkSyncedAt(link.id, now);
+    // Apart from changed: a conflict alone leaves the note as it was
+    if (newConflict) {
+      for (const collector of this.pullCollectors) if (collector.configId === link.configId) collector.conflicts.add(link.noteId);
+    }
     if (changed) {
       this.trace.note(link.configId, link, "receive", pulledChanges ? receiveChanges(pulledChanges) : undefined);
       for (const collector of this.pullCollectors) if (collector.configId === link.configId) collector.ids.add(link.noteId);
@@ -3512,6 +3547,9 @@ export class SyncService {
       this.onNotePulled?.(link.noteId);
     } else if (proposed || repaired) this.onNotePulled?.(link.noteId);
     await this.db.refreshNoteSyncStatus(link.noteId);
+    // A conflict born, rewritten or settled changes no field, yet an open
+    // note and its conflict sheet read it again, once the status says so
+    if (conflictMoved && !changed && !proposed && !repaired) this.onNotePulled?.(link.noteId);
     return changed;
   }
 
@@ -3604,14 +3642,34 @@ export class SyncService {
 
   // ─── Conflicts ────────────────────────────────────────────────────────────
 
-  /** The note's conflicts: per link, the fields changed in the app and on the server to different values. */
+  /**
+   * The note's conflicts: per link, the fields changed in the app and on
+   * the server to different values. Each field's mine is the note's value
+   * now, rendered as a pull renders it (see applyPulled), not the copy the
+   * pull that found the conflict kept: an edit made since is what the user
+   * keeps or replaces. A note that cannot be read gives the kept copy.
+   */
   async conflictsOf(noteId: string): Promise<NoteConflict[]> {
-    return (await this.db.getNoteLinks(noteId))
-      .filter((l) => l.remoteState === "ok" && l.params?.conflict?.fields)
-      .map((l) => ({
-        linkId: l.id, configId: l.configId, model: l.model, resId: l.resId,
-        fields: l.params!.conflict.fields,
-      }));
+    const links = (await this.db.getNoteLinks(noteId))
+      .filter((l) => l.remoteState === "ok" && l.params?.conflict?.fields);
+    if (links.length === 0) return [];
+    const note = await this.db.getNoteById(noteId);
+    const named = note ? dropTraceCopies(await this.named(note)) : null;
+    return links
+      .map((l) => {
+        const kind = mirrorKindOf(l);
+        const local = named && kind ? localValues(named, this.buildHtml(named.entries, fileRefsOf(kind, named, l))) : null;
+        const fields: MergeResult["conflicts"] = {};
+        for (const [f, v] of Object.entries(l.params!.conflict.fields) as Array<[MirrorField, { mine: any; theirs: any }]>) {
+          fields[f] = { mine: local && f in local ? local[f] : v.mine, theirs: v.theirs };
+        }
+        const kept = baseOf(l);
+        const base: NoteConflict["base"] = {};
+        for (const f of Object.keys(fields) as MirrorField[]) {
+          base[f] = { mine: kept?.local[f] ?? null, theirs: kept?.remote[f] ?? null };
+        }
+        return { linkId: l.id, configId: l.configId, model: l.model, resId: l.resId, fields, base };
+      });
   }
 
   /**
@@ -3620,12 +3678,27 @@ export class SyncService {
    * the next push (the base takes the server's value, so the note's reads
    * as a change). The server leaves "conflict" once none of the note's
    * links there has one left: pending, so the push runs.
+   *
+   * shown, when given, holds the server's values the user saw, field by
+   * field: checked under the note's lock, a conflict that no longer holds
+   * exactly those fields and values (a pull rewrote or settled it since)
+   * raises ConflictChangedError and nothing is written.
    */
-  async resolveConflict(noteId: string, linkId: string, choices: Partial<Record<MirrorField, "mine" | "theirs">>): Promise<void> {
+  async resolveConflict(
+    noteId: string,
+    linkId: string,
+    choices: Partial<Record<MirrorField, "mine" | "theirs">>,
+    shown?: MirrorValues,
+  ): Promise<void> {
+    let stale = false;
     await this.db.updateNotePerServerStatus(noteId, async (perServer) => {
       const note = await this.db.getNoteById(noteId);
       const link = (await this.db.getNoteLinks(noteId)).find((l) => l.id === linkId);
       const conflict = link?.params?.conflict?.fields as MergeResult["conflicts"] | undefined;
+      if (shown && !sameTheirs(conflict, shown)) {
+        stale = true;
+        return;
+      }
       if (!note || !link || !conflict) return;
       const theirs: MirrorValues = {};
       const remote: MirrorValues = {};
@@ -3649,6 +3722,7 @@ export class SyncService {
         l.id !== link.id && l.configId === link.configId && l.remoteState === "ok" && l.params?.conflict);
       if (!others) perServer[link.configId] = "pending";
     });
+    if (stale) throw new ConflictChangedError("The conflict changed since it was shown");
     await this.db.refreshNoteSyncStatus(noteId);
   }
 
@@ -3767,7 +3841,7 @@ export class SyncService {
    *    outbox operations
    * 2. Pull the tasks written since the pull cursor of this config (first
    *    pull: a day before the oldest link synced, else everything), then
-   *    move the cursor to the highest write_date read
+   *    move the cursor to the highest write_date read (pullFromCursors)
    * 3. Send the trace in Odoo (flushTrace), then, in key mode, the
    *    activity ping (see ping())
    * 4. With no error, store the time it ended (recordSyncRun)
@@ -3786,26 +3860,111 @@ export class SyncService {
    * hasDueKind); its kinds whose creation waits out its retry delay or
    * for the user (blocked, incomplete) are skipped within the push. force
    * (the network just came back) ignores the delay only.
+   *
+   * With skipIfPulledWithinMs or skipIfPulledSince, the run is skipped as
+   * pullDue's is (see pulledWithin, pulledSince), read when its turn in the
+   * queue starts: no push, outbox operation, pull or ping, and an empty
+   * result.
    */
   async syncAll(
     creds: SyncCredentials,
     syncConfigId?: string,
-    options: { force?: boolean } = {}
+    options: { force?: boolean; skipIfPulledWithinMs?: number; skipIfPulledSince?: number } = {}
   ): Promise<SyncResult> {
     const configId = syncConfigId ?? syncConfigIdOf(creds);
-    const previous = this._syncAllChain.get(configId) ?? Promise.resolve();
-    const current = previous.catch(() => {}).then(async () => {
+    return this.inSyncChain(configId, async () => {
+      if (this.pulledWithin(configId, options.skipIfPulledWithinMs)
+        || this.pulledSince(configId, options.skipIfPulledSince)) {
+        return { pushed: 0, pulled: 0, errors: [], pulledNoteIds: [], conflictNoteIds: [] };
+      }
       // Every return of syncAllNow, an early one included, names the notes its
       // reads changed. withTrace sends no trace at the end of a run: one that
       // reached the server sent it before the ping already, and the ping
       // stays its last call. Entries put back by a failed send, or noted
       // after it by an operation running beside, wait for the next operation
-      const { value, noteIds } = await this.withTrace(creds, configId,
+      const { value, noteIds, conflictNoteIds } = await this.withTrace(creds, configId,
         () => this.collectPulls(configId, () => this.syncAllNow(creds, configId, options)),
         () => false);
       value.pulledNoteIds = noteIds;
+      value.conflictNoteIds = conflictNoteIds;
       return value;
     });
+  }
+
+  /**
+   * Pull-only run for creds' server: the pull phase of syncAll alone (see
+   * pullFromCursors), then the trace (withTrace). It queues no note, pushes
+   * nothing, drains no outbox operation, sends no ping and stores no
+   * recordSyncRun: what a notice of a change on the server runs, which
+   * writes nothing there and so wakes no notice of its own.
+   *
+   * It waits its turn in the same queue as syncAll (inSyncChain). Its
+   * guards read lastPullAt when that turn starts, not at the call, so the
+   * runs queued before it count: with skipIfPulledWithinMs, a server
+   * pulled less than that many milliseconds before (see pulledWithin), and
+   * with skipIfPulledSince, one whose last pull began at or after that
+   * time (see pulledSince), gets no request and an empty result. Without
+   * either, the pull always runs.
+   */
+  async pullDue(
+    creds: SyncCredentials,
+    options: { skipIfPulledWithinMs?: number; skipIfPulledSince?: number } = {}
+  ): Promise<SyncResult> {
+    const configId = syncConfigIdOf(creds);
+    return this.inSyncChain(configId, async () => {
+      const result: SyncResult = { pushed: 0, pulled: 0, errors: [], pulledNoteIds: [], conflictNoteIds: [] };
+      if (this.pulledWithin(configId, options.skipIfPulledWithinMs)
+        || this.pulledSince(configId, options.skipIfPulledSince)) return result;
+      const { noteIds, conflictNoteIds } = await this.withTrace(creds, configId,
+        () => this.collectPulls(configId, () => this.pullFromCursors(creds, configId, result)));
+      result.pulledNoteIds = noteIds;
+      result.conflictNoteIds = conflictNoteIds;
+      return result;
+    });
+  }
+
+  /**
+   * The time, in milliseconds since the epoch, at which the last pull
+   * phase of configId's server that ended with no kind failing began (see
+   * pullFromCursors), whether syncAll or pullDue ran it; null when none
+   * did since the app started. Kept in memory only.
+   */
+  lastPullAt(configId: string): number | null {
+    return this._lastPullAt.get(configId) ?? null;
+  }
+
+  /**
+   * Whether configId's server had a pull begin (lastPullAt) less than
+   * withinMs before now; false without withinMs or any pull. A clock set
+   * back since then makes the age negative, which counts as not recent.
+   */
+  private pulledWithin(configId: string, withinMs: number | undefined): boolean {
+    const last = this._lastPullAt.get(configId);
+    if (withinMs === undefined || last === undefined) return false;
+    const age = Date.now() - last;
+    return age >= 0 && age < withinMs;
+  }
+
+  /**
+   * Whether configId's last pull (lastPullAt) began at or after since, a
+   * time in milliseconds since the epoch; false without since or any pull.
+   * Such a pull read every change written on the server before since: what
+   * a notice received at since tells has already been pulled.
+   */
+  private pulledSince(configId: string, since: number | undefined): boolean {
+    const last = this._lastPullAt.get(configId);
+    return since !== undefined && last !== undefined && last >= since;
+  }
+
+  /**
+   * Runs run after every run queued before it on configId's server
+   * (_syncAllChain) has ended, whatever its outcome, so syncAll and
+   * pullDue on one server never overlap; then calls onAfterSync. The
+   * caller gets run's value or error.
+   */
+  private async inSyncChain<T>(configId: string, run: () => Promise<T>): Promise<T> {
+    const previous = this._syncAllChain.get(configId) ?? Promise.resolve();
+    const current = previous.catch(() => {}).then(run);
     this._syncAllChain.set(configId, current);
     try {
       return await current;
@@ -3822,7 +3981,7 @@ export class SyncService {
   ): Promise<SyncResult> {
     await this.planSyncAll();
     await this.tracks.plan();
-    const result: SyncResult = { pushed: 0, pulled: 0, errors: [], pulledNoteIds: [] };
+    const result: SyncResult = { pushed: 0, pulled: 0, errors: [], pulledNoteIds: [], conflictNoteIds: [] };
 
     const pushed = new Set<string>();
     let unansweredInARow = 0;
@@ -3863,8 +4022,29 @@ export class SyncService {
     result.pushed += drained.done;
     result.errors.push(...drained.errors);
 
-    // One cursor per model: a record of one model written during the pull
-    // of another is never skipped by a cursor moved past it
+    await this.pullFromCursors(creds, configId, result);
+
+    // The trace goes before the ping, which stays the run's last call
+    await this.flushTrace(creds, configId);
+    if (isKeyMode(creds)) await this.ping(creds);
+    if (result.errors.length === 0) recordSyncRun(new Date().toISOString());
+    return result;
+  }
+
+  /**
+   * The pull phase of a run (syncAll, pullDue) on configId's server: for
+   * each kind, pulls the linked records written since its cursor (first
+   * pull: a day before the oldest link synced, else everything), then
+   * moves the cursor to the highest write_date read. One cursor per model:
+   * a record of one model written during the pull of another is never
+   * skipped by a cursor moved past it. A kind that fails keeps its cursor
+   * and adds its error to result; the next kinds are still pulled. When
+   * none failed, lastPullAt becomes the time the phase began: a change
+   * written on the server during the phase counts as not yet pulled.
+   */
+  private async pullFromCursors(creds: SyncCredentials, configId: string, result: SyncResult): Promise<void> {
+    const began = Date.now();
+    let failed = false;
     for (const kind of MIRROR_KINDS) {
       const spec = MIRROR_SPECS[kind];
       const cursorScope = kind === "task" ? configId : `${configId}#${spec.model}`;
@@ -3883,15 +4063,11 @@ export class SyncService {
         result.pulled += pulled.updated;
         if (pulled.maxWriteDate) await this.db.setSyncPullCursor(cursorScope, pulled.maxWriteDate);
       } catch (e: unknown) {
+        failed = true;
         result.errors.push(`Pull ${spec.model}: ${e instanceof Error ? e.message : String(e)}`);
       }
     }
-
-    // The trace goes before the ping, which stays the run's last call
-    await this.flushTrace(creds, configId);
-    if (isKeyMode(creds)) await this.ping(creds);
-    if (result.errors.length === 0) recordSyncRun(new Date().toISOString());
-    return result;
+    if (!failed) this._lastPullAt.set(configId, began);
   }
 
   /**

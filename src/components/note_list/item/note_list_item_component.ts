@@ -57,7 +57,9 @@ export function cloudBadge(synced: number, error: number, pending = 0): CloudBad
  *
  * pulled shows the « Mis à jour » badge in the date row, for a note a sync
  * changed that was not opened since; the badge is aria-hidden, the li's
- * label saying it instead.
+ * label saying it instead. conflict shows « En conflit » the same way,
+ * followed by a « Résoudre » button of its own, which calls
+ * resolveConflict with the note's id and never reaches the row.
  *
  * A linked note shows its cloud (cloudBadge of syncSynced, syncError and
  * syncPending, the last one read as 0 when absent): an inline SVG filled
@@ -92,7 +94,7 @@ export class NotesItemComponent extends EnhancedComponent {
 			}"
 			role="button"
 			tabindex="0"
-			t-att-aria-label="t('aria.open_note_named', { title: props.note.title || t('label.untitled') }) + (props.pulled ? ', ' + t('note_pulled.badge_aria') : '')"
+			t-att-aria-label="t('aria.open_note_named', { title: props.note.title || t('label.untitled') }) + (props.pulled ? ', ' + t('note_pulled.badge_aria') : '') + (props.conflict ? ', ' + t('note_list.in_conflict_aria') : '')"
 			t-att-aria-pressed="props.selected ? 'true' : false"
 			t-on-click="() => this.props.openNote(props.note.id)"
 			t-on-keydown="(ev) => (ev.key === 'Enter' || ev.key === ' ') ? this.props.openNote(props.note.id) : null"
@@ -137,6 +139,17 @@ export class NotesItemComponent extends EnhancedComponent {
 						aria-hidden="true"
 						t-esc="t('note_pulled.badge')"
 					/>
+					<span t-if="props.conflict" class="notes-item__conflict">
+						<span class="notes-item__conflict-badge" aria-hidden="true" t-esc="t('note_list.in_conflict')"/>
+						<button
+							type="button"
+							class="notes-item__conflict-resolve"
+							t-att-aria-label="t('note_list.resolve_named', { title: props.note.title || t('label.untitled') })"
+							t-on-click.stop.prevent="() => props.resolveConflict and props.resolveConflict(props.note.id)"
+							t-on-keydown.stop=""
+							t-esc="t('note_pulled.resolve')"
+						/>
+					</span>
 					<t t-set="cloud" t-value="cloudBadge(props.syncSynced, props.syncError, props.syncPending or 0)"/>
 					<button
 						t-if="cloud"

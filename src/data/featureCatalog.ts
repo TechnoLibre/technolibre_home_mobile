@@ -2038,8 +2038,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "and activity_ids / message_ids, never ir.model, and caches the "
                         + "answer in server_capabilities for offline checks; ensure() probes "
                         + "again, when online, a model found after a day and a model missing "
-                        + "after an hour. A sync tapped by hand (the note's « Synchroniser », "
-                        + "the sync banner's) first probes again the models of the optional "
+                        + "after an hour. A sync tapped by hand (the note's « Synchroniser ») "
+                        + "first probes again the models of the optional "
                         + "modules (project, crm, account, geo_track, erplibre_mobile_sync) "
                         + "on its servers, so a module installed since counts at once; a "
                         + "sync that starts on its own keeps those ages, and offline the "
@@ -2061,7 +2061,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "dans server_capabilities pour valider hors ligne ; ensure() sonde "
                         + "de nouveau, quand le réseau est là, un modèle trouvé après un jour "
                         + "et un modèle absent après une heure. Une synchro touchée à la main "
-                        + "(« Synchroniser » de la note, celui du bandeau de synchro) sonde "
+                        + "(« Synchroniser » de la note) sonde "
                         + "d'abord de nouveau les modèles des modules facultatifs (project, "
                         + "crm, account, geo_track, erplibre_mobile_sync) sur ses serveurs, si "
                         + "bien qu'un module installé depuis compte tout de suite ; une "
@@ -2393,7 +2393,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                 },
                 status: "experimental",
                 permissions: ["internet"],
-                tests: ["src/__tests__/noteMirror.test.ts", "src/__tests__/syncService.test.ts", "src/__tests__/noteConflictOrder.test.ts"],
+                tests: [
+                    "src/__tests__/noteMirror.test.ts", "src/__tests__/syncService.test.ts", "src/__tests__/noteConflictOrder.test.ts",
+                    "src/__tests__/noteConflict.test.ts", "src/__tests__/noteConflictSheetMount.test.ts",
+                    "src/__tests__/noteConflictSheetTheme.test.ts",
+                ],
                 howItWorks: {
                     en: "Each link keeps a base: the note's and the record's mirrored values "
                         + "(title, text, order, tags, date, done, archived, pinned, as each kind has "
@@ -2406,8 +2410,31 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "changed in the app only is written alone, tags as added and removed "
                         + "(commands 4 and 3) and a task's state only when done changed. A field "
                         + "changed on both sides puts the server in conflict: nothing is written "
-                        + "until the note's conflict dialog keeps, per field, the app's or the "
-                        + "server's version. The order is the place of the user's paragraphs "
+                        + "until the conflict sheet keeps, per field, the app's or Odoo's version, "
+                        + "and an edit made in the app meanwhile leaves the server in conflict. "
+                        + "The sheet (NoteConflictSheetComponent) opens from the note's ⟳, a push "
+                        + "that meets a conflict, the banner « Changed in the app and in Odoo · "
+                        + "Resolve » the open note shows while it is in conflict, « Resolve » in "
+                        + "the « Sync of this note » sheet (a record's row and the actions), on "
+                        + "an open conflict row of the history, and « Resolve » of the message "
+                        + "after a pull and of /notes/updated (sync.pull-visible), which open the "
+                        + "note with ?resolve=1; the open note saves what was "
+                        + "typed first. Each record is headed « server · kind · name »; each field "
+                        + "shows two cards, « My version (app) » and « Odoo's version », a date in "
+                        + "the app's language, a flag as yes or no, the text's lines changed since "
+                        + "the last exchange marked (a bar, a tint and bold). No card is chosen at "
+                        + "first: « Apply and synchronise » stays off until every field has one, "
+                        + "and « Keep all from the app » or « Take all from Odoo » choose them all. "
+                        + "resolveConflict receives the Odoo values the sheet showed and refuses, "
+                        + "writing nothing (ConflictChangedError), a conflict a pull rewrote, "
+                        + "settled or extended since; a pull that changes a conflict also tells "
+                        + "the open note and the sheet (NOTE_PULLED), which reads again, keeps the "
+                        + "choices whose two values did not change and says « Odoo changed this "
+                        + "note again ». Resolved in the note, the note is pushed; elsewhere it is "
+                        + "pushed too, in each server's queue, to the servers it is pending on "
+                        + "(sendResolved), automatic sync on or off, and NOTE_PULLED lets an open "
+                        + "note merge it. "
+                        + "The order is the place of the user's paragraphs "
                         + "among the app's lines (track, photo, date, position), one letter per "
                         + "paragraph of the body: merged like a field, a move made in Odoo is "
                         + "placed slot by slot among the note's entries, one made in the app is "
@@ -2430,8 +2457,33 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "jour, ou garder sa date jusqu'au prochain changement du serveur), un champ changé dans l'app seulement est écrit seul, les "
                         + "étiquettes en ajouts et retraits (commandes 4 et 3) et l'état d'une "
                         + "tâche seulement si fait change. Un champ changé des deux côtés met le "
-                        + "serveur en conflit : rien n'est écrit avant que l'écran de conflit de "
-                        + "la note garde, champ par champ, la version de l'app ou du serveur. "
+                        + "serveur en conflit : rien n'est écrit avant que la feuille de conflit "
+                        + "garde, champ par champ, la version de l'app ou celle d'Odoo, et une "
+                        + "modification faite dans l'app entre-temps laisse le serveur en conflit. "
+                        + "La feuille (NoteConflictSheetComponent) s'ouvre depuis le ⟳ de la note, "
+                        + "un envoi qui rencontre un conflit, le bandeau « Modifiée dans l'app et "
+                        + "dans Odoo · Résoudre » que la note ouverte affiche tant qu'elle est en "
+                        + "conflit, « Résoudre » dans la feuille « Synchro de cette note » (la ligne "
+                        + "d'un enregistrement et les actions), sur une ligne de conflit ouverte "
+                        + "de l'historique, et « Résoudre » du message après un tirage et de "
+                        + "/notes/updated (sync.pull-visible), qui ouvrent la note avec ?resolve=1 ; "
+                        + "la note ouverte enregistre d'abord la frappe. Chaque "
+                        + "enregistrement a pour en-tête « serveur · genre · nom » ; chaque champ "
+                        + "montre deux cartes, « Ma version (app) » et « Version d'Odoo », une date "
+                        + "dans la langue de l'app, un drapeau en oui ou non, les lignes du texte "
+                        + "changées depuis le dernier échange marquées (une barre, une teinte et du "
+                        + "gras). Aucune carte n'est choisie au départ : « Appliquer et "
+                        + "synchroniser » reste inactif tant qu'un champ n'a pas la sienne, et "
+                        + "« Tout garder de l'app » ou « Tout prendre d'Odoo » les choisissent "
+                        + "toutes. resolveConflict reçoit les valeurs d'Odoo que la feuille a "
+                        + "montrées et refuse, sans rien écrire (ConflictChangedError), un conflit "
+                        + "qu'un tirage a réécrit, réglé ou étendu depuis ; un tirage qui change un "
+                        + "conflit prévient aussi la note ouverte et la feuille (NOTE_PULLED), qui "
+                        + "se relit, garde les choix dont les deux valeurs n'ont pas changé et dit "
+                        + "« Odoo a encore changé cette note ». Résolue dans la note, la note est "
+                        + "envoyée ; ailleurs elle l'est aussi, dans la file de chaque serveur, vers "
+                        + "les serveurs où elle est en attente (sendResolved), synchro automatique "
+                        + "ou non, et NOTE_PULLED laisse une note ouverte la fusionner. "
                         + "L'ordre est la place des paragraphes de l'utilisateur parmi les lignes "
                         + "de l'app (trace, photo, date, position), une lettre par paragraphe du "
                         + "corps : fusionné comme un champ, un déplacement fait dans Odoo est placé "
@@ -2449,14 +2501,17 @@ export const FEATURE_TREE: FeatureNode[] = [
                 },
                 dependsOn: ["sync.task-project", "sync.lead", "sync.invoice", "sync.activity"],
                 demo: NONE_BG,
-                files: ["src/services/noteMirror.ts", "src/services/note/noteEditMerge.ts", "src/components/note/note_component.ts"],
+                files: [
+                    "src/services/noteMirror.ts", "src/services/note/noteEditMerge.ts", "src/components/note/note_component.ts",
+                    "src/services/note/noteConflict.ts", "src/components/note/conflict_sheet/note_conflict_sheet_component.ts",
+                ],
             },
             {
                 id: "sync.pull-visible",
                 label: { en: "Changes brought back from Odoo, shown", fr: "Changements ramenés d'Odoo, visibles" },
                 description: {
-                    en: "A note a sync changed with Odoo's values keeps what changed until it is opened, then lights it up, with Show and Undo; the list badges it, and a full sync says how many notes it changed.",
-                    fr: "Une note changée par une synchro avec les valeurs d'Odoo garde ce qui a changé jusqu'à son ouverture, puis l'illumine, avec Voir et Annuler ; la liste la marque, et une synchro complète dit combien de notes elle a changées.",
+                    en: "A note a sync changed with Odoo's values keeps what changed until it is opened, then lights it up, with Show and Undo; the list badges it, and each sync or pull run says how many notes it changed and how many it put in conflict.",
+                    fr: "Une note changée par une synchro avec les valeurs d'Odoo garde ce qui a changé jusqu'à son ouverture, puis l'illumine, avec Voir et Annuler ; la liste la marque, et chaque synchro ou tirage dit combien de notes il a changées et combien il a mises en conflit.",
                 },
                 status: "experimental",
                 demo: { kind: "route", url: "/notes" },
@@ -2471,6 +2526,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/noteListPulled.test.ts",
                     "src/__tests__/rootPulledRun.test.ts",
                     "src/__tests__/notificationService.test.ts",
+                    "src/__tests__/noteConflictOrder.test.ts",
+                    "src/__tests__/databaseService.test.ts",
                     "src/__tests__/migrations.test.ts",
                     "test-uiautomator/tests/test_pull_visible.py",
                     "test-uiautomator/scenarios/pull_visible.py",
@@ -2487,8 +2544,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "sees and is no change. What changed is merged into the note's "
                         + "notes.pulled_changes (migration 2026121502), kept until the note is "
                         + "opened. Every merge is counted for the run that made it, the read "
-                        + "before a push included: syncAll and pullNotesReport collect the "
-                        + "notes changed per server and return them. The open note reads them "
+                        + "before a push included: syncAll, pullDue and pullNotesReport collect the "
+                        + "notes changed per server and return them. syncAll and pullDue also return "
+                        + "conflictNoteIds, the notes whose link got a conflict it did not hold "
+                        + "before the run, a conflict alone, which changes nothing, included; "
+                        + "one found again while it waits for the user is not counted. The open note reads them "
                         + "(at opening, or on NOTE_PULLED while open) and clears them: the "
                         + "entries and title changed glow in --pulled-bg with an accent ring "
                         + "fading over 3 s (PULLED_GLOW_MS; under reduced motion a fixed "
@@ -2502,13 +2562,23 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "saving. Until the note is opened, the "
                         + "list shows a « Updated » badge on it (getPulledNoteIds, read again "
                         + "on RELOAD_NOTES and NOTE_PULLED, its label saying it to a screen "
-                        + "reader), and /notes/updated lists only the badged notes, archived "
-                        + "or not, with « All notes » back to /notes. A full sync (the "
-                        + "background flush, the network restore, or the root sync banner's "
-                        + "pull through pullNotesReport) counts once the notes its pulls changed on "
-                        + "every server and fires NOTES_PULLED_RUN: the root shows « N notes "
-                        + "updated from Odoo » for 8 s (PULLED_RUN_MS) in a role=\"status\" "
-                        + "region, with « Show », which opens /notes/updated. A run that changed "
+                        + "reader), and /notes/updated lists the badged notes, archived "
+                        + "or not, and the notes in conflict (see below), with « All notes » back to /notes. A sync run (the "
+                        + "background flush, the network restore, the sync of a return to the "
+                        + "foreground, or a pull woken by ntfy or the poll timer, see "
+                        + "sync.auto-receive) counts once the notes its pulls "
+                        + "changed on every server and those it put in a new conflict, and fires "
+                        + "NOTES_PULLED_RUN { noteIds, conflictNoteIds }. The root shows them for "
+                        + "8 s (PULLED_RUN_MS) in a role=\"status\" region; a run while it shows "
+                        + "joins its notes, each once, and restarts the 8 s. A note changed and in "
+                        + "conflict counts as a conflict only: « N notes updated from Odoo », "
+                        + "« N notes updated, M in conflict » or « N notes in conflict with Odoo », "
+                        + "each count from its _one or _other key, with « Show », which opens "
+                        + "/notes/updated; one conflict alone says « Resolve », which opens the "
+                        + "note on its conflict sheet (/note/:id?resolve=1, the query dropped from "
+                        + "the history). /notes/updated also lists the notes in conflict on a "
+                        + "server (getConflictNoteIds), first in each section, marked « In "
+                        + "conflict » with a « Resolve » button of their own. A run that changed "
                         + "nothing says nothing.",
                     fr: "Chaque fusion d'un record dans sa note (applyPulled) compare la note "
                         + "avant et après (diffPulled) : les champs titre, étiquettes, fait, "
@@ -2521,8 +2591,12 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "changement. Ce qui a changé est fusionné dans notes.pulled_changes "
                         + "de la note (migration 2026121502), gardé jusqu'à son ouverture. "
                         + "Chaque fusion compte pour la synchro qui l'a faite, la lecture avant "
-                        + "un envoi comprise : syncAll et pullNotesReport recueillent les notes "
-                        + "changées par serveur et les rendent. La note ouverte les lit (à "
+                        + "un envoi comprise : syncAll, pullDue et pullNotesReport recueillent les notes "
+                        + "changées par serveur et les rendent. syncAll et pullDue rendent aussi "
+                        + "conflictNoteIds, les notes dont le lien a reçu un conflit qu'il "
+                        + "n'avait pas avant la synchro, un conflit seul, qui ne change rien, "
+                        + "compris ; un conflit retrouvé pendant qu'il attend l'utilisateur ne "
+                        + "compte pas. La note ouverte les lit (à "
                         + "l'ouverture, ou sur NOTE_PULLED pendant qu'elle est ouverte) et les "
                         + "efface : les entrées et le titre changés s'illuminent en --pulled-bg "
                         + "avec un anneau d'accent qui s'estompe en 3 s (PULLED_GLOW_MS ; avec "
@@ -2536,18 +2610,29 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "l'illumination aussitôt, sans rien annuler ni enregistrer. Tant que la note n'est pas ouverte, la liste la marque d'une "
                         + "pastille « Mis à jour » (getPulledNoteIds, relu sur RELOAD_NOTES et "
                         + "NOTE_PULLED, son libellé le disant au lecteur d'écran), et "
-                        + "/notes/updated ne liste que les notes marquées, archivées ou non, avec "
-                        + "« Toutes les notes » pour revenir à /notes. Une synchro complète (le "
-                        + "vidage en arrière-plan, le retour du réseau, ou le pull de la bannière "
-                        + "de synchro de la racine par pullNotesReport) compte une fois les notes "
-                        + "que ses pulls ont changées sur tous les serveurs et émet "
-                        + "NOTES_PULLED_RUN : la racine affiche « N notes mises à jour depuis "
-                        + "Odoo » 8 s (PULLED_RUN_MS) dans une région role=\"status\", avec "
-                        + "« Voir », qui ouvre /notes/updated. Une synchro qui n'a rien changé "
-                        + "ne dit rien.",
+                        + "/notes/updated liste les notes marquées, archivées ou non, et les notes "
+                        + "en conflit (voir plus bas), avec "
+                        + "« Toutes les notes » pour revenir à /notes. Une synchro (le vidage en "
+                        + "arrière-plan, le retour du réseau, la synchro d'un retour au premier plan, "
+                        + "ou un tirage réveillé par ntfy ou la minuterie, voir sync.auto-receive) compte une fois les notes que ses "
+                        + "pulls ont changées sur tous les serveurs et celles qu'elle a mises dans "
+                        + "un nouveau conflit, et émet NOTES_PULLED_RUN { noteIds, conflictNoteIds }. "
+                        + "La racine les affiche 8 s (PULLED_RUN_MS) dans une région "
+                        + "role=\"status\" ; une synchro pendant l'affichage y ajoute ses notes, "
+                        + "chacune une fois, et relance les 8 s. Une note changée et en conflit ne "
+                        + "compte qu'en conflit : « N notes mises à jour depuis Odoo », « N notes "
+                        + "mises à jour, M en conflit » ou « N notes en conflit avec Odoo », chaque "
+                        + "nombre par sa clé _one ou _other, avec « Voir », qui ouvre "
+                        + "/notes/updated ; un conflit seul dit « Résoudre », qui ouvre la note sur "
+                        + "sa feuille de conflit (/note/:id?resolve=1, la requête retirée de "
+                        + "l'historique). /notes/updated liste aussi les notes en conflit sur un "
+                        + "serveur (getConflictNoteIds), en tête de chaque section, marquées « En "
+                        + "conflit » avec leur propre bouton « Résoudre ». Une synchro qui n'a rien "
+                        + "changé ne dit rien.",
                 },
                 files: [
                     "src/services/note/pullChanges.ts",
+                    "src/services/note/noteConflict.ts",
                     "src/services/migrations/addNotePulledChanges.ts",
                     "src/services/migrations/index.ts",
                     "src/services/databaseService.ts",
@@ -2911,8 +2996,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                 },
                 status: "experimental",
                 howItWorks: {
-                    en: "The sheet reads the local tables only (loadDataMapInput, getNoteSyncStop, the applications) and noteSyncServers sorts them per live server where the note has a place: the server reads « In conflict » when the note's per-server status there is conflict, else its place state. Each task, opportunity, draft invoice or activity link is a row with a state of its own: in conflict when its link holds one, in error when it is deleted in Odoo or an outbox row naming it is blocked, incomplete or failed, else what the server's status and the rows of no other record say. « Odoo ↗ » shows while the link is ok and opens /odoo/<model>/<id> from Odoo 18 on, the /web# form before, through CardActions.openUrl on Android. « Bring back from Odoo » runs syncService.pullNote on each server holding an ok link: it reads the records by id and merges them, sending nothing. « Stop syncing » asks keep or remove and runs syncService.stopNoteSync: notes.sync_stopped (migration 2026121501) holds the stop, no push, pull or poll touches the note, an edit no longer marks it pending, and remove queues record.unlink for its task and opportunity and deletes its track copies. A stopped note shows the date of its stop and « Sync again » (resumeNoteSync, then Events.OUTBOX_QUEUED): a removal not yet run is cancelled, else the creations are queued again. A tap on ⟳ of a stopped note opens the sheet instead of pushing. The note list draws a linked note's cloud inline (an SVG filled with currentColor) in the theme's text colour, from getNoteSyncCounts over the live servers: red (--status-error-text) with « ! » and the count of servers in error or in conflict, else « ↑ » while a change waits to be sent, else ✓ for one synced server and the count for two or more; no link, no cloud. Screen readers hear « Synced with N server(s) », « N sync error(s) » or « Waiting to be sent to N server(s) ». A tap on the cloud opens this sheet over the list without opening the note, and selects the note in selection mode.",
-                    fr: "La feuille lit seulement les tables locales (loadDataMapInput, getNoteSyncStop, les applications) et noteSyncServers les répartit par serveur actif où la note a une place : le serveur se lit « En conflit » quand le statut de la note par serveur y est conflict, sinon selon l'état de sa place. Chaque lien de tâche, d'opportunité, de brouillon de facture ou d'activité est une ligne qui a son propre état : en conflit quand son lien en porte un, en erreur quand il est supprimé dans Odoo ou qu'une ligne de la file qui le nomme est blocked, incomplete ou failed, sinon ce que disent le statut du serveur et les lignes d'aucun autre enregistrement. « Odoo ↗ » paraît tant que le lien est ok et ouvre /odoo/<modèle>/<id> à partir d'Odoo 18, le formulaire /web# avant, par CardActions.openUrl sur Android. « Ramener depuis Odoo » lance syncService.pullNote sur chaque serveur qui porte un lien ok : il relit les enregistrements par id et les fusionne, sans rien envoyer. « Ne plus synchroniser » demande garder ou retirer et lance syncService.stopNoteSync : notes.sync_stopped (migration 2026121501) garde l'arrêt, aucune poussée, aucun tirage ni sondage ne touche la note, une modification ne la marque plus en attente, et retirer met en file record.unlink pour sa tâche et son opportunité et supprime ses copies de traces. Une note arrêtée montre la date de son arrêt et « Synchroniser à nouveau » (resumeNoteSync, puis Events.OUTBOX_QUEUED) : une suppression pas encore faite est annulée, sinon les créations sont remises en file. Un appui sur le ⟳ d'une note arrêtée ouvre la feuille au lieu d'envoyer. La liste des notes dessine le nuage d'une note liée en ligne (un SVG rempli de currentColor), à la couleur du texte du thème, d'après getNoteSyncCounts sur les serveurs actifs : rouge (--status-error-text) avec « ! » et le nombre de serveurs en erreur ou en conflit, sinon « ↑ » tant qu'un changement attend d'être envoyé, sinon ✓ pour un serveur synchronisé et le nombre pour deux ou plus ; sans lien, pas de nuage. Les lecteurs d'écran entendent « Synchronisée avec N serveur(s) », « N erreur(s) de synchro » ou « En attente d'envoi vers N serveur(s) ». Un appui sur le nuage ouvre cette feuille par-dessus la liste sans ouvrir la note, et sélectionne la note en mode sélection.",
+                    en: "The sheet reads the local tables only (loadDataMapInput, getNoteSyncStop, the applications) and noteSyncServers sorts them per live server where the note has a place: the server reads « In conflict » when the note's per-server status there is conflict, else its place state. Each task, opportunity, draft invoice or activity link is a row with a state of its own: in conflict when its link holds one, in error when it is deleted in Odoo or an outbox row naming it is blocked, incomplete or failed, else what the server's status and the rows of no other record say. « Odoo ↗ » shows while the link is ok and opens /odoo/<model>/<id> from Odoo 18 on, the /web# form before, through CardActions.openUrl on Android. « Bring back from Odoo » runs syncService.pullNote on each server holding an ok link: it reads the records by id and merges them, sending nothing, and its status line also counts the conflicts left to resolve. While a server or record is in conflict, « Resolve » on the record's row and « Resolve the conflict » in the actions open the conflict sheet (see sync.two-way): from the open note the sheet closes and the note opens its own, elsewhere the conflict sheet opens above this one and, once resolved, pushes the note to the servers it is pending on (sendResolved; a refusal shows in the status line) and fires NOTE_PULLED. « Stop syncing » asks keep or remove and runs syncService.stopNoteSync: notes.sync_stopped (migration 2026121501) holds the stop, no push, pull or poll touches the note, an edit no longer marks it pending, and remove queues record.unlink for its task and opportunity and deletes its track copies. A stopped note shows the date of its stop and « Sync again » (resumeNoteSync, then Events.OUTBOX_QUEUED): a removal not yet run is cancelled, else the creations are queued again. A tap on ⟳ of a stopped note opens the sheet instead of pushing. The note list draws a linked note's cloud inline (an SVG filled with currentColor) in the theme's text colour, from getNoteSyncCounts over the live servers: red (--status-error-text) with « ! » and the count of servers in error or in conflict, else « ↑ » while a change waits to be sent, else ✓ for one synced server and the count for two or more; no link, no cloud. Screen readers hear « Synced with N server(s) », « N sync error(s) » or « Waiting to be sent to N server(s) ». A tap on the cloud opens this sheet over the list without opening the note, and selects the note in selection mode.",
+                    fr: "La feuille lit seulement les tables locales (loadDataMapInput, getNoteSyncStop, les applications) et noteSyncServers les répartit par serveur actif où la note a une place : le serveur se lit « En conflit » quand le statut de la note par serveur y est conflict, sinon selon l'état de sa place. Chaque lien de tâche, d'opportunité, de brouillon de facture ou d'activité est une ligne qui a son propre état : en conflit quand son lien en porte un, en erreur quand il est supprimé dans Odoo ou qu'une ligne de la file qui le nomme est blocked, incomplete ou failed, sinon ce que disent le statut du serveur et les lignes d'aucun autre enregistrement. « Odoo ↗ » paraît tant que le lien est ok et ouvre /odoo/<modèle>/<id> à partir d'Odoo 18, le formulaire /web# avant, par CardActions.openUrl sur Android. « Ramener depuis Odoo » lance syncService.pullNote sur chaque serveur qui porte un lien ok : il relit les enregistrements par id et les fusionne, sans rien envoyer, et sa ligne d'état compte aussi les conflits à résoudre. Tant qu'un serveur ou un enregistrement est en conflit, « Résoudre » sur la ligne de l'enregistrement et « Résoudre le conflit » dans les actions ouvrent la feuille de conflit (voir sync.two-way) : depuis la note ouverte la feuille se ferme et la note ouvre la sienne, ailleurs la feuille de conflit s'ouvre par-dessus celle-ci et, une fois résolue, envoie la note vers les serveurs où elle est en attente (sendResolved ; un refus s'affiche dans la ligne d'état) et déclenche NOTE_PULLED. « Ne plus synchroniser » demande garder ou retirer et lance syncService.stopNoteSync : notes.sync_stopped (migration 2026121501) garde l'arrêt, aucune poussée, aucun tirage ni sondage ne touche la note, une modification ne la marque plus en attente, et retirer met en file record.unlink pour sa tâche et son opportunité et supprime ses copies de traces. Une note arrêtée montre la date de son arrêt et « Synchroniser à nouveau » (resumeNoteSync, puis Events.OUTBOX_QUEUED) : une suppression pas encore faite est annulée, sinon les créations sont remises en file. Un appui sur le ⟳ d'une note arrêtée ouvre la feuille au lieu d'envoyer. La liste des notes dessine le nuage d'une note liée en ligne (un SVG rempli de currentColor), à la couleur du texte du thème, d'après getNoteSyncCounts sur les serveurs actifs : rouge (--status-error-text) avec « ! » et le nombre de serveurs en erreur ou en conflit, sinon « ↑ » tant qu'un changement attend d'être envoyé, sinon ✓ pour un serveur synchronisé et le nombre pour deux ou plus ; sans lien, pas de nuage. Les lecteurs d'écran entendent « Synchronisée avec N serveur(s) », « N erreur(s) de synchro » ou « En attente d'envoi vers N serveur(s) ». Un appui sur le nuage ouvre cette feuille par-dessus la liste sans ouvrir la note, et sélectionne la note en mode sélection.",
                 },
                 demo: { kind: "route", url: "/notes" },
                 files: [
@@ -2952,8 +3037,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                 },
                 status: "experimental",
                 howItWorks: {
-                    en: "The sync_history table (migration 2026121701) holds one row per event of a note's sync: when (at), the note and its title when written, the server (config_id), the record (model, res_id), the kind (pulled, pushed, error, restored) and its action (create, update or delete for a push, conflict, refused, blocked, deleted or failed for an error), the summary of a pulled change (changes), the fields sent, the reason of an error, and for a pull or a restore the note before and after (before_json, after_json). DatabaseService.addSyncHistory writes a row then prunes at each write: past the 500 newest rows, or older than 90 days, a row goes, never the one just written; the ids to drop are picked in TypeScript and deleted by id. Without the table nothing is written and the history reads empty. Deleting a note or forgetting it on this phone (both through deleteNote) keeps its rows, marked « note supprimée », and clears their before/after snapshots: what happened stays, the note's content does not. historyDiff lists what differs between the two snapshots of a row: title, tags by name, done, archived, pinned, then the paragraphs added, changed, moved (movedOf) and removed. restorePulled undoes a pulled row through NoteCrudSubservice.editSince (mergeLocalEdit with the pull's after as the common version): what the pull changed takes its value from before, a change made since is kept, the links' base is untouched and the note is pending on its servers, so the next sync sends that version to Odoo; the restore writes a restored row naming the row it undid. The sync engine writes the rows: SyncService.applyPulled a pulled row for a pull that changed the note (the note before, with its tag ids, and as written), and a conflict error row the first time a link holds a conflict, naming its fields; pushKind a create row when a creation linked its task, opportunity or invoice, and an update row naming the fields of each write actually sent; pushAttached a create row for each activity or message creation that made a link; writeActivity an update row for each action_feedback (done) or write sent, writeMessage one naming text and media when the body or a file was sent; a push with nothing to send writes none. NoteRemoteDeleteService.run writes a delete row for each record.unlink that ended (reason gone when no record was found or the model is gone), under the title the row was queued with and marked « note supprimée » once the note is gone, and a refused error row for a refusal. pushNote writes the error it raises (pushErrorCode: refused, blocked, deleted or failed), except a server out of reach, a creation waiting for its delay or a condition (OutboxRetryLaterError, OutboxHeldError) and a conflict, written by the pull; an error with the same code and message as the newest row of the note on that server is not written again, so a server refusing at every sync or a day offline does not fill the 500 rows. Every engine write goes through a wrapper that warns and never fails the sync, the push or the deletion. GPS track uploads write nothing. SyncHistoryComponent shows the rows in two views, reading the phone only, so they show offline and with no server: « Sync history » at the end of Options › « Where is my data? » lists every row, newest first, with three filters (the note, by its current title or, once deleted, by the title its row kept marked « note deleted »; the server; the kind, whose « Brought from Odoo » keeps the restores too), and « History of this note » in the note's « Sync of this note » sheet lists that note's rows without filters. Both read at mount and again on each DATA_MAP_EVENTS signal (CoalescedRead), until they unmount. Each row is a 44 px button (aria-expanded) giving the time, the headline (historyHeadline), the note, the server and the record, and the summary (historySummary: pulledSummary, the fields sent, a deletion that found the record gone, an error's code and reason). One row opens at a time and shows historyLines: before and after for a pull or a restore, the fields sent, an error's full reason; a deleted note's pull shows only its summary. An open pulled row that canRestore offers « Restore the previous version »: after Dialog.confirm, restorePulled runs through noteService.crud.editSince, then Events.NOTE_PULLED lets the open note merge it and the list and the history read again, and a status line says that the next sync sends it back to Odoo; in the note's sheet, the servers' state and the host are read again (onRestored), so they show the note pending. A failed restore says « The previous version could not be restored. », its cause going to the console only. The restore button is an outline in the text colour, readable on --background and --card-bg in the 4 themes.",
-                    fr: "La table sync_history (migration 2026121701) garde une ligne par événement de la synchro d'une note : quand (at), la note et son titre au moment de l'écriture, le serveur (config_id), l'enregistrement (model, res_id), le genre (pulled, pushed, error, restored) et son action (create, update ou delete pour un envoi, conflict, refused, blocked, deleted ou failed pour une erreur), le résumé d'un changement ramené (changes), les champs envoyés, la raison d'une erreur, et pour un tirage ou une restauration la note avant et après (before_json, after_json). DatabaseService.addSyncHistory écrit une ligne puis élague à chaque écriture : au-delà des 500 lignes les plus récentes, ou plus vieille que 90 jours, une ligne part, jamais celle qui vient d'être écrite ; les id à retirer sont choisis en TypeScript et supprimés par id. Sans la table rien n'est écrit et l'historique se lit vide. Supprimer une note ou l'oublier sur ce téléphone (les deux passent par deleteNote) garde ses lignes, marquées « note supprimée », et efface leurs instantanés avant/après : ce qui s'est passé reste, le contenu de la note non. historyDiff liste ce qui diffère entre les deux instantanés d'une ligne : titre, étiquettes par nom, fait, archivée, épinglée, puis les paragraphes ajoutés, modifiés, déplacés (movedOf) et retirés. restorePulled défait une ligne ramenée par NoteCrudSubservice.editSince (mergeLocalEdit avec l'après du tirage comme version commune) : ce que le tirage a changé reprend sa valeur d'avant, un changement fait depuis est gardé, la base des liens ne bouge pas et la note est en attente sur ses serveurs, si bien que la prochaine synchro renvoie cette version à Odoo ; la restauration inscrit une ligne restored qui nomme la ligne défaite. Le moteur de synchro écrit les lignes : SyncService.applyPulled une ligne pulled pour un tirage qui a changé la note (la note avant, avec ses id d'étiquettes, et telle qu'écrite), et une ligne d'erreur conflict la première fois qu'un lien garde un conflit, qui nomme ses champs ; pushKind une ligne create quand une création a lié sa tâche, son opportunité ou sa facture, et une ligne update qui nomme les champs de chaque écriture réellement envoyée ; pushAttached une ligne create par création d'activité ou de message qui a fait un lien ; writeActivity une ligne update par action_feedback (fait) ou écriture envoyée, writeMessage une qui nomme text et media quand le corps ou un fichier est parti ; un envoi sans rien à envoyer n'en écrit aucune. NoteRemoteDeleteService.run écrit une ligne delete par record.unlink terminé (raison gone quand aucun enregistrement n'est trouvé ou que le modèle n'existe plus), sous le titre avec lequel la ligne a été mise en file et marquée « note supprimée » une fois la note partie, et une ligne d'erreur refused pour un refus. pushNote écrit l'erreur qu'il lève (pushErrorCode : refused, blocked, deleted ou failed), sauf un serveur injoignable, une création qui attend son délai ou une condition (OutboxRetryLaterError, OutboxHeldError) et un conflit, écrit par le tirage ; une erreur de même code et même message que la ligne la plus récente de la note sur ce serveur n'est pas réécrite, si bien qu'un serveur qui refuse à chaque synchro ou une journée hors ligne ne remplit pas les 500 lignes. Chaque écriture du moteur passe par une enveloppe qui avertit et ne fait jamais échouer la synchro, l'envoi ni la suppression. Les envois de traces GPS n'écrivent rien. SyncHistoryComponent montre les lignes dans deux vues, en ne lisant que le téléphone, si bien qu'elles s'affichent hors ligne et sans serveur : « Historique des synchros », au bas d'Options › « Où sont mes données ? », liste toutes les lignes, la plus récente d'abord, avec trois filtres (la note, par son titre actuel ou, une fois supprimée, par le titre gardé par sa ligne marqué « note supprimée » ; le serveur ; la sorte, dont « Ramenés d'Odoo » garde aussi les restaurations), et « Historique de cette note », dans la feuille « Synchro de cette note », liste les lignes de cette note sans filtre. Les deux lisent au montage puis à chaque signal de DATA_MAP_EVENTS (CoalescedRead), jusqu'au démontage. Chaque ligne est un bouton de 44 px (aria-expanded) qui donne l'heure, le titre (historyHeadline), la note, le serveur et l'enregistrement, et le résumé (historySummary : pulledSummary, les champs envoyés, une suppression qui a trouvé l'enregistrement absent, le code et la raison d'une erreur). Une ligne s'ouvre à la fois et montre historyLines : avant et après pour un tirage ou une restauration, les champs envoyés, la raison complète d'une erreur ; le tirage d'une note supprimée ne montre que son résumé. Une ligne ramenée ouverte que canRestore accepte offre « Restaurer la version d'avant » : après Dialog.confirm, restorePulled passe par noteService.crud.editSince, puis Events.NOTE_PULLED laisse la note ouverte la fusionner et la liste comme l'historique relire, et une ligne d'état dit que la prochaine synchro la renverra à Odoo ; dans la feuille de la note, l'état des serveurs et l'hôte se relisent (onRestored), si bien qu'ils montrent la note en attente. Une restauration ratée dit « La version d'avant n'a pas pu être restaurée. », sa cause n'allant qu'à la console. Le bouton de restauration est un contour à la couleur du texte, lisible sur --background et --card-bg dans les 4 thèmes.",
+                    en: "The sync_history table (migration 2026121701) holds one row per event of a note's sync: when (at), the note and its title when written, the server (config_id), the record (model, res_id), the kind (pulled, pushed, error, restored) and its action (create, update or delete for a push, conflict, refused, blocked, deleted or failed for an error), the summary of a pulled change (changes), the fields sent, the reason of an error, and for a pull or a restore the note before and after (before_json, after_json). DatabaseService.addSyncHistory writes a row then prunes at each write: past the 500 newest rows, or older than 90 days, a row goes, never the one just written; the ids to drop are picked in TypeScript and deleted by id. Without the table nothing is written and the history reads empty. Deleting a note or forgetting it on this phone (both through deleteNote) keeps its rows, marked « note supprimée », and clears their before/after snapshots: what happened stays, the note's content does not. historyDiff lists what differs between the two snapshots of a row: title, tags by name, done, archived, pinned, then the paragraphs added, changed, moved (movedOf) and removed. restorePulled undoes a pulled row through NoteCrudSubservice.editSince (mergeLocalEdit with the pull's after as the common version): what the pull changed takes its value from before, a change made since is kept, the links' base is untouched and the note is pending on its servers, so the next sync sends that version to Odoo; the restore writes a restored row naming the row it undid. The sync engine writes the rows: SyncService.applyPulled a pulled row for a pull that changed the note (the note before, with its tag ids, and as written), and a conflict error row the first time a link holds a conflict, naming its fields (fields; a row written before them names them in reason); pushKind a create row when a creation linked its task, opportunity or invoice, and an update row naming the fields of each write actually sent; pushAttached a create row for each activity or message creation that made a link; writeActivity an update row for each action_feedback (done) or write sent, writeMessage one naming text and media when the body or a file was sent; a push with nothing to send writes none. NoteRemoteDeleteService.run writes a delete row for each record.unlink that ended (reason gone when no record was found or the model is gone), under the title the row was queued with and marked « note supprimée » once the note is gone, and a refused error row for a refusal. pushNote writes the error it raises (pushErrorCode: refused, blocked, deleted or failed), except a server out of reach, a creation waiting for its delay or a condition (OutboxRetryLaterError, OutboxHeldError) and a conflict, written by the pull; an error with the same code and message as the newest row of the note on that server is not written again, so a server refusing at every sync or a day offline does not fill the 500 rows. Every engine write goes through a wrapper that warns and never fails the sync, the push or the deletion. GPS track uploads write nothing. SyncHistoryComponent shows the rows in two views, reading the phone only, so they show offline and with no server: « Sync history » at the end of Options › « Where is my data? » lists every row, newest first, with three filters (the note, by its current title or, once deleted, by the title its row kept marked « note deleted »; the server; the kind, whose « Brought from Odoo » keeps the restores too), and « History of this note » in the note's « Sync of this note » sheet lists that note's rows without filters. Both read at mount and again on each DATA_MAP_EVENTS signal (CoalescedRead), until they unmount. Each row is a 44 px button (aria-expanded) giving the time, the headline (historyHeadline), the note, the server and the record, and the summary (historySummary: pulledSummary, the fields sent, a deletion that found the record gone, an error's code and reason, a conflict's fields in the user's language). One row opens at a time and shows historyLines: before and after for a pull or a restore, the fields sent, a conflict's fields, an error's full reason; a deleted note's pull shows only its summary. An open conflict row whose record still holds a conflict (conflictsOf, read with the rows) offers « Resolve », which opens the conflict sheet: in the note's sheet through that sheet, in the global view over it, the outbox woken and NOTE_PULLED fired once resolved. An open pulled row that canRestore offers « Restore the previous version »: after Dialog.confirm, restorePulled runs through noteService.crud.editSince, then Events.NOTE_PULLED lets the open note merge it and the list and the history read again, and a status line says that the next sync sends it back to Odoo; in the note's sheet, the servers' state and the host are read again (onRestored), so they show the note pending. A failed restore says « The previous version could not be restored. », its cause going to the console only. The restore button is an outline in the text colour, readable on --background and --card-bg in the 4 themes.",
+                    fr: "La table sync_history (migration 2026121701) garde une ligne par événement de la synchro d'une note : quand (at), la note et son titre au moment de l'écriture, le serveur (config_id), l'enregistrement (model, res_id), le genre (pulled, pushed, error, restored) et son action (create, update ou delete pour un envoi, conflict, refused, blocked, deleted ou failed pour une erreur), le résumé d'un changement ramené (changes), les champs envoyés, la raison d'une erreur, et pour un tirage ou une restauration la note avant et après (before_json, after_json). DatabaseService.addSyncHistory écrit une ligne puis élague à chaque écriture : au-delà des 500 lignes les plus récentes, ou plus vieille que 90 jours, une ligne part, jamais celle qui vient d'être écrite ; les id à retirer sont choisis en TypeScript et supprimés par id. Sans la table rien n'est écrit et l'historique se lit vide. Supprimer une note ou l'oublier sur ce téléphone (les deux passent par deleteNote) garde ses lignes, marquées « note supprimée », et efface leurs instantanés avant/après : ce qui s'est passé reste, le contenu de la note non. historyDiff liste ce qui diffère entre les deux instantanés d'une ligne : titre, étiquettes par nom, fait, archivée, épinglée, puis les paragraphes ajoutés, modifiés, déplacés (movedOf) et retirés. restorePulled défait une ligne ramenée par NoteCrudSubservice.editSince (mergeLocalEdit avec l'après du tirage comme version commune) : ce que le tirage a changé reprend sa valeur d'avant, un changement fait depuis est gardé, la base des liens ne bouge pas et la note est en attente sur ses serveurs, si bien que la prochaine synchro renvoie cette version à Odoo ; la restauration inscrit une ligne restored qui nomme la ligne défaite. Le moteur de synchro écrit les lignes : SyncService.applyPulled une ligne pulled pour un tirage qui a changé la note (la note avant, avec ses id d'étiquettes, et telle qu'écrite), et une ligne d'erreur conflict la première fois qu'un lien garde un conflit, qui nomme ses champs (fields ; une ligne écrite avant eux les nomme dans reason) ; pushKind une ligne create quand une création a lié sa tâche, son opportunité ou sa facture, et une ligne update qui nomme les champs de chaque écriture réellement envoyée ; pushAttached une ligne create par création d'activité ou de message qui a fait un lien ; writeActivity une ligne update par action_feedback (fait) ou écriture envoyée, writeMessage une qui nomme text et media quand le corps ou un fichier est parti ; un envoi sans rien à envoyer n'en écrit aucune. NoteRemoteDeleteService.run écrit une ligne delete par record.unlink terminé (raison gone quand aucun enregistrement n'est trouvé ou que le modèle n'existe plus), sous le titre avec lequel la ligne a été mise en file et marquée « note supprimée » une fois la note partie, et une ligne d'erreur refused pour un refus. pushNote écrit l'erreur qu'il lève (pushErrorCode : refused, blocked, deleted ou failed), sauf un serveur injoignable, une création qui attend son délai ou une condition (OutboxRetryLaterError, OutboxHeldError) et un conflit, écrit par le tirage ; une erreur de même code et même message que la ligne la plus récente de la note sur ce serveur n'est pas réécrite, si bien qu'un serveur qui refuse à chaque synchro ou une journée hors ligne ne remplit pas les 500 lignes. Chaque écriture du moteur passe par une enveloppe qui avertit et ne fait jamais échouer la synchro, l'envoi ni la suppression. Les envois de traces GPS n'écrivent rien. SyncHistoryComponent montre les lignes dans deux vues, en ne lisant que le téléphone, si bien qu'elles s'affichent hors ligne et sans serveur : « Historique des synchros », au bas d'Options › « Où sont mes données ? », liste toutes les lignes, la plus récente d'abord, avec trois filtres (la note, par son titre actuel ou, une fois supprimée, par le titre gardé par sa ligne marqué « note supprimée » ; le serveur ; la sorte, dont « Ramenés d'Odoo » garde aussi les restaurations), et « Historique de cette note », dans la feuille « Synchro de cette note », liste les lignes de cette note sans filtre. Les deux lisent au montage puis à chaque signal de DATA_MAP_EVENTS (CoalescedRead), jusqu'au démontage. Chaque ligne est un bouton de 44 px (aria-expanded) qui donne l'heure, le titre (historyHeadline), la note, le serveur et l'enregistrement, et le résumé (historySummary : pulledSummary, les champs envoyés, une suppression qui a trouvé l'enregistrement absent, le code et la raison d'une erreur, les champs d'un conflit dans la langue de l'utilisateur). Une ligne s'ouvre à la fois et montre historyLines : avant et après pour un tirage ou une restauration, les champs envoyés, les champs d'un conflit, la raison complète d'une erreur ; le tirage d'une note supprimée ne montre que son résumé. Une ligne de conflit ouverte dont l'enregistrement garde encore un conflit (conflictsOf, lu avec les lignes) offre « Résoudre », qui ouvre la feuille de conflit : dans la feuille de la note par cette feuille, dans la vue globale par-dessus elle, la file réveillée et NOTE_PULLED déclenché une fois résolue. Une ligne ramenée ouverte que canRestore accepte offre « Restaurer la version d'avant » : après Dialog.confirm, restorePulled passe par noteService.crud.editSince, puis Events.NOTE_PULLED laisse la note ouverte la fusionner et la liste comme l'historique relire, et une ligne d'état dit que la prochaine synchro la renverra à Odoo ; dans la feuille de la note, l'état des serveurs et l'hôte se relisent (onRestored), si bien qu'ils montrent la note en attente. Une restauration ratée dit « La version d'avant n'a pas pu être restaurée. », sa cause n'allant qu'à la console. Le bouton de restauration est un contour à la couleur du texte, lisible sur --background et --card-bg dans les 4 thèmes.",
                 },
                 demo: { kind: "route", url: "/options/sync_data" },
                 files: [
@@ -3000,7 +3085,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "NotificationService syncs every server on an offline → online "
                         + "transition, retry delays ignored, and the servers with due work at "
                         + "startup, on each return to the foreground and when a timer reaches "
-                        + "the earliest retry time. That time leaves out a row already due that "
+                        + "the earliest retry time; an app with automatic sync off is left out of "
+                        + "all of them, its notes pending until a tap on sync. That time leaves out a row already due that "
                         + "waits for its dependency or for a free slot of its kind (a full upload "
                         + "lane); a row not yet due keeps its time, the later of its retry and its "
                         + "quiet window. The timer waits at least 5 s. The plugin's own connected flag needs a "
@@ -3022,8 +3108,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "NotificationService synchronise chaque serveur au passage hors "
                         + "ligne → en ligne, sans attendre les délais, et les serveurs qui ont "
                         + "du travail dû au démarrage, à chaque retour au premier plan et "
-                        + "quand une minuterie atteint la prochaine heure de reprise. Cette "
-                        + "heure ignore une ligne déjà due qui attend sa dépendance ou une place "
+                        + "quand une minuterie atteint la prochaine heure de reprise ; une app "
+                        + "en synchro automatique désactivée est laissée hors de tout cela, ses "
+                        + "notes en attente jusqu'à un appui sur Synchroniser. Cette heure ignore une ligne déjà due qui attend sa dépendance ou une place "
                         + "libre de son type (voie d'envoi de fichiers pleine) ; une ligne pas "
                         + "encore due garde son heure, la plus tardive de son essai et de sa "
                         + "fenêtre de silence. La minuterie attend au moins 5 s. Le "
@@ -3147,15 +3234,28 @@ export const FEATURE_TREE: FeatureNode[] = [
                 status: "stable",
                 howItWorks: {
                     en: "NTFY (self-hosted SSE push) lets Odoo notify the app when something "
-                        + "changed without a poll. NtfyService opens the SSE stream (with "
-                        + "optional Bearer token); on each message NotificationService.poll is "
-                        + "fired so the user sees the change without waiting for the next timer "
-                        + "tick. Falls back to interval polling if NTFY isn't configured.",
+                        + "changed without a poll. NtfyService opens one SSE stream per server and "
+                        + "token (optional Bearer), for the topics of every app with automatic sync "
+                        + "on; an app with it off gets no stream. Each message event is routed by "
+                        + "its topic to its apps, each waking its server's pull (sync.auto-receive); "
+                        + "open, keepalive and poll_request "
+                        + "are ignored. A stream that ends, or stays silent 2 min, reconnects after 1, 2, 5, 15, 30 then "
+                        + "60 s (5 min on 401/403/404) with since=<last id>, and at once when the "
+                        + "network returns. The http option applies to the stream, and logcat says "
+                        + "once why a stream cannot be read: CORS, mixed content, http option, "
+                        + "status or unreachable server. Interval polling stays the fallback.",
                     fr: "NTFY (push SSE self-hosted) permet à Odoo de notifier l'app sans "
-                        + "poll. NtfyService ouvre le stream SSE (avec token Bearer optionnel); "
-                        + "à chaque message NotificationService.poll est déclenché pour que "
-                        + "l'user voie le changement sans attendre le prochain tick. Fallback "
-                        + "sur polling périodique si NTFY n'est pas configuré.",
+                        + "poll. NtfyService ouvre un flux SSE par serveur et jeton (Bearer "
+                        + "optionnel), pour les topics de chaque app en synchro automatique ; une "
+                        + "app qui l'a désactivée n'a pas de flux. Chaque événement message est "
+                        + "routé par son topic vers ses apps, chacune réveillant le tirage de son "
+                        + "serveur (sync.auto-receive) ; open, "
+                        + "keepalive et poll_request sont ignorés. Un flux terminé, ou muet 2 min, se reconnecte "
+                        + "après 1, 2, 5, 15, 30 puis 60 s (5 min sur 401/403/404) avec "
+                        + "since=<dernier id>, et tout de suite au retour du réseau. L'option http "
+                        + "s'applique au flux, et logcat dit une fois pourquoi un flux ne se lit "
+                        + "pas : CORS, contenu mixte, option http, statut ou serveur injoignable. "
+                        + "Le sondage périodique reste le repli.",
                 },
                 dependsOn: [
                     "sync.service",
@@ -3171,6 +3271,93 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/ntfyService.test.ts",
                     "src/__tests__/notificationService.test.ts",
                     "src/__tests__/migrations.test.ts",
+                ],
+            },
+            {
+                id: "sync.auto-receive",
+                label: { en: "Changes from Odoo received automatically", fr: "Changements d'Odoo reçus automatiquement" },
+                description: {
+                    en: "App open, a note changed in Odoo comes into the app by itself, woken by ntfy or the poll timer, without sending anything; the launch and each return to the foreground sync every server.",
+                    fr: "App ouverte, une note changée dans Odoo arrive seule dans l'app, réveillée par ntfy ou la minuterie, sans rien envoyer ; le lancement et chaque retour au premier plan synchronisent chaque serveur.",
+                },
+                status: "experimental",
+                permissions: ["internet"],
+                howItWorks: {
+                    en: "NotificationService.wake(configId, source) is the one way in. A ntfy "
+                        + "message (source ntfy) arms a timer at 1.5 s (WAKE_WINDOW_MS), or at 10 s "
+                        + "(WAKE_MIN_GAP_MS) after the start of the server's last pull when that is "
+                        + "later; the notices while it is armed add no pull, so the notices of one "
+                        + "write (a burst replayed on reconnect) give one pull, and a notice within the 10 s waits "
+                        + "for their end instead of being lost. Each app with automatic sync on, a "
+                        + "database and an interval has a timer (source poll) that runs at once "
+                        + "unless a notice waits or a run is going. The notices during a run ask "
+                        + "one run more once it ends, armed like a notice, however many came. The "
+                        + "run reads the app again and goes only while it exists with automatic "
+                        + "sync on, the app in the foreground and the device online. It pulls "
+                        + "only (SyncService.pullDue, in the server's queue with syncAll): no note "
+                        + "is sent, so a note being typed does not leave at each notice, and the "
+                        + "pull, writing nothing in Odoo, wakes no echo. pullDue skips, when its "
+                        + "turn comes, when a pull began at or after the latest notice (an absolute "
+                        + "time, so the runs queued ahead count however long they took), or for a tick within half the "
+                        + "interval. A run that changed or put in conflict a note reloads the "
+                        + "notes and fires NOTES_PULLED_RUN (sync.pull-visible). The launch and "
+                        + "each return to the foreground (source resume; the camera, the file "
+                        + "picker or a share coming back counts too) flush the due work first, "
+                        + "then sync in full (syncAll: push, pull, ping) each app with automatic "
+                        + "sync on, one server after the other; a server whose last pull, whatever "
+                        + "ran it, began less than 60 s before (RESUME_MIN_GAP_MS) is skipped "
+                        + "when its turn in the queue comes, without a request; the flush before "
+                        + "it is not held by that gap, so a note with unsent edits is pushed at "
+                        + "each return. A notice dropped going to the background (its ntfy id "
+                        + "already past, so not replayed) is kept: the return's sync of its server "
+                        + "is then skipped only by a pull begun at or after it. Two reloads that "
+                        + "overlap arm one timer per app (a generation counter), and the "
+                        + "background stops the timers and the notices' wait (each kept for the "
+                        + "return, see above).",
+                    fr: "NotificationService.wake(configId, source) est la seule entrée. Un message "
+                        + "ntfy (source ntfy) arme une minuterie à 1,5 s (WAKE_WINDOW_MS), ou à 10 s "
+                        + "(WAKE_MIN_GAP_MS) après le début du dernier tirage du serveur quand c'est "
+                        + "plus tard ; les avis reçus pendant qu'elle est armée n'ajoutent aucun tirage, si "
+                        + "bien que les avis d'une même écriture (une rafale rejouée à la reconnexion) donnent un tirage, et "
+                        + "qu'un avis reçu dans les 10 s attend leur fin au lieu d'être perdu. Chaque "
+                        + "app en synchro automatique, avec une base et un intervalle, a une "
+                        + "minuterie (source poll) qui part aussitôt, sauf si un avis attend ou qu'un "
+                        + "tour est en cours. Les avis reçus pendant un tour demandent un tour de "
+                        + "plus à sa fin, armé comme un avis, quel que soit leur nombre. Le tour "
+                        + "relit l'app et ne part que si elle existe en synchro automatique, l'app "
+                        + "au premier plan et l'appareil en ligne. Il tire seulement "
+                        + "(SyncService.pullDue, dans la file du serveur avec syncAll) : aucune note "
+                        + "n'est envoyée, donc une note en cours de frappe ne part pas à chaque avis, "
+                        + "et le tirage, qui n'écrit rien dans Odoo, ne réveille aucun écho. pullDue "
+                        + "saute son tour quand un tirage a commencé au dernier avis ou après (une "
+                        + "heure absolue : les tours en file devant comptent, quelle que soit leur "
+                        + "durée), ou pour un tick dans "
+                        + "la moitié de l'intervalle. Un tour qui a changé une note ou l'a mise en "
+                        + "conflit recharge les notes et émet NOTES_PULLED_RUN (sync.pull-visible). "
+                        + "Le lancement et chaque retour au premier plan (source resume ; le retour "
+                        + "de la caméra, du sélecteur de fichiers ou d'un partage compte aussi) "
+                        + "vident d'abord le travail dû, puis synchronisent en entier (syncAll : "
+                        + "envoi, tirage, ping) chaque app en synchro automatique, un serveur après "
+                        + "l'autre ; un serveur dont le dernier tirage, quel qu'en soit l'auteur, a "
+                        + "commencé il y a moins de 60 s (RESUME_MIN_GAP_MS) est sauté quand son "
+                        + "tour vient dans la file, sans requête ; le vidage qui le précède ne suit "
+                        + "pas ce délai, si bien qu'une note aux modifications non envoyées part à "
+                        + "chaque retour. Un avis abandonné en passant en arrière-plan (son id ntfy "
+                        + "déjà dépassé, donc non rejoué) est gardé : la synchro de retour de son "
+                        + "serveur n'est alors sautée que par un tirage commencé à cet avis ou après. "
+                        + "Deux rechargements qui se chevauchent arment une minuterie par app (un "
+                        + "compteur de génération), et l'arrière-plan arrête les minuteries et "
+                        + "l'attente des avis (chacun gardé pour le retour, voir plus haut).",
+                },
+                dependsOn: ["sync.notifications", "sync.pull-visible"],
+                demo: NONE_BG,
+                files: [
+                    "src/services/notificationService.ts",
+                    "src/services/syncService.ts",
+                ],
+                tests: [
+                    "src/__tests__/notificationService.test.ts",
+                    "src/__tests__/syncService.test.ts",
                 ],
             },
         ],
@@ -4894,9 +5081,15 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/appService.test.ts",
                     "src/__tests__/migrations.test.ts",
                     "src/__tests__/databaseService.test.ts",
+                    "src/__tests__/applicationsAutoSyncDefault.test.ts",
                     "src/__tests__/applicationsAddLayout.test.ts",
                     "src/__tests__/browserUrl.test.ts",
                     "src/__tests__/applicationsItemAddress.test.ts",
+                    "src/__tests__/applicationsSyncManual.test.ts",
+                    "src/__tests__/notificationService.test.ts",
+                    "src/__tests__/noteOfflineManual.test.ts",
+                    "src/__tests__/noteSyncSheetMount.test.ts",
+                    "src/__tests__/applicationsFollowOdoo.test.ts",
                 ],
                 description: {
                     en: "Manage Odoo instances (URL, version, sync flags).",
@@ -4906,7 +5099,17 @@ export const FEATURE_TREE: FeatureNode[] = [
                     en: "An Application links a Server to a specific Odoo URL + database + "
                         + "version. Sync flags (autoSync, pollIntervalMinutes, ntfyTopic, "
                         + "selectedSyncConfigIds) live here so multiple instances on the same "
-                        + "server stay independent. addOdooVersionToApplications migration "
+                        + "server stay independent. autoSync off means manual only: no notice, "
+                        + "timer, return to the foreground, due-work flush or network restore "
+                        + "syncs that app, and the add and edit forms say so under the unticked "
+                        + "box (applications.sync_manual, in a live region that describes the "
+                        + "box): pending notes wait for a tap, the note's « Synchroniser » for "
+                        + "that note, or « Sync now » on the edit form for the whole server "
+                        + "(NotificationService.syncNow: syncAll, retry delays ignored, then "
+                        + "the run's message), which says in a status line how it went. A "
+                        + "resolved conflict is pushed on « Apply and synchronise » (sendResolved), and "
+                        + "the note's sync tapped offline says the note waits for the next tap. "
+                        + "addOdooVersionToApplications migration "
                         + "backfills the version column. Each Application signs in with its "
                         + "password or, once paired, with a per-device API key stored encrypted "
                         + "(addApplicationPairingColumns adds the pairing columns). The add "
@@ -4915,11 +5118,40 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "above the keyboard. Touching an application's address opens a "
                         + "choice: open it in the system browser (never the app's WebView; a "
                         + "bare host gets https://, an http:// address opens as is, any other "
-                        + "scheme is refused with a message), copy it, or cancel.",
+                        + "scheme is refused with a message), copy it, or cancel. Automatic "
+                        + "sync is on by default, every 5 minutes (DEFAULT_AUTO_SYNC, "
+                        + "DEFAULT_POLL_MINUTES), in the add form and for a pairing that sends no "
+                        + "valid value. Migration 2026122001 (enableApplicationAutoSync) turns it "
+                        + "on for the applications that still held the former defaults (off, 5 "
+                        + "minutes) and marks the others sync_prefs_local, their settings being a "
+                        + "choice kept as is. A paired record follows the sync settings of Odoo "
+                        + "(erplibre_mobile_pairing 18.0.1.3.0 or later): the pairing and the "
+                        + "ping that ends each full sync send them, stored as server_auto_sync "
+                        + "and server_poll_interval_minutes (migration 2026122002, "
+                        + "addApplicationServerSync; AppService.setServerSyncDefaults), and "
+                        + "applied while sync_prefs_local is off, the app's default for a value "
+                        + "Odoo did not send (followedSync); a changed value restarts the poll "
+                        + "timers and ntfy streams. A setting changed in the edit form, or away "
+                        + "from the defaults in the add form, is a choice of the phone, kept "
+                        + "over what Odoo sends; a line under it names its source (Odoo, the "
+                        + "app's default, the phone) and « Back to Odoo's setting » makes the "
+                        + "record follow Odoo again. An older module sends automatic sync off at "
+                        + "pairing and nothing in the ping: a phone paired with it stays manual.",
                     fr: "Une Application lie un Server à une URL Odoo + database + version "
                         + "précise. Les flags sync (autoSync, pollIntervalMinutes, ntfyTopic, "
                         + "selectedSyncConfigIds) vivent ici pour que plusieurs instances sur le "
-                        + "même serveur restent indépendantes. Migration "
+                        + "même serveur restent indépendantes. autoSync désactivé veut dire "
+                        + "manuel seulement : aucun avis, minuterie, retour au premier plan, "
+                        + "vidage du travail dû ni retour du réseau ne synchronise cette app, et "
+                        + "les formulaires d'ajout et de modification le disent sous la case "
+                        + "décochée (applications.sync_manual, dans une région live qui décrit la "
+                        + "case) : les notes en attente attendent un appui, « Synchroniser » de la "
+                        + "note pour elle seule, ou « Synchroniser maintenant » du formulaire de "
+                        + "modification pour tout le serveur (NotificationService.syncNow : "
+                        + "syncAll sans les délais de reprise, puis le message de la synchro), qui "
+                        + "dit dans une ligne d'état comment elle s'est passée. Un conflit résolu "
+                        + "part sur « Appliquer et synchroniser » (sendResolved), et la synchro de "
+                        + "la note touchée hors ligne dit que la note attend le prochain appui. Migration "
                         + "addOdooVersionToApplications backfille la colonne version. Chaque "
                         + "Application se connecte par son mot de passe ou, une fois appariée, par "
                         + "une clé API propre à l'appareil, stockée chiffrée "
@@ -4930,7 +5162,27 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "clavier. Toucher l'adresse d'une application ouvre un choix : "
                         + "l'ouvrir dans le navigateur du système (jamais la WebView de l'app ; "
                         + "un hôte nu reçoit https://, une adresse http:// s'ouvre telle quelle, "
-                        + "tout autre schéma est refusé avec un message), la copier, ou annuler.",
+                        + "tout autre schéma est refusé avec un message), la copier, ou annuler. La "
+                        + "synchro automatique est activée par défaut, toutes les 5 minutes "
+                        + "(DEFAULT_AUTO_SYNC, DEFAULT_POLL_MINUTES), dans le formulaire d'ajout et "
+                        + "pour un appairage qui n'envoie pas de valeur valide. La migration "
+                        + "2026122001 (enableApplicationAutoSync) l'active pour les applications qui "
+                        + "gardaient encore les anciens défauts (désactivée, 5 minutes) et marque les "
+                        + "autres sync_prefs_local : leur réglage est un choix, gardé tel quel. Une "
+                        + "application appariée suit les réglages de synchro d'Odoo "
+                        + "(erplibre_mobile_pairing 18.0.1.3.0 ou plus) : l'appairage et le ping "
+                        + "qui termine chaque synchro complète les envoient, gardés dans "
+                        + "server_auto_sync et server_poll_interval_minutes (migration 2026122002, "
+                        + "addApplicationServerSync ; AppService.setServerSyncDefaults), et "
+                        + "appliqués tant que sync_prefs_local est éteint, le défaut de l'app pour "
+                        + "une valeur qu'Odoo n'a pas envoyée (followedSync) ; une valeur changée "
+                        + "relance les minuteries et les flux ntfy. Un réglage changé dans le "
+                        + "formulaire de modification, ou écarté des défauts dans celui d'ajout, "
+                        + "est un choix du téléphone, gardé quoi qu'Odoo envoie ; une ligne sous "
+                        + "le réglage dit sa source (Odoo, défaut de l'app, téléphone) et « Revenir "
+                        + "au réglage d'Odoo » le fait suivre Odoo de nouveau. Un module plus "
+                        + "ancien envoie la synchro automatique désactivée à l'appairage et rien "
+                        + "au ping : un téléphone apparié avec lui reste manuel.",
                 },
                 dependsOn: ["deployment.servers"],
                 demo: { kind: "route", url: "/applications" },
@@ -4944,6 +5196,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/services/migrations/addApplicationSyncFields.ts",
                     "src/services/migrations/addOdooVersionToApplications.ts",
                     "src/services/migrations/addApplicationPairingColumns.ts",
+                    "src/services/migrations/enableApplicationAutoSync.ts",
+                    "src/services/migrations/addApplicationServerSync.ts",
                     "src/utils/odooUrl.ts",
                     "src/utils/browserUrl.ts",
                     "src/services/openInBrowser.ts",

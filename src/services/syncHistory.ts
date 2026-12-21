@@ -33,7 +33,7 @@ export interface SyncHistoryEntry {
   kind: SyncHistoryKind;
   action: PushAction | ErrorCode | null; // pushed: PushAction; error: ErrorCode
   changes: PulledChanges | null;         // pulled, restored
-  fields: string[];                      // pushed update: the mirror fields sent
+  fields: string[];                      // pushed update: the mirror fields sent; conflict error: the fields in conflict
   reason: string | null;                 // error: the message; pushed delete: "gone" when the record was already absent
   before: Note | null;                   // pulled, restored; null once the note is deleted or forgotten
   after: Note | null;                    // idem
@@ -136,9 +136,19 @@ function fieldLabel(field: string): string {
 }
 
 /**
+ * The mirror fields a conflict row names: its fields, or for a row
+ * written before conflicts kept them, its reason's comma-separated names.
+ */
+function conflictFields(entry: SyncHistoryEntry): string[] {
+  if (entry.fields.length) return entry.fields;
+  return (entry.reason ?? "").split(",").map((f) => f.trim()).filter(Boolean);
+}
+
+/**
  * The one-line summary of a row: what a pull or a restore changed
  * (pulledSummary), the fields an update sent, a deletion that found the
- * record already gone, an error's code then its reason; "" otherwise.
+ * record already gone, an error's code then its reason, a conflict's code
+ * then its fields (fieldLabel); "" otherwise.
  */
 export function historySummary(entry: SyncHistoryEntry): string {
   switch (entry.kind) {
@@ -153,7 +163,8 @@ export function historySummary(entry: SyncHistoryEntry): string {
       return "";
     case "error": {
       const code = t(`sync_history.error_${entry.action ?? "failed"}`);
-      return entry.reason ? t("sync_history.error_reason", { code, reason: entry.reason }) : code;
+      const reason = entry.action === "conflict" ? conflictFields(entry).map(fieldLabel).join(", ") : entry.reason;
+      return reason ? t("sync_history.error_reason", { code, reason }) : code;
     }
   }
 }
@@ -185,7 +196,8 @@ function lineText(line: HistoryLine): string {
 /**
  * The detail of a row, one text per line: the historyDiff of its two
  * snapshots when both are kept (tag ids named through tagName), the
- * summary of a pushed update, the full reason of an error; [] otherwise,
+ * summary of a pushed update or of a conflict naming its fields, the full
+ * reason of another error; [] otherwise,
  * among them a pull or a restore whose snapshots the note's deletion
  * cleared, whose summary still says what changed.
  */
@@ -193,7 +205,8 @@ export function historyLines(entry: SyncHistoryEntry, tagName: (id: string) => s
   if (entry.kind === "pulled" || entry.kind === "restored") {
     return entry.before && entry.after ? historyDiff(entry.before, entry.after, tagName).map(lineText) : [];
   }
-  if (entry.kind === "pushed" && entry.action === "update") {
+  if ((entry.kind === "pushed" && entry.action === "update")
+    || (entry.kind === "error" && entry.action === "conflict" && conflictFields(entry).length)) {
     const summary = historySummary(entry);
     return summary ? [summary] : [];
   }

@@ -1,42 +1,5 @@
-.sync-banner {
-	align-items: center;
-	background: #1a3a1a;
-	border-bottom: 1px solid #31d53d44;
-	color: #31d53d;
-	display: flex;
-	font-size: 0.85rem;
-	gap: 0.5rem;
-	left: 0;
-	padding: 0.5rem 1rem;
-	position: fixed;
-	right: 0;
-	top: 0;
-	z-index: 100;
-
-	span { flex: 1; }
-
-	&__btn {
-		background: #31d53d22;
-		border: 1px solid #31d53d66;
-		border-radius: 0.25rem;
-		color: #31d53d;
-		cursor: pointer;
-		font-size: 0.8rem;
-		padding: 0.2rem 0.6rem;
-	}
-
-	&__close {
-		background: none;
-		border: none;
-		color: #31d53d88;
-		cursor: pointer;
-		font-size: 1rem;
-		line-height: 1;
-		padding: 0 0.25rem;
-	}
-}
-
-// The run message: how many notes a sync changed, with « Voir » and ✕. Its
+// The run message: how many notes a sync changed or put in conflict, with
+// « Voir » (« Résoudre » for one conflict alone) and ✕. Its
 // region (.pulled-run-region) is always in the page, so a screen reader
 // announces the message as it appears in it.
 .pulled-run {

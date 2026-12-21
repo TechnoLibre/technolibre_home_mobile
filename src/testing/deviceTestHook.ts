@@ -102,7 +102,8 @@ export function deviceTestHook(env: DeviceHookEnv) {
 		api: DEVICE_HOOK_API,
 		/**
 		 * Adds the application of target, without automatic sync (the test
-		 * syncs when it means to), http allowed; returns its sync config id.
+		 * syncs when it means to, so off on purpose rather than
+		 * DEFAULT_AUTO_SYNC), http allowed; returns its sync config id.
 		 */
 		async addApplication(target: DeviceTarget): Promise<string> {
 			localStorage.setItem("options.sync.allowHttp", "true");

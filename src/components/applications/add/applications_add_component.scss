@@ -135,6 +135,13 @@
 	margin: 0;
 }
 
+// The manual-only line under the unticked automatic sync box, outside any
+// .app-add__form-group, so the form mixin's rule does not reach it.
+#applications-add-component .app-add__sync-manual {
+	font-size: 0.85em;
+	margin: 0.35em 0 0;
+}
+
 // Odoo sync and NTFY: two collapsible rows of one card, separated by a line.
 #applications-add-component .app-add__optional {
 	background-color: var(--card-bg);

@@ -3,7 +3,7 @@ import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
 import { DatabaseService } from "../services/databaseService";
 import {
   SyncService, SyncCredentials, syncSessionKey, syncConfigIdOf, RemoteRecordDeletedError,
-  TASK_CREATE, LEAD_CREATE, ACTIVITY_CREATE, MESSAGE_POST, INVOICE_CREATE, clientMarker, SyncConflictError,
+  TASK_CREATE, LEAD_CREATE, ACTIVITY_CREATE, MESSAGE_POST, INVOICE_CREATE, clientMarker, SyncConflictError, ConflictChangedError,
   KeyUnavailableError, PingResult, SessionRequiredError, textHash, pushErrorCode,
 } from "../services/syncService";
 import { hiddenMarkerParagraph, visibleMarkerParagraph } from "../services/outboxMarker";
@@ -567,53 +567,6 @@ describe("SyncService.pushNote", () => {
 
     const body = JSON.parse(fetchMock.mock.calls[0][1].body);
     expect(body.params.args[0].state).toBe("1_done");
-  });
-});
-
-// ─── SyncService — pollForChanges ─────────────────────────────────────────────
-
-describe("SyncService.pollForChanges", () => {
-  let svc: SyncService;
-  let db: DatabaseService;
-
-  beforeEach(async () => {
-    SecureStoragePlugin._store.clear();
-    db = new DatabaseService();
-    await db.initialize();
-    await prepareSyncDb(db);
-    svc = new SyncService(db);
-    await SecureStoragePlugin.set({
-      key: syncSessionKey(CREDS),
-      value: JSON.stringify({ sessionId: "fake-session", odooMajorVersion: 18 }),
-    });
-  });
-
-  afterEach(() => vi.unstubAllGlobals());
-
-  it("returns empty array when no changes", async () => {
-    vi.stubGlobal("fetch", mockFetch({ result: [] }));
-    const ids = await svc.pollForChanges(CREDS, new Date());
-    expect(ids).toEqual([]);
-  });
-
-  it("returns the ids of the changed linked tasks, whatever their project", async () => {
-    for (const [noteId, resId] of [["po-1", 10], ["po-2", 20]] as const) {
-      await db.addNote(makeNote({ id: noteId }));
-      await linkTask(db, noteId, resId);
-    }
-    const fetchMock = mockFetch({ result: [{ id: 10, write_date: "2026-03-30" }, { id: 20, write_date: "2026-03-30" }] });
-    vi.stubGlobal("fetch", fetchMock);
-    const ids = await svc.pollForChanges(CREDS, new Date("2026-03-29"));
-    expect(ids).toEqual([10, 20]);
-    const domain = JSON.parse(fetchMock.mock.calls[0][1].body).params.kwargs.domain;
-    expect(domain[0]).toEqual(["id", "in", [10, 20]]);
-  });
-
-  it("sends nothing when no task is linked on the server", async () => {
-    const fetchMock = mockFetch({ result: [{ id: 10, write_date: "2026-03-30" }] });
-    vi.stubGlobal("fetch", fetchMock);
-    expect(await svc.pollForChanges(CREDS, new Date("2026-03-29"))).toEqual([]);
-    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 
@@ -4442,6 +4395,106 @@ describe("SyncService — two-way sync and conflicts", () => {
     expect(writes(server.fetchMock, "project.task")).toEqual([]);
   });
 
+  it("gives each conflicting field's base, the app's and the server's", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "tw-c1");
+    server.edit("project.task", link.resId, { name: "Theirs" });
+    await db.updateNote("tw-c1", { ...(await db.getNoteById("tw-c1"))!, title: "Mine" });
+    await svc.syncAll(CREDS);
+    const [conflict] = await svc.conflictsOf("tw-c1");
+    expect(conflict.base).toEqual({ title: { mine: "Plan", theirs: "Plan" } });
+  });
+
+  it("gives the note's value now as mine, an edit made since the conflict included", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "tw-c5");
+    server.edit("project.task", link.resId, { name: "Theirs" });
+    await db.updateNote("tw-c5", { ...(await db.getNoteById("tw-c5"))!, title: "Mine" });
+    await svc.syncAll(CREDS);
+    expect((await svc.conflictsOf("tw-c5"))[0].fields).toEqual({ title: { mine: "Mine", theirs: "Theirs" } });
+    // Typed again while the conflict waits: the sheet shows that, not the pull's copy
+    await db.updateNote("tw-c5", { ...(await db.getNoteById("tw-c5"))!, title: "Mine, edited" });
+    const [conflict] = await svc.conflictsOf("tw-c5");
+    expect(conflict.fields).toEqual({ title: { mine: "Mine, edited", theirs: "Theirs" } });
+    await svc.resolveConflict("tw-c5", conflict.linkId, { title: "mine" }, { title: "Theirs" });
+    await svc.pushNote(CREDS, "tw-c5", { userInitiated: true });
+    expect(server.records["project.task"].get(link.resId).name).toBe("Mine, edited");
+  });
+
+  it("refuses a resolution whose server value changed since it was shown, writing nothing", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "tw-c2");
+    server.edit("project.task", link.resId, { name: "Theirs" });
+    await db.updateNote("tw-c2", { ...(await db.getNoteById("tw-c2"))!, title: "Mine" });
+    await svc.syncAll(CREDS);
+    const [shown] = await svc.conflictsOf("tw-c2");
+    // A pull while the choice is on screen rewrites the conflict with the newer value,
+    // and says so though the note itself does not change
+    server.edit("project.task", link.resId, { name: "Theirs again" });
+    const pulled: string[] = [];
+    svc.onNotePulled = (id) => pulled.push(id);
+    await svc.syncAll(CREDS);
+    expect(pulled).toEqual(["tw-c2"]);
+    const before = await db.getNoteLinks("tw-c2");
+    await expect(svc.resolveConflict("tw-c2", shown.linkId, { title: "theirs" }, { title: "Theirs" }))
+      .rejects.toBeInstanceOf(ConflictChangedError);
+    expect((await db.getNoteById("tw-c2"))!.title).toBe("Mine");
+    expect(await db.getNoteLinks("tw-c2")).toEqual(before);
+    expect((await db.getNotePerServerStatus("tw-c2"))[CONFIG_ID]).toBe("conflict");
+
+    const [fresh] = await svc.conflictsOf("tw-c2");
+    expect(fresh.fields).toEqual({ title: { mine: "Mine", theirs: "Theirs again" } });
+    await svc.resolveConflict("tw-c2", fresh.linkId, { title: "theirs" }, { title: "Theirs again" });
+    expect((await db.getNoteById("tw-c2"))!.title).toBe("Theirs again");
+    expect(await svc.conflictsOf("tw-c2")).toEqual([]);
+  });
+
+  it("refuses a resolution shown for a conflict that is gone, or that gained a field", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "tw-c3");
+    server.edit("project.task", link.resId, { name: "Theirs" });
+    await db.updateNote("tw-c3", { ...(await db.getNoteById("tw-c3"))!, title: "Mine" });
+    await svc.syncAll(CREDS);
+    const [shown] = await svc.conflictsOf("tw-c3");
+    // A field the user has not seen joins the conflict
+    const params = (await db.getNoteLinks("tw-c3"))[0].params!;
+    await db.setNoteLinkParams(shown.linkId, {
+      ...params, conflict: { fields: { ...params.conflict.fields, pinned: { mine: false, theirs: true } } },
+    });
+    await expect(svc.resolveConflict("tw-c3", shown.linkId, { title: "mine" }, { title: "Theirs" }))
+      .rejects.toBeInstanceOf(ConflictChangedError);
+    await db.setNoteLinkParams(shown.linkId, { ...params, conflict: null });
+    await expect(svc.resolveConflict("tw-c3", shown.linkId, { title: "mine" }, { title: "Theirs" }))
+      .rejects.toBeInstanceOf(ConflictChangedError);
+  });
+
+  it("keeps a server in conflict when the note is edited in the app", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "tw-c4");
+    server.edit("project.task", link.resId, { name: "Theirs" });
+    await db.updateNote("tw-c4", { ...(await db.getNoteById("tw-c4"))!, title: "Mine" });
+    await svc.syncAll(CREDS);
+    expect((await db.getNotePerServerStatus("tw-c4"))[CONFIG_ID]).toBe("conflict");
+    const notes = new NoteService(new EventBus(), db);
+    const note = (await db.getNoteById("tw-c4"))!;
+    await notes.crud.edit("tw-c4", { ...note, title: "Mine 2" });
+    expect((await db.getNotePerServerStatus("tw-c4"))[CONFIG_ID]).toBe("conflict");
+    const edited = (await db.getNoteById("tw-c4"))!;
+    await notes.crud.editSince("tw-c4", { ...edited, done: true }, edited);
+    expect((await db.getNotePerServerStatus("tw-c4"))[CONFIG_ID]).toBe("conflict");
+    expect((await db.getNoteSyncInfo("tw-c4")).syncStatus).toBe("conflict");
+  });
+
+  it("says how many of the note's records on the server hold a conflict after « Ramener »", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "tw-c5");
+    expect(await svc.pullNote(CREDS, "tw-c5")).toMatchObject({ conflicts: 0 });
+    server.edit("project.task", link.resId, { name: "Theirs" });
+    await db.updateNote("tw-c5", { ...(await db.getNoteById("tw-c5"))!, title: "Mine" });
+    await db.setNotePerServerStatus("tw-c5", CONFIG_ID, "pending");
+    expect(await svc.pullNote(CREDS, "tw-c5")).toEqual({ changed: false, read: 1, conflicts: 1 });
+  });
+
   it("adds and removes only the app's tags, leaving those others set", async () => {
     const server = odoo();
     const link = await sentTask(server, "tw-5", { tags: ["a", "b"] });
@@ -4854,6 +4907,48 @@ describe("SyncService — two-way sync and conflicts", () => {
     expect(server.records["project.task"].get(link.resId).name).toBe("Plan phone");
   });
 
+  it("counts a conflict new to the run, found by the read before a push, a conflict alone included", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "cn-1");
+    server.edit("project.task", link.resId, { name: "Server" });
+    await db.updateNote("cn-1", { ...(await db.getNoteById("cn-1"))!, title: "Phone" });
+    await db.setNotePerServerStatus("cn-1", CONFIG_ID, "pending");
+    const result = await svc.syncAll(CREDS);
+    // Nothing of the note changed: it is in conflict only
+    expect(result.conflictNoteIds).toEqual(["cn-1"]);
+    expect(result.pulledNoteIds).toEqual([]);
+    // Found again while it waits for the user: not new
+    server.edit("project.task", link.resId, { name: "Server again" });
+    const again = await svc.syncAll(CREDS);
+    expect(again.conflictNoteIds).toEqual([]);
+    expect((await db.getNoteSyncInfo("cn-1")).syncStatus).toBe("conflict");
+  });
+
+  it("counts a conflict new to the pull phase, and a note both changed and in conflict in both lists", async () => {
+    const server = odoo();
+    const alone = await sentTask(server, "cn-2");
+    const both = await sentTask(server, "cn-3");
+    server.edit("project.task", alone.resId, { name: "Server" });
+    await db.updateNote("cn-2", { ...(await db.getNoteById("cn-2"))!, title: "Phone" });
+    server.edit("project.task", both.resId, {
+      name: "Server", description: withParagraph(server, both.resId, "<p>Third</p>"),
+    });
+    await db.updateNote("cn-3", { ...(await db.getNoteById("cn-3"))!, title: "Phone" });
+    const result = await svc.syncAll(CREDS);
+    expect([...result.conflictNoteIds].sort()).toEqual(["cn-2", "cn-3"]);
+    expect(result.pulledNoteIds).toEqual(["cn-3"]);
+    expect(await thirdId("cn-3")).toBeTruthy();
+  });
+
+  it("a run that finds no conflict counts none", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "cn-4");
+    server.edit("project.task", link.resId, { name: "Server" });
+    const result = await svc.syncAll(CREDS);
+    expect(result.pulledNoteIds).toEqual(["cn-4"]);
+    expect(result.conflictNoteIds).toEqual([]);
+  });
+
   it("pullNotesReport names the notes a pull changed", async () => {
     const server = odoo();
     const link = await sentTask(server, "pv-3");
@@ -4895,6 +4990,241 @@ describe("SyncService — two-way sync and conflicts", () => {
     expect(result.pulledNoteIds).toEqual([]);
     expect(await db.getNotePulledChanges("pv-6")).toBeNull();
     expect((await db.getNoteById("pv-6"))!.entries).toEqual(before);
+  });
+
+  // ─── The pull-only run (pullDue) ───────────────────────────────────────────
+
+  /**
+   * server's fetch, its first call held until release(): a run started
+   * first stays in its first request while the test queues another.
+   */
+  const heldFetch = (server: ReturnType<typeof odoo>) => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let calls = 0;
+    const fetchMock = vi.fn(async (url: string, opts: { body: string }) => {
+      if (calls++ === 0) await gate;
+      return server.fetchMock(url, opts);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    return { fetchMock, release };
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+  const sentMethods = (fetchMock: ReturnType<typeof routeFetch>) =>
+    appCalls(fetchMock).map((c) => c.body.params.method)
+      .filter((m) => m !== "search_read" && m !== "fields_get" && m !== "authenticate");
+
+  it("pullDue pulls from the cursor syncAll moved, naming the notes it changed and its new conflicts", async () => {
+    const server = odoo();
+    const changed = await sentTask(server, "pu-1");
+    const conflicted = await sentTask(server, "pu-2");
+    await svc.syncAll(CREDS);
+    const cursor = await db.getSyncPullCursor(CONFIG_ID);
+    expect(cursor).toBeTruthy();
+    server.edit("project.task", changed.resId, { name: "Server" });
+    server.edit("project.task", conflicted.resId, { name: "Server" });
+    await db.updateNote("pu-2", { ...(await db.getNoteById("pu-2"))!, title: "Phone" });
+    server.fetchMock.mockClear();
+
+    const result = await svc.pullDue(CREDS);
+    expect(result).toMatchObject({ pushed: 0, errors: [], pulledNoteIds: ["pu-1"], conflictNoteIds: ["pu-2"] });
+    const pulls = appCalls(server.fetchMock).filter((c) =>
+      c.body.params.model === "project.task" && c.body.params.method === "search_read");
+    expect(pulls.map((c) => (c.body.params as any).kwargs.domain[1])).toEqual([["write_date", ">=", cursor]]);
+    expect(await db.getSyncPullCursor(CONFIG_ID)).toBe(server.records["project.task"].get(conflicted.resId).write_date);
+    expect((await db.getNoteById("pu-1"))!.title).toBe("Server");
+  });
+
+  it("pullDue sends nothing: a note pending for the server stays pending and unsent", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "pu-3");
+    await db.updateNote("pu-3", { ...(await db.getNoteById("pu-3"))!, title: "Phone" });
+    await db.setNotePerServerStatus("pu-3", CONFIG_ID, "pending");
+    server.fetchMock.mockClear();
+
+    await svc.pullDue(CREDS);
+    expect(sentMethods(server.fetchMock)).toEqual([]);
+    expect(server.records["project.task"].get(link.resId).name).toBe("Plan");
+    expect((await db.getNoteById("pu-3"))!.title).toBe("Phone");
+    expect((await db.getNotePerServerStatus("pu-3"))[CONFIG_ID]).toBe("pending");
+  });
+
+  it("pullDue waits for a syncAll running on the same server", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "pu-4");
+    server.edit("project.task", link.resId, { name: "Server" });
+    const { fetchMock, release } = heldFetch(server);
+    const order: string[] = [];
+    const sync = svc.syncAll(CREDS).then(() => order.push("syncAll"));
+    const pull = svc.pullDue(CREDS).then(() => order.push("pullDue"));
+    await settle();
+    // Only the held first request of syncAll has left
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    release();
+    await Promise.all([sync, pull]);
+    expect(order).toEqual(["syncAll", "pullDue"]);
+  });
+
+  it("pullDue is skipped without a request when the run before it in the queue pulled within the delay", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "pu-5");
+    server.edit("project.task", link.resId, { name: "Server" });
+    expect(svc.lastPullAt(CONFIG_ID)).toBeNull();
+    const { fetchMock, release } = heldFetch(server);
+    const sync = svc.syncAll(CREDS);
+    // Queued while nothing was pulled yet: the delay is read at its turn
+    const pull = svc.pullDue(CREDS, { skipIfPulledWithinMs: 60_000 });
+    await settle();
+    release();
+    await sync;
+    const callsAfterSync = fetchMock.mock.calls.length;
+    expect(svc.lastPullAt(CONFIG_ID)).not.toBeNull();
+    expect(await pull).toEqual({ pushed: 0, pulled: 0, errors: [], pulledNoteIds: [], conflictNoteIds: [] });
+    expect(fetchMock.mock.calls.length).toBe(callsAfterSync);
+  });
+
+  it("pullDue with skipIfPulledSince is skipped only when the last pull began at or after that time", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "pu-9");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const noticeAt = Date.now();
+      vi.setSystemTime(noticeAt + 1_000);
+      await svc.syncAll(CREDS);
+      server.edit("project.task", link.resId, { name: "Server" });
+      server.fetchMock.mockClear();
+      // The last pull began after the notice: it read what the notice told
+      expect((await svc.pullDue(CREDS, { skipIfPulledSince: noticeAt })).pulledNoteIds).toEqual([]);
+      expect(server.fetchMock).not.toHaveBeenCalled();
+      // A notice after the last pull began, however soon: pulled
+      const later = svc.lastPullAt(CONFIG_ID)! + 1;
+      expect((await svc.pullDue(CREDS, { skipIfPulledSince: later })).pulledNoteIds).toEqual(["pu-9"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("pullNote waits for a syncAll running on the same server", async () => {
+    const server = odoo();
+    await sentTask(server, "pu-10");
+    const { fetchMock, release } = heldFetch(server);
+    const order: string[] = [];
+    const sync = svc.syncAll(CREDS).then(() => order.push("syncAll"));
+    const pull = svc.pullNote(CREDS, "pu-10").then(() => order.push("pullNote"));
+    await settle();
+    // Only the held first request of syncAll has left
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    release();
+    await Promise.all([sync, pull]);
+    expect(order).toEqual(["syncAll", "pullNote"]);
+  });
+
+  it("pushNoteQueued waits for a pullDue running on the same server, then pushes", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "pu-11");
+    await db.updateNote("pu-11", { ...(await db.getNoteById("pu-11"))!, title: "Phone" });
+    await db.setNotePerServerStatus("pu-11", CONFIG_ID, "pending");
+    const { fetchMock, release } = heldFetch(server);
+    const order: string[] = [];
+    const pull = svc.pullDue(CREDS).then(() => order.push("pullDue"));
+    const push = svc.pushNoteQueued(CREDS, "pu-11").then(() => order.push("push"));
+    await settle();
+    // Only the held first request of pullDue has left
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    release();
+    await Promise.all([pull, push]);
+    expect(order).toEqual(["pullDue", "push"]);
+    expect(server.records["project.task"].get(link.resId).name).toBe("Phone");
+  });
+
+  it("lastPullAt moves only on a pull where no kind failed, and pullDue pulls again once the delay is over", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "pu-6");
+    const failing = vi.fn(async (url: string, opts: { body: string }) => {
+      const params = JSON.parse(opts.body).params;
+      if (params.model === "project.task" && params.method === "search_read") {
+        const body = JSON.stringify({ error: { message: "Server error", data: { message: "boom" } } });
+        return { ok: true, status: 200, text: async () => body, headers: { forEach: () => {} } } as unknown as Response;
+      }
+      return server.fetchMock(url, opts);
+    });
+    vi.stubGlobal("fetch", failing);
+    const failed = await svc.pullDue(CREDS, { skipIfPulledWithinMs: 60_000 });
+    expect(failed.errors).toHaveLength(1);
+    expect(svc.lastPullAt(CONFIG_ID)).toBeNull();
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.stubGlobal("fetch", server.fetchMock);
+      expect((await svc.pullDue(CREDS, { skipIfPulledWithinMs: 60_000 })).errors).toEqual([]);
+      const pulledAt = svc.lastPullAt(CONFIG_ID);
+      expect(pulledAt).not.toBeNull();
+      server.edit("project.task", link.resId, { name: "Server" });
+      server.fetchMock.mockClear();
+      expect((await svc.pullDue(CREDS, { skipIfPulledWithinMs: 60_000 })).pulledNoteIds).toEqual([]);
+      expect(server.fetchMock).not.toHaveBeenCalled();
+      vi.setSystemTime(Date.now() + 61_000);
+      expect((await svc.pullDue(CREDS, { skipIfPulledWithinMs: 60_000 })).pulledNoteIds).toEqual(["pu-6"]);
+      expect(svc.lastPullAt(CONFIG_ID)!).toBeGreaterThan(pulledAt!);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("syncAll with skipIfPulledWithinMs is skipped, read at its turn, sending and pulling nothing", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "pu-7");
+    server.edit("project.task", link.resId, { name: "Server" });
+    const { fetchMock, release } = heldFetch(server);
+    const pull = svc.pullDue(CREDS);
+    // Queued while nothing was pulled yet: the delay is read at its turn
+    const resume = svc.syncAll(CREDS, undefined, { force: false, skipIfPulledWithinMs: 60_000 });
+    await settle();
+    release();
+    await pull;
+    const callsAfterPull = fetchMock.mock.calls.length;
+    expect(await resume).toEqual({ pushed: 0, pulled: 0, errors: [], pulledNoteIds: [], conflictNoteIds: [] });
+    expect(fetchMock.mock.calls.length).toBe(callsAfterPull);
+  });
+
+  it("syncAll with skipIfPulledWithinMs runs in full once the delay is over", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "pu-8");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      await svc.pullDue(CREDS);
+      await db.updateNote("pu-8", { ...(await db.getNoteById("pu-8"))!, title: "Phone" });
+      await db.setNotePerServerStatus("pu-8", CONFIG_ID, "pending");
+      server.fetchMock.mockClear();
+      expect(await svc.syncAll(CREDS, undefined, { skipIfPulledWithinMs: 60_000 })).toMatchObject({ pushed: 0 });
+      expect(server.fetchMock).not.toHaveBeenCalled();
+      vi.setSystemTime(Date.now() + 61_000);
+      expect(await svc.syncAll(CREDS, undefined, { skipIfPulledWithinMs: 60_000 })).toMatchObject({ pushed: 1 });
+      expect(server.records["project.task"].get(link.resId).name).toBe("Phone");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("syncAll with skipIfPulledSince is skipped only when the last pull began at or after that time", async () => {
+    const server = odoo();
+    const link = await sentTask(server, "pu-12");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const noticeAt = Date.now();
+      vi.setSystemTime(noticeAt + 1_000);
+      await svc.pullDue(CREDS);
+      await db.updateNote("pu-12", { ...(await db.getNoteById("pu-12"))!, title: "Phone" });
+      await db.setNotePerServerStatus("pu-12", CONFIG_ID, "pending");
+      server.fetchMock.mockClear();
+      expect(await svc.syncAll(CREDS, undefined, { skipIfPulledSince: noticeAt })).toMatchObject({ pushed: 0 });
+      expect(server.fetchMock).not.toHaveBeenCalled();
+      const later = svc.lastPullAt(CONFIG_ID)! + 1;
+      expect(await svc.syncAll(CREDS, undefined, { skipIfPulledSince: later })).toMatchObject({ pushed: 1 });
+      expect(server.records["project.task"].get(link.resId).name).toBe("Phone");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("applies the server's values to a link sent before bases existed, then keeps a base", async () => {
@@ -5002,8 +5332,7 @@ describe("SyncService — two-way sync and conflicts", () => {
     await svc.syncAll(CREDS);
     const errors = (await db.getSyncHistory("hi-5")).filter((e) => e.kind === "error");
     expect(errors).toHaveLength(1);
-    expect(errors[0]).toMatchObject({ kind: "error", action: "conflict" });
-    expect(errors[0].reason).toContain("title");
+    expect(errors[0]).toMatchObject({ kind: "error", action: "conflict", fields: ["title"], reason: null });
   });
 
   it("a history that cannot be written fails no sync", async () => {
@@ -6030,12 +6359,17 @@ describe("SyncService — key transport", () => {
 
   const urlsOf = (fetchMock: ReturnType<typeof vi.fn>) => fetchMock.mock.calls.map((c) => String(c[0]));
 
+  /** One model call through creds' transport (a session, or the key on /jsonrpc): the ids of the tasks it reads. */
+  const searchTasks = (c: SyncCredentials): Promise<number[]> =>
+    svc.rpc.callWithRpc(c, (sid) => svc.rpc.jsonRpc(c.odooUrl, sid, "project.task", "search_read", [], { fields: ["id"] }))
+      .then((rows: { id: number }[]) => rows.map((r) => r.id));
+
   beforeEach(async () => {
     SecureStoragePlugin._store.clear();
     db = new DatabaseService();
     await db.initialize();
     await prepareSyncDb(db, [CREDS, KEY_CREDS]);
-    // A linked task on each server, so the pull and the poll have something to ask
+    // A linked task on each server, so a pull has something to ask
     await db.addNote(makeNote({ id: "kt-1" }));
     await linkTask(db, "kt-1", 3, syncConfigIdOf(KEY_CREDS));
     await db.addNote(makeNote({ id: "kt-2" }));
@@ -6053,7 +6387,7 @@ describe("SyncService — key transport", () => {
     const fetchMock = mockFetch({ result: [] });
     vi.stubGlobal("fetch", fetchMock);
 
-    await svc.pollForChanges(KEY_CREDS, new Date(0));
+    await searchTasks(KEY_CREDS);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0][0]).toBe("https://odoo.example.org/jsonrpc");
@@ -6081,7 +6415,7 @@ describe("SyncService — key transport", () => {
       });
     vi.stubGlobal("fetch", fetchMock);
 
-    const ids = await svc.pollForChanges(KEY_CREDS, new Date(0));
+    const ids = await searchTasks(KEY_CREDS);
 
     expect(ids).toEqual([3]);
     expect(guard.fresh.mock.calls.map((c) => c[1])).toEqual([{}, { refused: true }]);
@@ -6094,10 +6428,10 @@ describe("SyncService — key transport", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     // No guard set: key mode cannot proceed.
-    await expect(svc.pollForChanges(KEY_CREDS, new Date(0))).rejects.toBeInstanceOf(KeyUnavailableError);
+    await expect(searchTasks(KEY_CREDS)).rejects.toBeInstanceOf(KeyUnavailableError);
 
     svc.setKeyGuard(fakeGuard(() => null));
-    await expect(svc.pollForChanges(KEY_CREDS, new Date(0))).rejects.toBeInstanceOf(KeyUnavailableError);
+    await expect(searchTasks(KEY_CREDS)).rejects.toBeInstanceOf(KeyUnavailableError);
 
     expect(urlsOf(fetchMock).some((u) => u.includes("/web/"))).toBe(false);
   });
@@ -6108,13 +6442,13 @@ describe("SyncService — key transport", () => {
     vi.stubGlobal("fetch", mockFetch({
       error: { code: 200, message: "Odoo Server Error", data: { name: "builtins.ValueError", message: `bad call ${KEY}` } },
     }));
-    const rpcError = await svc.pollForChanges(KEY_CREDS, new Date(0)).catch((e: Error) => e);
+    const rpcError = await searchTasks(KEY_CREDS).catch((e: Error) => e);
     expect(rpcError).toBeInstanceOf(Error);
     expect((rpcError as Error).message).toContain("project.task.search_read");
     expect((rpcError as Error).message).not.toContain(KEY);
 
     vi.stubGlobal("fetch", mockFetch({ echoed: KEY }, 500));
-    const httpError = await svc.pollForChanges(KEY_CREDS, new Date(0)).catch((e: Error) => e);
+    const httpError = await searchTasks(KEY_CREDS).catch((e: Error) => e);
     expect(httpError).toBeInstanceOf(Error);
     expect((httpError as Error).message).toContain("HTTP 500");
     expect((httpError as Error).message).not.toContain(KEY);
@@ -6145,6 +6479,23 @@ describe("SyncService — key transport", () => {
       state: "active",
       keyExpiry: "2027-01-03T12:00:00Z",
       reconfirmDeadline: "2027-03-01T12:00:00Z",
+    });
+  });
+
+  it("the ping hands Odoo's sync settings to the guard, a value the app does not take as none", async () => {
+    const guard = fakeGuard(() => KEY_CREDS);
+    svc.setKeyGuard(guard);
+    vi.stubGlobal("fetch", routedFetch((body) =>
+      body.params.args?.[4] === "mobile_ping"
+        ? { result: { state: "active", sync: { auto_sync: false, poll_interval_minutes: 7 } } }
+        : { result: [] }
+    ));
+
+    await svc.syncAll(KEY_CREDS);
+
+    expect(guard.noteServerState).toHaveBeenCalledWith(KEY_CREDS, {
+      state: "active",
+      sync: { autoSync: false, pollIntervalMinutes: null },
     });
   });
 
@@ -6245,7 +6596,7 @@ describe("SyncService — key transport", () => {
     const fetchMock = mockFetch({ result: [] });
     vi.stubGlobal("fetch", fetchMock);
 
-    await svc.pollForChanges(KEY_CREDS, new Date(0));
+    await searchTasks(KEY_CREDS);
     expect(urlsOf(fetchMock)).toEqual(["https://odoo.example.org/jsonrpc"]);
 
     const refused = await svc.rpc.callWithAuth(KEY_CREDS, (sid) =>
@@ -6288,7 +6639,7 @@ describe("SyncService — key transport", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    await svc.pollForChanges(withPassword, new Date(0));
+    await searchTasks(withPassword);
     expect(urlsOf(fetchMock)).toEqual(["https://odoo.example.org/jsonrpc"]);
 
     await svc.rpc.callWithAuth(withPassword, (sid) =>
@@ -6301,7 +6652,7 @@ describe("SyncService — key transport", () => {
 
     // A sync after the session exists still goes through the key
     fetchMock.mockClear();
-    await svc.pollForChanges(withPassword, new Date(0));
+    await searchTasks(withPassword);
     expect(urlsOf(fetchMock)).toEqual(["https://odoo.example.org/jsonrpc"]);
   });
 

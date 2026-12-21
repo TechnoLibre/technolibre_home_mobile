@@ -14,6 +14,9 @@ interface Application {
   pollIntervalMinutes: number  // Intervalle de polling en minutes
   ntfyUrl: string          // URL du serveur ntfy (notifications push)
   ntfyTopic: string        // Topic ntfy
+  syncPrefsLocal?: boolean // autoSync et pollIntervalMinutes choisis sur le téléphone, gardés devant ceux d'Odoo
+  serverAutoSync?: boolean | null          // Dernière synchro automatique envoyée par Odoo, null si aucune
+  serverPollIntervalMinutes?: number | null // Dernier intervalle envoyé par Odoo, null si aucun
 }
 ```
 
@@ -288,6 +291,9 @@ CREATE TABLE applications (
   ntfy_url             TEXT NOT NULL DEFAULT '',
   ntfy_topic           TEXT NOT NULL DEFAULT '',
   odoo_version         TEXT NOT NULL DEFAULT '',
+  sync_prefs_local     INTEGER NOT NULL DEFAULT 0,
+  server_auto_sync     INTEGER,
+  server_poll_interval_minutes INTEGER,
   PRIMARY KEY (url, username)
 );
 

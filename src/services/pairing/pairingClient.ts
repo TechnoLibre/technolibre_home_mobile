@@ -1,4 +1,5 @@
 import { normalizeOdooUrl } from "../../utils/odooUrl";
+import { followedSync, serverSyncDefaultsFrom } from "../../models/application";
 import { HttpResponse, PairingHttp, sessionIdFrom } from "./pairingHttp";
 import {
   DeviceFields,
@@ -227,8 +228,16 @@ function decodeCredentials(c: Json): PairCredentials {
   };
 }
 
+/**
+ * The pairing answer as the app stores it. serverSync keeps what Odoo
+ * sent (serverSyncDefaultsFrom: an auto_sync that is not a boolean, or a
+ * poll interval outside POLL_INTERVALS, is none); autoSync and
+ * pollIntervalMinutes apply it, the app's default for a value Odoo did
+ * not send (followedSync).
+ */
 function decodePairingResponse(body: Json): PairingResponse {
   const a = body.application;
+  const serverSync = serverSyncDefaultsFrom(a);
   return {
     application: {
       url: a.url,
@@ -237,8 +246,8 @@ function decodePairingResponse(body: Json): PairingResponse {
       odooVersion: a.odoo_version,
       deviceUuid: a.device_uuid,
       deviceName: a.device_name,
-      autoSync: !!a.auto_sync,
-      pollIntervalMinutes: a.poll_interval_minutes,
+      ...followedSync(serverSync),
+      serverSync,
       ntfyUrl: a.ntfy_url ?? "",
       ntfyTopic: a.ntfy_topic ?? "",
       ntfyToken: a.ntfy_token ?? "",

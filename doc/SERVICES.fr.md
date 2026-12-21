@@ -136,20 +136,24 @@ pullNotes(creds: SyncCredentials, since: Date): Promise<number>
 ### Synchronisation complète
 
 ```typescript
-syncAll(creds: SyncCredentials, syncConfigId?: string): Promise<{ pushed: number; pulled: number; errors: string[] }>
+syncAll(creds: SyncCredentials, syncConfigId?: string, options?: { force?: boolean; skipIfPulledWithinMs?: number; skipIfPulledSince?: number }): Promise<SyncResult>
 ```
 
 - Pousse toutes les notes `pending` (filtrées par `syncConfigId` si fourni)
 - Puis tire toutes les modifications distantes
 - Les erreurs individuelles sont capturées et n'interrompent pas la boucle
+- Avec `options.skipIfPulledWithinMs`, un serveur tiré aussi récemment au début de son tour dans la file ne reçoit aucune requête : le lancement et chaque retour au premier plan (`NotificationService`) synchronisent ainsi chaque serveur en synchro automatique, avec 60 s ; `options.skipIfPulledSince` le remplace pour un serveur dont un avis n'a pas été servi avant l'arrière-plan, sauté seulement si un tirage a commencé à cet avis ou après
 
-### Polling
+### Tirage seul
 
 ```typescript
-pollForChanges(creds: SyncCredentials, since: Date): Promise<number[]>
+pullDue(creds: SyncCredentials, options?: { skipIfPulledWithinMs?: number; skipIfPulledSince?: number }): Promise<SyncResult>
 ```
 
-- Retourne les IDs Odoo des tâches modifiées depuis `since`
+- Tire les enregistrements liés changés depuis le curseur de chaque genre, comme la phase de tirage de `syncAll`, et n'envoie rien
+- Attend son tour dans la file du serveur avec `syncAll` ; un serveur tiré depuis moins de `skipIfPulledWithinMs`, ou dont le dernier tirage a commencé à `skipIfPulledSince` (l'heure du dernier avis) ou après, ne reçoit aucune requête au début du tour
+- Rend les notes qu'il a changées (`pulledNoteIds`) et celles qu'il a mises dans un nouveau conflit (`conflictNoteIds`)
+- `NotificationService.wake(configId, source)` l'appelle sur un message ntfy ou un tick de la minuterie
 
 ### Découverte du serveur
 

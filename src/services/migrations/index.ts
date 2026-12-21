@@ -49,6 +49,8 @@ import { addTrackUploadsTable } from "./addTrackUploadsTable";
 import { addNoteSyncStopped } from "./addNoteSyncStopped";
 import { addNotePulledChanges } from "./addNotePulledChanges";
 import { addSyncHistoryTable } from "./addSyncHistoryTable";
+import { enableApplicationAutoSync } from "./enableApplicationAutoSync";
+import { addApplicationServerSync } from "./addApplicationServerSync";
 
 /**
  * The app's database migrations, in version order: runMigrations runs at
@@ -309,5 +311,15 @@ export const APP_MIGRATIONS: Migration[] = [
 		version: 2026121701,
 		description: "Table sync_history de l'historique des synchros",
 		run: addSyncHistoryTable,
+	},
+	{
+		version: 2026122001,
+		description: "Synchro automatique activée par défaut ; un réglage qui diffère de l'ancien défaut est gardé",
+		run: enableApplicationAutoSync,
+	},
+	{
+		version: 2026122002,
+		description: "Colonnes server_auto_sync et server_poll_interval_minutes : les réglages de synchro reçus d'Odoo",
+		run: addApplicationServerSync,
 	},
 ];

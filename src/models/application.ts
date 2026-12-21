@@ -31,6 +31,20 @@ export interface Application extends ApplicationPairing {
 	ntfyUrl: string;
 	ntfyTopic: string;
 	ntfyToken: string;
+	/**
+	 * True when autoSync and pollIntervalMinutes are a choice made on this
+	 * phone, kept over what Odoo sends; false (or absent) when they follow
+	 * Odoo: the server values below, or the app's defaults where Odoo sent
+	 * none (followedSync).
+	 */
+	syncPrefsLocal?: boolean;
+	/**
+	 * The sync settings Odoo last sent, at pairing or in the ping; null (or
+	 * absent) for none. AppService.edit never writes them: only a new
+	 * record and AppService.setServerSyncDefaults do.
+	 */
+	serverAutoSync?: boolean | null;
+	serverPollIntervalMinutes?: number | null;
 }
 
 /** Pairing state of an unpaired application, which signs in with its password. */
@@ -44,6 +58,45 @@ export const PASSWORD_MODE: ApplicationPairing = {
 	deviceName: "",
 	keyState: "",
 };
+
+/** Automatic sync of an application nothing has set: on. */
+export const DEFAULT_AUTO_SYNC = true;
+
+/** Minutes between two pulls of the poll timer, for an application nothing has set. */
+export const DEFAULT_POLL_MINUTES = 5;
+
+/** The poll intervals, in minutes, that the forms offer and that a pairing may set. */
+export const POLL_INTERVALS: readonly number[] = [1, 5, 15, 30];
+
+/**
+ * The sync settings Odoo sends a paired application, each null when Odoo
+ * sent none or one the app does not take: an auto_sync that is not a
+ * boolean, an interval outside POLL_INTERVALS.
+ */
+export interface ServerSyncDefaults {
+	autoSync: boolean | null;
+	pollIntervalMinutes: number | null;
+}
+
+/** Odoo's `{ auto_sync, poll_interval_minutes }` (pairing, ping) as ServerSyncDefaults. */
+export function serverSyncDefaultsFrom(raw: any): ServerSyncDefaults {
+	return {
+		autoSync: typeof raw?.auto_sync === "boolean" ? raw.auto_sync : null,
+		pollIntervalMinutes: POLL_INTERVALS.includes(raw?.poll_interval_minutes) ? raw.poll_interval_minutes : null,
+	};
+}
+
+/**
+ * The settings an application that follows Odoo applies: each value Odoo
+ * sent, the app's default (DEFAULT_AUTO_SYNC, DEFAULT_POLL_MINUTES) for
+ * one it did not.
+ */
+export function followedSync(server: ServerSyncDefaults): { autoSync: boolean; pollIntervalMinutes: number } {
+	return {
+		autoSync: server.autoSync ?? DEFAULT_AUTO_SYNC,
+		pollIntervalMinutes: server.pollIntervalMinutes ?? DEFAULT_POLL_MINUTES,
+	};
+}
 
 export type ApplicationID = Pick<Application, "url" | "username">;
 

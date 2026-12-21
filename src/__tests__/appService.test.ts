@@ -16,6 +16,9 @@ const baseApp = (overrides: Partial<Application> = {}): Application => ({
   ntfyUrl: "",
   ntfyTopic: "",
   ntfyToken: "",
+  syncPrefsLocal: false,
+  serverAutoSync: null,
+  serverPollIntervalMinutes: null,
   ...PASSWORD_MODE,
   ...overrides,
 });

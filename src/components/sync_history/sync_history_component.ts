@@ -11,6 +11,7 @@ import {
 } from "../../services/syncHistory";
 import type { SyncHistoryEntry, SyncHistoryFilter } from "../../services/syncHistory";
 import { recordName } from "../../utils/syncLabels";
+import { NoteConflictSheetComponent, sendResolved } from "../note/conflict_sheet/note_conflict_sheet_component";
 
 type KindFilter = SyncHistoryFilter["kind"];
 
@@ -39,6 +40,20 @@ interface SyncHistoryState {
     /** What came of the last restore, read by screen readers (role="status"). */
     message: string;
     busy: boolean;
+    /** The records still in conflict, as conflictKey gives them: their conflict rows offer « Résoudre ». */
+    openConflicts: string[];
+    /** The note whose conflict sheet this view hosts (no props.onResolve), or null. */
+    resolving: string | null;
+}
+
+/** A record of a note on a server, as a conflict row and a conflict name it. */
+function conflictKey(noteId: string, configId: string | null, model: string | null, resId: number | null): string {
+    return `${noteId}|${configId}|${model}|${resId}`;
+}
+
+/** A conflict row of the history: the first time a link held a conflict. */
+function isConflictRow(entry: SyncHistoryEntry): boolean {
+    return entry.kind === "error" && entry.action === "conflict";
 }
 
 /** The date and time of an ISO date in the app's locale. */
@@ -76,13 +91,21 @@ const errorText = (e: unknown): string => (e instanceof Error ? e.message : Stri
  * the list and this view to read again, props.onRestored (when given) lets
  * the host read the note's state again, and the role="status" line says
  * so, or that the restore failed (its cause goes to console.warn).
- * Nothing is sent to a server.
+ * An open conflict row whose record still holds a conflict (conflictsOf,
+ * read with the rows) offers « Résoudre »: props.onResolve(noteId) when
+ * the host takes it (the note's sync sheet), else this view opens the
+ * conflict sheet itself and, once it resolved, sendResolved sends the
+ * note. A restore sends nothing to a server.
  */
 export class SyncHistoryComponent extends EnhancedComponent {
+    static components = { NoteConflictSheetComponent };
+
     static props = {
         noteId: { type: String, optional: true },
         /** Called once a restore has been written, the note now pending on its servers. */
         onRestored: { type: Function, optional: true },
+        /** Takes « Résoudre » of a conflict row, with the row's note id. */
+        onResolve: { type: Function, optional: true },
     };
 
     static template = xml`
@@ -131,11 +154,15 @@ export class SyncHistoryComponent extends EnhancedComponent {
               <button t-if="restorable(entry)" type="button" class="sync-history__restore"
                       t-att-disabled="state.busy" t-on-click="() => this.restore(entry)"
                       t-esc="t('sync_history.restore')"/>
+              <button t-if="resolvable(entry)" type="button" class="sync-history__resolve"
+                      t-on-click="() => this.resolve(entry)" t-esc="t('label.conflict_resolve')"/>
             </div>
           </li>
         </ul>
         <p t-else="" class="sync-history__empty" t-esc="t('sync_history.empty')"/>
       </t>
+      <NoteConflictSheetComponent t-if="state.resolving" noteId="state.resolving"
+                                  onClose.bind="onConflictClose" onResolved.bind="onConflictResolved"/>
     </div>`;
 
     state!: SyncHistoryState;
@@ -143,12 +170,14 @@ export class SyncHistoryComponent extends EnhancedComponent {
     readonly kinds = KINDS;
     private reader!: CoalescedRead;
     private destroyed = false;
+    /** The note of the conflict sheet that just closed, for onConflictResolved, which follows onClose. */
+    private closedNote: string | null = null;
     private onSignal = () => { void this.reader.run(); };
 
     setup() {
         this.state = useState<SyncHistoryState>({
             entries: [], titles: {}, tags: {}, loaded: false, open: null,
-            note: "", server: "", kind: "all", message: "", busy: false,
+            note: "", server: "", kind: "all", message: "", busy: false, openConflicts: [], resolving: null,
         });
         this.reader = new CoalescedRead(() => this.load());
         onWillStart(() => this.reader.run());
@@ -177,12 +206,30 @@ export class SyncHistoryComponent extends EnhancedComponent {
         for (const n of notes) titles[n.id] = n.title || t("label.untitled");
         const tagNames: Record<string, string> = {};
         for (const tag of tags) tagNames[tag.id] = tag.name;
+        const openConflicts = await this.openConflictsOf(entries);
+        if (this.destroyed) return;
         this.state.entries = entries;
+        this.state.openConflicts = openConflicts;
         this.state.titles = titles;
         this.state.tags = tagNames;
         if (!entries.some((e) => e.noteId === this.state.note)) this.state.note = "";
         if (!entries.some((e) => e.configId === this.state.server)) this.state.server = "";
         this.state.loaded = true;
+    }
+
+    /**
+     * The records of the conflict rows that still hold a conflict, read
+     * per note; a note whose conflicts cannot be read offers none.
+     */
+    private async openConflictsOf(entries: SyncHistoryEntry[]): Promise<string[]> {
+        const notes = [...new Set(entries.filter(isConflictRow).map((e) => e.noteId))];
+        const keys: string[] = [];
+        for (const noteId of notes) {
+            try {
+                for (const c of await this.syncService.conflictsOf(noteId)) keys.push(conflictKey(noteId, c.configId, c.model, c.resId));
+            } catch { /* names only: the row stays, without « Résoudre » */ }
+        }
+        return keys;
     }
 
     /** The rows the filters keep, newest first. */
@@ -245,6 +292,35 @@ export class SyncHistoryComponent extends EnhancedComponent {
 
     restorable(entry: SyncHistoryEntry): boolean {
         return canRestore(entry);
+    }
+
+    resolvable(entry: SyncHistoryEntry): boolean {
+        return isConflictRow(entry)
+            && this.state.openConflicts.includes(conflictKey(entry.noteId, entry.configId, entry.model, entry.resId));
+    }
+
+    /** « Résoudre » of a conflict row: to the host when it takes it, else the conflict sheet here. */
+    resolve(entry: SyncHistoryEntry): void {
+        if (this.props.onResolve) {
+            this.props.onResolve(entry.noteId);
+            return;
+        }
+        this.state.resolving = entry.noteId;
+    }
+
+    onConflictClose(): void {
+        this.closedNote = this.state.resolving;
+        this.state.resolving = null;
+    }
+
+    /** The sheet resolved (after its onClose): the note is sent, and the views read it again. */
+    onConflictResolved(): void {
+        // A refusal marks the server in error and writes its own row in this history
+        if (this.closedNote) {
+            void sendResolved(this, this.closedNote)
+                .catch((e: unknown) => console.warn("[sync] resolved note not sent:", e instanceof Error ? e.name : typeof e));
+        }
+        this.closedNote = null;
     }
 
     setNote(value: string): void {
