@@ -150,7 +150,7 @@
 
 	&[aria-expanded="true"] {
 		background: var(--accent-color);
-		color: var(--card-bg);
+		color: var(--on-accent);
 	}
 
 	&--error {

@@ -154,7 +154,7 @@
 
     &__debug--on {
         background: var(--accent-color) !important;
-        color: #fff !important;
+        color: var(--on-accent) !important;
     }
 
     &__deck-line {

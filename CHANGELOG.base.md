@@ -1231,6 +1231,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   name promised more contrast than its pale buttons give
 
 ### Fixed
+- **Text on an accent fill** — the active chips and buttons of the
+  options (code setup, camera stream, Stream Deck, synced data) and the
+  count of a calendar day write their text in the black or white each
+  theme pairs with its accent. They wrote white, under 2:1 on the light
+  accents of the dark themes and of the accent picker
 - **Workspace bundle under a git hook** — the build lists the files the
   workspace tracks even when started from `git rebase --exec` or a hook,
   which export `GIT_DIR`; it no longer reads that repository instead, and
@@ -3251,6 +3256,12 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   boutons pâles
 
 ### Corrigé
+- **Texte sur un fond d'accent** — les puces et boutons actifs des
+  options (configuration du code, flux caméra, Stream Deck, données
+  synchronisées) et le compteur d'un jour du calendrier écrivent leur
+  texte dans le noir ou le blanc que chaque thème associe à son accent.
+  Ils écrivaient en blanc, sous 2:1 sur les accents clairs des thèmes
+  sombres et du sélecteur d'accent
 - **Bundle de l'espace de travail sous un hook git** — le build liste les
   fichiers que suit l'espace de travail même lancé par `git rebase --exec`
   ou un hook, qui exportent `GIT_DIR` ; il ne lit plus ce dépôt à la place,

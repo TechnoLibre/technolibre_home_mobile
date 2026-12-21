@@ -1387,6 +1387,12 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   boutons pâles
 
 ### Corrigé
+- **Texte sur un fond d'accent** — les puces et boutons actifs des
+  options (configuration du code, flux caméra, Stream Deck, données
+  synchronisées) et le compteur d'un jour du calendrier écrivent leur
+  texte dans le noir ou le blanc que chaque thème associe à son accent.
+  Ils écrivaient en blanc, sous 2:1 sur les accents clairs des thèmes
+  sombres et du sélecteur d'accent
 - **Bundle de l'espace de travail sous un hook git** — le build liste les
   fichiers que suit l'espace de travail même lancé par `git rebase --exec`
   ou un hook, qui exportent `GIT_DIR` ; il ne lit plus ce dépôt à la place,
