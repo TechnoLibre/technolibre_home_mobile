@@ -11,7 +11,7 @@ import {BiometryUtils} from "../../utils/biometryUtils";
 import {EnhancedComponent} from "../../js/enhancedComponent";
 import {ErrorMessages} from "../../constants/errorMessages";
 import {Events} from "../../constants/events";
-import {openOdooPageInApp} from "../../utils/openRecordInApp";
+import {openOdooApplication} from "../../utils/openOdooApplication";
 import {NetworkScanPlugin} from "../../plugins/networkScanPlugin";
 import type {ScannedHost} from "../../plugins/networkScanPlugin";
 import {unsentChat, unsentChatLines} from "../../services/chat/unsentChat";
@@ -312,37 +312,7 @@ export class ApplicationsComponent extends EnhancedComponent {
     }
 
     async openApplication(appID: ApplicationID) {
-        const isBiometricAuthSuccessful = await BiometryUtils.authenticateIfAvailable();
-
-        if (!isBiometricAuthSuccessful) {
-            Dialog.alert({message: ErrorMessages.BIOMETRIC_AUTH});
-            return;
-        }
-
-        let matchingApp: Application | undefined;
-
-        try {
-            matchingApp = await this.appService.getMatch(appID);
-        } catch (error: unknown) {
-            if (error instanceof Error) {
-                Dialog.alert({message: error.message});
-                return;
-            }
-        }
-
-        if (!matchingApp) {
-            Dialog.alert({message: ErrorMessages.NO_APP_MATCH});
-            return;
-        }
-
-        // Same login, origin guard and http policy as a record opened in the app
-        await openOdooPageInApp({
-            label: matchingApp.url,
-            appUrl: matchingApp.url,
-            username: matchingApp.username,
-            password: matchingApp.password,
-            path: "/web/login",
-        });
+        await openOdooApplication(this.appService, appID);
     }
 
     async editApplication(appID: ApplicationID) {

@@ -106,6 +106,10 @@ const SURFACES: Record<string, string[]> = {
     ".home-custom__handle": ["@.home-custom__shortcut"],
     ".home-custom__name-hint": ["@.home-custom__shortcut"],
     ".home-custom__shortcut--off .home-custom__name-text > :first-child": ["@.home-custom__shortcut"],
+    ".home-custom__name-hint--missing": ["@.home-custom__shortcut"],
+    ".home-custom__picker-hint": ["@.home-custom__picker"],
+    ".home-custom__search-label": ["@.home-custom__picker"],
+    ".home-custom__pick-detail": ["@.home-custom__pick"],
 };
 
 /** The form pages: their muted, hint and error lines sit on the page or in a card of it. */

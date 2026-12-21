@@ -2,7 +2,7 @@ import type { GraphicPrefsStore } from "./graphicPrefs";
 
 /**
  * What the home page shows and how: its shortcuts in their order, each
- * shown or hidden, the sections under them, the number of quick-access
+ * shown or hidden, the user's own shortcuts among them, the sections under them, the number of quick-access
  * notes, the layout of the shortcuts and the size of their icons.
  *
  * The preferences are one JSON value of user_graphic_prefs (HOME_PREFS_KEY).
@@ -45,13 +45,97 @@ export type HomeIconSize = (typeof HOME_ICON_SIZES)[number];
 /** The numbers of quick-access notes the home page may show. */
 export const QUICK_NOTE_COUNTS = [2, 4, 6, 8] as const;
 
-export interface HomeShortcutPref {
+/**
+ * What a shortcut of the user's own leads to: a note, a tag's notes, an
+ * Odoo application, a row of Options or a chat conversation.
+ */
+export const OWN_SHORTCUT_KINDS = ["note", "tag", "odoo", "options", "chat"] as const;
+export type OwnShortcutKind = (typeof OWN_SHORTCUT_KINDS)[number];
+
+/** The icon of an own shortcut, by what it leads to. */
+export const OWN_SHORTCUT_ICONS: Readonly<Record<OwnShortcutKind, string>> = {
+	note: "📄",
+	tag: "🏷️",
+	odoo: "🌐",
+	options: "⚙️",
+	chat: "🗨️",
+};
+
+/** The number of parts of a target, by kind: an Odoo application is its url and user, a conversation its account and channel. */
+const TARGET_PARTS: Readonly<Record<OwnShortcutKind, number>> = { note: 1, tag: 1, odoo: 2, options: 1, chat: 2 };
+
+/** The most own shortcuts the home page holds; the preferences stay a small value. */
+export const MAX_OWN_SHORTCUTS = 24;
+
+/** The longest target kept, in characters: an id or an address, never a text. */
+const MAX_TARGET_LENGTH = 1024;
+
+/**
+ * The target of an own shortcut: the ids of what it leads to, never its
+ * name, which is read when the shortcut is drawn. Each part is
+ * URI-encoded, the parts joined by « / » (joinTarget).
+ */
+export interface OwnShortcut {
+	kind: OwnShortcutKind;
+	target: string;
+}
+
+/** A target of the given parts, each URI-encoded so that none holds the « / » joining them. */
+export function joinTarget(parts: readonly string[]): string {
+	return parts.map((p) => encodeURIComponent(p)).join("/");
+}
+
+/** The parts of a target; null when it is not one of joinTarget. */
+export function splitTarget(target: string): string[] | null {
+	try {
+		return target.split("/").map((p) => decodeURIComponent(p));
+	} catch {
+		return null;
+	}
+}
+
+/** The id of an own shortcut in the list: its kind and target, which no built-in id (a bare word) can equal. */
+export function ownShortcutId(own: OwnShortcut): string {
+	return `${own.kind}:${own.target}`;
+}
+
+/** A built-in shortcut: shown or hidden by its switch. */
+export interface BuiltInShortcutPref {
 	id: HomeShortcutId;
 	visible: boolean;
+	own?: undefined;
+}
+
+/** A shortcut of the user's own: always shown, taken off the list to hide it. */
+export interface OwnShortcutPref {
+	/** ownShortcutId(own) */
+	id: string;
+	visible: true;
+	own: OwnShortcut;
+}
+
+export type HomeShortcutPref = BuiltInShortcutPref | OwnShortcutPref;
+
+const has = (list: readonly unknown[], value: unknown): boolean => list.includes(value);
+
+/** The own shortcut a stored value gives; null for anything else (an unknown kind, a target of the wrong shape). */
+function parseOwn(value: unknown): OwnShortcut | null {
+	if (typeof value !== "object" || value === null) return null;
+	const { kind, target } = value as Record<string, unknown>;
+	if (!has(OWN_SHORTCUT_KINDS, kind) || typeof target !== "string") return null;
+	if (target === "" || target.length > MAX_TARGET_LENGTH) return null;
+	const parts = splitTarget(target);
+	const k = kind as OwnShortcutKind;
+	if (!parts || parts.length !== TARGET_PARTS[k] || parts.some((p) => p === "")) return null;
+	if (k === "chat" && !/^\d+$/.test(parts[1])) return null;
+	return { kind: k, target };
 }
 
 export interface HomePrefs {
-	/** Every shortcut of HOME_SHORTCUT_IDS once, in the order the home page shows them. */
+	/**
+	 * Every shortcut of HOME_SHORTCUT_IDS once, and the own shortcuts (at
+	 * most MAX_OWN_SHORTCUTS), in the order the home page shows them.
+	 */
 	shortcuts: HomeShortcutPref[];
 	sections: Record<HomeSectionId, boolean>;
 	/** One of QUICK_NOTE_COUNTS. */
@@ -74,14 +158,14 @@ export function defaultHomePrefs(): HomePrefs {
 	};
 }
 
-const has = (list: readonly unknown[], value: unknown): boolean => list.includes(value);
-
 /**
  * The preferences a stored value gives. Anything that is not a JSON object
  * gives the defaults; inside it, a field of an unknown value takes its
  * default. The shortcuts keep their stored order, without an unknown id or
  * a second copy of one; a shortcut the value does not list goes last, with
- * its default visibility.
+ * its default visibility. An own shortcut is kept when its kind is known
+ * and its target has that kind's shape, once, up to MAX_OWN_SHORTCUTS;
+ * its id is made again from them.
  */
 export function parseHomePrefs(raw: string | null | undefined): HomePrefs {
 	const out = defaultHomePrefs();
@@ -96,10 +180,20 @@ export function parseHomePrefs(raw: string | null | undefined): HomePrefs {
 
 	if (Array.isArray(stored.shortcuts)) {
 		const seen = new Set<HomeShortcutId>();
+		const ownSeen = new Set<string>();
+		let ownCount = 0;
 		const shortcuts: HomeShortcutPref[] = [];
 		for (const entry of stored.shortcuts) {
 			if (typeof entry !== "object" || entry === null) continue;
-			const { id, visible } = entry as Record<string, unknown>;
+			const { id, visible, own } = entry as Record<string, unknown>;
+			if (own !== undefined) {
+				const parsed = parseOwn(own);
+				if (!parsed || ownCount >= MAX_OWN_SHORTCUTS || ownSeen.has(ownShortcutId(parsed))) continue;
+				ownSeen.add(ownShortcutId(parsed));
+				ownCount++;
+				shortcuts.push({ id: ownShortcutId(parsed), visible: true, own: parsed });
+				continue;
+			}
 			if (!has(HOME_SHORTCUT_IDS, id) || seen.has(id as HomeShortcutId)) continue;
 			const known = id as HomeShortcutId;
 			seen.add(known);
@@ -129,9 +223,33 @@ export function moveShortcut(prefs: HomePrefs, from: number, to: number): HomePr
 	return { ...prefs, shortcuts };
 }
 
-/** The preferences with the shortcut `id` shown or hidden. */
+/** The preferences with the built-in shortcut `id` shown or hidden. */
 export function setShortcutVisible(prefs: HomePrefs, id: HomeShortcutId, visible: boolean): HomePrefs {
-	return { ...prefs, shortcuts: prefs.shortcuts.map((s) => (s.id === id ? { ...s, visible } : s)) };
+	return {
+		...prefs,
+		shortcuts: prefs.shortcuts.map((s) => (!s.own && s.id === id ? { ...s, visible } : s)),
+	};
+}
+
+/** The number of own shortcuts of the preferences. */
+export function ownShortcutCount(prefs: HomePrefs): number {
+	return prefs.shortcuts.filter((s) => s.own).length;
+}
+
+/**
+ * The preferences with `own` added last; the same object when it is
+ * already there or when the list holds MAX_OWN_SHORTCUTS of them.
+ */
+export function addOwnShortcut(prefs: HomePrefs, own: OwnShortcut): HomePrefs {
+	const id = ownShortcutId(own);
+	if (prefs.shortcuts.some((s) => s.id === id) || ownShortcutCount(prefs) >= MAX_OWN_SHORTCUTS) return prefs;
+	return { ...prefs, shortcuts: [...prefs.shortcuts, { id, visible: true, own: { ...own } }] };
+}
+
+/** The preferences without the own shortcut `id`; a built-in one stays, hidden only by its switch. */
+export function removeOwnShortcut(prefs: HomePrefs, id: string): HomePrefs {
+	if (!prefs.shortcuts.some((s) => s.own && s.id === id)) return prefs;
+	return { ...prefs, shortcuts: prefs.shortcuts.filter((s) => !(s.own && s.id === id)) };
 }
 
 let current: HomePrefs = defaultHomePrefs();

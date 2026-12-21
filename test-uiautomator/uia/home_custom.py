@@ -8,14 +8,21 @@ aria-label. The home page (``home_component.ts``) shows the switched-on
 shortcuts in that order, each a button ``id="home-shortcut-<id>"``; the
 « Téléphone » one only while the app holds the dialer role.
 
+An own shortcut (« Ajouter un raccourci ») has no switch: its row has a
+« Retirer « <nom> » de l'accueil » button, and its home card the id
+``home-shortcut-<kind>:<target>``. The picker that adds one has a button
+per kind ``id="home-custom-kind-<kind>"``, a search field
+``id="home-custom-search"`` and a button per target
+``id="home-custom-pick-<target>"``.
+
 A uiautomator dump of some WebViews gives the switches no state
 (``checkable="false"``): switch_states then returns None, and only a DOM
 read of a debug build tells them.
 
-The pure functions (page_order, switch_states, home_order,
+The pure functions (page_order, switch_states, home_order, own_cards,
 expected_home, move_label) take a dump or data and return data; the
-others drive the phone. tap_switch and tap_move change the stored home
-layout.
+others drive the phone. tap_switch, tap_move, add_own and remove_own
+change the stored home layout.
 """
 
 from __future__ import annotations
@@ -26,7 +33,7 @@ from . import app, options
 from .device import Device
 from .errors import UiError, UiTimeout
 from .lang import tr
-from .nodes import Node
+from .nodes import Node, find_all
 
 # ── Labels (src/i18n/fr.ts) ──────────────────────────────────────────────
 
@@ -36,6 +43,11 @@ SWITCH_PREFIX = "home-custom-switch-"  # the switches' DOM ids, then the shortcu
 CARD_PREFIX = "home-shortcut-"  # the home cards' DOM ids, then the shortcut's id
 MOVE_UP = "Monter « {name} »"  # home_custom.move_up
 MOVE_DOWN = "Descendre « {name} »"  # home_custom.move_down
+ADD_ID = "home-custom-add"  # the button that opens the picker
+KIND_PREFIX = "home-custom-kind-"  # the picker's kind buttons, then the kind
+SEARCH_ID = "home-custom-search"  # the picker's search field
+PICK_PREFIX = "home-custom-pick-"  # the picker's targets, then the target
+REMOVE = "Retirer « {name} » de l'accueil"  # home_custom.own.remove
 
 #: The name of each shortcut on the page (home_shortcuts.ts), in the default order.
 NAMES = {
@@ -89,6 +101,17 @@ def switch_states(nodes: list[Node]) -> dict[str, bool] | None:
 def home_order(nodes: list[Node]) -> list[str]:
     """The shortcut ids of the home cards, in the order shown."""
     return [_bare(n.resource_id)[len(CARD_PREFIX) :] for n in _ids(nodes, CARD_PREFIX)]
+
+
+def own_cards(nodes: list[Node]) -> list[str]:
+    """The ids of the home cards of own shortcuts (``<kind>:<target>``), in the order shown, each once."""
+    out: list[str] = []
+    for n in nodes:
+        rid = _bare(n.resource_id)
+        key = rid[len(CARD_PREFIX) :] if rid.startswith(CARD_PREFIX) else ""
+        if ":" in key and key not in out:
+            out.append(key)
+    return out
 
 
 def expected_home(order: list[str], states: dict[str, bool], dialer: bool) -> list[str]:
@@ -159,4 +182,34 @@ def tap_move(d: Device, shortcut: str, up: bool) -> list[Node]:
         d,
         lambda nodes: shortcut in page_order(nodes) and page_order(nodes).index(shortcut) == want,
         (f"« {NAMES[shortcut]} » ne change pas de place", f"« {NAMES[shortcut]} » does not move"),
+    )
+
+
+def add_own(d: Device, kind: str, target: str, query: str) -> list[Node]:
+    """On the page: the picker opened, kind chosen, query (ASCII) typed, target touched.
+
+    Returns the dump once the picker has closed.
+    """
+    app.tap_in_view(d, resource_id=ADD_ID)
+    app.tap_in_view(d, resource_id=KIND_PREFIX + kind)
+    field = app.tap_in_view(d, resource_id=SEARCH_ID)
+    d.clear_focused(len(field.text))
+    d.type_checked(query, {"resource_id": SEARCH_ID})
+    d.hide_keyboard()
+    app.tap_in_view(d, resource_id=PICK_PREFIX + target)
+    return _wait(
+        d,
+        lambda nodes: bool(find_all(nodes, resource_id=ADD_ID)) and not find_all(nodes, resource_id=SEARCH_ID),
+        (f"« {target} » n'est pas ajouté", f"« {target} » is not added"),
+    )
+
+
+def remove_own(d: Device, name: str) -> list[Node]:
+    """On the page: the remove button of the own shortcut named name touched; the dump once it is gone."""
+    label = REMOVE.format(name=name)
+    app.tap_in_view(d, desc=label)
+    return _wait(
+        d,
+        lambda nodes: not find_all(nodes, desc=label),
+        (f"« {name} » n'est pas retiré", f"« {name} » is not removed"),
     )

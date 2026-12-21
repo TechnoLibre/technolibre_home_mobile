@@ -93,11 +93,36 @@ class HomeTest(unittest.TestCase):
         self.assertFalse(home_custom.home_matches(["notes", "new", *without[1:]], ORDER, states))
 
 
+class OwnShortcutTest(unittest.TestCase):
+    def test_own_cards_apart_from_the_built_in_ones(self):
+        nodes = screen(card("notes"), card("options:language"), card("chat"), card("note:n1"), card("options:language"))
+        self.assertEqual(home_custom.own_cards(nodes), ["options:language", "note:n1"])
+        self.assertEqual(home_custom.home_order(nodes), ["notes", "chat"])
+
+    def test_the_check_targets_the_language_row(self):
+        self.assertEqual(scenario.OWN_ID, "options:language")
+        self.assertEqual(home_custom.REMOVE.format(name=scenario.OWN_NAME), "Retirer « Langue » de l'accueil")
+
+    def test_a_failed_put_back_names_the_own_shortcut(self):
+        ctx = Ctx()
+        run = scenario.HomeCustomRun(ctx)
+        run.order, run.states, run.added = ORDER, {s: s != "new" for s in ORDER}, True
+        run.put_back()
+        self.assertEqual(len(ctx.manuals), 1)
+        self.assertIn("retirer « Langue »", ctx.manuals[0])
+
+    def test_skips_without_the_page(self):
+        from uia.errors import ScenarioSkipped
+
+        with self.assertRaises(ScenarioSkipped):
+            scenario.HomeCustomRun(Ctx()).own_shortcut()
+
+
 class RegistrationTest(unittest.TestCase):
     def test_registered_and_run_by_default(self):
         self.assertIs(SCENARIOS["home_custom"], scenario)
         self.assertIn("home_custom", DEFAULT)
-        self.assertEqual(scenario.CHECKS, ("page", "nouvelle_basculee", "ordre"))
+        self.assertEqual(scenario.CHECKS, ("page", "nouvelle_basculee", "ordre", "raccourci_a_soi"))
 
     def test_every_shortcut_has_a_name(self):
         self.assertEqual(list(home_custom.NAMES), ORDER)

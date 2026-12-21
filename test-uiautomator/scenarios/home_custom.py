@@ -1,4 +1,4 @@
-"""Options › Personnaliser l'accueil: a shortcut shown or hidden, then moved, the home page following; all put back.
+"""Options › Personnaliser l'accueil: a shortcut shown, moved, an own one added; the home page following; all put back.
 
 Each check opens the page from the home screen (Options, the search
 « accueil », the row « Personnaliser l'accueil ») and may fail alone:
@@ -6,7 +6,7 @@ Each check opens the page from the home screen (Options, the search
 - ``page``: the page lists the eight shortcuts, each with its switch;
   their order and states are read and kept. Without the states (a
   uiautomator dump that gives the switches none, on a release build) the
-  two checks after it are skipped, so the phone is never left on a layout
+  checks after it are skipped, so the phone is never left on a layout
   the scenario cannot undo;
 - ``nouvelle_basculee``: the switch of « Nouvelle » touched reads the
   other state; the home page then shows the cards of the switched-on
@@ -14,11 +14,16 @@ Each check opens the page from the home screen (Options, the search
   dialer role is not read); the switch touched back, the home page shows
   the starting cards again;
 - ``ordre``: « Descendre » of the first shortcut swaps it with the
-  second; the home page follows that order; « Monter » brings it back.
+  second; the home page follows that order; « Monter » brings it back;
+- ``raccourci_a_soi``: « Ajouter un raccourci », the kind « Page
+  d'Options », the search « langue », the target « Langue »: the home
+  page shows its card after the others, the built-in ones unchanged;
+  its « Retirer » button takes it off again. Skipped when the home page
+  already holds that shortcut, which then stays.
 
-The switch and the order are put back in a ``finally``, or a
-``À LA MAIN :`` line says what to restore. Writes: the stored home layout
-(``home_layout``), left as found. No note, nothing sent to a server.
+The switch, the order and the own shortcut are put back in a
+``finally``, or a ``À LA MAIN :`` line says what to restore. Writes: the
+stored home layout (``home_layout``), left as found. No note, nothing sent to a server.
 """
 
 from __future__ import annotations
@@ -29,13 +34,16 @@ from uia.lang import tr
 
 NAME = "home_custom"
 TITLE = (
-    "Personnaliser l'accueil : raccourci affiché, ordre, remis",
-    "Customise the home page: shortcut shown, order, put back",
+    "Personnaliser l'accueil : raccourci affiché, ordre, raccourci à soi, remis",
+    "Customise the home page: shortcut shown, order, own shortcut, put back",
 )
 
-CHECKS = ("page", "nouvelle_basculee", "ordre")
+CHECKS = ("page", "nouvelle_basculee", "ordre", "raccourci_a_soi")
 #: The shortcut the switch check touches: hidden by default, so a fresh phone shows it for the check's length only.
 SHORTCUT = "new"
+#: The own shortcut the add check makes: a row of Options every build has, its search word and its name (fr.ts).
+OWN_KIND, OWN_TARGET, OWN_QUERY, OWN_NAME = "options", "language", "langue", "Langue"
+OWN_ID = f"{OWN_KIND}:{OWN_TARGET}"
 
 
 class HomeCustomRun:
@@ -47,6 +55,7 @@ class HomeCustomRun:
         self.states: dict[str, bool] | None = None
         self.switched = False
         self.moved: str | None = None
+        self.added = False
 
     def check_home(self, order: list[str], states: dict[str, bool]) -> None:
         """The home page shows the switched-on shortcuts of the page, in its order; UiError otherwise."""
@@ -102,10 +111,39 @@ class HomeCustomRun:
         self.moved = None
         self.check_home(order, states)
 
+    def own_shortcut(self) -> None:
+        order, states = self._ready()
+        d = self.ctx.device
+        if OWN_ID in home_custom.own_cards(app.reset_to_home(d)):
+            raise ScenarioSkipped(
+                tr(
+                    f"« {OWN_NAME} » déjà sur l'accueil : laissé tel quel",
+                    f"« {OWN_NAME} » already on the home page: left as is",
+                )
+            )
+        home_custom.open_page(d)
+        home_custom.add_own(d, OWN_KIND, OWN_TARGET, OWN_QUERY)
+        self.added = True
+        self.check_home(order, states)
+        owns = home_custom.own_cards(d.dump())
+        if not owns or owns[-1] != OWN_ID:
+            raise UiError(
+                tr(
+                    f"raccourcis à soi : {owns}, « {OWN_ID} » attendu en dernier",
+                    f"own shortcuts: {owns}, « {OWN_ID} » expected last",
+                )
+            )
+        home_custom.open_page(d)
+        home_custom.remove_own(d, OWN_NAME)
+        self.added = False
+        if OWN_ID in home_custom.own_cards(app.reset_to_home(d)):
+            raise UiError(tr(f"« {OWN_NAME} » toujours sur l'accueil", f"« {OWN_NAME} » still on the home page"))
+        self.ctx.log(tr(f"« {OWN_NAME} » ajouté puis retiré", f"« {OWN_NAME} » added then removed"))
+
     def put_back(self) -> None:
         """Touches the switch back and moves the shortcut back when a check stopped midway; À LA MAIN on failure."""
         d, ctx = self.ctx.device, self.ctx
-        if not self.switched and self.moved is None:
+        if not self.switched and self.moved is None and not self.added:
             return
         try:
             nodes = home_custom.open_page(d)
@@ -118,14 +156,17 @@ class HomeCustomRun:
                 if home_custom.page_order(d.dump()).index(self.moved) != self.order.index(self.moved):
                     home_custom.tap_move(d, self.moved, up=True)
                 self.moved = None
+            if self.added:
+                home_custom.remove_own(d, OWN_NAME)
+                self.added = False
             ctx.log(tr("accueil remis comme trouvé", "home page put back as found"))
         except Exception:  # noqa: BLE001 — whatever stops the put back, a person restores the layout
             ctx.manual(
                 tr(
                     f"remettre l'accueil comme avant (Options › {home_custom.ROW_TITLE}) : ordre {self.order}, "
-                    f"interrupteurs {self.states}",
+                    f"interrupteurs {self.states}" + (f", retirer « {OWN_NAME} »" if self.added else ""),
                     f"put the home page back (Options › {home_custom.ROW_TITLE}): order {self.order}, "
-                    f"switches {self.states}",
+                    f"switches {self.states}" + (f", remove « {OWN_NAME} »" if self.added else ""),
                 )
             )
 
@@ -133,7 +174,8 @@ class HomeCustomRun:
 def run(ctx) -> None:
     state = HomeCustomRun(ctx)
     try:
-        for name, step in zip(CHECKS, (state.read_page, state.toggle, state.reorder), strict=True):
+        steps = (state.read_page, state.toggle, state.reorder, state.own_shortcut)
+        for name, step in zip(CHECKS, steps, strict=True):
             ctx.check(name, step)
     finally:
         state.put_back()

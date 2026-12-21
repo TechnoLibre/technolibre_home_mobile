@@ -1,11 +1,23 @@
 import {onMounted, onWillUnmount, useState, xml} from "@odoo/owl";
+import {Dialog} from "@capacitor/dialog";
 
 import {EnhancedComponent} from "../../js/enhancedComponent";
 import {Events} from "../../constants/events";
 import {Note} from "../../models/note";
 import {Tag} from "../../models/tag";
-import {HOME_SHORTCUT_ICONS, homePrefs, type HomePrefs, type HomeShortcutId} from "../../models/homePrefs";
+import {
+    HOME_SHORTCUT_ICONS,
+    homePrefs,
+    OWN_SHORTCUT_ICONS,
+    removeOwnShortcut,
+    saveHomePrefs,
+    type HomePrefs,
+    type HomeShortcutId,
+    type OwnShortcut,
+} from "../../models/homePrefs";
 import {homeShortcutName} from "./home_shortcuts";
+import {openOdooApplication} from "../../utils/openOdooApplication";
+import {openOfTarget, ownKindName, resolveOwnShortcuts, type ResolvedTarget, type TargetOpen} from "./home_targets";
 
 // @ts-ignore
 import CompanyLogo from "../../assets/company_logo.png";
@@ -17,7 +29,8 @@ const ENV = {
 
 /** A shortcut as the home page draws it: its icon, name, accessible name and badge. */
 interface ShownShortcut {
-    id: HomeShortcutId;
+    /** A built-in id, or an own shortcut's (ownShortcutId). */
+    id: string;
     icon: string;
     name: string;
     aria: string;
@@ -25,6 +38,10 @@ interface ShownShortcut {
     badge: number;
     /** True when the badge counts unread messages, drawn in the error colour. */
     unread: boolean;
+    /** An own shortcut: its name may be long, held to two lines. */
+    own: boolean;
+    /** An own shortcut whose target is gone: a touch offers to remove it. */
+    missing: boolean;
 }
 
 // Captured at module load — first time this file is evaluated, which
@@ -50,6 +67,8 @@ interface HomeState {
     uptime: string;
     telephoneParDefaut: boolean;
     chatUnread: number;
+    /** What each own shortcut leads to, by id, once read (resolveOwnShortcuts); absent until then. */
+    ownTargets: Record<string, ResolvedTarget>;
 }
 
 export class HomeComponent extends EnhancedComponent {
@@ -106,13 +125,13 @@ export class HomeComponent extends EnhancedComponent {
           t-att-class="'home-actions--' + prefs.layout + ' home-actions--icons-' + prefs.iconSize">
         <li t-foreach="shownShortcuts" t-as="s" t-key="s.id" class="home-actions__item">
           <button type="button" class="home-action-card"
-                  t-att-class="{ 'home-action-card--accent': s.id === 'new' }"
+                  t-att-class="{ 'home-action-card--accent': s.id === 'new', 'home-action-card--missing': s.missing }"
                   t-att-id="'home-shortcut-' + s.id"
                   t-att-data-shortcut="s.id"
                   t-att-aria-label="s.aria"
                   t-on-click="() => this.onShortcut(s.id)">
             <span class="home-action-card__icon" aria-hidden="true" t-esc="s.icon"/>
-            <span class="home-action-card__label" t-esc="s.name"/>
+            <span class="home-action-card__label" t-att-class="{ 'home-action-card__label--own': s.own }" t-esc="s.name"/>
             <span t-if="s.badge > 0" class="home-action-card__badge"
                   t-att-class="{ 'home-action-card__badge--unread': s.unread }"
                   t-esc="s.badge" aria-hidden="true"/>
@@ -184,12 +203,14 @@ export class HomeComponent extends EnhancedComponent {
             uptime: this._formatUptime(0),
             telephoneParDefaut: false,
             chatUnread: 0,
+            ownTargets: {},
         });
         onMounted(() => {
             this.loadStats();
             this._verifierRoleComposeur();
             this.watchChat();
             this.loadChatUnread();
+            this.loadOwnTargets();
             // A hidden start time needs no ticking
             if (!this.prefs.sections.startup) return;
             this._tickUptime();
@@ -227,6 +248,26 @@ export class HomeComponent extends EnhancedComponent {
     }
 
     /**
+     * Reads what the own shortcuts lead to, from the phone only; a failure
+     * leaves them named after their kind (ResolvedTarget « unread »).
+     */
+    async loadOwnTargets(): Promise<void> {
+        const owns = this.prefs.shortcuts.flatMap((s) => (s.own ? [s.own] : []));
+        if (owns.length === 0) return;
+        try {
+            const resolved = await resolveOwnShortcuts(owns, {
+                noteService: this.noteService,
+                tagService: this.tagService,
+                appService: this.appService,
+                chatService: this.chatService,
+            });
+            this.state.ownTargets = Object.fromEntries(resolved);
+        } catch (e) {
+            console.warn("[home] own shortcuts not read:", e instanceof Error ? e.message : typeof e);
+        }
+    }
+
+    /**
      * The shortcuts shown, in the order of the preferences: the visible
      * ones, but « Téléphone » only while the app holds the dialer role. A
      * keypad offered without the hand on the calls would be a button unable
@@ -235,12 +276,30 @@ export class HomeComponent extends EnhancedComponent {
     get shownShortcuts(): ShownShortcut[] {
         return this.prefs.shortcuts
             .filter((s) => s.visible && (s.id !== "phone" || this.state.telephoneParDefaut))
-            .map((s) => this.describeShortcut(s.id));
+            .map((s) => (s.own ? this.describeOwn(s.id, s.own) : this.describeShortcut(s.id)));
+    }
+
+    /**
+     * An own shortcut as drawn: its target's name once read, its kind's
+     * name until then or when the read failed; a target gone shows a
+     * warning sign and « <kind> introuvable », its name saying a touch
+     * removes it.
+     */
+    describeOwn(id: string, own: OwnShortcut): ShownShortcut {
+        const kind = ownKindName(own.kind);
+        const resolved = this.state.ownTargets[id];
+        const base = {id, icon: OWN_SHORTCUT_ICONS[own.kind], badge: 0, unread: false, own: true, missing: false};
+        if (resolved?.state === "missing") {
+            const name = this.t("home_custom.own.missing", {kind});
+            return {...base, icon: "⚠️", name, aria: this.t("home_custom.own.missing_aria", {kind}), missing: true};
+        }
+        const name = resolved?.state === "found" ? resolved.choice.label : kind;
+        return {...base, name, aria: name === kind ? kind : `${name}, ${kind}`};
     }
 
     describeShortcut(id: HomeShortcutId): ShownShortcut {
         const name = homeShortcutName(id);
-        const base = { id, icon: HOME_SHORTCUT_ICONS[id], name, aria: name, badge: 0, unread: false };
+        const base = {id, icon: HOME_SHORTCUT_ICONS[id], name, aria: name, badge: 0, unread: false, own: false, missing: false};
         const count = this.state.noteCount;
         switch (id) {
             case "notes":
@@ -262,8 +321,13 @@ export class HomeComponent extends EnhancedComponent {
     }
 
     /** A touch on a shortcut opens its page; « Nouvelle » opens a new note. */
-    onShortcut(id: HomeShortcutId): void {
-        switch (id) {
+    onShortcut(id: string): void {
+        const own = this.prefs.shortcuts.find((s) => s.id === id)?.own;
+        if (own) {
+            this.onOwnShortcut(id, own);
+            return;
+        }
+        switch (id as HomeShortcutId) {
             case "notes": return this.onNotesClick();
             case "new": return this.onNoteNewClick();
             case "calendar": return this.onCalendarClick();
@@ -273,6 +337,45 @@ export class HomeComponent extends EnhancedComponent {
             case "odoo": return this.onApplicationsClick();
             case "phone": return this.onPhoneClick();
         }
+    }
+
+    /**
+     * A touch on an own shortcut: its target opens, an Odoo application
+     * logged in; a target gone offers, after a confirmation, to take the
+     * shortcut off the home page.
+     */
+    async onOwnShortcut(id: string, own: OwnShortcut): Promise<void> {
+        const resolved = this.state.ownTargets[id];
+        if (resolved?.state === "missing") {
+            await this.offerRemoval(id, own);
+            return;
+        }
+        const open = resolved?.state === "found" ? resolved.choice.open : openOfTarget(own);
+        if (open) await this.openTarget(open);
+    }
+
+    async openTarget(open: TargetOpen): Promise<void> {
+        if ("url" in open) {
+            this.eventBus.trigger(Events.ROUTER_NAVIGATION, {url: open.url});
+            return;
+        }
+        await openOdooApplication(this.appService, open.app);
+    }
+
+    /** Asks whether to take the shortcut of a target gone off the home page, and does on yes; a failed write is logged. */
+    async offerRemoval(id: string, own: OwnShortcut): Promise<void> {
+        const {value} = await Dialog.confirm({
+            title: this.t("home_custom.own.missing", {kind: ownKindName(own.kind)}),
+            message: this.t(`home_custom.own.gone.${own.kind}`) + " " + this.t("home_custom.own.remove_confirm"),
+            okButtonTitle: this.t("home_custom.own.remove_ok"),
+            cancelButtonTitle: this.t("button.cancel"),
+        });
+        if (!value) return;
+        this.prefs = removeOwnShortcut(this.prefs, id);
+        this.render();
+        saveHomePrefs(this.databaseService, this.prefs).catch((e) =>
+            console.warn("[home] preferences not stored:", e instanceof Error ? e.message : typeof e),
+        );
     }
 
     /** Shown when every shortcut is hidden: the page that shows them again. */

@@ -9,13 +9,20 @@ vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist
 vi.mock("../plugins/smsGatewayPlugin", () => ({
 	SmsGatewayPlugin: { getCapabilities: async () => ({ dialerRoleHeld: (globalThis as any).__dialer === true }) },
 }));
+const openOdooApplication = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("../utils/openOdooApplication", () => ({ openOdooApplication }));
 
 import { EventBus, mount } from "@odoo/owl";
+import { Dialog } from "@capacitor/dialog";
 import { HomeComponent } from "../components/home/home_component";
 import { Events } from "../constants/events";
 import { t } from "../i18n";
 import {
+	addOwnShortcut,
 	defaultHomePrefs,
+	HOME_PREFS_KEY,
+	homePrefs,
+	joinTarget,
 	moveShortcut,
 	saveHomePrefs,
 	setShortcutVisible,
@@ -32,6 +39,7 @@ const NOTES = Array.from({ length: 9 }, (_, i) => ({
 let host: HTMLElement;
 let destroy: (() => void) | null = null;
 let navigations: string[];
+let stored: Map<string, string>;
 
 async function mountHome(prefs: HomePrefs): Promise<void> {
 	await saveHomePrefs({ setUserGraphicPref: async () => {} }, prefs);
@@ -42,8 +50,12 @@ async function mountHome(prefs: HomePrefs): Promise<void> {
 		noteService: { getNotes: async () => NOTES, getNewId: () => "fresh" },
 		appService: { getApps: async () => [{}, {}] },
 		serverService: { getServers: async () => [{}] },
-		tagService: { getRootTags: async () => [{ id: "t1", name: "Travail", color: "#123456" }] },
+		tagService: {
+			getRootTags: async () => [{ id: "t1", name: "Travail", color: "#123456" }],
+			getAllTags: async () => [{ id: "t1", name: "Travail", color: "#123456" }],
+		},
 		deploymentService: { deployments: [] },
+		databaseService: { setUserGraphicPref: async (k: string, v: string) => { stored.set(k, v); } },
 		syncService: { chat: { unreadTotal: async () => 3 } },
 	};
 	const c: any = await mount(HomeComponent as any, host, { env } as any);
@@ -53,11 +65,20 @@ async function mountHome(prefs: HomePrefs): Promise<void> {
 
 const cards = () => [...host.querySelectorAll<HTMLElement>(".home-action-card")];
 const cardIds = () => cards().map((c) => c.dataset.shortcut);
+/** The card of a shortcut, matched by its data: an own shortcut's id is no safe selector. */
+const card = (id: string) => cards().find((c) => c.dataset.shortcut === id)!;
+/** Waits, a second at most, until `ready` holds: an own shortcut's kind may be read after the first frames. */
+async function until(ready: () => boolean): Promise<void> {
+	for (let i = 0; i < 50 && !ready(); i++) await flush();
+}
 
 beforeEach(() => {
 	host = document.createElement("div");
 	document.body.appendChild(host);
 	navigations = [];
+	stored = new Map();
+	openOdooApplication.mockClear();
+	vi.mocked(Dialog.confirm).mockClear();
 	(globalThis as any).__dialer = false;
 });
 
@@ -84,7 +105,7 @@ describe("home page from its preferences", () => {
 		p = moveShortcut(p, 5, 0);
 		await mountHome(p);
 		expect(cardIds()).toEqual(["chat", "notes", "new", "calendar", "servers", "odoo"]);
-		const fresh = host.querySelector<HTMLElement>('[data-shortcut="new"]')!;
+		const fresh = card("new");
 		expect(fresh.classList.contains("home-action-card--accent")).toBe(true);
 		expect(fresh.getAttribute("aria-label")).toBe(t("button.new_note"));
 	});
@@ -142,3 +163,96 @@ describe("home page from its preferences", () => {
 		expect(navigations).toEqual(["/options/home"]);
 	});
 });
+
+describe("own shortcuts on the home page", () => {
+	const note = { kind: "note" as const, target: joinTarget(["n3"]) };
+	const tag = { kind: "tag" as const, target: joinTarget(["t1"]) };
+	const gone = { kind: "note" as const, target: joinTarget(["deleted"]) };
+	const page = { kind: "options" as const, target: joinTarget(["language"]) };
+
+	it("show in their place among the others, named by their target and kind, opening it", async () => {
+		let p = [note, tag, page].reduce(addOwnShortcut, defaultHomePrefs());
+		p = moveShortcut(p, 8, 0);
+		await mountHome(p);
+		expect(cardIds()).toEqual(["note:n3", "notes", "calendar", "map", "servers", "chat", "odoo", "tag:t1", "options:language"]);
+		const el = card("note:n3");
+		await until(() => el.textContent !== "📄Note");
+		expect(el.querySelector(".home-action-card__label")!.textContent).toBe("Note 3");
+		expect(el.querySelector(".home-action-card__label--own")).not.toBeNull();
+		expect(el.getAttribute("aria-label")).toBe("Note 3, Note");
+		expect(el.id).toBe("home-shortcut-note:n3");
+		el.click();
+		card("tag:t1").click();
+		card("options:language").click();
+		expect(navigations).toEqual(["/note/n3", "/tags/t1", "/options/language"]);
+	});
+
+	it("open an Odoo application logged in", async () => {
+		const app = { kind: "odoo" as const, target: joinTarget(["https://erp.example.org", "demo"]) };
+		const p = addOwnShortcut(defaultHomePrefs(), app);
+		await mountHome(p);
+		// The test's applications have no address: the shortcut's target is gone
+		expect(card("odoo:" + app.target).classList.contains("home-action-card--missing")).toBe(true);
+		destroy?.();
+		const env = { url: "https://erp.example.org", username: "demo" };
+		await mountWithApps(p, [env]);
+		card("odoo:" + app.target).click();
+		await settle();
+		expect(openOdooApplication).toHaveBeenCalledWith(expect.anything(), env);
+		expect(navigations).toEqual([]);
+	});
+
+	it("show a target gone with a sign and its name, and remove it after a confirmation", async () => {
+		const p = addOwnShortcut(defaultHomePrefs(), gone);
+		await mountHome(p);
+		const el = card("note:deleted");
+		expect(el.classList.contains("home-action-card--missing")).toBe(true);
+		expect(el.querySelector(".home-action-card__icon")!.textContent).toBe("⚠️");
+		expect(el.textContent).toContain(t("home_custom.own.missing", { kind: "Note" }));
+		expect(el.getAttribute("aria-label")).toBe(t("home_custom.own.missing_aria", { kind: "Note" }));
+		vi.mocked(Dialog.confirm).mockResolvedValueOnce({ value: false });
+		el.click();
+		await settle();
+		expect(cardIds()).toContain("note:deleted");
+		expect(stored.size).toBe(0);
+		el.click();
+		await settle();
+		expect(Dialog.confirm).toHaveBeenCalledTimes(2);
+		expect(cardIds()).not.toContain("note:deleted");
+		expect(homePrefs().shortcuts.some((s) => s.own)).toBe(false);
+		expect(JSON.parse(stored.get(HOME_PREFS_KEY)!).shortcuts.some((s: any) => s.own)).toBe(false);
+		expect(navigations).toEqual([]);
+	});
+
+	it("named after their kind and still opening when their kind cannot be read", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		await mountWithApps(addOwnShortcut(defaultHomePrefs(), tag), [], { getAllTags: async () => { throw new Error("closed"); } });
+		const el = card("tag:t1");
+		expect(el.classList.contains("home-action-card--missing")).toBe(false);
+		expect(el.querySelector(".home-action-card__label")!.textContent).toBe(t("home_custom.own.kind.tag"));
+		el.click();
+		expect(navigations).toEqual(["/tags/t1"]);
+		warn.mockRestore();
+	});
+});
+
+/** mountHome, with the given applications and tag service. */
+async function mountWithApps(prefs: HomePrefs, apps: object[], tags?: object): Promise<any> {
+	await saveHomePrefs({ setUserGraphicPref: async () => {} }, prefs);
+	const eventBus = new EventBus();
+	eventBus.addEventListener(Events.ROUTER_NAVIGATION, (e: any) => navigations.push(e.detail.url));
+	const env = {
+		eventBus,
+		noteService: { getNotes: async () => NOTES, getNewId: () => "fresh" },
+		appService: { getApps: async () => apps },
+		serverService: { getServers: async () => [] },
+		tagService: { getRootTags: async () => [], getAllTags: async () => [], ...tags },
+		deploymentService: { deployments: [] },
+		databaseService: { setUserGraphicPref: async (k: string, v: string) => { stored.set(k, v); } },
+		syncService: { chat: { unreadTotal: async () => 0 } },
+	};
+	const c: any = await mount(HomeComponent as any, host, { env } as any);
+	destroy = () => c.__owl__.app.destroy();
+	await settle();
+	return c;
+}

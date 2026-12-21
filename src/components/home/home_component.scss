@@ -229,6 +229,24 @@
 	color: var(--text);
 }
 
+// An own shortcut's name (a note's title, a conversation's name) may be
+// long: two lines at most, then an ellipsis; its accessible name keeps all
+// of it.
+.home-action-card__label--own {
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	display: -webkit-box;
+	line-clamp: 2;
+	overflow: hidden;
+}
+
+// An own shortcut whose target is gone: a dashed border, a warning sign
+// and « introuvable » in its name, so that colour is never the only sign.
+.home-action-card--missing {
+	border-color: var(--status-error-text);
+	border-style: dashed;
+}
+
 .home-action-card__badge {
 	position: absolute;
 	top: 0.5rem;

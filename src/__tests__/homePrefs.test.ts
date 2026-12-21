@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+	addOwnShortcut,
 	defaultHomePrefs,
+	joinTarget,
+	MAX_OWN_SHORTCUTS,
+	ownShortcutId,
+	removeOwnShortcut,
+	splitTarget,
 	HOME_PREFS_KEY,
 	HOME_SHORTCUT_IDS,
 	homePrefs,
@@ -105,5 +111,71 @@ describe("home preferences", () => {
 		const q = { ...p, layout: "list" as const };
 		await expect(saveHomePrefs({ setUserGraphicPref: async () => { throw new Error("full"); } }, q)).rejects.toThrow("full");
 		expect(homePrefs()).toBe(q);
+	});
+});
+
+describe("own shortcuts in the home preferences", () => {
+	const note = { kind: "note" as const, target: joinTarget(["n-1"]) };
+	const app = { kind: "odoo" as const, target: joinTarget(["https://erp.example.org/a/b", "demo user"]) };
+	const chat = { kind: "chat" as const, target: joinTarget(["cfg/1", "42"]) };
+
+	it("join a target's parts so that none holds the separator, and split them back", () => {
+		expect(app.target).toBe("https%3A%2F%2Ferp.example.org%2Fa%2Fb/demo%20user");
+		expect(splitTarget(app.target)).toEqual(["https://erp.example.org/a/b", "demo user"]);
+		expect(splitTarget(chat.target)).toEqual(["cfg/1", "42"]);
+		expect(splitTarget("%E0%A4%A")).toBeNull();
+		expect(ownShortcutId(note)).toBe("note:n-1");
+	});
+
+	it("add an own shortcut last, shown, once; remove it; a built-in one is never removed", () => {
+		const d = defaultHomePrefs();
+		const p = addOwnShortcut(d, note);
+		expect(ids(p)).toEqual([...HOME_SHORTCUT_IDS, "note:n-1"]);
+		expect(p.shortcuts.at(-1)).toEqual({ id: "note:n-1", visible: true, own: note });
+		expect(addOwnShortcut(p, { ...note })).toBe(p);
+		expect(ids(d)).toEqual([...HOME_SHORTCUT_IDS]);
+		expect(ids(removeOwnShortcut(p, "note:n-1"))).toEqual([...HOME_SHORTCUT_IDS]);
+		expect(removeOwnShortcut(p, "notes")).toBe(p);
+		expect(setShortcutVisible(p, "notes", false).shortcuts.at(-1)).toEqual(p.shortcuts.at(-1));
+	});
+
+	it("hold at most MAX_OWN_SHORTCUTS of them", () => {
+		let p = defaultHomePrefs();
+		for (let i = 0; i < MAX_OWN_SHORTCUTS + 3; i++) p = addOwnShortcut(p, { kind: "tag", target: `t${i}` });
+		expect(p.shortcuts.filter((s) => s.own)).toHaveLength(MAX_OWN_SHORTCUTS);
+	});
+
+	it("read back own shortcuts in their place among the others", () => {
+		let p = addOwnShortcut(addOwnShortcut(addOwnShortcut(defaultHomePrefs(), note), app), chat);
+		p = moveShortcut(p, 8, 0);
+		const back = parseHomePrefs(JSON.stringify(p));
+		expect(back).toEqual(p);
+		expect(ids(back).slice(0, 2)).toEqual(["note:n-1", "notes"]);
+	});
+
+	it("drop an own shortcut of an unknown kind, of a target of the wrong shape, or a second copy, and remake its id", () => {
+		const raw = JSON.stringify({
+			shortcuts: [
+				{ id: "forged", visible: false, own: note },
+				{ id: "x", own: { kind: "file", target: "a" } },
+				{ id: "x", own: { kind: "note", target: "" } },
+				{ id: "x", own: { kind: "note", target: 42 } },
+				{ id: "x", own: { kind: "note", target: "a/b" } },
+				{ id: "x", own: { kind: "odoo", target: "only-one-part" } },
+				{ id: "x", own: { kind: "chat", target: joinTarget(["cfg", "not-a-number"]) } },
+				{ id: "x", own: { kind: "tag", target: "%E0%A4%A" } },
+				{ id: "x", own: { kind: "tag", target: "t".repeat(2000) } },
+				{ id: "x", own: note },
+				{ id: "x", own: "note:n-1" },
+			],
+		});
+		const p = parseHomePrefs(raw);
+		expect(p.shortcuts.filter((s) => s.own)).toEqual([{ id: "note:n-1", visible: true, own: note }]);
+		expect(ids(p).slice(1)).toEqual([...HOME_SHORTCUT_IDS]);
+	});
+
+	it("keep MAX_OWN_SHORTCUTS of them from a longer stored list", () => {
+		const shortcuts = Array.from({ length: MAX_OWN_SHORTCUTS + 5 }, (_, i) => ({ own: { kind: "tag", target: `t${i}` } }));
+		expect(parseHomePrefs(JSON.stringify({ shortcuts })).shortcuts.filter((s) => s.own)).toHaveLength(MAX_OWN_SHORTCUTS);
 	});
 });

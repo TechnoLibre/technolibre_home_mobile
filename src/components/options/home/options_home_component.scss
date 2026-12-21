@@ -2,7 +2,8 @@
 // row is a card; the switch is the global .options-check look, the accent
 // when on, its knob moved to the right. A hidden shortcut also dims its
 // name, the switch carrying the state. A chosen segment takes the accent,
-// its text in --on-accent, and a heavier weight.
+// its text in --on-accent, and a heavier weight. An own shortcut's row has
+// a remove button, the size of the move ones, in place of the switch.
 
 #options-home-component {
 	display: flex;
@@ -175,6 +176,139 @@ label.home-custom__name {
 		cursor: default;
 		opacity: 0.4;
 	}
+}
+
+// An own shortcut whose target is gone: its line says « introuvable » after
+// a warning sign, in the theme's error colour.
+.home-custom__name-hint--missing {
+	color: var(--status-error-text);
+	font-weight: 600;
+}
+
+/* ── Own shortcuts: the add button and the picker ──────── */
+
+.home-custom__add {
+	align-self: flex-start;
+	background: var(--surface-btn);
+	border: 1px solid var(--accent-color);
+	border-radius: 0.75rem;
+	color: var(--text);
+	cursor: pointer;
+	font-weight: 600;
+	min-height: 3rem;
+	padding: 0.5rem 1.25rem;
+
+	&::before { content: "+ " / ""; }
+	&:active { background: var(--surface-btn-active); }
+
+	&[aria-disabled="true"] {
+		border-color: var(--section-border-color);
+		cursor: default;
+		opacity: 0.6;
+	}
+}
+
+.home-custom__picker {
+	background: var(--card-bg);
+	border: 1px solid var(--accent-color);
+	border-radius: 0.75rem;
+	color: var(--text);
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+	padding: 0.75rem;
+}
+
+.home-custom__picker-hint {
+	color: var(--text-greyed-out);
+	font-size: 0.85rem;
+	margin: 0;
+}
+
+// A kind: its icon above its name, which keeps the width of the button
+// once bold; the ✓ of the chosen one sits in the corner.
+.home-custom__segment.home-custom__kind {
+	align-items: center;
+	display: flex;
+	flex-direction: column;
+	gap: 0.15rem;
+	justify-content: center;
+	padding: 0.35rem 0.5rem;
+}
+
+.home-custom__search-label {
+	color: var(--text);
+	font-size: 0.9rem;
+	font-weight: 600;
+	margin-top: 0.25rem;
+}
+
+.home-custom__search {
+	background: var(--input-bg);
+	border: 1px solid var(--input-border);
+	border-radius: 0.5rem;
+	color: var(--text);
+	font-size: 1rem;
+	min-height: 3rem;
+	padding: 0 0.75rem;
+	width: 100%;
+}
+
+.home-custom__picks {
+	display: flex;
+	flex-direction: column;
+	gap: 0.35rem;
+	list-style: none;
+	margin: 0;
+	max-height: 50vh;
+	overflow-y: auto;
+	padding: 0;
+}
+
+// A target is a card of the picker: its second line in --text-greyed-out
+// keeps 4.5:1 on --card-bg; a touch shows in the accent border.
+.home-custom__pick {
+	align-items: flex-start;
+	background: var(--card-bg);
+	border: 1px solid var(--section-border-color);
+	border-radius: 0.5rem;
+	color: var(--text);
+	cursor: pointer;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	min-height: 3rem;
+	padding: 0.35rem 0.75rem;
+	text-align: left;
+	width: 100%;
+
+	&:active { border-color: var(--accent-color); }
+
+	&[aria-disabled="true"] { cursor: default; }
+}
+
+.home-custom__pick-label {
+	font-size: 0.9rem;
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+
+.home-custom__pick-detail {
+	color: var(--text-greyed-out);
+	font-size: 0.78rem;
+}
+
+.home-custom__picker-close {
+	align-self: flex-end;
+	background: var(--surface-btn);
+	border: 1px solid var(--section-border-color);
+	border-radius: 0.5rem;
+	color: var(--text);
+	cursor: pointer;
+	min-height: 3rem;
+	padding: 0 1.25rem;
+
+	&:active { background: var(--surface-btn-active); }
 }
 
 // The look of .options-check's switch, for a switch outside that label.

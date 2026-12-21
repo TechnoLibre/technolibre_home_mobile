@@ -20,7 +20,16 @@ import { mount } from "@odoo/owl";
 import { Dialog } from "@capacitor/dialog";
 import { OptionsHomeComponent } from "../components/options/home/options_home_component";
 import { t } from "../i18n";
-import { defaultHomePrefs, HOME_PREFS_KEY, homePrefs, saveHomePrefs } from "../models/homePrefs";
+import {
+	addOwnShortcut,
+	defaultHomePrefs,
+	HOME_PREFS_KEY,
+	homePrefs,
+	joinTarget,
+	MAX_OWN_SHORTCUTS,
+	saveHomePrefs,
+} from "../models/homePrefs";
+import { PICKER_LIMIT } from "../components/options/home/options_home_component";
 
 const flush = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
 const settle = async () => { for (let i = 0; i < 4; i++) await flush(); };
@@ -29,15 +38,29 @@ let host: HTMLElement;
 let destroy: (() => void) | null = null;
 let stored: Map<string, string>;
 
+let notes: object[];
+
 async function mountPage(): Promise<void> {
 	const databaseService = { setUserGraphicPref: async (k: string, v: string) => { stored.set(k, v); } };
-	const c: any = await mount(OptionsHomeComponent as any, host, { env: { databaseService } } as any);
+	const env = {
+		databaseService,
+		noteService: { getNotes: async () => notes },
+		tagService: { getAllTags: async () => [] },
+		appService: { getApps: async () => [] },
+		syncService: { chat: { conversations: async () => [] } },
+	};
+	const c: any = await mount(OptionsHomeComponent as any, host, { env } as any);
 	destroy = () => c.__owl__.app.destroy();
 	await settle();
 }
 
 const rowIds = () => [...host.querySelectorAll<HTMLElement>(".home-custom__shortcut")].map((r) => r.dataset.shortcut);
-const row = (id: string) => host.querySelector<HTMLElement>(`[data-shortcut="${id}"]`)!;
+/** A shortcut's row, matched by its data: an own shortcut's id is no safe selector. */
+const row = (id: string) => [...host.querySelectorAll<HTMLElement>(".home-custom__shortcut")].find((r) => r.dataset.shortcut === id)!;
+/** Waits, a second at most, until `ready` holds: a kind of target may be read after the first frames. */
+async function until(ready: () => boolean): Promise<void> {
+	for (let i = 0; i < 50 && !ready(); i++) await flush();
+}
 const announced = () => host.querySelector("[aria-live]")!.textContent;
 const storedPrefs = () => JSON.parse(stored.get(HOME_PREFS_KEY)!);
 
@@ -51,6 +74,7 @@ beforeEach(async () => {
 	host = document.createElement("div");
 	document.body.appendChild(host);
 	stored = new Map();
+	notes = [{ id: "n1", title: "Courses", archived: false }];
 	sortableCreate.mockClear();
 	vi.mocked(Dialog.confirm).mockClear();
 	await saveHomePrefs({ setUserGraphicPref: async () => {} }, defaultHomePrefs());
@@ -194,5 +218,117 @@ describe("Options › Personnaliser l'accueil", () => {
 		expect(homePrefs().layout).toBe("grid3");
 		expect(warn).toHaveBeenCalled();
 		warn.mockRestore();
+	});
+});
+
+describe("Options › Personnaliser l'accueil, own shortcuts", () => {
+	const add = () => host.querySelector<HTMLButtonElement>("#home-custom-add");
+	const picker = () => host.querySelector<HTMLElement>("#home-custom-picker");
+	const picks = () => [...host.querySelectorAll<HTMLButtonElement>(".home-custom__pick")];
+
+	async function openKind(kind: string): Promise<void> {
+		add()!.click();
+		await settle();
+		host.querySelector<HTMLButtonElement>(`[data-kind="${kind}"]`)!.click();
+		await until(() => picks().length > 0);
+		await settle();
+	}
+
+	it("adds a row of Options found by the search: last, stored, announced, the picker closed", async () => {
+		await mountPage();
+		add()!.click();
+		await settle();
+		expect(picker()).not.toBeNull();
+		expect(document.activeElement).toBe(host.querySelector('[data-kind="note"]'));
+		const kinds = [...host.querySelectorAll<HTMLElement>(".home-custom__kind")];
+		expect(kinds.map((k) => k.dataset.kind)).toEqual(["note", "tag", "odoo", "options", "chat"]);
+		expect(kinds.every((k) => k.getAttribute("role") === "radio")).toBe(true);
+		host.querySelector<HTMLButtonElement>('[data-kind="options"]')!.click();
+		await until(() => picks().length > 0);
+		expect(picks().some((b) => b.dataset.target === "developer")).toBe(false);
+		const search = host.querySelector<HTMLInputElement>("#home-custom-search")!;
+		expect(host.querySelector(`label[for="${search.id}"]`)!.textContent).toBe(t("home_custom.own.search"));
+		search.value = "LANGUE";
+		search.dispatchEvent(new Event("input"));
+		await settle();
+		expect(picks().map((b) => b.dataset.target)).toEqual(["language"]);
+		picks()[0].click();
+		await settle();
+		expect(rowIds().at(-1)).toBe("options:language");
+		expect(storedPrefs().shortcuts.at(-1)).toEqual({ id: "options:language", visible: true, own: { kind: "options", target: "language" } });
+		expect(announced()).toBe(t("home_custom.own.added", { name: t("options.language") }));
+		expect(picker()).toBeNull();
+		expect(document.activeElement).toBe(add());
+		const own = row("options:language");
+		expect(own.querySelector("input[role=switch]")).toBeNull();
+		expect(own.textContent).toContain(t("options.language"));
+		expect(own.textContent).toContain(t("home_custom.own.kind.options"));
+	});
+
+	it("marks a target already on the home page and does not add it twice", async () => {
+		await saveHomePrefs({ setUserGraphicPref: async () => {} }, addOwnShortcut(defaultHomePrefs(), { kind: "note", target: "n1" }));
+		await mountPage();
+		await openKind("note");
+		const [pick] = picks();
+		expect(pick.getAttribute("aria-disabled")).toBe("true");
+		expect(pick.textContent).toContain(t("home_custom.own.already"));
+		pick.click();
+		await settle();
+		expect(stored.size).toBe(0);
+		expect(homePrefs().shortcuts.filter((s) => s.own)).toHaveLength(1);
+	});
+
+	it("lists PICKER_LIMIT targets at most, and says how many more the search narrows", async () => {
+		notes = Array.from({ length: PICKER_LIMIT + 7 }, (_, i) => ({ id: `n${i}`, title: `Note ${i}`, archived: false }));
+		await mountPage();
+		await openKind("note");
+		expect(picks()).toHaveLength(PICKER_LIMIT);
+		expect(picker()!.textContent).toContain(t("home_custom.own.more", { count: 7 }));
+	});
+
+	it("says when a kind has nothing to add, and closes", async () => {
+		await mountPage();
+		add()!.click();
+		await settle();
+		host.querySelector<HTMLButtonElement>('[data-kind="chat"]')!.click();
+		await until(() => picker()!.textContent!.includes(t("home_custom.own.none")));
+		expect(picker()!.textContent).toContain(t("home_custom.own.none"));
+		host.querySelector<HTMLButtonElement>("#home-custom-picker-close")!.click();
+		await settle();
+		expect(picker()).toBeNull();
+		expect(document.activeElement).toBe(add());
+	});
+
+	it("names a row's target, says one gone, and removes an own shortcut by its named button", async () => {
+		let p = addOwnShortcut(defaultHomePrefs(), { kind: "note", target: "n1" });
+		p = addOwnShortcut(p, { kind: "note", target: joinTarget(["deleted"]) });
+		await saveHomePrefs({ setUserGraphicPref: async () => {} }, p);
+		await mountPage();
+		await until(() => row("note:n1").textContent!.includes("Courses"));
+		const gone = row("note:deleted");
+		expect(gone.querySelector(".home-custom__name-hint--missing")!.textContent).toBe(t("home_custom.own.missing_hint"));
+		expect(gone.querySelector(".home-custom__icon")!.textContent).toBe("⚠️");
+		const remove = gone.querySelector<HTMLButtonElement>(".home-custom__remove")!;
+		expect(remove.getAttribute("aria-label")).toBe(t("home_custom.own.remove", { name: "Note" }));
+		remove.click();
+		await settle();
+		expect(rowIds()).not.toContain("note:deleted");
+		expect(storedPrefs().shortcuts.filter((s: any) => s.own).map((s: any) => s.id)).toEqual(["note:n1"]);
+		expect(announced()).toBe(t("home_custom.own.removed", { name: "Note" }));
+		expect(row("note:n1").querySelector(".home-custom__move--up")!.getAttribute("aria-label"))
+			.toBe(t("home_custom.move_up", { name: "Courses" }));
+	});
+
+	it("refuses a new one past MAX_OWN_SHORTCUTS, and says why", async () => {
+		let p = defaultHomePrefs();
+		for (let i = 0; i < MAX_OWN_SHORTCUTS; i++) p = addOwnShortcut(p, { kind: "tag", target: `t${i}` });
+		await saveHomePrefs({ setUserGraphicPref: async () => {} }, p);
+		await mountPage();
+		expect(add()!.getAttribute("aria-disabled")).toBe("true");
+		expect(host.querySelector(`#${add()!.getAttribute("aria-describedby")}`)!.textContent)
+			.toBe(t("home_custom.own.cap", { max: MAX_OWN_SHORTCUTS }));
+		add()!.click();
+		await settle();
+		expect(picker()).toBeNull();
 	});
 });
