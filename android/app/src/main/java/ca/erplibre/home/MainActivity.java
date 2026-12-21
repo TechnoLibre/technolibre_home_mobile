@@ -4,6 +4,7 @@ import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.res.Configuration;
 import android.os.Bundle;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 
@@ -115,6 +116,20 @@ public class MainActivity extends BridgeActivity {
     public void onPictureInPictureModeChanged(boolean isInPictureInPictureMode, Configuration newConfig) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
         if (callProbe != null) callProbe.onPipModeChanged(isInPictureInPictureMode);
+    }
+
+    /**
+     * Hands each key event to the running button test (KeyTest), then
+     * dispatches it as usual: the result is the dispatch's own, so the test
+     * never consumes a key and the volume keys still change the volume.
+     * Without a test, nothing is read from the event.
+     */
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (KeyTest.active()) {
+            KeyTest.offer(event.getKeyCode(), event.getAction(), event.getRepeatCount(), event.isPrintingKey());
+        }
+        return super.dispatchKeyEvent(event);
     }
 
     @Override

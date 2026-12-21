@@ -1,0 +1,130 @@
+// The Boutons cards of Options › Ressources › Boutons et vibreur. Like the
+// other HardwarePlugin cards, they declare no text colour on the card: the
+// template gives .devres__row-label or .devres__row-value, the fixed
+// palette of .devres__card. A lit tile takes the theme's button blue with
+// its on-colour text, like .devres__hw-action.
+
+// The cards stand apart like the section's own cards
+.devres__buttons {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+// The input devices, folded under the keys. The summary is a 48 px
+// target whose arrow turns when open; « Périphériques d'entrée (N) »
+// says what it holds.
+// .devres__row-label gives the colour, and a column this row undoes
+.devres__buttons-summary {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 48px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    text-align: left;
+    list-style: none;
+    cursor: pointer;
+
+    &::-webkit-details-marker {
+        display: none;
+    }
+
+    // The empty alt text keeps the marker out of the summary's name; a
+    // WebView without the syntax keeps the first declaration
+    &::before {
+        content: "▸";
+        content: "▸" / "";
+        transition: transform 150ms ease-out;
+    }
+}
+
+.devres__buttons-devices[open] > .devres__buttons-summary::before {
+    transform: rotate(90deg);
+}
+
+.devres__buttons-device {
+    margin-top: 0.5rem;
+}
+
+.devres__key-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+
+    .devres__hw-action {
+        min-height: 48px;
+    }
+}
+
+.devres__key-score {
+    margin: 0;
+    justify-content: flex-start;
+    font-size: 0.85rem;
+}
+
+// The last press, set apart from the notes; it keeps its line while empty
+.devres__key-last {
+    min-height: 1.3em;
+    margin: 0;
+    justify-content: flex-start;
+    font-size: 0.9rem;
+    font-weight: 600;
+}
+
+// The test grid: one tile per key, its name over its state in words
+.devres__keys {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr));
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.devres__key {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.15rem;
+    min-height: 48px;
+    padding: 0.45rem 0.6rem;
+    border: 1px solid var(--devres-card-line);
+    border-radius: 0.4rem;
+    transition: background-color 150ms ease-out, border-color 150ms ease-out;
+
+    .devres__key-name {
+        justify-content: flex-start;
+        font-weight: 600;
+        text-align: left;
+    }
+
+    .devres__key-state {
+        font-size: 0.8rem;
+    }
+}
+
+// Pressed at least once: lit, and « appuyé ✓ » says it in words
+.devres__key--seen {
+    border-color: var(--btn-blue-color);
+    background: var(--btn-blue-color);
+
+    .devres__key-name,
+    .devres__key-state {
+        color: var(--btn-on-color-text);
+    }
+}
+
+// Down now: a thicker frame, and « enfoncé » says it in words
+.devres__key--down {
+    border-color: var(--btn-blue-color);
+    box-shadow: inset 0 0 0 2px var(--btn-on-color-text), 0 0 0 2px var(--btn-blue-color);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .devres__key,
+    .devres__buttons-summary::before {
+        transition: none;
+    }
+}

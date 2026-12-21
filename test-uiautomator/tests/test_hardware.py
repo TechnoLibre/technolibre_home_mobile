@@ -357,6 +357,46 @@ class MicsReadingTest(unittest.TestCase):
         self.assertEqual(hardware.MIC_TITLE_RE.match(title).group(2), place)
 
 
+class ButtonsReadingTest(unittest.TestCase):
+    def test_card_and_tiles_read(self):
+        nodes = page(
+            "Boutons du téléphone",
+            "Touches détectées",
+            "Volume +, Volume −, Marche",
+            "Non détectées",
+            "Appareil photo",
+            "Test des boutons",
+            "Volume +",
+            "pas encore appuyé",
+            "Marche",
+            "pas encore appuyé",
+            "Retour",
+            "appuyé ✓ · 1 fois",
+        )
+        self.assertTrue(hardware.buttons_answered(nodes))
+        self.assertEqual(hardware.buttons_keys(nodes), "Volume +, Volume −, Marche")
+        # A tile already pressed is not an idle one
+        self.assertEqual(hardware.button_tiles(nodes), ["Volume +", "Marche"])
+
+    def test_waiting_card_is_not_answered(self):
+        self.assertFalse(hardware.buttons_answered(page("Boutons du téléphone", "…")))
+        self.assertFalse(hardware.buttons_answered(page("Boutons du téléphone", "Touches détectées", "…")))
+        self.assertFalse(hardware.buttons_answered(page("Boutons et vibreur")))
+
+    def test_unavailable_card_answers_then_fails(self):
+        nodes = page("Boutons du téléphone", "Non disponible")
+        self.assertTrue(hardware.buttons_answered(nodes))
+        with self.assertRaises(UiError):
+            hardware.buttons_keys(nodes)
+        with self.assertRaises(UiError):
+            hardware.buttons_keys(page("Vibreur"))
+
+    def test_texts_are_the_app_texts(self):
+        self.assertEqual(hardware.BUTTONS_TITLE, fr_value("resources.buttons.heading"))
+        self.assertEqual(hardware.KEYS_LABEL, fr_value("resources.buttons.present"))
+        self.assertEqual(hardware.KEY_IDLE, fr_value("resources.buttons.idle"))
+
+
 class MemoryNoteTest(unittest.TestCase):
     def test_note_read(self):
         note = fr_value("resources.hw.memory.chip_supports").format(chip="Snapdragon 000", types="LPDDR4 ou LPDDR4X")

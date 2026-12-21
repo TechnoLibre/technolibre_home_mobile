@@ -548,4 +548,81 @@ public class HardwarePluginSourceTest {
             assertTrue(s, bridge.contains(s));
         }
     }
+
+    // ── Buttons ──────────────────────────────────────────────────────────────
+
+    private static final Path BUTTONS =
+        Paths.get("src/main/java/ca/erplibre/home/Buttons.java");
+
+    private static final Path KEY_TEST =
+        Paths.get("src/main/java/ca/erplibre/home/KeyTest.java");
+
+    private static final Path ACTIVITY =
+        Paths.get("src/main/java/ca/erplibre/home/MainActivity.java");
+
+    @Test
+    public void buttons_read_through_their_class_with_newer_calls_guarded() throws IOException {
+        String get = body(PLUGIN, "public void getButtons(PluginCall call)");
+        assertTrue(get.contains("resolveRead("));
+        assertTrue(get.contains("Buttons.read("));
+        String read = body(BUTTONS, "static JSObject read(Context ctx)");
+        assertTrue(read.contains("KeyCharacterMap.deviceHasKeys(codes)"));
+        String devices = body(BUTTONS, "private static JSArray devices(");
+        assertTrue(devices.contains("d.isVirtual()"));
+        assertTrue(devices.contains("catch (RuntimeException e)"));
+        // isExternal is public from API 29 only
+        String device = body(BUTTONS, "private static JSObject device(");
+        assertTrue(device.indexOf("Build.VERSION_CODES.Q") < device.indexOf("d.isExternal()"));
+    }
+
+    @Test
+    public void activity_hands_keys_to_the_test_without_consuming_them() throws IOException {
+        String dispatch = body(ACTIVITY, "public boolean dispatchKeyEvent(KeyEvent event)");
+        assertTrue(dispatch.contains("KeyTest.active()"));
+        assertTrue(dispatch.indexOf("KeyTest.offer(") < dispatch.indexOf("return super.dispatchKeyEvent(event);"));
+        assertFalse(dispatch.contains("return true"));
+        assertFalse(dispatch.contains("return false"));
+    }
+
+    @Test
+    public void key_test_relays_through_the_filter_and_reads_the_power_key_from_the_screen() throws IOException {
+        String key = body(KEY_TEST, "private void key(int keyCode, int action, int repeat, boolean printing)");
+        assertTrue(key.contains("HardwareMath.relayKey(keyCode, printing)"));
+        String start = body(KEY_TEST, "synchronized void start()");
+        assertTrue(start.contains("Intent.ACTION_SCREEN_OFF"));
+        assertTrue(start.contains("Intent.ACTION_SCREEN_ON"));
+        assertTrue(start.contains("HardwareMath.KEY_TEST_MAX_MS"));
+        assertTrue(start.contains("Context.RECEIVER_NOT_EXPORTED"));
+        String stop = body(KEY_TEST, "synchronized void stop()");
+        assertTrue(stop.contains("running = null"));
+        assertTrue(stop.contains("unregisterReceiver(receiver)"));
+        assertTrue(body(KEY_TEST, "private void timeLimit()").contains("\"time_limit\""));
+    }
+
+    @Test
+    public void key_test_survives_the_pause_and_ends_at_its_stop_and_the_destruction() throws IOException {
+        assertFalse(body(PLUGIN, "protected void handleOnPause()").contains("stopKeys()"));
+        assertTrue(body(PLUGIN, "protected void handleOnDestroy()").contains("stopKeys()"));
+        assertTrue(body(PLUGIN, "public void stopKeyTest(PluginCall call)").contains("stopKeys()"));
+        // A start replaces the running test
+        String start = body(PLUGIN, "public void startKeyTest(PluginCall call)");
+        assertTrue(start.indexOf("stopKeys()") < start.indexOf("new KeyTest("));
+    }
+
+    @Test
+    public void bridge_declares_the_button_api() throws IOException {
+        String bridge = read(BRIDGE);
+        for (String s : new String[] {"getButtons(): Promise<ButtonsResult>;",
+                "startKeyTest(): Promise<KeyTestStart>;", "stopKeyTest(): Promise<void>;",
+                "\"keyPress\"", "\"screenPower\"", "\"keyTestEnded\""}) {
+            assertTrue(s, bridge.contains(s));
+        }
+        // The catalog of the bridge follows the native one, in its order
+        StringBuilder names = new StringBuilder();
+        for (Object[] k : HardwareMath.BUTTON_KEYS) {
+            if (names.length() > 0) names.append(", ");
+            names.append('"').append(k[0]).append('"');
+        }
+        assertTrue(bridge.replaceAll("\\s+", " ").contains("BUTTON_KEYS = [ " + names + ", ] as const"));
+    }
 }

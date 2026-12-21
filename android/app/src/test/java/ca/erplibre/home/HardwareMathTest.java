@@ -696,4 +696,83 @@ public class HardwareMathTest {
         // A count past the buffer reads the buffer only
         assertEquals(-6.0, HardwareMath.levels(new short[] {16384}, 10)[1], 0);
     }
+
+    // ── Buttons ──────────────────────────────────────────────────────────────
+
+    @Test
+    public void button_keys_map_both_ways_in_catalog_order() {
+        int[] codes = HardwareMath.buttonKeyCodes();
+        assertEquals(HardwareMath.BUTTON_KEYS.length, codes.length);
+        assertEquals(24, codes[0]);
+        assertEquals(25, codes[1]);
+        assertEquals("volume_up", HardwareMath.buttonKey(24));
+        assertEquals("power", HardwareMath.buttonKey(26));
+        assertEquals("headsethook", HardwareMath.buttonKey(79));
+        assertEquals("back", HardwareMath.buttonKey(HardwareMath.KEYCODE_BACK));
+        assertNull(HardwareMath.buttonKey(29));
+        // Home (3) and the recent apps (187) never reach an app: not in the catalog
+        assertNull(HardwareMath.buttonKey(3));
+        assertNull(HardwareMath.buttonKey(187));
+        for (int code : codes) assertEquals(code, (int) HardwareMath.BUTTON_KEYS[indexOf(codes, code)][1]);
+    }
+
+    private static int indexOf(int[] values, int wanted) {
+        for (int i = 0; i < values.length; i++) if (values[i] == wanted) return i;
+        return -1;
+    }
+
+    @Test
+    public void button_keys_read_the_has_array_against_the_catalog() {
+        boolean[] has = new boolean[HardwareMath.BUTTON_KEYS.length];
+        has[0] = true;
+        has[3] = true;
+        assertEquals(Arrays.asList("volume_up", "power"), HardwareMath.buttonKeys(has));
+        assertEquals(Collections.emptyList(), HardwareMath.buttonKeys(null));
+        // A shorter answer reads what it has
+        assertEquals(Collections.singletonList("volume_up"), HardwareMath.buttonKeys(new boolean[] {true}));
+    }
+
+    @Test
+    public void relay_lets_buttons_and_non_printing_keys_through_only() {
+        assertTrue(HardwareMath.relayKey(24, false));
+        assertTrue(HardwareMath.relayKey(79, false));
+        // A vendor key outside the catalog writes nothing: relayed
+        assertTrue(HardwareMath.relayKey(1082, false));
+        // A letter or a digit never leaves the activity
+        assertFalse(HardwareMath.relayKey(29, true));
+        assertFalse(HardwareMath.relayKey(8, true));
+        // Back comes through Capacitor's backButton; unknown is no key
+        assertFalse(HardwareMath.relayKey(HardwareMath.KEYCODE_BACK, false));
+        assertFalse(HardwareMath.relayKey(0, false));
+    }
+
+    @Test
+    public void key_action_names_down_and_up_only() {
+        assertEquals("down", HardwareMath.keyAction(0));
+        assertEquals("up", HardwareMath.keyAction(1));
+        assertNull(HardwareMath.keyAction(2));
+    }
+
+    @Test
+    public void input_sources_need_every_bit_of_a_source() {
+        // A power key device: keyboard
+        assertEquals(Collections.singletonList("keyboard"), HardwareMath.inputSources(0x101));
+        assertEquals(Collections.singletonList("touchscreen"), HardwareMath.inputSources(0x1002));
+        // A Bluetooth stylus is also a stylus
+        assertEquals(Arrays.asList("stylus", "bluetooth_stylus"), HardwareMath.inputSources(0xC002));
+        // A gamepad with sticks: keyboard and gamepad bits, joystick
+        assertEquals(Arrays.asList("keyboard", "gamepad", "joystick"),
+            HardwareMath.inputSources(0x101 | 0x401 | 0x01000010));
+        // The class bit alone names nothing
+        assertEquals(Collections.emptyList(), HardwareMath.inputSources(0x1));
+        assertEquals(Collections.emptyList(), HardwareMath.inputSources(0));
+    }
+
+    @Test
+    public void keyboard_type_names_each_type() {
+        assertEquals("none", HardwareMath.keyboardType(0));
+        assertEquals("non_alphabetic", HardwareMath.keyboardType(1));
+        assertEquals("alphabetic", HardwareMath.keyboardType(2));
+        assertNull(HardwareMath.keyboardType(5));
+    }
 }

@@ -4730,7 +4730,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "ScreenSettings, the sound settings (getSoundSettings, setStreamVolume, "
                         + "setRingerMode, setMicrophoneMute, openDndAccessSettings, the sound watch) "
                         + "in SoundSettings, the microphones (listMicrophones) in Microphones and "
-                        + "their level meter (startMicMeter, stopMicMeter) in MicMeter.",
+                        + "their level meter (startMicMeter, stopMicMeter) in MicMeter, the buttons "
+                        + "(getButtons) in Buttons and their live test (startKeyTest, stopKeyTest), "
+                        + "fed by MainActivity.dispatchKeyEvent, in KeyTest.",
                     fr: "HardwarePlugin pilote le flash de la première caméra qui en a un par "
                         + "CameraManager, sans la permission CAMERA, à une intensité sur Android 13+ "
                         + "quand le flash a plus d'un niveau, et rejette torch_unavailable tant "
@@ -4776,7 +4778,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "l'écran) vivent dans ScreenSettings, ceux du son (getSoundSettings, "
                         + "setStreamVolume, setRingerMode, setMicrophoneMute, openDndAccessSettings, "
                         + "le suivi du son) dans SoundSettings, les micros (listMicrophones) dans "
-                        + "Microphones et leur vumètre (startMicMeter, stopMicMeter) dans MicMeter.",
+                        + "Microphones et leur vumètre (startMicMeter, stopMicMeter) dans MicMeter, "
+                        + "les boutons (getButtons) dans Buttons et leur test en direct "
+                        + "(startKeyTest, stopKeyTest), alimenté par MainActivity.dispatchKeyEvent, "
+                        + "dans KeyTest.",
                 },
                 demo: { kind: "route", url: "/options/resources" },
                 files: [
@@ -4788,6 +4793,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "android/app/src/main/java/ca/erplibre/home/SoundSettings.java",
                     "android/app/src/main/java/ca/erplibre/home/Microphones.java",
                     "android/app/src/main/java/ca/erplibre/home/MicMeter.java",
+                    "android/app/src/main/java/ca/erplibre/home/Buttons.java",
+                    "android/app/src/main/java/ca/erplibre/home/KeyTest.java",
                     "android/app/src/main/java/ca/erplibre/home/CameraPreviewActivity.java",
                     "android/app/src/main/res/layout/activity_camera_preview.xml",
                     "src/plugins/hardwarePlugin.ts",
@@ -5074,6 +5081,65 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
                 tests: [
                     "src/__tests__/microphones.test.ts",
+                ],
+            },
+            {
+                id: "system.device-buttons",
+                label: { en: "Buttons and live button test", fr: "Boutons et test en direct" },
+                description: {
+                    en: "Options › Resources › Buttons and vibrator: the keys Android says the phone has, its input devices, and a live test where each button pressed lights its tile and counts, the power key read from the screen going off and on.",
+                    fr: "Options › Ressources › Boutons et vibreur : les touches qu'Android dit présentes, les périphériques d'entrée, et un test en direct où chaque bouton appuyé allume sa case et se compte, le bouton Marche lu à l'écran qui s'éteint et se rallume.",
+                },
+                dependsOn: ["system.hardware-measures", "system.device-resources"],
+                status: "experimental",
+                howItWorks: {
+                    en: "Boutons et vibreur mounts a ButtonsComponent above the Vibreur card, only "
+                        + "while the section is open; it reads getButtons at mount and at each return "
+                        + "to the page. KeyCharacterMap.deviceHasKeys says which keys of BUTTON_KEYS "
+                        + "some input device maps to a code it reports; InputManager lists the input "
+                        + "devices, the virtual keyboard left out, with their sources, keyboard type, "
+                        + "keys and, on Android 10+, whether they are plugged. startKeyTest runs a "
+                        + "KeyTest: MainActivity.dispatchKeyEvent hands it each key event before "
+                        + "dispatching it as usual, never consuming it, so the volume still changes; "
+                        + "Back (reported by Capacitor's backButton) and keys that type a character "
+                        + "are never relayed. The power key never reaches an app: a receiver of "
+                        + "ACTION_SCREEN_OFF and ACTION_SCREEN_ON reports the screen instead, and the "
+                        + "test goes on through the pause this causes. While it runs, the page "
+                        + "counts Back from the backButton event and blocks the root's (backGuard). "
+                        + "It stops at « Arrêter le test », when the section closes or the page is "
+                        + "left, and by itself after ten minutes. Each run is numbered and its events "
+                        + "carry the number. A tile says « appuyé ✓ » and its count in words, a "
+                        + "status line says the last press.",
+                    fr: "Boutons et vibreur monte un ButtonsComponent au-dessus de la carte Vibreur, "
+                        + "seulement tant que la section est ouverte ; il lit getButtons au montage et "
+                        + "à chaque retour sur la page. KeyCharacterMap.deviceHasKeys dit quelles "
+                        + "touches de BUTTON_KEYS un périphérique d'entrée associe à un code qu'il "
+                        + "émet ; InputManager liste les périphériques d'entrée, clavier virtuel "
+                        + "exclu, avec leurs sources, leur type de clavier, leurs touches et, sur "
+                        + "Android 10+, s'ils sont branchés. startKeyTest lance un KeyTest : "
+                        + "MainActivity.dispatchKeyEvent lui passe chaque événement de touche avant "
+                        + "de le distribuer comme d'habitude, sans jamais le consommer, si bien que "
+                        + "le volume change toujours ; Retour (rapporté par le backButton de "
+                        + "Capacitor) et les touches qui écrivent un caractère ne sont jamais "
+                        + "relayés. Le bouton Marche n'arrive jamais à une application : un "
+                        + "récepteur d'ACTION_SCREEN_OFF et d'ACTION_SCREEN_ON rapporte l'écran à sa "
+                        + "place, et le test continue pendant la pause que cela cause. Pendant le "
+                        + "test, la page compte Retour à partir de l'événement backButton et bloque "
+                        + "celui de la racine (backGuard). Il s'arrête à « Arrêter le test », à la "
+                        + "fermeture de la section, en quittant la page, et de lui-même après dix "
+                        + "minutes. Chaque passage est numéroté et ses événements portent ce numéro. "
+                        + "Une case dit « appuyé ✓ » et son compte en mots, une ligne d'état dit le "
+                        + "dernier appui.",
+                },
+                demo: { kind: "route", url: "/options/resources" },
+                files: [
+                    "src/components/options/resources/buttons_component.ts",
+                    "src/components/options/resources/buttons_component.scss",
+                    "src/components/options/resources/buttons_view.ts",
+                    "android/app/src/main/java/ca/erplibre/home/MainActivity.java",
+                ],
+                tests: [
+                    "src/__tests__/buttons.test.ts",
                 ],
             },
             {

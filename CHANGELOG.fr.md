@@ -270,6 +270,15 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   direct de ce micro, en dB avec sa crête ; le premier test demande
   l'accès au micro, rien n'est enregistré, et le test s'arrête après deux
   minutes ou en quittant la section ou l'application
+- **Boutons** — Options › Ressources système › Boutons et vibreur dit
+  quelles touches Android trouve sur le téléphone (volume, marche, appareil
+  photo, casque…) et liste ses périphériques d'entrée. Le test des boutons
+  allume une case pour chaque bouton appuyé, dit « appuyé ✓ » avec son
+  compte et garde l'effet du bouton : le volume change toujours. Le bouton
+  Marche se lit à l'écran qui s'éteint et se rallume ; pendant le test,
+  Retour est compté au lieu de revenir en arrière. Les touches qui écrivent
+  du texte ne sont jamais relayées, et le test s'arrête après dix minutes
+  ou en quittant la section ou la page
 - **QR codes** (Options › QR code) — Lire scanne un QR code par l'écran
   caméra propre à l'app, ou en lit un dans une image avec « Depuis une
   image… », et le montre avec les mêmes vues et actions qu'une carte NFC :

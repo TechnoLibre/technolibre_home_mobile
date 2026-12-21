@@ -1,12 +1,14 @@
 import { vi } from "vitest";
 import type { Mock } from "vitest";
-import { BOOT_PROP_KEYS, PRESENCE_KEYS } from "../../plugins/hardwarePlugin";
+import { BOOT_PROP_KEYS, BUTTON_KEYS, PRESENCE_KEYS } from "../../plugins/hardwarePlugin";
 import type {
     AudioDevice,
     AudioDevicesResult,
     BatteryHardware,
     BootPropKey,
     BootState,
+    ButtonKey,
+    ButtonsResult,
     CameraInfo,
     ChipInfo,
     DisplayInfo,
@@ -167,6 +169,25 @@ export function mics(over: Partial<MicrophonesResult> = {}): MicrophonesResult {
     };
 }
 
+/**
+ * The keys and input devices of an invented phone: volume up and down and
+ * power on two built-in devices, a touchscreen, the other keys absent.
+ */
+export function buttons(over: Partial<ButtonsResult> = {}): ButtonsResult {
+    const present: ButtonKey[] = ["volume_up", "volume_down", "power"];
+    const keys = Object.fromEntries(BUTTON_KEYS.map((k) => [k, present.includes(k)])) as Record<ButtonKey, boolean>;
+    return {
+        keys,
+        devices: [
+            { id: 2, name: "x1-pwrkey", keyboardType: "non_alphabetic", sources: ["keyboard"], keys: ["power"], external: false },
+            { id: 3, name: "x1-keys", keyboardType: "non_alphabetic", sources: ["keyboard"],
+                keys: ["volume_up", "volume_down"], external: false },
+            { id: 4, name: "x1-touch", keyboardType: "none", sources: ["touchscreen"], keys: [], external: false },
+        ],
+        ...over,
+    };
+}
+
 type Handle = { remove: Mock };
 
 export interface HardwareMock {
@@ -218,6 +239,9 @@ export function makeHardwareMock(): HardwareMock {
         listMicrophones: vi.fn(async () => mics()),
         startMicMeter: vi.fn(async (o: { deviceId?: number }) => ({ meter: 1, deviceId: o.deviceId ?? null })),
         stopMicMeter: vi.fn(async () => undefined),
+        getButtons: vi.fn(async () => buttons()),
+        startKeyTest: vi.fn(async () => ({ test: 1 })),
+        stopKeyTest: vi.fn(async () => undefined),
         checkPermissions: vi.fn(async () => ({ camera: "granted", microphone: "granted" })),
         requestPermissions: vi.fn(async () => ({ camera: "granted", microphone: "granted" })),
         addListener: vi.fn(async (name: string, fn: (e: unknown) => void) => {

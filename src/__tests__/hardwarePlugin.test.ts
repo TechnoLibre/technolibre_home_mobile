@@ -37,6 +37,9 @@ const native = vi.hoisted(() => ({
     listMicrophones: vi.fn(),
     startMicMeter: vi.fn(),
     stopMicMeter: vi.fn(),
+    getButtons: vi.fn(),
+    startKeyTest: vi.fn(),
+    stopKeyTest: vi.fn(),
     addListener: vi.fn(),
 }));
 
@@ -55,7 +58,7 @@ import {
     BOOT_PROP_KEYS,
 } from "../plugins/hardwarePlugin";
 import type { HardwarePluginInterface } from "../plugins/hardwarePlugin";
-import { BATTERY_HW, CHIP, DISPLAY, MEMORY, SCREEN, SOUND, bootState, mics } from "./fixtures/hardwareMock";
+import { BATTERY_HW, CHIP, DISPLAY, MEMORY, SCREEN, SOUND, bootState, buttons, mics } from "./fixtures/hardwareMock";
 
 describe("HardwarePlugin TS bridge", () => {
     beforeEach(() => {
@@ -250,5 +253,17 @@ describe("HardwarePlugin TS bridge", () => {
         native.stopMicMeter.mockResolvedValue(undefined);
         await HardwarePlugin.stopMicMeter();
         expect(native.stopMicMeter).toHaveBeenCalled();
+    });
+
+    it("reads the buttons and starts and stops the key test", async () => {
+        native.getButtons.mockResolvedValue(buttons());
+        await expect(HardwarePlugin.getButtons()).resolves.toEqual(buttons());
+        native.startKeyTest.mockResolvedValue({ test: 4 });
+        await expect(HardwarePlugin.startKeyTest()).resolves.toEqual({ test: 4 });
+        native.startKeyTest.mockRejectedValue({ code: "unavailable" });
+        await expect(HardwarePlugin.startKeyTest()).rejects.toEqual({ code: "unavailable" });
+        native.stopKeyTest.mockResolvedValue(undefined);
+        await HardwarePlugin.stopKeyTest();
+        expect(native.stopKeyTest).toHaveBeenCalled();
     });
 });

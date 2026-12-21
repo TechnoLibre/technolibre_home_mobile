@@ -33,7 +33,8 @@ import java.util.function.Supplier;
 /**
  * The phone's hardware beyond DeviceStatsPlugin: the torch, the cameras,
  * the vibrator, the audio devices, the hardware present, the screen and
- * sound settings, and the microphones with their level meter.
+ * sound settings, the microphones with their level meter, and the buttons
+ * with their live test.
  *
  * Torch: getTorch describes the flash of the first camera that has one;
  * setTorch switches it, at a strength on API 33+ when the flash has more
@@ -132,6 +133,17 @@ import java.util.function.Supplier;
  * records from once known, and {@code micMeterEnded}
  * {@code {meter, reason}} when it ends by itself (time_limit, read_failed).
  * stopMicMeter, the pause and the destruction stop it without an event.
+ *
+ * Buttons: getButtons reads {@link Buttons#read} like the device sheet.
+ * startKeyTest runs one {@link KeyTest}, replacing a running one, and
+ * resolves {@code {test}}, the number its events carry: {@code keyPress}
+ * {@code {test, keyCode, key, action, repeat}} for each key the activity
+ * dispatches that the test relays, {@code screenPower}
+ * {@code {test, screen}} when the screen goes off or on, and
+ * {@code keyTestEnded} {@code {test, reason}} when it ends by itself.
+ * No event is consumed: the key still does what it does. The pause does
+ * not stop the test, since the power key it reports pauses the activity;
+ * stopKeyTest and the destruction stop it without an event.
  */
 @CapacitorPlugin(
         name = "HardwarePlugin",
@@ -171,6 +183,12 @@ public class HardwarePlugin extends Plugin {
     /** Number of the running meter, 0 when none; each start takes the next. */
     private int meterId;
     private int meterSeq;
+
+    /** The running key test; null when none. */
+    private KeyTest keyTest;
+    /** Number of the running key test, 0 when none; each start takes the next. */
+    private int keyTestId;
+    private int keyTestSeq;
 
     /** True from startVibration until its stop, its cap, a pulse or pattern, the pause or the destruction. */
     private boolean holding;
@@ -722,6 +740,86 @@ public class HardwarePlugin extends Plugin {
         };
     }
 
+    // ── Buttons ──────────────────────────────────────────────────────────────
+
+    @PluginMethod
+    public void getButtons(PluginCall call) {
+        resolveRead(call, "buttons", () -> Buttons.read(getContext()));
+    }
+
+    @PluginMethod
+    public void startKeyTest(PluginCall call) {
+        int id;
+        synchronized (this) {
+            stopKeys();
+            id = ++keyTestSeq;
+            KeyTest test = new KeyTest(getContext(), handler, keyListener(id));
+            try {
+                test.start();
+            } catch (RuntimeException e) {
+                test.stop();
+                call.reject("key test unavailable: " + e.getMessage(), "unavailable");
+                return;
+            }
+            keyTest = test;
+            keyTestId = id;
+        }
+        JSObject ret = new JSObject();
+        ret.put("test", id);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void stopKeyTest(PluginCall call) {
+        stopKeys();
+        call.resolve();
+    }
+
+    /** Stops the running key test, without an event; nothing when none runs. */
+    private synchronized void stopKeys() {
+        if (keyTest != null) keyTest.stop();
+        keyTest = null;
+        keyTestId = 0;
+    }
+
+    /** Sends the keys and screen changes of key test {@code id}; at its own end, forgets it and sends why. */
+    private KeyTest.Listener keyListener(int id) {
+        return new KeyTest.Listener() {
+            @Override
+            public void key(int keyCode, String key, String action, int repeat) {
+                JSObject ev = new JSObject();
+                ev.put("test", id);
+                ev.put("keyCode", keyCode);
+                DeviceStatsPlugin.putOrNull(ev, "key", key);
+                ev.put("action", action);
+                ev.put("repeat", repeat);
+                notifyListeners("keyPress", ev);
+            }
+
+            @Override
+            public void screen(boolean on) {
+                JSObject ev = new JSObject();
+                ev.put("test", id);
+                ev.put("screen", on ? "on" : "off");
+                notifyListeners("screenPower", ev);
+            }
+
+            @Override
+            public void ended(String reason) {
+                synchronized (HardwarePlugin.this) {
+                    if (keyTestId == id) {
+                        keyTest = null;
+                        keyTestId = 0;
+                    }
+                }
+                JSObject ev = new JSObject();
+                ev.put("test", id);
+                ev.put("reason", reason);
+                notifyListeners("keyTestEnded", ev);
+            }
+        };
+    }
+
     /** Resolves what {@code read} returns; null or a runtime exception rejects {@code read_failed}. */
     private static void resolveRead(PluginCall call, String what, Supplier<JSObject> read) {
         JSObject ret;
@@ -750,6 +848,7 @@ public class HardwarePlugin extends Plugin {
             unregisterSound();
             stopMeter();
             endHold();
+            // The key test keeps running: the power key it reports turns the screen off, which pauses
         }
         super.handleOnPause();
     }
@@ -779,6 +878,7 @@ public class HardwarePlugin extends Plugin {
             unregisterScreen();
             unregisterSound();
             stopMeter();
+            stopKeys();
             endHold();
         }
         super.handleOnDestroy();

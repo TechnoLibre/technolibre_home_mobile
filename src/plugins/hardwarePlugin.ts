@@ -4,7 +4,8 @@ import type { PermissionState, PluginListenerHandle } from "@capacitor/core";
 /**
  * Bridge to the native HardwarePlugin: the torch, the cameras, the
  * vibrator, the audio devices, the hardware present, the screen and sound
- * settings, and the microphones with their level meter.
+ * settings, the microphones with their level meter, and the buttons with
+ * their live test.
  *
  * The torch state comes only from `torch` events, which Android sends at
  * the watch's start (current state and level) and at each change, whoever
@@ -57,6 +58,16 @@ import type { PermissionState, PluginListenerHandle } from "@capacitor/core";
  * page asks with requestPermissions({ permissions: ["microphone"] });
  * startMicMeter never asks and rejects `mic_denied` without it. Nothing
  * of the sound is kept.
+ *
+ * getButtons says which keys of BUTTON_KEYS the phone has and lists its
+ * input devices. startKeyTest runs the live button test: `keyPress` for
+ * each key the activity dispatches, except Back (Capacitor's backButton)
+ * and the keys that write a character, and `screenPower` when the screen
+ * goes off or on, the only trace of the power key an app gets. No key is
+ * consumed: the volume still changes. The test runs through the app's
+ * pause, which the power key causes, until stopKeyTest, another start, or
+ * its own end after ten minutes (`keyTestEnded`); its events carry its
+ * number like the meter's.
  */
 
 export type TorchState = "on" | "off" | "unavailable";
@@ -491,6 +502,72 @@ export function micRefusal(before: PermissionState, after: PermissionState): "de
     return after === "denied" && before !== "prompt" ? "blocked" : "denied";
 }
 
+// ── Buttons ────────────────────────────────────────────────────────────────
+
+/** The keys getButtons checks and the key test names, in the page's order; native's BUTTON_KEYS. */
+export const BUTTON_KEYS = [
+    "volume_up", "volume_down", "volume_mute", "power",
+    "camera", "focus", "headsethook", "media_play_pause",
+    "media_next", "media_previous", "assist", "voice_assist",
+    "menu", "search", "back",
+] as const;
+export type ButtonKey = (typeof BUTTON_KEYS)[number];
+
+/** The InputDevice sources native names, in its order. */
+export const INPUT_SOURCES = [
+    "keyboard", "dpad", "gamepad", "touchscreen", "mouse", "stylus", "bluetooth_stylus", "trackball",
+    "mouse_relative", "touchpad", "touch_navigation", "rotary_encoder", "joystick", "hdmi", "sensor",
+] as const;
+export type InputSource = (typeof INPUT_SOURCES)[number];
+
+export interface InputDeviceInfo {
+    id: number;
+    /** The driver's name, often in English; may be empty. */
+    name: string;
+    /** None, keys without letters, or a full keyboard; null for a type Android added later. */
+    keyboardType: "none" | "non_alphabetic" | "alphabetic" | null;
+    sources: InputSource[];
+    /** The keys of BUTTON_KEYS this device has. */
+    keys: ButtonKey[];
+    /** Plugged rather than built in; null before Android 10. */
+    external: boolean | null;
+}
+
+export interface ButtonsResult {
+    /** Whether some input device has each key; null for all when Android does not answer. */
+    keys: Record<ButtonKey, boolean | null>;
+    /** The input devices, the virtual keyboard left out. */
+    devices: InputDeviceInfo[];
+}
+
+export interface KeyTestStart {
+    /** Number of this test, carried by its events. */
+    test: number;
+}
+
+export interface KeyPressEvent {
+    test: number;
+    keyCode: number;
+    /** The key of BUTTON_KEYS, or null for another key. */
+    key: ButtonKey | null;
+    action: "down" | "up";
+    /** 0 for a press, then 1, 2… while the key is held. */
+    repeat: number;
+}
+
+export interface ScreenPowerEvent {
+    test: number;
+    screen: "off" | "on";
+}
+
+export interface KeyTestEndedEvent {
+    test: number;
+    reason: "time_limit";
+}
+
+/** Longest key test, in minutes: native ends it by itself after this. */
+export const KEY_TEST_MAX_MIN = 10;
+
 /** Watch owner of the torch page. */
 export const TORCH_PAGE_OWNER = "torch-page";
 /** Watch owner of the hardware sections of Resources, whichever section is open. */
@@ -587,6 +664,12 @@ export interface HardwarePluginInterface {
     startMicMeter(o: { deviceId?: number }): Promise<MicMeterStart>;
     /** Stops the running meter, without `micMeterEnded`; resolves when none runs. */
     stopMicMeter(): Promise<void>;
+    /** Rejects `read_failed` when native cannot read them. */
+    getButtons(): Promise<ButtonsResult>;
+    /** Runs the live button test, stopping any other first; rejects `unavailable`. */
+    startKeyTest(): Promise<KeyTestStart>;
+    /** Stops the running test, without `keyTestEnded`; resolves when none runs. */
+    stopKeyTest(): Promise<void>;
     /** Capacitor's: the state of RECORD_AUDIO under `microphone`, of CAMERA under `camera`. */
     checkPermissions(): Promise<Record<HardwarePermission, PermissionState>>;
     /** Capacitor's: asks the aliased permissions Android still asks for, then resolves their state. */
@@ -609,6 +692,9 @@ export interface HardwarePluginInterface {
     addListener(e: "soundSettings", l: (ev: SoundSettings) => void): Promise<PluginListenerHandle>;
     addListener(e: "micLevel", l: (ev: MicLevelEvent) => void): Promise<PluginListenerHandle>;
     addListener(e: "micMeterEnded", l: (ev: MicMeterEndedEvent) => void): Promise<PluginListenerHandle>;
+    addListener(e: "keyPress", l: (ev: KeyPressEvent) => void): Promise<PluginListenerHandle>;
+    addListener(e: "screenPower", l: (ev: ScreenPowerEvent) => void): Promise<PluginListenerHandle>;
+    addListener(e: "keyTestEnded", l: (ev: KeyTestEndedEvent) => void): Promise<PluginListenerHandle>;
 }
 
 export const HardwarePlugin = registerPlugin<HardwarePluginInterface>("HardwarePlugin");

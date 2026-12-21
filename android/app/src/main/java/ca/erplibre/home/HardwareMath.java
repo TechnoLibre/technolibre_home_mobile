@@ -19,8 +19,10 @@ import java.util.TreeSet;
  * battery capacity, CPU cores, installed memory and boot properties, the
  * screen settings of ScreenSettings: brightness, modes and ambient light,
  * the sound settings of SoundSettings: streams, ringer mode and Do Not
- * Disturb, and the microphones of Microphones and MicMeter: their
- * characteristics, where each sits, and the level in dBFS.
+ * Disturb, the microphones of Microphones and MicMeter: their
+ * characteristics, where each sits, and the level in dBFS, and the
+ * buttons of Buttons and KeyTest: the keys checked, the input sources
+ * and the key events relayed.
  *
  * No android.* class is touched: the Android constants these methods
  * decode are written as their numeric values, which the platform never
@@ -1150,6 +1152,129 @@ final class HardwareMath {
             peak = Math.max(peak, Math.abs(s));
         }
         return new double[] {dbfs(Math.sqrt(sum / n) / FULL_SCALE), dbfs(peak / FULL_SCALE)};
+    }
+
+    // ── Buttons ──────────────────────────────────────────────────────────────
+
+    /**
+     * Button key → {@code KeyEvent.KEYCODE_*}, in the order the page lists
+     * them: the keys Buttons asks Android about and the key test names.
+     * Home and the recent apps are left out: Android keeps them and never
+     * hands them to an app.
+     */
+    static final Object[][] BUTTON_KEYS = {
+        {"volume_up", 24},
+        {"volume_down", 25},
+        {"volume_mute", 164},
+        {"power", 26},
+        {"camera", 27},
+        {"focus", 80},
+        {"headsethook", 79},
+        {"media_play_pause", 85},
+        {"media_next", 87},
+        {"media_previous", 88},
+        {"assist", 219},
+        {"voice_assist", 231},
+        {"menu", 82},
+        {"search", 84},
+        {"back", 4},
+    };
+
+    /** {@code KeyEvent.KEYCODE_BACK}: Capacitor's backButton event reports it, the key relay never does. */
+    static final int KEYCODE_BACK = 4;
+
+    /** {@code KeyEvent.KEYCODE_UNKNOWN}. */
+    private static final int KEYCODE_UNKNOWN = 0;
+
+    /** Longest key test: KeyTest ends it by itself after this delay. */
+    static final long KEY_TEST_MAX_MS = 10 * 60_000;
+
+    /** The key codes of {@link #BUTTON_KEYS}, in its order. */
+    static int[] buttonKeyCodes() {
+        int[] codes = new int[BUTTON_KEYS.length];
+        for (int i = 0; i < codes.length; i++) codes[i] = (Integer) BUTTON_KEYS[i][1];
+        return codes;
+    }
+
+    /** The button key of {@code keyCode}, or null for a key outside {@link #BUTTON_KEYS}. */
+    static String buttonKey(int keyCode) {
+        for (Object[] k : BUTTON_KEYS) {
+            if ((Integer) k[1] == keyCode) return (String) k[0];
+        }
+        return null;
+    }
+
+    /** The button keys whose entry is true in {@code has}, read against {@link #BUTTON_KEYS}; empty for null. */
+    static List<String> buttonKeys(boolean[] has) {
+        List<String> out = new ArrayList<>();
+        if (has == null) return out;
+        for (int i = 0; i < BUTTON_KEYS.length && i < has.length; i++) {
+            if (has[i]) out.add((String) BUTTON_KEYS[i][0]);
+        }
+        return out;
+    }
+
+    /**
+     * Whether the key test relays a key: a button key, or any other key
+     * that writes no character. Back never goes through, Capacitor's
+     * backButton reports it; a printing key never does, so nothing typed
+     * leaves the activity.
+     */
+    static boolean relayKey(int keyCode, boolean printing) {
+        if (keyCode == KEYCODE_UNKNOWN || keyCode == KEYCODE_BACK) return false;
+        return buttonKey(keyCode) != null || !printing;
+    }
+
+    /** {@code KeyEvent.ACTION_DOWN} (0) "down", ACTION_UP (1) "up"; null for ACTION_MULTIPLE and anything else. */
+    static String keyAction(int action) {
+        switch (action) {
+            case 0: return "down";
+            case 1: return "up";
+            default: return null;
+        }
+    }
+
+    /**
+     * {@code InputDevice.SOURCE_*} → name, in output order. A source is a
+     * class bit and a source bit together; a device has it when it carries
+     * every bit of it, so a Bluetooth stylus also reads as a stylus.
+     */
+    private static final Object[][] INPUT_SOURCES = {
+        {0x00000101, "keyboard"},
+        {0x00000201, "dpad"},
+        {0x00000401, "gamepad"},
+        {0x00001002, "touchscreen"},
+        {0x00002002, "mouse"},
+        {0x00004002, "stylus"},
+        {0x0000C002, "bluetooth_stylus"},
+        {0x00010004, "trackball"},
+        {0x00020004, "mouse_relative"},
+        {0x00100008, "touchpad"},
+        {0x00200000, "touch_navigation"},
+        {0x00400000, "rotary_encoder"},
+        {0x01000010, "joystick"},
+        {0x02000001, "hdmi"},
+        {0x04000000, "sensor"},
+    };
+
+    /** The names of the sources {@code sources} carries, in {@link #INPUT_SOURCES} order. */
+    static List<String> inputSources(int sources) {
+        List<String> out = new ArrayList<>();
+        for (Object[] s : INPUT_SOURCES) {
+            int bits = (Integer) s[0];
+            if ((sources & bits) == bits) out.add((String) s[1]);
+        }
+        return out;
+    }
+
+    /** {@code InputDevice.KEYBOARD_TYPE_*}: 0 none, 1 keys without letters, 2 a full keyboard; null otherwise. */
+    static String keyboardType(int type) {
+        switch (type) {
+            case 0: return "none";
+            case 1: return "non_alphabetic";
+            case 2: return "alphabetic";
+            default: return null;
+        }
     }
 
     private static boolean contains(int[] values, int wanted) {

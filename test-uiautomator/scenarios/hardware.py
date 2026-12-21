@@ -1,11 +1,11 @@
 """The hardware cards of Options › Ressources système, the guides and Options › Lampe, read-only.
 
 The scenario opens the pages and reads them; it never touches the torch
-switch, the strength slider, « Aperçu », « Tester », « Relire », a link,
-« Copier » nor the developer options button: switching the torch would
-leave the flash on, or off, as the owner did not set it, a preview asks
-for the camera, and a link or a copy leaves the app or the clipboard
-changed. The guide's text size button and the vibrator's « Vérifier › »
+switch, the strength slider, « Aperçu », « Tester », « Démarrer le
+test », « Relire », a link, « Copier » nor the developer options button:
+switching the torch would leave the flash on, or off, as the owner did
+not set it, a preview asks for the camera, and a link or a copy leaves
+the app or the clipboard changed. The guide's text size button and the vibrator's « Vérifier › »
 are tapped: the size is not stored, and « Vérifier › » only stores
 « Boutons et vibreur » as open, as the checks here store the sections
 they unfold. Each check may fail alone:
@@ -35,6 +35,12 @@ they unfold. Each check may fail alone:
   with its count, « Micros (N) » (waited for while it reads « Micros »
   alone); the count and the place of each microphone card shown are
   logged; « Tester » is never touched, as it asks for the microphone;
+- ``boutons``: with « Boutons et vibreur » unfolded, the « Boutons du
+  téléphone » card answers: its « Touches détectées » line reads a list
+  of keys, « Aucune » or « Non disponible » (waited for while it reads
+  « … »); that line and the tiles of the test grid are logged;
+  « Démarrer le test » is never touched, as Back would then count rather
+  than go back;
 - ``guide_reparation``: the Options row « Guide de réparation », under
   « Sécurité & appareil », opens the guide: its title, « Votre téléphone »
   and « Diagnostiquer avant d'ouvrir »; whether the iFixit button
@@ -59,9 +65,9 @@ they unfold. Each check may fail alone:
 
 Left to a person (MANUAL): everything that switches the torch, opens a
 preview, vibrates, moves the brightness or a volume, changes the ringer
-mode or the microphone mute, tests a microphone, needs earphones
-plugged, opens a link or the settings, and the comparison of the device
-sheet with the maker's specs.
+mode or the microphone mute, tests a microphone or the buttons, needs
+earphones plugged, opens a link or the settings, and the comparison of
+the device sheet with the maker's specs.
 """
 
 from __future__ import annotations
@@ -128,6 +134,10 @@ MICS_TITLE = "Micros"  # resources.mic.heading: the heading card's title while t
 MICS_HEADING_RE = re.compile(r"^Micros \((\d+)\)$")
 #: A microphone card's title (resources.mic.title): its number and its place.
 MIC_TITLE_RE = re.compile(r"^Micro (\d+) · (.+)$")
+BUTTONS_TITLE = "Boutons du téléphone"  # resources.buttons.heading: the first card of « Boutons et vibreur »
+KEYS_LABEL = "Touches détectées"  # resources.buttons.present
+#: The test grid's state of a tile not pressed (resources.buttons.idle): the tile's name precedes it.
+KEY_IDLE = "pas encore appuyé"
 READING = "…"  # a card's line while its read has not answered
 UNAVAILABLE = resources.UNAVAILABLE  # a card whose read failed
 #: How long the cards and the guides' phone card may read before the check fails.
@@ -319,6 +329,29 @@ MANUAL = (
         "l'appli ; l'accès refusé laisse un message, refusé deux fois il renvoie aux réglages d'Android",
         "Sound › Microphones: a running test stops when the section folds, the page or the app is left; "
         "access refused leaves a message, refused twice it points to Android's settings",
+    ),
+    (
+        "Boutons et vibreur › Test des boutons : « Démarrer le test », puis Volume + et Volume − allument leur "
+        "case (« appuyé ✓ · 1 fois ») et le volume change quand même ; maintenir une touche lit « maintenu "
+        "enfoncé » sans compter de nouveaux appuis ; TalkBack lit la ligne du dernier appui",
+        "Buttons and vibrator › Button test: « Démarrer le test », then Volume + and Volume − light their tile "
+        "(« appuyé ✓ · 1 fois ») and the volume still changes; holding a key reads « maintenu enfoncé » "
+        "without counting more presses; TalkBack reads the last press line",
+    ),
+    (
+        "Boutons et vibreur › Test des boutons : Marche éteint l'écran, Marche le rallume, au retour la case "
+        "Marche compte 2 ; Retour pendant le test compte sans quitter la page, et revient en arrière une "
+        "fois le test arrêté",
+        "Buttons and vibrator › Button test: Power turns the screen off, Power turns it on, back in the app "
+        "the Power tile counts 2; Back during the test counts without leaving the page, and goes back once "
+        "the test is stopped",
+    ),
+    (
+        "Boutons et vibreur › Test des boutons : le bouton d'écouteurs filaires, et un bouton propre au "
+        "fabricant s'il y en a un, ajoutent leur case ; le test s'arrête en repliant la section ou en "
+        "quittant la page",
+        "Buttons and vibrator › Button test: the button of wired earphones, and a maker's own button if "
+        "there is one, add their tile; the test stops when the section folds or the page is left",
     ),
     (
         "Batterie et charge › Batterie : la capacité nominale correspond à la fiche du fabricant ou se lit « Non "
@@ -519,6 +552,35 @@ def mics_reading(nodes: list[Node]) -> dict[str, object]:
         raise UiError(tr("titre « Micros (N) » introuvable", "the « Micros (N) » title not found"))
     places = [m.group(2) for m in map(MIC_TITLE_RE.match, texts) if m]
     return {"count": count, "places": places}
+
+
+def buttons_answered(nodes: list[Node]) -> bool:
+    """Whether the « Boutons du téléphone » card is read: « Touches détectées » holds a value, or the card
+    reads « Non disponible »."""
+    if value_after(nodes, BUTTONS_TITLE) == UNAVAILABLE:
+        return True
+    value = value_after(nodes, KEYS_LABEL)
+    return value is not None and value != READING
+
+
+def buttons_keys(nodes: list[Node]) -> str:
+    """The « Touches détectées » line of the « Boutons du téléphone » card.
+
+    Raises UiError when the card reads « Non disponible » or the line is absent.
+    """
+    if value_after(nodes, BUTTONS_TITLE) == UNAVAILABLE:
+        raise UiError(tr("la carte des boutons se lit « Non disponible »", "the buttons card reads « Non disponible »"))
+    keys = value_after(nodes, KEYS_LABEL)
+    if keys is None:
+        raise UiError(tr(f"ligne « {KEYS_LABEL} » introuvable", f"the « {KEYS_LABEL} » line not found"))
+    return keys
+
+
+def button_tiles(nodes: list[Node]) -> list[str]:
+    """The names of the test's tiles not pressed: the text right before each « pas encore appuyé », in the
+    dump's order (a tile scrolled out of the dump is not in it)."""
+    texts = _texts(nodes)
+    return [texts[i - 1] for i, text in enumerate(texts) if text == KEY_IDLE and i > 0]
 
 
 def ifixit_kind(nodes: list[Node]) -> str:
@@ -768,6 +830,32 @@ def check_mics(ctx) -> None:
     ctx.log(tr(f"{seen['count']} micro(s) : {places}", f"{seen['count']} microphone(s): {places}"))
 
 
+def check_buttons(ctx) -> None:
+    """Asserts the « Boutons du téléphone » card answered; logs the keys and the tiles. Nothing is touched.
+
+    The section is unfolded when the card title is absent, the page
+    scrolled to that title, and the « Touches détectées » line waited for
+    READ_WAIT seconds while it reads « … ». The page is then scrolled to
+    the test grid, at most three swipes, for the tiles; tiles not reached
+    log as « ? ».
+    """
+    d = ctx.device
+    resources.open_section(d, "buttons", BUTTONS_TITLE, resources.open_resources(d))
+    d.scroll_to(text=BUTTONS_TITLE)
+    nodes = _dump_until(
+        d,
+        buttons_answered,
+        (f"la ligne « {KEYS_LABEL} » ne se lit pas", f"the « {KEYS_LABEL} » line does not read"),
+    )
+    keys = buttons_keys(nodes)
+    try:
+        d.scroll_to(max_swipes=3, text=KEY_IDLE)
+        tiles = ", ".join(button_tiles(d.dump())) or "?"
+    except UiError:
+        tiles = "?"
+    ctx.log(tr(f"touches : {keys} ; cases : {tiles}", f"keys: {keys}; tiles: {tiles}"))
+
+
 def open_guide(d, title: str) -> None:
     """Opens the guide titled title from its Options row, from anywhere."""
     options.open_page(d, app.reset_to_home(d))
@@ -886,6 +974,7 @@ def run(ctx) -> None:
     ctx.check("ecran_reglages", lambda: check_screen(ctx))
     ctx.check("son_reglages", lambda: check_sound(ctx))
     ctx.check("micros", lambda: check_mics(ctx))
+    ctx.check("boutons", lambda: check_buttons(ctx))
     ctx.check("guide_reparation", lambda: check_repair_guide(ctx))
     ctx.check("guide_taille_texte", lambda: check_text_size(ctx))
     ctx.check("guide_verifier", lambda: check_jump(ctx))

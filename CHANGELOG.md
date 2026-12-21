@@ -239,6 +239,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   level meter of that microphone, in dB with its peak; the first test asks
   for microphone access, nothing is recorded, and the test stops after two
   minutes or when the section or the app is left
+- **Buttons** — Options › System resources › Buttons and vibrator says
+  which keys Android finds on the phone (volume, power, camera, headset…)
+  and lists its input devices. The button test lights a tile for each
+  button pressed, says « pressed ✓ » with its count and keeps the
+  button's effect: the volume still changes. The power key is read from
+  the screen going off and on; Back is counted instead of going back while
+  the test runs. Keys that type text are never relayed, and the test
+  stops after ten minutes or when the section or the page is left
 - **QR codes** (Options › QR codes) — Read scans a QR code with the app's
   own camera screen, or reads one from a picture with « From an image… »,
   and shows it with the same views and actions as an NFC card: new note,

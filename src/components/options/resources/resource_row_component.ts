@@ -12,6 +12,8 @@ export interface ResourceRow {
     hint?: string;
     /** First line of a group (a radio), set apart. */
     head?: boolean;
+    /** A long list for a value: it goes under the label, left-aligned. */
+    stack?: boolean;
     /** 0-100 drawn as a bar under the row. */
     gauge?: number;
     /** Four signal bars, lit or not. */
@@ -25,7 +27,7 @@ export interface ResourceRow {
 /** Renders a ResourceRow; its permission button calls `onGrant` with the row's `grant`. */
 export class ResourceRowComponent extends Component {
     static template = xml`
-        <div class="devres__row" t-att-class="{'devres__row--head': props.row.head, 'devres__anchor': props.row.anchor}"
+        <div class="devres__row" t-att-class="{'devres__row--head': props.row.head, 'devres__row--stack': props.row.stack, 'devres__anchor': props.row.anchor}"
              t-att-id="props.row.anchor">
             <span class="devres__row-label">
                 <t t-esc="props.row.label"/>

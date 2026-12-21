@@ -245,6 +245,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   level meter of that microphone, in dB with its peak; the first test asks
   for microphone access, nothing is recorded, and the test stops after two
   minutes or when the section or the app is left
+- **Buttons** — Options › System resources › Buttons and vibrator says
+  which keys Android finds on the phone (volume, power, camera, headset…)
+  and lists its input devices. The button test lights a tile for each
+  button pressed, says « pressed ✓ » with its count and keeps the
+  button's effect: the volume still changes. The power key is read from
+  the screen going off and on; Back is counted instead of going back while
+  the test runs. Keys that type text are never relayed, and the test
+  stops after ten minutes or when the section or the page is left
 - **QR codes** (Options › QR codes) — Read scans a QR code with the app's
   own camera screen, or reads one from a picture with « From an image… »,
   and shows it with the same views and actions as an NFC card: new note,
@@ -2027,6 +2035,15 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   direct de ce micro, en dB avec sa crête ; le premier test demande
   l'accès au micro, rien n'est enregistré, et le test s'arrête après deux
   minutes ou en quittant la section ou l'application
+- **Boutons** — Options › Ressources système › Boutons et vibreur dit
+  quelles touches Android trouve sur le téléphone (volume, marche, appareil
+  photo, casque…) et liste ses périphériques d'entrée. Le test des boutons
+  allume une case pour chaque bouton appuyé, dit « appuyé ✓ » avec son
+  compte et garde l'effet du bouton : le volume change toujours. Le bouton
+  Marche se lit à l'écran qui s'éteint et se rallume ; pendant le test,
+  Retour est compté au lieu de revenir en arrière. Les touches qui écrivent
+  du texte ne sont jamais relayées, et le test s'arrête après dix minutes
+  ou en quittant la section ou la page
 - **QR codes** (Options › QR code) — Lire scanne un QR code par l'écran
   caméra propre à l'app, ou en lit un dans une image avec « Depuis une
   image… », et le montre avec les mêmes vues et actions qu'une carte NFC :
