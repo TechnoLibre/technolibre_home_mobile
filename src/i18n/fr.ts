@@ -3195,6 +3195,7 @@ export const translations: Record<string, string> = {
 
   // Guide de réparation (/options/resources/hardware/repair)
   "guide.larger": "Agrandir le texte",
+  "guide.smaller": "Diminuer le texte",
   "guide.warning": "Attention :",
   "guide.opens_browser": "{label} (ouvre le navigateur)",
   "guide.repair.title": "Guide de réparation",

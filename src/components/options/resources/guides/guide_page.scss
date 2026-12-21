@@ -134,7 +134,8 @@
 	white-space: normal;
 }
 
-.guide__action[aria-pressed="true"] {
+// The text size button while the larger size is on; its label names the way back.
+.guide__size--on {
 	border-color: var(--accent-color);
 	font-weight: 700;
 }

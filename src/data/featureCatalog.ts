@@ -4633,7 +4633,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "/options/resources, or goes to the Flashlight page. The iFixit button searches "
                         + "the maker and model through encodeURIComponent, iFixit's front page without "
                         + "them, and goes through openInBrowser, never the WebView; no_app or another "
-                        + "rejection leaves a line under it.",
+                        + "rejection leaves a line under it. The text size button reads « Agrandir le "
+                        + "texte », then « Diminuer le texte » while the larger size is on; the size is "
+                        + "not stored.",
                     fr: "OptionsRepairGuideComponent, à /options/resources/hardware/repair, ouvert depuis "
                         + "le bloc Guides de Matériel et depuis une ligne d'Options, tire tout son texte "
                         + "des dictionnaires et ne télécharge rien. Sur une plateforme native, il lit "
@@ -4645,7 +4647,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "ouvre la page Lampe. Le bouton iFixit cherche fabricant et modèle passés par "
                         + "encodeURIComponent, la page d'accueil d'iFixit sans eux, et passe par "
                         + "openInBrowser, jamais la WebView ; no_app ou un autre rejet laisse une ligne "
-                        + "sous le bouton.",
+                        + "sous le bouton. Le bouton de taille du texte se lit « Agrandir le texte », "
+                        + "puis « Diminuer le texte » tant que la grande taille est active ; la taille "
+                        + "n'est pas gardée.",
                 },
                 demo: { kind: "route", url: "/options/resources/hardware/repair" },
                 files: [
@@ -4683,7 +4687,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "calls openDeveloperSettings. The LineageOS page and the Nura search take the "
                         + "code name through encodeURIComponent, their device lists stand in without one; "
                         + "every link goes through openInBrowser, never the WebView, and a rejection "
-                        + "leaves a line under its button, also said by a live region.",
+                        + "leaves a line under its button, also said by a live region. The text size "
+                        + "button names what it does, as in the repair guide.",
                     fr: "OptionsFreeOsGuideComponent, à /options/resources/hardware/free-os, ouvert "
                         + "depuis le bloc Guides de Matériel et depuis une ligne d'Options, tire tout son "
                         + "texte des dictionnaires et ne télécharge rien. Sur une plateforme native, il "
@@ -4700,7 +4705,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "appelle openDeveloperSettings. La page LineageOS et la recherche Nura prennent "
                         + "le nom de code par encodeURIComponent, leurs listes d'appareils les remplacent "
                         + "sans lui ; chaque lien passe par openInBrowser, jamais la WebView, et un rejet "
-                        + "laisse une ligne sous son bouton, dite aussi par une région annoncée.",
+                        + "laisse une ligne sous son bouton, dite aussi par une région annoncée. Le "
+                        + "bouton de taille du texte nomme ce qu'il fait, comme dans le guide de réparation.",
                 },
                 demo: { kind: "route", url: "/options/resources/hardware/free-os" },
                 files: [

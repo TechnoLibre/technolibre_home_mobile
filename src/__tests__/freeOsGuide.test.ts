@@ -515,14 +515,21 @@ describe("OptionsFreeOsGuideComponent", () => {
             .toEqual(FREE_SYSTEMS.map((s) => t(`guide.free_os.systems.${s}.name`)));
     });
 
-    it("Agrandir le texte enlarges the text and says it is pressed", async () => {
+    it("Agrandir le texte enlarges the text, then names the way back", async () => {
         await mountGuide();
-        const larger = byText(t("guide.larger"))!;
-        expect(larger.getAttribute("aria-pressed")).toBe("false");
-        larger.click();
+        const size = byText(t("guide.larger"))!;
+        expect(size.hasAttribute("aria-pressed")).toBe(false);
+        size.click();
         await settle();
-        expect(larger.getAttribute("aria-pressed")).toBe("true");
+        expect(size.textContent).toBe(t("guide.smaller"));
+        expect(size.hasAttribute("aria-pressed")).toBe(false);
+        expect(size.classList.contains("guide__size--on")).toBe(true);
         expect(host.querySelector(".guide__body")!.classList.contains("guide__body--large")).toBe(true);
+        size.click();
+        await settle();
+        expect(size.textContent).toBe(t("guide.larger"));
+        expect(size.classList.contains("guide__size--on")).toBe(false);
+        expect(host.querySelector(".guide__body")!.classList.contains("guide__body--large")).toBe(false);
     });
 
     it("leads back to Options and to Ressources", () => {

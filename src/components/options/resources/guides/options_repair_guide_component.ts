@@ -68,7 +68,8 @@ export const REPAIR_FIELDS = ["symptoms", "difficulty", "part", "trap"] as const
  * (the system browser, never the WebView), and a rejection leaves a line
  * under it until the next click. A check's « Vérifier » opens its
  * Ressources sections in the stored open state, then navigates there, or
- * navigates to its page. « Agrandir le texte » toggles a larger size.
+ * navigates to its page. « Agrandir le texte » turns the larger size on
+ * and becomes « Diminuer le texte », which turns it off.
  */
 export class OptionsRepairGuideComponent extends EnhancedComponent {
     static template = xml`
@@ -76,8 +77,8 @@ export class OptionsRepairGuideComponent extends EnhancedComponent {
       <HeadingComponent title="t('guide.repair.title')" breadcrumbs="breadcrumbs"/>
       <div class="guide__body" t-att-class="{ 'guide__body--large': state.large }">
         <p class="guide__lead" t-esc="t('guide.repair.intro')"/>
-        <button type="button" class="guide__action" t-att-aria-pressed="state.large ? 'true' : 'false'"
-                t-on-click="() => this.toggleLarge()" t-esc="t('guide.larger')"/>
+        <button type="button" class="guide__action guide__size" t-att-class="{ 'guide__size--on': state.large }"
+                t-on-click="() => this.toggleLarge()" t-esc="t(state.large ? 'guide.smaller' : 'guide.larger')"/>
 
         <section t-if="showPhone" class="guide__card" aria-labelledby="guide-repair-phone">
           <h2 id="guide-repair-phone" t-esc="t('guide.repair.phone.title')"/>

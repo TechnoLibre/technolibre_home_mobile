@@ -97,8 +97,8 @@ export class OptionsFreeOsGuideComponent extends EnhancedComponent {
       <HeadingComponent title="t('guide.free_os.title')" breadcrumbs="breadcrumbs"/>
       <div class="guide__body" t-att-class="{ 'guide__body--large': state.large }">
         <p class="guide__lead" t-esc="t('guide.free_os.intro')"/>
-        <button type="button" class="guide__action" t-att-aria-pressed="state.large ? 'true' : 'false'"
-                t-on-click="() => this.toggleLarge()" t-esc="t('guide.larger')"/>
+        <button type="button" class="guide__action guide__size" t-att-class="{ 'guide__size--on': state.large }"
+                t-on-click="() => this.toggleLarge()" t-esc="t(state.large ? 'guide.smaller' : 'guide.larger')"/>
 
         <section t-if="showPhone" class="guide__card" aria-labelledby="guide-free-os-phone">
           <h2 id="guide-free-os-phone" t-esc="t('guide.free_os.phone.title')"/>
