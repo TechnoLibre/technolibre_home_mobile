@@ -1,10 +1,10 @@
 import { registerPlugin } from "@capacitor/core";
-import type { PluginListenerHandle } from "@capacitor/core";
+import type { PermissionState, PluginListenerHandle } from "@capacitor/core";
 
 /**
  * Bridge to the native HardwarePlugin: the torch, the cameras, the
- * vibrator, the audio devices, the hardware present, and the screen and
- * sound settings.
+ * vibrator, the audio devices, the hardware present, the screen and sound
+ * settings, and the microphones with their level meter.
  *
  * The torch state comes only from `torch` events, which Android sends at
  * the watch's start (current state and level) and at each change, whoever
@@ -46,6 +46,17 @@ import type { PluginListenerHandle } from "@capacitor/core";
  * user grants in the screen openDndAccessSettings opens. The sound watch,
  * by owner, sends `soundSettings` with the whole reading after each
  * change, whoever makes it (volume keys, quick settings, this page).
+ *
+ * listMicrophones gives each microphone Android describes (Android 9+),
+ * or below that the input devices that carry one. startMicMeter runs one
+ * level meter on an input device: `micLevel` ten times per second, with
+ * the RMS and peak levels in dBFS, until stopMicMeter, the app's pause,
+ * another start, or its own end after two minutes or a failed read
+ * (`micMeterEnded`). Each run has a number its events carry, so an event
+ * of an older run is told apart. The meter needs RECORD_AUDIO, which the
+ * page asks with requestPermissions({ permissions: ["microphone"] });
+ * startMicMeter never asks and rejects `mic_denied` without it. Nothing
+ * of the sound is kept.
  */
 
 export type TorchState = "on" | "off" | "unavailable";
@@ -386,6 +397,100 @@ export function soundFailure(e: unknown): SoundFailure {
     return "failed";
 }
 
+// ── Microphones ────────────────────────────────────────────────────────────
+
+/** MicrophoneInfo's location: the main body, a movable part of it, a peripheral. */
+export type MicLocation = "mainbody" | "mainbody_movable" | "peripheral";
+
+/** Where a microphone sits, as native reads it from its location, position and orientation. */
+export const MIC_PLACES = ["bottom", "top", "front", "back", "side", "body", "movable", "peripheral", "unknown"] as const;
+export type MicPlace = (typeof MIC_PLACES)[number];
+
+export type MicDirectionality = "omni" | "bi_directional" | "cardioid" | "hyper_cardioid" | "super_cardioid";
+
+/** A point in metres (position) or a direction (orientation) on the phone held in portrait. */
+export interface MicPoint {
+    x: number;
+    y: number;
+    z: number;
+}
+
+export interface Microphone {
+    /** MicrophoneInfo's id, or the input device's below Android 9. */
+    id: number;
+    /** The input device startMicMeter takes for it; null when Android ties it to none. */
+    deviceId: number | null;
+    /** Android's AudioDeviceInfo type. */
+    type: number;
+    kind: AudioKind;
+    /** What the manufacturer calls it (often in English), or the product name; may be empty. */
+    description: string;
+    address: string | null;
+    location: MicLocation | null;
+    place: MicPlace;
+    /** From the phone's bottom-left-back corner, in metres. */
+    position: MicPoint | null;
+    /** The direction it faces: x right, y top, z out of the screen. */
+    orientation: MicPoint | null;
+    directionality: MicDirectionality | null;
+    /** dBFS for a 1 kHz tone at 94 dB SPL. */
+    sensitivityDb: number | null;
+    /** Loudest and softest sound it takes, in dB SPL. */
+    maxSplDb: number | null;
+    minSplDb: number | null;
+}
+
+export interface MicrophonesResult {
+    microphones: Microphone[];
+    /** "microphones": Android 9+'s full description; "devices": the input list only. */
+    source: "microphones" | "devices";
+}
+
+export interface MicMeterStart {
+    /** Number of this run, carried by its events. */
+    meter: number;
+    /** The input device asked for; null when Android picks. */
+    deviceId: number | null;
+}
+
+export interface MicLevelEvent {
+    meter: number;
+    rmsDb: number;
+    peakDb: number;
+    /** The input Android records from, once known; null before. */
+    routedDeviceId: number | null;
+}
+
+export interface MicMeterEndedEvent {
+    meter: number;
+    reason: "time_limit" | "read_failed";
+}
+
+/** Lowest level the meter reports, in dBFS (silence). */
+export const MIC_DB_FLOOR = -90;
+
+/** Why a meter did not start: the permission, the device, or Android. */
+export type MicFailure = "denied" | "blocked" | "unknown_device" | "paused" | "unavailable";
+
+/** Reads a startMicMeter rejection: `mic_denied`, `unknown_device` and `paused` stay, anything else is unavailable. */
+export function micFailure(e: unknown): MicFailure {
+    const code = (e as { code?: unknown } | null)?.code;
+    if (code === "mic_denied") return "denied";
+    if (code === "unknown_device") return "unknown_device";
+    if (code === "paused") return "paused";
+    return "unavailable";
+}
+
+/**
+ * A refused RECORD_AUDIO request, from its states before and after:
+ * blocked when Android no longer asks, denied when the next test asks
+ * again. Capacitor reports "denied" also after a first dialog dismissed,
+ * so "denied" after a request made from "prompt" still asks again.
+ */
+export function micRefusal(before: PermissionState, after: PermissionState): "denied" | "blocked" {
+    return after === "denied" && before !== "prompt" ? "blocked" : "denied";
+}
+
 /** Watch owner of the torch page. */
 export const TORCH_PAGE_OWNER = "torch-page";
 /** Watch owner of the hardware sections of Resources, whichever section is open. */
@@ -409,6 +514,9 @@ export function previewFailure(e: unknown): PreviewFailure {
     if (code === "CAMERA_DENIED") return "denied";
     return "unavailable";
 }
+
+/** The permission aliases HardwarePlugin declares. */
+export type HardwarePermission = "camera" | "microphone";
 
 export interface HardwarePluginInterface {
     getTorch(): Promise<TorchInfo>;
@@ -469,6 +577,20 @@ export interface HardwarePluginInterface {
     openDndAccessSettings(): Promise<void>;
     startSoundWatch(o: { owner: string }): Promise<void>;
     stopSoundWatch(o: { owner: string }): Promise<void>;
+    /** Rejects `read_failed` without an AudioManager. */
+    listMicrophones(): Promise<MicrophonesResult>;
+    /**
+     * Runs the level meter on `deviceId`, or on the input Android picks;
+     * stops any other run first. Rejects `mic_denied`, `unknown_device`,
+     * `paused` or `unavailable`.
+     */
+    startMicMeter(o: { deviceId?: number }): Promise<MicMeterStart>;
+    /** Stops the running meter, without `micMeterEnded`; resolves when none runs. */
+    stopMicMeter(): Promise<void>;
+    /** Capacitor's: the state of RECORD_AUDIO under `microphone`, of CAMERA under `camera`. */
+    checkPermissions(): Promise<Record<HardwarePermission, PermissionState>>;
+    /** Capacitor's: asks the aliased permissions Android still asks for, then resolves their state. */
+    requestPermissions(o: { permissions: HardwarePermission[] }): Promise<Record<HardwarePermission, PermissionState>>;
     /**
      * Resolves when the preview screen is left; rejects `CAMERA_DENIED`,
      * `CAMERA_BLOCKED` or `UNAVAILABLE` (no id, or a camera CameraX cannot open).
@@ -485,6 +607,8 @@ export interface HardwarePluginInterface {
     addListener(e: "screenSettings", l: (ev: ScreenSettings) => void): Promise<PluginListenerHandle>;
     addListener(e: "ambientLight", l: (ev: AmbientLightEvent) => void): Promise<PluginListenerHandle>;
     addListener(e: "soundSettings", l: (ev: SoundSettings) => void): Promise<PluginListenerHandle>;
+    addListener(e: "micLevel", l: (ev: MicLevelEvent) => void): Promise<PluginListenerHandle>;
+    addListener(e: "micMeterEnded", l: (ev: MicMeterEndedEvent) => void): Promise<PluginListenerHandle>;
 }
 
 export const HardwarePlugin = registerPlugin<HardwarePluginInterface>("HardwarePlugin");

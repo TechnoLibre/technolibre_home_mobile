@@ -319,6 +319,44 @@ class SoundReadingTest(unittest.TestCase):
         self.assertNotRegex("7 / 15 · " + fr_value("resources.sound.muted"), hardware.VOLUME_RE)
 
 
+class MicsReadingTest(unittest.TestCase):
+    def test_cards_read(self):
+        nodes = page(
+            "Audio",
+            "Micros (3)",
+            "Le nombre de micros varie d'un téléphone à l'autre.",
+            "Micro 1 · bas du téléphone",
+            "Nom",
+            "built-in mic",
+            "Tester",
+            "Micro 2 · dos du téléphone",
+            "Tester",
+        )
+        self.assertTrue(hardware.mics_answered(nodes))
+        self.assertEqual(
+            hardware.mics_reading(nodes), {"count": 3, "places": ["bas du téléphone", "dos du téléphone"]}
+        )
+
+    def test_waiting_card_is_not_answered(self):
+        self.assertFalse(hardware.mics_answered(page("Réglages du son", "Micros", "…")))
+        self.assertFalse(hardware.mics_answered(page("Son et micros")))
+
+    def test_unavailable_list_answers_then_fails(self):
+        nodes = page("Micros", "Non disponible")
+        self.assertTrue(hardware.mics_answered(nodes))
+        with self.assertRaises(UiError):
+            hardware.mics_reading(nodes)
+        with self.assertRaises(UiError):
+            hardware.mics_reading(page("Audio"))
+
+    def test_texts_are_the_app_texts(self):
+        self.assertEqual(hardware.MICS_TITLE, fr_value("resources.mic.heading"))
+        self.assertRegex(fr_value("resources.mic.heading_count").format(n=2), hardware.MICS_HEADING_RE)
+        place = fr_value("resources.mic.place.bottom")
+        title = fr_value("resources.mic.title").format(n=1, place=place)
+        self.assertEqual(hardware.MIC_TITLE_RE.match(title).group(2), place)
+
+
 class MemoryNoteTest(unittest.TestCase):
     def test_note_read(self):
         note = fr_value("resources.hw.memory.chip_supports").format(chip="Snapdragon 000", types="LPDDR4 ou LPDDR4X")

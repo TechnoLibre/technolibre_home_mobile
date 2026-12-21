@@ -11,6 +11,8 @@ import type {
     ChipInfo,
     DisplayInfo,
     MemoryInfo,
+    Microphone,
+    MicrophonesResult,
     PresenceKey,
     PresencesResult,
     ScreenSettings,
@@ -139,6 +141,32 @@ export function sound(over: Partial<SoundSettings> = {}): SoundSettings {
     return { ...SOUND, streams: SOUND.streams.map((s) => ({ ...s })), ...over };
 }
 
+/** A built-in microphone of an invented phone, at the bottom edge. */
+export function mic(over: Partial<Microphone> = {}): Microphone {
+    return {
+        id: 11, deviceId: 21, type: 15, kind: "builtin_mic", description: "built-in mic", address: "bottom",
+        location: "mainbody", place: "bottom", position: { x: 0.035, y: 0.004, z: 0.005 },
+        orientation: { x: 0, y: -1, z: 0 }, directionality: "omni", sensitivityDb: -37.5,
+        maxSplDb: 132.5, minSplDb: 28, ...over,
+    };
+}
+
+/** Two built-in microphones (bottom, back) and a wired headset one. */
+export function mics(over: Partial<MicrophonesResult> = {}): MicrophonesResult {
+    return {
+        microphones: [
+            mic(),
+            mic({ id: 12, deviceId: 22, address: "back", place: "back", position: { x: 0.05, y: 0.08, z: 0.001 },
+                orientation: { x: 0, y: 0, z: -1 }, directionality: "cardioid" }),
+            mic({ id: 13, deviceId: 23, type: 3, kind: "wired", description: "headset mic", address: null,
+                location: "peripheral", place: "peripheral", position: null, orientation: null,
+                directionality: null, sensitivityDb: null, maxSplDb: null, minSplDb: null }),
+        ],
+        source: "microphones",
+        ...over,
+    };
+}
+
 type Handle = { remove: Mock };
 
 export interface HardwareMock {
@@ -187,6 +215,11 @@ export function makeHardwareMock(): HardwareMock {
         openDndAccessSettings: vi.fn(async () => undefined),
         startSoundWatch: vi.fn(async () => undefined),
         stopSoundWatch: vi.fn(async () => undefined),
+        listMicrophones: vi.fn(async () => mics()),
+        startMicMeter: vi.fn(async (o: { deviceId?: number }) => ({ meter: 1, deviceId: o.deviceId ?? null })),
+        stopMicMeter: vi.fn(async () => undefined),
+        checkPermissions: vi.fn(async () => ({ camera: "granted", microphone: "granted" })),
+        requestPermissions: vi.fn(async () => ({ camera: "granted", microphone: "granted" })),
         addListener: vi.fn(async (name: string, fn: (e: unknown) => void) => {
             listeners.set(name, fn);
             const h: Handle = { remove: vi.fn(async () => undefined) };

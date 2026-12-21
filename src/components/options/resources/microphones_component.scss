@@ -1,0 +1,65 @@
+// The Micros cards of Options › Ressources › Son et micros. Like the other
+// HardwarePlugin cards, they declare no text colour: the template gives
+// .devres__row-label or .devres__row-value, the fixed palette of
+// .devres__card, and the meter takes the theme's button blue.
+
+// The cards stand apart like the section's own cards
+.devres__mics {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.devres__mic-test {
+    min-height: 48px;
+    margin-top: 0.4rem;
+}
+
+// The bar and its text, in the colour of .devres__row-value, which the
+// peak mark takes too. .devres__row-value is a flex row aligned right:
+// here a column, aligned left.
+.devres__mic-level {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.3rem;
+    margin-top: 0.3rem;
+    text-align: left;
+}
+
+// The level bar: the RMS level fills it, a thin mark shows the peak. The
+// value text under it says both in words, so nothing rests on the bar.
+.devres__mic-meter {
+    position: relative;
+    height: 0.9rem;
+    overflow: hidden;
+    border: 1px solid var(--devres-card-line);
+    border-radius: 0.3rem;
+}
+
+.devres__mic-meter-bar {
+    height: 100%;
+    background: var(--btn-blue-color);
+    transition: width 80ms linear;
+}
+
+.devres__mic-meter-peak {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    margin-left: -1px;
+    background: currentColor;
+    transition: left 80ms linear;
+}
+
+.devres__mic-meter-text {
+    margin: 0;
+    font-size: 0.85rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .devres__mic-meter-bar,
+    .devres__mic-meter-peak {
+        transition: none;
+    }
+}

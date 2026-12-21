@@ -34,6 +34,9 @@ const native = vi.hoisted(() => ({
     openDndAccessSettings: vi.fn(),
     startSoundWatch: vi.fn(),
     stopSoundWatch: vi.fn(),
+    listMicrophones: vi.fn(),
+    startMicMeter: vi.fn(),
+    stopMicMeter: vi.fn(),
     addListener: vi.fn(),
 }));
 
@@ -52,7 +55,7 @@ import {
     BOOT_PROP_KEYS,
 } from "../plugins/hardwarePlugin";
 import type { HardwarePluginInterface } from "../plugins/hardwarePlugin";
-import { BATTERY_HW, CHIP, DISPLAY, MEMORY, SCREEN, SOUND, bootState } from "./fixtures/hardwareMock";
+import { BATTERY_HW, CHIP, DISPLAY, MEMORY, SCREEN, SOUND, bootState, mics } from "./fixtures/hardwareMock";
 
 describe("HardwarePlugin TS bridge", () => {
     beforeEach(() => {
@@ -234,5 +237,18 @@ describe("HardwarePlugin TS bridge", () => {
         await HardwarePlugin.stopSoundWatch({ owner: HARDWARE_SECTION_OWNER });
         expect(native.startSoundWatch).toHaveBeenCalledWith({ owner: "hardware-section" });
         expect(native.stopSoundWatch).toHaveBeenCalledWith({ owner: "hardware-section" });
+    });
+
+    it("lists the microphones and passes the meter's device and rejections through", async () => {
+        native.listMicrophones.mockResolvedValue(mics());
+        await expect(HardwarePlugin.listMicrophones()).resolves.toEqual(mics());
+        native.startMicMeter.mockResolvedValue({ meter: 3, deviceId: 22 });
+        await expect(HardwarePlugin.startMicMeter({ deviceId: 22 })).resolves.toEqual({ meter: 3, deviceId: 22 });
+        expect(native.startMicMeter).toHaveBeenCalledWith({ deviceId: 22 });
+        native.startMicMeter.mockRejectedValue({ code: "mic_denied" });
+        await expect(HardwarePlugin.startMicMeter({})).rejects.toEqual({ code: "mic_denied" });
+        native.stopMicMeter.mockResolvedValue(undefined);
+        await HardwarePlugin.stopMicMeter();
+        expect(native.stopMicMeter).toHaveBeenCalled();
     });
 });

@@ -472,4 +472,80 @@ public class HardwarePluginSourceTest {
             assertTrue(s, bridge.contains(s));
         }
     }
+
+    // ── Microphones ──────────────────────────────────────────────────────────
+
+    private static final Path MICS =
+        Paths.get("src/main/java/ca/erplibre/home/Microphones.java");
+
+    private static final Path METER =
+        Paths.get("src/main/java/ca/erplibre/home/MicMeter.java");
+
+    @Test
+    public void microphones_read_through_their_class_with_microphone_info_kept_apart() throws IOException {
+        String list = body(PLUGIN, "public void listMicrophones(PluginCall call)");
+        assertTrue(list.contains("resolveRead("));
+        assertTrue(list.contains("Microphones.list("));
+        String mics = read(MICS);
+        // MicrophoneInfo (API 28) is named inside Api28 only, which runs behind the SDK_INT check
+        int api28 = mics.indexOf("static final class Api28");
+        assertTrue(api28 > 0);
+        assertFalse(mics.substring(mics.indexOf("final class Microphones"), api28).contains("MicrophoneInfo m"));
+        String l = body(MICS, "static JSObject list(AudioManager am)");
+        assertTrue(l.indexOf("Build.VERSION_CODES.P") < l.indexOf("Api28.microphones("));
+        assertTrue(l.contains("fromDevices(inputs)"));
+        String get = body(MICS, "static List<Entry> microphones(");
+        assertTrue(get.contains("catch (IOException | RuntimeException e)"));
+        assertTrue(body(MICS, "private static List<Entry> fromDevices(").contains("HardwareMath.isMicInput("));
+        assertFalse(read(PLUGIN).contains("MicrophoneInfo"));
+    }
+
+    @Test
+    public void mic_meter_asks_nothing_itself_and_runs_one_at_a_time() throws IOException {
+        assertTrue(read(PLUGIN).contains("@Permission(alias = HardwarePlugin.MICROPHONE, strings = { Manifest.permission.RECORD_AUDIO })"));
+        String start = body(PLUGIN, "public void startMicMeter(PluginCall call)");
+        assertTrue(start.contains("getPermissionState(MICROPHONE) != PermissionState.GRANTED"));
+        assertTrue(start.contains("\"mic_denied\""));
+        assertFalse(start.contains("requestPermissionForAlias"));
+        assertTrue(start.contains("\"unknown_device\""));
+        assertTrue(start.contains("\"paused\""));
+        assertTrue(start.contains("\"unavailable\""));
+        // The previous meter is stopped, and waited for outside the lock, before the next opens
+        assertTrue(start.indexOf("previous.stopAndWait(METER_HANDOVER_MS)") < start.indexOf("MicMeter.open("));
+        // The page stops a test before the next: the stop waits for the recorder too
+        String stop = body(PLUGIN, "public void stopMicMeter(PluginCall call)");
+        assertTrue(stop.contains("takeMeter()"));
+        int wait = stop.indexOf("previous.stopAndWait(METER_HANDOVER_MS)");
+        assertTrue(wait >= 0 && wait < stop.indexOf("call.resolve()"));
+        assertTrue(start.contains("takeMeter()"));
+        assertTrue(body(PLUGIN, "protected void handleOnPause()").contains("stopMeter()"));
+        assertTrue(body(PLUGIN, "protected void handleOnDestroy()").contains("stopMeter()"));
+        assertTrue(read(MANIFEST).contains("android.permission.RECORD_AUDIO"));
+    }
+
+    @Test
+    public void mic_meter_releases_its_recorder_on_its_own_thread_and_ends_by_itself() throws IOException {
+        String loop = body(METER, "private void loop(Listener listener)");
+        assertTrue(loop.contains("HardwareMath.levels(buf, n)"));
+        assertTrue(loop.contains("\"read_failed\""));
+        assertTrue(loop.contains("\"time_limit\""));
+        assertTrue(loop.indexOf("record.release()") > loop.indexOf("while (running)"));
+        assertTrue(body(METER, "    void stop()").contains("running = false"));
+        assertFalse(body(METER, "    void stop()").contains("release"));
+        String open = body(METER, "static MicMeter open(AudioDeviceInfo device)");
+        assertTrue(open.contains("AudioRecord.STATE_INITIALIZED"));
+        assertTrue(open.contains("setPreferredDevice(device)"));
+        assertTrue(open.contains("catch (RuntimeException e)"));
+    }
+
+    @Test
+    public void bridge_declares_the_microphone_api() throws IOException {
+        String bridge = read(BRIDGE);
+        for (String s : new String[] {"listMicrophones(): Promise<MicrophonesResult>;",
+                "startMicMeter(o: { deviceId?: number }): Promise<MicMeterStart>;",
+                "stopMicMeter(): Promise<void>;", "\"micLevel\"", "\"micMeterEnded\"",
+                "routedDeviceId: number | null;", "deviceId: number | null;"}) {
+            assertTrue(s, bridge.contains(s));
+        }
+    }
 }

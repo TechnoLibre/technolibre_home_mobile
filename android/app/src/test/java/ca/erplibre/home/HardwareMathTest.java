@@ -582,4 +582,118 @@ public class HardwareMathTest {
         assertEquals("alarms", HardwareMath.interruptionFilter(4));
         assertNull(HardwareMath.interruptionFilter(0));
     }
+
+    // ── Microphones ──────────────────────────────────────────────────────────
+
+    @Test
+    public void mic_inputs_leave_tuners_telephony_and_loopbacks_out() {
+        assertTrue(HardwareMath.isMicInput(15));
+        assertTrue(HardwareMath.isMicInput(3));
+        assertTrue(HardwareMath.isMicInput(7));
+        assertTrue(HardwareMath.isMicInput(22));
+        for (int type : new int[] {16, 17, 18, 25, 28}) assertFalse(String.valueOf(type), HardwareMath.isMicInput(type));
+    }
+
+    @Test
+    public void mic_location_directionality_and_levels_are_named_or_null() {
+        assertEquals("mainbody", HardwareMath.micLocation(1));
+        assertEquals("mainbody_movable", HardwareMath.micLocation(2));
+        assertEquals("peripheral", HardwareMath.micLocation(3));
+        assertNull(HardwareMath.micLocation(0));
+        assertEquals(1, HardwareMath.deviceMicLocation(15));
+        assertEquals(3, HardwareMath.deviceMicLocation(3));
+        assertEquals(3, HardwareMath.deviceMicLocation(7));
+        assertEquals(3, HardwareMath.deviceMicLocation(22));
+        assertEquals(0, HardwareMath.deviceMicLocation(21));
+        assertEquals("omni", HardwareMath.micDirectionality(1));
+        assertEquals("cardioid", HardwareMath.micDirectionality(3));
+        assertEquals("super_cardioid", HardwareMath.micDirectionality(5));
+        assertNull(HardwareMath.micDirectionality(0));
+        assertNull(HardwareMath.micDirectionality(9));
+        assertEquals(Double.valueOf(-37.5), HardwareMath.micLevel(-37.46f));
+        assertEquals(Double.valueOf(120.0), HardwareMath.micLevel(120f));
+        assertNull(HardwareMath.micLevel(-Float.MAX_VALUE));
+        assertNull(HardwareMath.micLevel(Float.NaN));
+    }
+
+    @Test
+    public void mic_position_and_orientation_drop_their_unknown_values() {
+        float u = -Float.MAX_VALUE;
+        assertNull(HardwareMath.micPosition(u, u, u));
+        assertNull(HardwareMath.micPosition(0.03f, u, 0.004f));
+        assertNull(HardwareMath.micPosition(0, 0, 0));
+        assertArrayEquals(new float[] {0.03f, 0.01f, 0.004f}, HardwareMath.micPosition(0.03f, 0.01f, 0.004f), 0f);
+        assertNull(HardwareMath.micOrientation(0, 0, 0));
+        assertNull(HardwareMath.micOrientation(Float.NaN, 1, 0));
+        assertArrayEquals(new float[] {0, -1, 0}, HardwareMath.micOrientation(0, -1, 0), 0f);
+    }
+
+    private static String[] places(int[] locations, float[][] positions, float[][] orientations) {
+        return HardwareMath.micPlaces(locations, positions, orientations);
+    }
+
+    @Test
+    public void mic_places_come_from_the_positions_first() {
+        // Three microphones of the body: bottom edge, middle of the back, top
+        String[] p = places(new int[] {1, 1, 1},
+            new float[][] {{0.035f, 0.004f, 0.005f}, {0.050f, 0.080f, 0.001f}, {0.040f, 0.150f, 0.008f}},
+            new float[][] {null, {0, 0, -1}, null});
+        assertArrayEquals(new String[] {"bottom", "back", "top"}, p);
+    }
+
+    @Test
+    public void mic_places_fall_back_on_the_orientation_then_the_location() {
+        assertArrayEquals(new String[] {"bottom", "top", "front", "back", "side", "body", "unknown"},
+            places(new int[] {1, 1, 1, 1, 1, 1, 0},
+                new float[][] {null, null, null, null, null, null, null},
+                new float[][] {{0, -1, 0}, {0.2f, 0.9f, 0}, {0, 0, 1}, {0, 0.3f, -0.9f}, {1, 0, 0}, {0.6f, 0.6f, 0.5f}, null}));
+    }
+
+    @Test
+    public void mic_places_name_peripherals_and_movable_parts_first() {
+        assertArrayEquals(new String[] {"peripheral", "movable"},
+            places(new int[] {3, 2}, new float[][] {{0, 0.001f, 0}, {0, 0.001f, 0}}, new float[][] {{0, -1, 0}, null}));
+    }
+
+    @Test
+    public void mic_places_ignore_positions_that_all_sit_at_one_point() {
+        // Two microphones reported at the same point: a filler, so the orientation decides
+        assertArrayEquals(new String[] {"top", "body"},
+            places(new int[] {1, 1}, new float[][] {{0.01f, 0.01f, 0}, {0.01f, 0.01f, 0}},
+                new float[][] {{0, 1, 0}, null}));
+        // A lone microphone 3 cm up says nothing about top or bottom
+        assertArrayEquals(new String[] {"body"}, places(new int[] {1}, new float[][] {{0.03f, 0.03f, 0}}, new float[][] {null}));
+        // Two microphones closer than MIC_SPAN_M in height: positions do not decide
+        assertArrayEquals(new String[] {"body", "body"},
+            places(new int[] {1, 1}, new float[][] {{0.01f, 0.05f, 0}, {0.02f, 0.07f, 0}}, new float[][] {null, null}));
+        assertArrayEquals(new String[0], places(new int[0], new float[0][], new float[0][]));
+    }
+
+    @Test
+    public void dbfs_floors_silence_and_rounds() {
+        assertEquals(0.0, HardwareMath.dbfs(1.0), 0);
+        assertEquals(-6.0, HardwareMath.dbfs(0.5), 0);
+        assertEquals(-20.0, HardwareMath.dbfs(0.1), 0);
+        assertEquals(HardwareMath.DB_FLOOR, HardwareMath.dbfs(0), 0);
+        assertEquals(HardwareMath.DB_FLOOR, HardwareMath.dbfs(1e-9), 0);
+        assertEquals(HardwareMath.DB_FLOOR, HardwareMath.dbfs(Double.NaN), 0);
+    }
+
+    @Test
+    public void levels_give_rms_and_peak_of_the_samples_read() {
+        short[] square = {16384, -16384, 16384, -16384, 0, 0};
+        double[] lv = HardwareMath.levels(square, 4);
+        assertEquals(-6.0, lv[0], 0);
+        assertEquals(-6.0, lv[1], 0);
+        short[] full = {-32768, 0, 0, 0};
+        lv = HardwareMath.levels(full, 4);
+        assertEquals(0.0, lv[1], 0);
+        assertEquals(-6.0, lv[0], 0);
+        assertArrayEquals(new double[] {HardwareMath.DB_FLOOR, HardwareMath.DB_FLOOR},
+            HardwareMath.levels(new short[] {0, 0}, 2), 0);
+        assertArrayEquals(new double[] {HardwareMath.DB_FLOOR, HardwareMath.DB_FLOOR},
+            HardwareMath.levels(new short[] {100}, 0), 0);
+        // A count past the buffer reads the buffer only
+        assertEquals(-6.0, HardwareMath.levels(new short[] {16384}, 10)[1], 0);
+    }
 }

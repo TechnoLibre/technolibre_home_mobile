@@ -31,6 +31,10 @@ they unfold. Each check may fail alone:
   « Non disponible » (waited for while it reads « … »); that line, the
   ringer mode, the music volume and the microphone box are logged,
   nothing is touched;
+- ``micros``: in « Son et micros », the « Micros » heading card answers
+  with its count, « Micros (N) » (waited for while it reads « Micros »
+  alone); the count and the place of each microphone card shown are
+  logged; « Tester » is never touched, as it asks for the microphone;
 - ``guide_reparation``: the Options row « Guide de réparation », under
   « Sécurité & appareil », opens the guide: its title, « Votre téléphone »
   and « Diagnostiquer avant d'ouvrir »; whether the iFixit button
@@ -55,9 +59,9 @@ they unfold. Each check may fail alone:
 
 Left to a person (MANUAL): everything that switches the torch, opens a
 preview, vibrates, moves the brightness or a volume, changes the ringer
-mode or the microphone mute, needs earphones plugged, opens a link or
-the settings, and the comparison of the device sheet with the maker's
-specs.
+mode or the microphone mute, tests a microphone, needs earphones
+plugged, opens a link or the settings, and the comparison of the device
+sheet with the maker's specs.
 """
 
 from __future__ import annotations
@@ -119,6 +123,11 @@ DND_RE = re.compile(r"^(Désactivé|Prioritaires seulement|Alarmes seulement|Sil
 VOLUME_RE = re.compile(r"^\d+ / \d+$")
 #: The ringer select's options (resources.sound.ringer.*); the select reads as the chosen one.
 RINGER_MODES = ("Sonnerie", "Vibreur", "Silencieux")
+MICS_TITLE = "Micros"  # resources.mic.heading: the heading card's title while the list is read
+#: The heading card's title once read (resources.mic.heading_count).
+MICS_HEADING_RE = re.compile(r"^Micros \((\d+)\)$")
+#: A microphone card's title (resources.mic.title): its number and its place.
+MIC_TITLE_RE = re.compile(r"^Micro (\d+) · (.+)$")
 READING = "…"  # a card's line while its read has not answered
 UNAVAILABLE = resources.UNAVAILABLE  # a card whose read failed
 #: How long the cards and the guides' phone card may read before the check fails.
@@ -288,6 +297,28 @@ MANUAL = (
         "changé l'état du micro",
         "Sound › Sound settings: « Couper le micro » ticked, a recording (Notes › microphone) hears nothing; "
         "unticked, it hears again, or a message says Android did not change the microphone state",
+    ),
+    (
+        "Son et micros › Micros : « Tester » demande l'accès au micro la première fois ; parler fait monter la "
+        "barre et le texte « N dB · crête N dB », TalkBack lit le niveau ; « Arrêter le test » l'arrête et le "
+        "voyant de micro d'Android s'éteint",
+        "Sound › Microphones: « Tester » asks for microphone access the first time; speaking raises the bar and "
+        "the « N dB · crête N dB » text, TalkBack reads the level; « Arrêter le test » stops it and Android's "
+        "microphone indicator goes off",
+    ),
+    (
+        "Son et micros › Micros, deux micros ou plus : couvrir du doigt le micro testé fait baisser son niveau, "
+        "pas celui d'un autre ; la place de chaque carte (bas, haut, dos…) correspond au téléphone, ou la note "
+        "dit qu'Android enregistre depuis un autre micro",
+        "Sound › Microphones, two microphones or more: covering the tested microphone with a finger lowers its "
+        "level, not another's; each card's place (bottom, top, back…) matches the phone, or the note says "
+        "Android records from another microphone",
+    ),
+    (
+        "Son et micros › Micros : un test en cours s'arrête en repliant la section, en quittant la page ou "
+        "l'appli ; l'accès refusé laisse un message, refusé deux fois il renvoie aux réglages d'Android",
+        "Sound › Microphones: a running test stops when the section folds, the page or the app is left; "
+        "access refused leaves a message, refused twice it points to Android's settings",
     ),
     (
         "Batterie et charge › Batterie : la capacité nominale correspond à la fiche du fabricant ou se lit « Non "
@@ -463,6 +494,31 @@ def sound_reading(nodes: list[Node]) -> dict[str, str | None]:
         if box is not None:
             mic = "muted" if box.checked else "live"
     return {"dnd": dnd, "ringer": ringer, "music": music, "mic": mic}
+
+
+def mics_answered(nodes: list[Node]) -> bool:
+    """Whether the « Micros » heading card is read: « Micros (N) », or « Micros » then « Non disponible »."""
+    texts = _texts(nodes)
+    if any(MICS_HEADING_RE.match(t) for t in texts):
+        return True
+    return value_after(nodes, MICS_TITLE) == UNAVAILABLE
+
+
+def mics_reading(nodes: list[Node]) -> dict[str, object]:
+    """What the « Micros » cards show: the count of the heading, the place of each card title in the dump.
+
+    places lists the place of each « Micro N · place » title, in the
+    dump's order (a card scrolled out of the dump is not in it). Raises
+    UiError when the list reads « Non disponible » or the heading is absent.
+    """
+    texts = _texts(nodes)
+    if value_after(nodes, MICS_TITLE) == UNAVAILABLE:
+        raise UiError(tr("la liste des micros se lit « Non disponible »", "the microphone list reads « Non disponible »"))
+    count = next((int(m.group(1)) for m in map(MICS_HEADING_RE.match, texts) if m), None)
+    if count is None:
+        raise UiError(tr("titre « Micros (N) » introuvable", "the « Micros (N) » title not found"))
+    places = [m.group(2) for m in map(MIC_TITLE_RE.match, texts) if m]
+    return {"count": count, "places": places}
 
 
 def ifixit_kind(nodes: list[Node]) -> str:
@@ -692,6 +748,26 @@ def check_sound(ctx) -> None:
     )
 
 
+def check_mics(ctx) -> None:
+    """Asserts the « Micros » cards of « Son et micros » answered; logs the count and places. Nothing is touched.
+
+    The section is unfolded when its first card title is absent, the page
+    scrolled to the heading card, which is then waited for READ_WAIT
+    seconds while it reads « Micros » alone.
+    """
+    d = ctx.device
+    resources.open_section(d, "audio", SOUND_TITLE, resources.open_resources(d))
+    d.scroll_to(regex=r"^Micros( \(\d+\))?$")
+    nodes = _dump_until(
+        d,
+        mics_answered,
+        ("la carte « Micros » ne se lit pas", "the « Micros » card does not read"),
+    )
+    seen = mics_reading(nodes)
+    places = ", ".join(seen["places"]) or "?"
+    ctx.log(tr(f"{seen['count']} micro(s) : {places}", f"{seen['count']} microphone(s): {places}"))
+
+
 def open_guide(d, title: str) -> None:
     """Opens the guide titled title from its Options row, from anywhere."""
     options.open_page(d, app.reset_to_home(d))
@@ -809,6 +885,7 @@ def run(ctx) -> None:
     ctx.check("fiche", lambda: check_sheet(ctx))
     ctx.check("ecran_reglages", lambda: check_screen(ctx))
     ctx.check("son_reglages", lambda: check_sound(ctx))
+    ctx.check("micros", lambda: check_mics(ctx))
     ctx.check("guide_reparation", lambda: check_repair_guide(ctx))
     ctx.check("guide_taille_texte", lambda: check_text_size(ctx))
     ctx.check("guide_verifier", lambda: check_jump(ctx))

@@ -8,6 +8,7 @@ import android.content.Intent;
 import android.hardware.camera2.CameraAccessException;
 import android.hardware.camera2.CameraManager;
 import android.media.AudioDeviceCallback;
+import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
@@ -31,8 +32,8 @@ import java.util.function.Supplier;
 
 /**
  * The phone's hardware beyond DeviceStatsPlugin: the torch, the cameras,
- * the vibrator, the audio devices, the hardware present, and the screen
- * and sound settings.
+ * the vibrator, the audio devices, the hardware present, the screen and
+ * sound settings, and the microphones with their level meter.
  *
  * Torch: getTorch describes the flash of the first camera that has one;
  * setTorch switches it, at a strength on API 33+ when the flash has more
@@ -113,16 +114,41 @@ import java.util.function.Supplier;
  * stopSoundWatch follow the owner rule and the pause and resume of the
  * other watches; the watch sends {@code soundSettings} with the whole
  * reading after a change.
+ *
+ * Microphones: listMicrophones reads {@link Microphones#list} like the
+ * device sheet. startMicMeter({deviceId?}) runs one {@link MicMeter} on
+ * that input device, or on the input Android picks without one, and
+ * resolves {@code {meter, deviceId}}: meter numbers the run, and every
+ * event of the run carries it. RECORD_AUDIO (alias "microphone") is asked
+ * by the page through requestPermissions, never by this method, which
+ * rejects {@code mic_denied} without it; it also rejects
+ * {@code unknown_device} for an id no input has, {@code paused} while the
+ * activity is paused and {@code unavailable} when no recording starts.
+ * Only one meter runs: a start stops the previous one, and stopMicMeter
+ * stops it, each waiting up to {@link #METER_HANDOVER_MS} for its
+ * recorder to be released. The meter
+ * sends {@code micLevel} {@code {meter, rmsDb, peakDb, routedDeviceId}}
+ * ten times per second, routedDeviceId being the input Android actually
+ * records from once known, and {@code micMeterEnded}
+ * {@code {meter, reason}} when it ends by itself (time_limit, read_failed).
+ * stopMicMeter, the pause and the destruction stop it without an event.
  */
 @CapacitorPlugin(
         name = "HardwarePlugin",
         permissions = {
                 @Permission(alias = HardwarePlugin.CAMERA, strings = { Manifest.permission.CAMERA }),
+                @Permission(alias = HardwarePlugin.MICROPHONE, strings = { Manifest.permission.RECORD_AUDIO }),
         })
 public class HardwarePlugin extends Plugin {
 
     /** Permission alias of CAMERA, needed by the preview only. */
     static final String CAMERA = "camera";
+
+    /** Permission alias of RECORD_AUDIO, needed by the level meter only. */
+    static final String MICROPHONE = "microphone";
+
+    /** Longest wait, in ms, for the previous meter's recorder to be released before the next one opens. */
+    static final long METER_HANDOVER_MS = 300;
 
     /** Key of the call data holding the camera permission state before the request. */
     private static final String STATE_BEFORE = "_cameraStateBefore";
@@ -139,6 +165,12 @@ public class HardwarePlugin extends Plugin {
     private ScreenSettings.Watch screenWatch;
     private SoundSettings.Watch soundWatch;
     private boolean paused;
+
+    /** The running level meter; null when none. */
+    private MicMeter meter;
+    /** Number of the running meter, 0 when none; each start takes the next. */
+    private int meterId;
+    private int meterSeq;
 
     /** True from startVibration until its stop, its cap, a pulse or pattern, the pause or the destruction. */
     private boolean holding;
@@ -581,6 +613,115 @@ public class HardwarePlugin extends Plugin {
         call.resolve();
     }
 
+    // ── Microphones ─────────────────────────────────────────────────────────
+
+    @PluginMethod
+    public void listMicrophones(PluginCall call) {
+        resolveRead(call, "microphones", () -> Microphones.list(audioManager()));
+    }
+
+    @PluginMethod
+    public void startMicMeter(PluginCall call) {
+        if (getPermissionState(MICROPHONE) != PermissionState.GRANTED) {
+            call.reject("RECORD_AUDIO is not granted", "mic_denied");
+            return;
+        }
+        Object raw = call.getData().opt("deviceId");
+        AudioDeviceInfo device = null;
+        if (raw instanceof Number) {
+            AudioManager am = audioManager();
+            device = am == null ? null : Microphones.input(am, ((Number) raw).intValue());
+            if (device == null) {
+                call.reject("no input device " + raw, "unknown_device");
+                return;
+            }
+        }
+        MicMeter previous = takeMeter();
+        if (previous != null) previous.stopAndWait(METER_HANDOVER_MS);
+        int id;
+        synchronized (this) {
+            if (paused) {
+                call.reject("app paused", "paused");
+                return;
+            }
+            MicMeter m = MicMeter.open(device);
+            id = ++meterSeq;
+            if (m == null || !m.start(meterListener(m, id))) {
+                call.reject("microphone unavailable", "unavailable");
+                return;
+            }
+            meter = m;
+            meterId = id;
+        }
+        JSObject ret = new JSObject();
+        ret.put("meter", id);
+        DeviceStatsPlugin.putOrNull(ret, "deviceId", device == null ? null : device.getId());
+        call.resolve(ret);
+    }
+
+    /**
+     * Stops the meter and waits, like a start, for its recorder to be
+     * released: the page stops one test before it starts the next, and
+     * below Android 10 a second recorder does not start while the first
+     * holds the input. It runs on the plugin thread, never the main one.
+     */
+    @PluginMethod
+    public void stopMicMeter(PluginCall call) {
+        MicMeter previous = takeMeter();
+        if (previous != null) previous.stopAndWait(METER_HANDOVER_MS);
+        call.resolve();
+    }
+
+    /** Forgets the running meter and returns it, still running; null when none. */
+    private synchronized MicMeter takeMeter() {
+        MicMeter m = meter;
+        meter = null;
+        meterId = 0;
+        return m;
+    }
+
+    /** Stops the running meter, without an event or a wait (pause, destruction); nothing when none runs. */
+    private synchronized void stopMeter() {
+        if (meter != null) meter.stop();
+        meter = null;
+        meterId = 0;
+    }
+
+    /**
+     * Sends the levels of meter {@code id} with the input Android routed it
+     * to, looked up until known; at its own end, forgets it and sends why.
+     */
+    private MicMeter.Listener meterListener(MicMeter m, int id) {
+        return new MicMeter.Listener() {
+            private Integer routed;
+
+            @Override
+            public void level(double rmsDb, double peakDb) {
+                if (routed == null) routed = m.routedDeviceId();
+                JSObject ev = new JSObject();
+                ev.put("meter", id);
+                ev.put("rmsDb", rmsDb);
+                ev.put("peakDb", peakDb);
+                DeviceStatsPlugin.putOrNull(ev, "routedDeviceId", routed);
+                notifyListeners("micLevel", ev);
+            }
+
+            @Override
+            public void ended(String reason) {
+                synchronized (HardwarePlugin.this) {
+                    if (meterId == id) {
+                        meter = null;
+                        meterId = 0;
+                    }
+                }
+                JSObject ev = new JSObject();
+                ev.put("meter", id);
+                ev.put("reason", reason);
+                notifyListeners("micMeterEnded", ev);
+            }
+        };
+    }
+
     /** Resolves what {@code read} returns; null or a runtime exception rejects {@code read_failed}. */
     private static void resolveRead(PluginCall call, String what, Supplier<JSObject> read) {
         JSObject ret;
@@ -607,6 +748,7 @@ public class HardwarePlugin extends Plugin {
             unregisterAudio();
             unregisterScreen();
             unregisterSound();
+            stopMeter();
             endHold();
         }
         super.handleOnPause();
@@ -636,6 +778,7 @@ public class HardwarePlugin extends Plugin {
             unregisterAudio();
             unregisterScreen();
             unregisterSound();
+            stopMeter();
             endHold();
         }
         super.handleOnDestroy();

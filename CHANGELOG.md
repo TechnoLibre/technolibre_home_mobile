@@ -231,6 +231,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   that setting. A refusal, or a volume Android leaves as it was, shows
   under the control it answers; the accessibility volume, which Android
   keeps for accessibility services, shows without a way to change it
+- **Microphones** — Options › System resources › Sound and microphones
+  lists each microphone of the phone in its own card, titled with where it
+  sits (bottom, top, back…), with its type, directionality, sensitivity
+  and the loudest and softest sound it takes when Android gives them
+  (Android 9 and later; below, the audio inputs only). Test shows a live
+  level meter of that microphone, in dB with its peak; the first test asks
+  for microphone access, nothing is recorded, and the test stops after two
+  minutes or when the section or the app is left
 - **QR codes** (Options › QR codes) — Read scans a QR code with the app's
   own camera screen, or reads one from a picture with « From an image… »,
   and shows it with the same views and actions as an NFC card: new note,

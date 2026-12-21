@@ -4729,7 +4729,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "setScreenBrightness, openWriteSettings, the screen watch) live in "
                         + "ScreenSettings, the sound settings (getSoundSettings, setStreamVolume, "
                         + "setRingerMode, setMicrophoneMute, openDndAccessSettings, the sound watch) "
-                        + "in SoundSettings.",
+                        + "in SoundSettings, the microphones (listMicrophones) in Microphones and "
+                        + "their level meter (startMicMeter, stopMicMeter) in MicMeter.",
                     fr: "HardwarePlugin pilote le flash de la première caméra qui en a un par "
                         + "CameraManager, sans la permission CAMERA, à une intensité sur Android 13+ "
                         + "quand le flash a plus d'un niveau, et rejette torch_unavailable tant "
@@ -4774,7 +4775,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "(getScreenSettings, setScreenBrightness, openWriteSettings, le suivi de "
                         + "l'écran) vivent dans ScreenSettings, ceux du son (getSoundSettings, "
                         + "setStreamVolume, setRingerMode, setMicrophoneMute, openDndAccessSettings, "
-                        + "le suivi du son) dans SoundSettings.",
+                        + "le suivi du son) dans SoundSettings, les micros (listMicrophones) dans "
+                        + "Microphones et leur vumètre (startMicMeter, stopMicMeter) dans MicMeter.",
                 },
                 demo: { kind: "route", url: "/options/resources" },
                 files: [
@@ -4784,6 +4786,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "android/app/src/main/java/ca/erplibre/home/DeviceInfoReader.java",
                     "android/app/src/main/java/ca/erplibre/home/ScreenSettings.java",
                     "android/app/src/main/java/ca/erplibre/home/SoundSettings.java",
+                    "android/app/src/main/java/ca/erplibre/home/Microphones.java",
+                    "android/app/src/main/java/ca/erplibre/home/MicMeter.java",
                     "android/app/src/main/java/ca/erplibre/home/CameraPreviewActivity.java",
                     "android/app/src/main/res/layout/activity_camera_preview.xml",
                     "src/plugins/hardwarePlugin.ts",
@@ -5005,6 +5009,71 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
                 tests: [
                     "src/__tests__/soundSettings.test.ts",
+                ],
+            },
+            {
+                id: "system.device-microphones",
+                label: { en: "Microphones and level meter", fr: "Micros et vumètre" },
+                description: {
+                    en: "Options › Resources › Sound and microphones: a card per microphone, titled with where it sits on the phone (bottom, top, back…), with its type, directionality, sensitivity and sound pressure bounds when Android gives them, and a live level meter to test it.",
+                    fr: "Options › Ressources › Son et micros : une carte par micro, titrée par sa place sur le téléphone (bas, haut, dos…), avec son type, sa directivité, sa sensibilité et ses bornes de pression sonore quand Android les donne, et un vumètre en direct pour le tester.",
+                },
+                permissions: ["microphone"],
+                dependsOn: ["system.hardware-measures", "system.device-resources"],
+                status: "experimental",
+                howItWorks: {
+                    en: "Son et micros mounts a MicrophonesComponent under the Sound settings card, "
+                        + "only while the section is open; it reads listMicrophones at mount and at "
+                        + "each return to the page. From Android 9, AudioManager.getMicrophones "
+                        + "describes each microphone (MicrophoneInfo, kept in its own class so no "
+                        + "older Android loads it); below, or when it lists nothing, the input "
+                        + "devices that carry a microphone stand in. Native names each place from "
+                        + "the location, then the positions when they differ (bottom edge, lowest "
+                        + "and highest quarter of their span), then the orientation. Tester asks "
+                        + "RECORD_AUDIO through requestPermissions at the first test, then "
+                        + "startMicMeter opens an AudioRecord (16-bit mono, 44.1 kHz) with the "
+                        + "microphone's input device as preferred device, and its own thread sends "
+                        + "the RMS and peak levels in dBFS every 100 ms; nothing is kept. One meter "
+                        + "runs at a time; it stops at stopMicMeter, the app's pause, the section "
+                        + "closing, the page left, after two minutes or a failed read. stopMicMeter, "
+                        + "like a start, waits up to 300 ms for the recorder to be released, since "
+                        + "below Android 10 the next test's recorder would not start. Each run is "
+                        + "numbered and its events carry the number, so an older run's events are "
+                        + "ignored. The meter is a role=meter bar from -60 to 0 dB whose value text "
+                        + "says the level, the peak and a saturation. Each Tester button is named "
+                        + "with its card's title, so TalkBack tells the microphones apart.",
+                    fr: "Son et micros monte un MicrophonesComponent sous la carte Réglages du son, "
+                        + "seulement tant que la section est ouverte ; il lit listMicrophones au "
+                        + "montage et à chaque retour sur la page. Depuis Android 9, "
+                        + "AudioManager.getMicrophones décrit chaque micro (MicrophoneInfo, gardé "
+                        + "dans sa propre classe pour qu'aucun Android plus ancien ne la charge) ; "
+                        + "avant, ou quand il ne liste rien, les entrées audio qui portent un micro "
+                        + "en tiennent lieu. Le natif nomme chaque place d'après l'emplacement, puis "
+                        + "les positions quand elles diffèrent (bord du bas, quart le plus bas et "
+                        + "le plus haut de leur étendue), puis l'orientation. Tester demande "
+                        + "RECORD_AUDIO par requestPermissions au premier test, puis startMicMeter "
+                        + "ouvre un AudioRecord (16 bits mono, 44,1 kHz) avec l'entrée du micro "
+                        + "comme appareil préféré, et son propre fil envoie les niveaux RMS et "
+                        + "crête en dBFS toutes les 100 ms ; rien n'est gardé. Un seul vumètre "
+                        + "tourne à la fois ; il s'arrête à stopMicMeter, à la pause de "
+                        + "l'application, à la fermeture de la section, en quittant la page, après "
+                        + "deux minutes ou sur une lecture en échec. stopMicMeter, comme un départ, "
+                        + "attend jusqu'à 300 ms que l'enregistreur soit libéré, car avant Android "
+                        + "10 celui du test suivant ne démarrerait pas. Chaque passage est numéroté et "
+                        + "ses événements portent ce numéro, si bien que ceux d'un passage plus "
+                        + "ancien sont ignorés. Le vumètre est une barre role=meter de -60 à 0 dB "
+                        + "dont le texte de valeur dit le niveau, la crête et une saturation. Chaque "
+                        + "bouton Tester porte le titre de sa carte, si bien que TalkBack distingue "
+                        + "les micros.",
+                },
+                demo: { kind: "route", url: "/options/resources" },
+                files: [
+                    "src/components/options/resources/microphones_component.ts",
+                    "src/components/options/resources/microphones_component.scss",
+                    "src/components/options/resources/mic_view.ts",
+                ],
+                tests: [
+                    "src/__tests__/microphones.test.ts",
                 ],
             },
             {

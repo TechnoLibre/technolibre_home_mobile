@@ -18,8 +18,9 @@ import java.util.TreeSet;
  * the device sheet read by DeviceInfoReader: display size and modes,
  * battery capacity, CPU cores, installed memory and boot properties, the
  * screen settings of ScreenSettings: brightness, modes and ambient light,
- * and the sound settings of SoundSettings: streams, ringer mode and Do
- * Not Disturb.
+ * the sound settings of SoundSettings: streams, ringer mode and Do Not
+ * Disturb, and the microphones of Microphones and MicMeter: their
+ * characteristics, where each sits, and the level in dBFS.
  *
  * No android.* class is touched: the Android constants these methods
  * decode are written as their numeric values, which the platform never
@@ -932,6 +933,223 @@ final class HardwareMath {
             case 4: return "alarms";
             default: return null;
         }
+    }
+
+    // ── Microphones ──────────────────────────────────────────────────────────
+
+    /**
+     * {@code AudioDeviceInfo.TYPE_*} of an input that is no microphone: FM
+     * tuner (16), TV tuner (17), telephony (18), remote submix (25), echo
+     * reference (28). The other inputs carry a microphone or a line in.
+     */
+    static boolean isMicInput(int type) {
+        switch (type) {
+            case 16: case 17: case 18: case 25: case 28: return false;
+            default: return true;
+        }
+    }
+
+    /**
+     * {@code MicrophoneInfo.LOCATION_*}: 1 the main body, 2 a movable part
+     * of it (a slider, a flip), 3 a peripheral; null for 0 (unknown) and
+     * anything else.
+     */
+    static String micLocation(int location) {
+        switch (location) {
+            case 1: return "mainbody";
+            case 2: return "mainbody_movable";
+            case 3: return "peripheral";
+            default: return null;
+        }
+    }
+
+    /**
+     * The {@code MicrophoneInfo.LOCATION_*} value an input device implies
+     * when Android gives no MicrophoneInfo (below API 28): the built-in
+     * microphone (15) is on the main body, a wired, Bluetooth, USB or
+     * hearing-aid input is a peripheral, anything else unknown (0).
+     */
+    static int deviceMicLocation(int type) {
+        if (type == 15) return 1;
+        switch (audioKind(type)) {
+            case "wired": case "bluetooth": case "usb": case "hearing_aid": return 3;
+            default: return 0;
+        }
+    }
+
+    /**
+     * {@code MicrophoneInfo.DIRECTIONALITY_*}: 1 omni, 2 bi-directional,
+     * 3 cardioid, 4 hyper-cardioid, 5 super-cardioid; null for 0 (unknown)
+     * and anything else.
+     */
+    static String micDirectionality(int directionality) {
+        switch (directionality) {
+            case 1: return "omni";
+            case 2: return "bi_directional";
+            case 3: return "cardioid";
+            case 4: return "hyper_cardioid";
+            case 5: return "super_cardioid";
+            default: return null;
+        }
+    }
+
+    /**
+     * A level MicrophoneInfo reports (sensitivity, SPL) rounded to 0.1 dB;
+     * null for its unknown value {@code -Float.MAX_VALUE} and for a value
+     * that is not finite.
+     */
+    static Double micLevel(float value) {
+        if (value <= -Float.MAX_VALUE || Float.isNaN(value) || Float.isInfinite(value)) return null;
+        return Math.round(value * 10.0) / 10.0;
+    }
+
+    /**
+     * A microphone's position in metres from the bottom-left-back corner
+     * of the phone held in portrait; null for {@code POSITION_UNKNOWN}
+     * (every axis at {@code -Float.MAX_VALUE}), when an axis is not finite
+     * or unknown, and for (0, 0, 0), the corner itself, which a phone
+     * reports when it fills no position.
+     */
+    static float[] micPosition(float x, float y, float z) {
+        for (float v : new float[] {x, y, z}) {
+            if (v <= -Float.MAX_VALUE || Float.isNaN(v) || Float.isInfinite(v)) return null;
+        }
+        if (x == 0 && y == 0 && z == 0) return null;
+        return new float[] {x, y, z};
+    }
+
+    /**
+     * A microphone's orientation, the direction it faces in the phone's
+     * sensor axes (x to the right, y to the top, z out of the screen);
+     * null for {@code ORIENTATION_UNKNOWN} (0, 0, 0) and when an axis is
+     * not finite.
+     */
+    static float[] micOrientation(float x, float y, float z) {
+        for (float v : new float[] {x, y, z}) {
+            if (Float.isNaN(v) || Float.isInfinite(v)) return null;
+        }
+        if (x == 0 && y == 0 && z == 0) return null;
+        return new float[] {x, y, z};
+    }
+
+    /** Within this distance of the bottom edge, in metres, a microphone is at the bottom. */
+    static final float MIC_EDGE_M = 0.02f;
+    /** Height between the lowest and highest microphones, in metres, from which their positions tell top from bottom. */
+    static final float MIC_SPAN_M = 0.04f;
+    /** Share of the orientation's length one axis needs to name a direction. */
+    static final float MIC_AXIS_SHARE = 0.7f;
+
+    /**
+     * Where each microphone sits, as a key the page names in plain words:
+     * peripheral, movable, bottom, top, front, back, side, body (the main
+     * body, place unknown) or unknown. {@code locations} holds the
+     * {@code LOCATION_*} values; {@code positions} and
+     * {@code orientations} hold the readings of micPosition and
+     * micOrientation, null when unknown. The arrays have the same length.
+     *
+     * A peripheral or a movable part names itself. Positions count only
+     * when they differ, or when a single microphone of the body has one:
+     * several microphones at one point is a filler, not a layout. Then a
+     * position within MIC_EDGE_M of the bottom edge is the bottom and, when the
+     * microphones of the body with a known position span at least
+     * MIC_SPAN_M in height, the lowest quarter of that span is the bottom
+     * and the highest quarter the top. The orientation comes next: an axis
+     * with at least MIC_AXIS_SHARE of its length gives the bottom, the top,
+     * the front (screen side), the back or a side. Last, a microphone of
+     * the main body is « body », any other « unknown ».
+     */
+    static String[] micPlaces(int[] locations, float[][] positions, float[][] orientations) {
+        int n = locations.length;
+        float low = Float.MAX_VALUE;
+        float high = -Float.MAX_VALUE;
+        int known = 0;
+        for (int i = 0; i < n; i++) {
+            if (locations[i] == 2 || locations[i] == 3 || positions[i] == null) continue;
+            low = Math.min(low, positions[i][1]);
+            high = Math.max(high, positions[i][1]);
+            known++;
+        }
+        float span = known >= 2 ? high - low : 0;
+        boolean filler = known >= 2 && span == 0 && samePoint(locations, positions);
+        String[] places = new String[n];
+        for (int i = 0; i < n; i++) {
+            places[i] = micPlace(locations[i], filler ? null : positions[i], orientations[i], low, high, span);
+        }
+        return places;
+    }
+
+    /** True when every microphone of the body with a known position has the same one. */
+    private static boolean samePoint(int[] locations, float[][] positions) {
+        float[] first = null;
+        for (int i = 0; i < locations.length; i++) {
+            if (locations[i] == 2 || locations[i] == 3 || positions[i] == null) continue;
+            if (first == null) {
+                first = positions[i];
+            } else if (!Arrays.equals(first, positions[i])) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static String micPlace(int location, float[] position, float[] orientation,
+                                   float low, float high, float span) {
+        if (location == 3) return "peripheral";
+        if (location == 2) return "movable";
+        if (position != null) {
+            float y = position[1];
+            if (y >= 0 && y <= MIC_EDGE_M) return "bottom";
+            if (span >= MIC_SPAN_M) {
+                if (y <= low + span / 4) return "bottom";
+                if (y >= high - span / 4) return "top";
+            }
+        }
+        if (orientation != null) {
+            float x = orientation[0];
+            float y = orientation[1];
+            float z = orientation[2];
+            double share = MIC_AXIS_SHARE * Math.sqrt(x * x + y * y + z * z);
+            if (Math.abs(y) >= share) return y < 0 ? "bottom" : "top";
+            if (Math.abs(z) >= share) return z > 0 ? "front" : "back";
+            if (Math.abs(x) >= share) return "side";
+        }
+        return location == 1 ? "body" : "unknown";
+    }
+
+    // ── Microphone level ─────────────────────────────────────────────────────
+
+    /** Lowest level the meter reports, in dBFS: silence and digital zero read as this floor. */
+    static final double DB_FLOOR = -90;
+
+    /** Full scale of a 16-bit PCM sample. */
+    private static final double FULL_SCALE = 32768.0;
+
+    /**
+     * An amplitude as a share of full scale (0 to 1) in dBFS, rounded to
+     * 0.1 dB and held at DB_FLOOR or above; NaN and 0 read as the floor.
+     */
+    static double dbfs(double amplitude) {
+        if (Double.isNaN(amplitude) || amplitude <= 0) return DB_FLOOR;
+        double db = 20 * Math.log10(amplitude);
+        return Math.max(DB_FLOOR, Math.round(db * 10.0) / 10.0);
+    }
+
+    /**
+     * The RMS and peak levels, in dBFS, of the first {@code count} 16-bit
+     * samples of {@code samples}: {@code {rms, peak}}. Both are DB_FLOOR
+     * for no sample; a full-scale sample (-32768) peaks at 0 dB.
+     */
+    static double[] levels(short[] samples, int count) {
+        int n = Math.min(count, samples.length);
+        if (n <= 0) return new double[] {DB_FLOOR, DB_FLOOR};
+        double sum = 0;
+        int peak = 0;
+        for (int i = 0; i < n; i++) {
+            int s = samples[i];
+            sum += (double) s * s;
+            peak = Math.max(peak, Math.abs(s));
+        }
+        return new double[] {dbfs(Math.sqrt(sum / n) / FULL_SCALE), dbfs(peak / FULL_SCALE)};
     }
 
     private static boolean contains(int[] values, int wanted) {

@@ -237,6 +237,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   that setting. A refusal, or a volume Android leaves as it was, shows
   under the control it answers; the accessibility volume, which Android
   keeps for accessibility services, shows without a way to change it
+- **Microphones** — Options › System resources › Sound and microphones
+  lists each microphone of the phone in its own card, titled with where it
+  sits (bottom, top, back…), with its type, directionality, sensitivity
+  and the loudest and softest sound it takes when Android gives them
+  (Android 9 and later; below, the audio inputs only). Test shows a live
+  level meter of that microphone, in dB with its peak; the first test asks
+  for microphone access, nothing is recorded, and the test stops after two
+  minutes or when the section or the app is left
 - **QR codes** (Options › QR codes) — Read scans a QR code with the app's
   own camera screen, or reads one from a picture with « From an image… »,
   and shows it with the same views and actions as an NFC card: new note,
@@ -2011,6 +2019,14 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Un refus, ou un volume qu'Android laisse tel quel, s'affiche sous la
   commande qu'il concerne ; le volume d'accessibilité, qu'Android réserve
   aux services d'accessibilité, s'affiche sans pouvoir être changé
+- **Micros** — Options › Ressources système › Son et micros donne à
+  chaque micro du téléphone sa carte, titrée par sa place (bas, haut,
+  dos…), avec son type, sa directivité, sa sensibilité et les sons le plus
+  fort et le plus faible qu'il capte quand Android les donne (Android 9 et
+  plus ; avant, les entrées audio seulement). Tester affiche un vumètre en
+  direct de ce micro, en dB avec sa crête ; le premier test demande
+  l'accès au micro, rien n'est enregistré, et le test s'arrête après deux
+  minutes ou en quittant la section ou l'application
 - **QR codes** (Options › QR code) — Lire scanne un QR code par l'écran
   caméra propre à l'app, ou en lit un dans une image avec « Depuis une
   image… », et le montre avec les mêmes vues et actions qu'une carte NFC :

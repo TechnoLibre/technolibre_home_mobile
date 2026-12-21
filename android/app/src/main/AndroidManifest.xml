@@ -400,7 +400,9 @@
          silent mode needs. -->
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
 
-    <!-- CapacitorVoiceRecorder Plugin -->
+    <!-- CapacitorVoiceRecorder Plugin. HardwarePlugin's level meter of
+         Options › Resources › Son et micros uses it too, asked at the
+         first test; the meter keeps no sound. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Demonstration seulement : mettre l'appel sur haut-parleur
          pour que le microphone reprenne la melodie. Permission
