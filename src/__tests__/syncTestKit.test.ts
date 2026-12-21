@@ -3,7 +3,8 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { createHash } from "node:crypto";
 import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
-import { __setNetworkStatus, Network } from "@capacitor/network";
+import { Network } from "@capacitor/network";
+import { __setNetworkStatus } from "../__mocks__/@capacitor/network";
 import {
 	HARNESS_API, createSyncEnv, nodeTransport, installLocalStorage, memoryAttachmentIO, resetMocks,
 	restartSyncEnv, setOnline, setNetwork, chatTitle, memoryChatFiles, nodeChatHttp, stageChatFile, stageChatVoice,

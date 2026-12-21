@@ -4,7 +4,8 @@ vi.mock("@capacitor/app", () => ({
   App: { addListener: vi.fn(async () => ({ remove: vi.fn() })) },
 }));
 
-import { Capacitor, __setPluginMock, __clearPluginMocks } from "@capacitor/core";
+import { Capacitor } from "@capacitor/core";
+import { __setPluginMock, __clearPluginMocks } from "../__mocks__/@capacitor/core";
 import { NfcWriteComponent } from "../components/options/nfc/nfc_write_component";
 import { OptionsNfcComponent } from "../components/options/nfc/options_nfc_component";
 import { ContactWriterEditor } from "../components/options/nfc/writers/contact_editor";

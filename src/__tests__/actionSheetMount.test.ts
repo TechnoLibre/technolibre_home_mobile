@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The suite's Owl stub renders nothing: this file mounts the sheet on the real Owl
-vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
+vi.mock("@odoo/owl", async () => await import("../testing/realOwl"));
 
 import { Component, mount, useState, xml } from "@odoo/owl";
 import { ActionSheetComponent } from "../components/action_sheet/action_sheet_component";

@@ -20,7 +20,8 @@ vi.mock("@capacitor/camera", () => ({
 }));
 
 import { Dialog } from "@capacitor/dialog";
-import { Capacitor, __setPluginMock, __clearPluginMocks } from "@capacitor/core";
+import { Capacitor } from "@capacitor/core";
+import { __setPluginMock, __clearPluginMocks } from "../__mocks__/@capacitor/core";
 import { OptionsPermissionsComponent } from "../components/options/permissions/options_permissions_component";
 
 /** localStorage does not exist in the node environment; i18n reads it. */

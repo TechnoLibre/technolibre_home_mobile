@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 // The suite's Owl stub renders nothing: this file mounts the history on the real Owl,
 // where an error thrown while rendering destroys the root component.
-vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
+vi.mock("@odoo/owl", async () => await import("../testing/realOwl"));
 
 import { mount } from "@odoo/owl";
 import { NfcHistoryComponent } from "../components/options/nfc/nfc_history_component";

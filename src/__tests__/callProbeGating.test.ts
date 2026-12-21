@@ -5,7 +5,7 @@
 // whose boot found its switch on.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
+vi.mock("@odoo/owl", async () => await import("../testing/realOwl"));
 
 const plugin = vi.hoisted(() => ({
   enabled: vi.fn(async () => ({ enabled: false })),

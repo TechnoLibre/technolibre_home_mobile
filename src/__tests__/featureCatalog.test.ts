@@ -160,6 +160,7 @@ describe("featureCatalog", () => {
         "src/utils/debugUtils.ts",     // glue for the debug ⋮ menu
         "src/testing/syncTestKit.ts",  // test entry point of ERPLibre's integration tests
         "src/testing/deviceTestHook.ts", // test entry point of ERPLibre's device tests
+        "src/testing/realOwl.d.ts",    // types of the real Owl the mount tests load
     ]);
 
     it("every src/ file is referenced by some feature (or allow-listed)", () => {

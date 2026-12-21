@@ -558,7 +558,7 @@ describe("ChatInfoComponent mounted", () => {
     });
 
     it("?s=notify scrolls to the first notification setting shown and marks the settings", async () => {
-        vi.doMock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
+        vi.doMock("@odoo/owl", async () => await import("../testing/realOwl"));
         vi.resetModules();
         const owl = await import("@odoo/owl");
         const { ChatInfoComponent: Mounted } = await import("../components/chat/chat_info_component");
@@ -590,7 +590,7 @@ describe("ChatInfoComponent mounted", () => {
     });
 
     it("the conversation chooser marks the channel's value on screen and follows a change", async () => {
-        vi.doMock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
+        vi.doMock("@odoo/owl", async () => await import("../testing/realOwl"));
         vi.resetModules();
         const owl = await import("@odoo/owl");
         const { ChatInfoComponent: Mounted } = await import("../components/chat/chat_info_component");
@@ -627,7 +627,7 @@ describe("ChatInfoComponent mounted", () => {
         c.__owl__.app.destroy();
     });
     it("a member's name is a button that opens their card over the window", async () => {
-        vi.doMock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
+        vi.doMock("@odoo/owl", async () => await import("../testing/realOwl"));
         vi.resetModules();
         const owl = await import("@odoo/owl");
         const { ChatInfoComponent: Mounted } = await import("../components/chat/chat_info_component");

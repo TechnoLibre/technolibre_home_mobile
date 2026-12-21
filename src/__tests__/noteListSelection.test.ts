@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The suite's Owl stub renders nothing: this file mounts the list on the real Owl
-vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
+vi.mock("@odoo/owl", async () => await import("../testing/realOwl"));
 vi.mock("sortablejs", () => ({ Sortable: { create: vi.fn(() => ({})) } }));
 vi.mock("@capacitor/share", () => ({ Share: { share: vi.fn() } }));
 const buildMock = vi.hoisted(() =>

@@ -21,7 +21,7 @@ vi.mock("@capacitor/app", () => ({
 }));
 
 import { Geolocation } from "@capacitor/geolocation";
-import { __clearPluginMocks, __setPluginMock } from "@capacitor/core";
+import { __clearPluginMocks, __setPluginMock } from "../__mocks__/@capacitor/core";
 import { FIX_STALE_MS, fixOf, MapComponent } from "../components/map/map_component";
 import { BUILTIN_PROFILES } from "../services/map/mapProfiles";
 

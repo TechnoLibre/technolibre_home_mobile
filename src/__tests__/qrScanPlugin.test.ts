@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
 
-import { __setPluginMock, __clearPluginMocks } from "@capacitor/core";
+import { __setPluginMock, __clearPluginMocks } from "../__mocks__/@capacitor/core";
 import {
     decodeQrImage,
     scanQrCode,

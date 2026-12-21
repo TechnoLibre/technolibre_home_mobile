@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The suite's Owl stub renders nothing: this file mounts the QR screen on the real Owl.
-vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
+vi.mock("@odoo/owl", async () => await import("../testing/realOwl"));
 vi.mock("@capacitor/camera", () => ({
   Camera: { chooseFromGallery: vi.fn() },
   MediaTypeSelection: { Photo: 0, Video: 1, All: 2 },
@@ -15,7 +15,7 @@ vi.mock("../plugins/qrScanPlugin", async (importOriginal) => ({
 
 import { mount } from "@odoo/owl";
 import { Camera } from "@capacitor/camera";
-import { __clearPluginMocks, __setPluginMock } from "@capacitor/core";
+import { __clearPluginMocks, __setPluginMock } from "../__mocks__/@capacitor/core";
 import { OptionsQrComponent } from "../components/options/qr/options_qr_component";
 import { GALLERY_CANCELLED, scanErrorKey } from "../components/options/qr/qr_read_panel_component";
 import { translations as en } from "../i18n/en";

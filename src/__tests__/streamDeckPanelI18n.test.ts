@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 // vitest.config.ts aliases @capacitor/core to src/__mocks__, whose
 // registerPlugin resolves each method against __setPluginMock.
-import { __setPluginMock, __clearPluginMocks } from "@capacitor/core";
+import { __setPluginMock, __clearPluginMocks } from "../__mocks__/@capacitor/core";
 import { streamDeckEventLog } from "../services/streamDeckEventLog";
 import { OptionsStreamDeckComponent } from "../components/options/streamdeck/options_streamdeck_component";
 

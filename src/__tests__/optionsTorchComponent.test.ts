@@ -5,7 +5,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // The suite's Owl stub renders nothing: this file mounts the page on the real Owl
-vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
+vi.mock("@odoo/owl", async () => await import("../testing/realOwl"));
 /** The Capacitor App listeners the page registered, by event name. */
 const appListeners = vi.hoisted(() => new Map<string, () => void>());
 vi.mock("@capacitor/app", () => ({
@@ -25,7 +25,8 @@ vi.mock("../components/heading/heading_component", async () => {
 });
 
 import { mount } from "@odoo/owl";
-import { Capacitor, __clearPluginMocks, __setPluginMock } from "@capacitor/core";
+import { Capacitor } from "@capacitor/core";
+import { __clearPluginMocks, __setPluginMock } from "../__mocks__/@capacitor/core";
 import { OptionsTorchComponent } from "../components/options/torch/options_torch_component";
 import { t } from "../i18n";
 import { makeHardwareMock } from "./fixtures/hardwareMock";

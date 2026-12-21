@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 
 // The suite's Owl stub renders nothing: this file mounts the page on the real Owl
-vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
+vi.mock("@odoo/owl", async () => await import("../testing/realOwl"));
 vi.mock("../components/heading/heading_component", async () => {
     const { Component, xml } = await import("@odoo/owl");
     class HeadingComponent extends Component {

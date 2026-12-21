@@ -5,7 +5,7 @@
 // over peers whose getStats is mocked.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
+vi.mock("@odoo/owl", async () => await import("../testing/realOwl"));
 
 const plugin = vi.hoisted(() => ({
   addListener: vi.fn(async (): Promise<{ remove: () => Promise<void> }> => ({ remove: async () => {} })),

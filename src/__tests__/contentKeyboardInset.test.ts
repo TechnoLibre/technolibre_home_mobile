@@ -2,7 +2,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { __emitKeyboard, __resetKeyboard } from "@capacitor/keyboard";
+import { __emitKeyboard, __resetKeyboard } from "../__mocks__/@capacitor/keyboard";
 import { KEYBOARD_INSET_VAR, KeyboardInset } from "../components/chat/chatKeyboardInset";
 import {
     CONTENT_INSET_VAR, OWN_INSET_SELECTOR, clearContentInset, contentInsetHost, isTextField, revealFocused, watchFocus,

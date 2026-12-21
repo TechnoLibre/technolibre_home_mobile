@@ -8,7 +8,7 @@ import { LocalNotifications } from "@capacitor/local-notifications";
 import { Camera } from "@capacitor/camera";
 import { Directory, Filesystem } from "@capacitor/filesystem";
 import { App } from "@capacitor/app";
-import { __clearPluginMocks, __setPluginMock } from "@capacitor/core";
+import { __clearPluginMocks, __setPluginMock } from "../__mocks__/@capacitor/core";
 
 import { OptionsChatNotificationsComponent, listeningTone } from "../components/options/chat_notifications/options_chat_notifications_component";
 import type { PushHealth } from "../plugins/chatPushPlugin";

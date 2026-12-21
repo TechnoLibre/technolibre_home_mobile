@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
-import { __clearPluginMocks, __setPluginMock } from "@capacitor/core";
+import { __clearPluginMocks, __setPluginMock } from "../__mocks__/@capacitor/core";
 import { NfcRecordsViewComponent } from "../components/options/nfc/nfc_records_view_component";
 import { Events } from "../constants/events";
 import type { Note, NoteEntryGeolocationParams, NoteEntryTextParams } from "../models/note";

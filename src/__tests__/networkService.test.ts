@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { NetworkService } from "../services/networkService";
-import { __resetNetwork, __setNetworkStatus } from "@capacitor/network";
+import { __resetNetwork, __setNetworkStatus } from "../__mocks__/@capacitor/network";
 
 describe("NetworkService", () => {
   beforeEach(() => __resetNetwork());

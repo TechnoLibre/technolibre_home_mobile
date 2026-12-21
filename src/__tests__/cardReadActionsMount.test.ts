@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The suite's Owl stub renders nothing: this file mounts the records view on the real Owl.
-vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
+vi.mock("@odoo/owl", async () => await import("../testing/realOwl"));
 vi.mock("@capacitor/device", () => ({ Device: { getInfo: vi.fn() } }));
 const PNG = "data:image/png;base64,iVBORw0KGgo=";
 vi.mock("../services/card/qrImage", () => ({

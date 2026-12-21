@@ -24,7 +24,7 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Geolocation } from "@capacitor/geolocation";
-import { __clearPluginMocks, __setPluginMock } from "@capacitor/core";
+import { __clearPluginMocks, __setPluginMock } from "../__mocks__/@capacitor/core";
 import { BackEntry } from "../components/chat/chatBackEntry";
 import { FIX_STALE_MS, fixOf, MapComponent } from "../components/map/map_component";
 import { Events } from "../constants/events";

@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The suite's Owl stub renders nothing: this file mounts the dashboard on the real Owl.
-vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
+vi.mock("@odoo/owl", async () => await import("../testing/realOwl"));
 // @capacitor/app has no alias in vitest.config.ts: the listeners are kept by event.
 const app = vi.hoisted(() => ({ listeners: new Map<string, () => void>() }));
 vi.mock("@capacitor/app", () => ({
@@ -15,7 +15,7 @@ vi.mock("@capacitor/app", () => ({
 }));
 
 import { App as OwlApp, mount } from "@odoo/owl";
-import { __clearPluginMocks, __setPluginMock } from "@capacitor/core";
+import { __clearPluginMocks, __setPluginMock } from "../__mocks__/@capacitor/core";
 import { MapDashboardComponent } from "../components/map/dashboard/map_dashboard_component";
 import { translations as fr } from "../i18n/fr";
 import { measureCells } from "../services/map/measures";

@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The suite's Owl stub renders nothing: this file mounts the calibration screen on the real Owl.
-vi.mock("@odoo/owl", async () => await import("../../node_modules/@odoo/owl/dist/owl.es.js"));
+vi.mock("@odoo/owl", async () => await import("../testing/realOwl"));
 vi.mock("../components/heading/heading_component", async () => {
     const { Component, xml } = await import("@odoo/owl");
     class HeadingComponent extends Component {
@@ -19,7 +19,7 @@ import { compile } from "sass";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { mount } from "@odoo/owl";
-import { __clearPluginMocks, __setPluginMock } from "@capacitor/core";
+import { __clearPluginMocks, __setPluginMock } from "../__mocks__/@capacitor/core";
 import { MapCompassComponent, RAIL, RAIL_WIDTH, figureEight } from "../components/map/compass/map_compass_component";
 import { translations as fr } from "../i18n/fr";
 import { translations as en } from "../i18n/en";
