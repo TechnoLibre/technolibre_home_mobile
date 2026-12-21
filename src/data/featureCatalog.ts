@@ -7989,6 +7989,42 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
             },
             {
+                id: "chat.call-mesh",
+                label: { en: "Call connections", fr: "Connexions d'un appel" },
+                description: {
+                    en: "Connects the phone to each participant of a call directly, the way Odoo's web client does, and repairs a connection that drops.",
+                    fr: "Relie le téléphone directement à chaque participant d'un appel, comme le fait le client web d'Odoo, et répare une connexion qui tombe.",
+                },
+                status: "experimental",
+                dependsOn: ["chat.call-protocol"],
+                demo: NONE_PLUMBING,
+                howItWorks: {
+                    en: "One RTCPeerConnection per remote session, with the negotiated data channel "
+                        + "« notifications ». The first offer carries only that channel; the side that answers "
+                        + "adds the audio, camera and screen transceivers and offers again with the same "
+                        + "sequence. Every accepted offer puts the microphone on transceiver 0 and sets the "
+                        + "directions before the answer. On a collision the side whose remote id is greater rolls "
+                        + "back. A peer is up once ICE is connected and its broadcast arrived; one that loses ICE, "
+                        + "or is not connected 2 s after an offer or an answer, gets a disconnect and a new "
+                        + "connection, the wait doubling up to 30 s.",
+                    fr: "Une RTCPeerConnection par session distante, avec le canal de données négocié "
+                        + "« notifications ». La première offre ne porte que ce canal ; le côté qui répond ajoute "
+                        + "les transceivers audio, caméra et écran et offre à son tour avec la même séquence. "
+                        + "Chaque offre acceptée met le micro sur le transceiver 0 et règle les directions avant "
+                        + "la réponse. Lors d'une collision, le côté dont l'id distant est le plus grand revient "
+                        + "en arrière. Un pair est établi quand l'ICE est connecté et que son broadcast est "
+                        + "arrivé ; celui qui perd l'ICE, ou n'est pas connecté 2 s après une offre ou une "
+                        + "réponse, reçoit un disconnect et une nouvelle connexion, l'attente doublant jusqu'à "
+                        + "30 s.",
+                },
+                files: [
+                    "src/services/chat/call/callMesh.ts",
+                ],
+                tests: [
+                    "src/__tests__/callMesh.test.ts",
+                ],
+            },
+            {
                 id: "chat.cache",
                 label: { en: "Chat cache", fr: "Cache du clavardage" },
                 description: {
