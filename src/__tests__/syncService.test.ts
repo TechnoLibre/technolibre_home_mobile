@@ -12,7 +12,7 @@ import { OutboxBlockedError, OutboxHeldError, OutboxRetryLaterError } from "../s
 import { Note, NoteEntry } from "../models/note";
 import { syncConfigIdFor } from "../models/syncConfig";
 import { addNoteLinksTable } from "../services/migrations/addNoteLinksTable";
-import { LAST_SYNC_RUN_KEY } from "../services/lastSyncRun";
+import { LAST_SYNC_RUN_KEY, LAST_SYNC_RUNS_KEY } from "../services/lastSyncRun";
 import { RequestNotSentError, ServerUnreachableError } from "../services/odoo/odooRpcClient";
 import { entrySlots, localValues } from "../services/noteMirror";
 import { SYNC_LINK_MODEL } from "../services/syncTrace";
@@ -1150,6 +1150,8 @@ describe("SyncService.syncAll", () => {
     vi.stubGlobal("fetch", mockFetch({ result: [] }));
     await svc.syncAll(CREDS);
     expect(Number.isNaN(Date.parse(stored.get(LAST_SYNC_RUN_KEY) ?? ""))).toBe(false);
+    // The same time is kept for this server, which the home page's sync card reads
+    expect(Object.values(JSON.parse(stored.get(LAST_SYNC_RUNS_KEY) ?? "{}"))).toEqual([stored.get(LAST_SYNC_RUN_KEY)]);
 
     stored.clear();
     await db.addNote(makeNote({ id: "sa-run" }));
@@ -1159,6 +1161,7 @@ describe("SyncService.syncAll", () => {
     const result = await svc.syncAll(CREDS);
     expect(result.errors.length).toBeGreaterThan(0);
     expect(stored.has(LAST_SYNC_RUN_KEY)).toBe(false);
+    expect(stored.has(LAST_SYNC_RUNS_KEY)).toBe(false);
   });
 
   it("uses syncConfigId to filter notes when provided", async () => {

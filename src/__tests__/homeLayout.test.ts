@@ -55,8 +55,12 @@ async function mountHome(prefs: HomePrefs): Promise<void> {
 			getAllTags: async () => [{ id: "t1", name: "Travail", color: "#123456" }],
 		},
 		deploymentService: { deployments: [] },
-		databaseService: { setUserGraphicPref: async (k: string, v: string) => { stored.set(k, v); } },
-		syncService: { chat: { unreadTotal: async () => 3 } },
+		databaseService: {
+			setUserGraphicPref: async (k: string, v: string) => { stored.set(k, v); },
+			getAllNotePerServerStatuses: async () => [],
+			getAllNoteLinks: async () => [],
+		},
+		syncService: { chat: { unreadTotal: async () => 3 }, calendar: { cached: async () => [], knownUid: async () => null } },
 	};
 	const c: any = await mount(HomeComponent as any, host, { env } as any);
 	destroy = () => c.__owl__.app.destroy();
@@ -151,6 +155,19 @@ describe("home page from its preferences", () => {
 			expect(host.querySelector(id), id).toBeNull();
 		}
 		expect(cards().length).toBeGreaterThan(0);
+	});
+
+	it("shows the information cards switched on between the shortcuts and the sections, none when all are off", async () => {
+		await mountHome(defaultHomePrefs());
+		await until(() => !host.textContent!.includes(t("home_widget.reading")));
+		const ids = [...host.querySelectorAll("#home-widgets > section")].map((s) => s.id);
+		expect(ids).toEqual(["home-widget-event", "home-widget-sync"]);
+		const order = [...host.querySelectorAll("#home-actions, #home-widgets, #home-quick-notes")].map((e) => e.id);
+		expect(order).toEqual(["home-actions", "home-widgets", "home-quick-notes"]);
+		expect(host.querySelector("#home-widget-sync")!.textContent).toContain(t("home_widget.sync.none"));
+		destroy?.();
+		await mountHome({ ...defaultHomePrefs(), widgets: { event: false, sync: false, unread: false, device: false } });
+		expect(host.querySelector("#home-widgets")).toBeNull();
 	});
 
 	it("with every shortcut hidden, offers the page that shows them again", async () => {
@@ -248,8 +265,12 @@ async function mountWithApps(prefs: HomePrefs, apps: object[], tags?: object): P
 		serverService: { getServers: async () => [] },
 		tagService: { getRootTags: async () => [], getAllTags: async () => [], ...tags },
 		deploymentService: { deployments: [] },
-		databaseService: { setUserGraphicPref: async (k: string, v: string) => { stored.set(k, v); } },
-		syncService: { chat: { unreadTotal: async () => 0 } },
+		databaseService: {
+			setUserGraphicPref: async (k: string, v: string) => { stored.set(k, v); },
+			getAllNotePerServerStatuses: async () => [],
+			getAllNoteLinks: async () => [],
+		},
+		syncService: { chat: { unreadTotal: async () => 0 }, calendar: { cached: async () => [], knownUid: async () => null } },
 	};
 	const c: any = await mount(HomeComponent as any, host, { env } as any);
 	destroy = () => c.__owl__.app.destroy();

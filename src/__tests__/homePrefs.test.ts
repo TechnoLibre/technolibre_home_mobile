@@ -9,6 +9,7 @@ import {
 	splitTarget,
 	HOME_PREFS_KEY,
 	HOME_SHORTCUT_IDS,
+	HOME_WIDGET_IDS,
 	homePrefs,
 	loadHomePrefs,
 	moveShortcut,
@@ -31,6 +32,17 @@ describe("home preferences", () => {
 		expect(p).toMatchObject({ quickNotesCount: 4, layout: "grid2", iconSize: "medium" });
 	});
 
+	it("show the next event and the sync cards by default, not the unread chats nor the device", () => {
+		expect(Object.keys(defaultHomePrefs().widgets)).toEqual([...HOME_WIDGET_IDS]);
+		expect(defaultHomePrefs().widgets).toEqual({ event: true, sync: true, unread: false, device: false });
+	});
+
+	it("read the cards switched, a card of an unknown value or name keeping its default", () => {
+		const raw = JSON.stringify({ widgets: { event: false, unread: true, device: "yes", weather: true } });
+		expect(parseHomePrefs(raw).widgets).toEqual({ event: false, sync: true, unread: true, device: false });
+		expect(parseHomePrefs(JSON.stringify({ widgets: [true] })).widgets).toEqual(defaultHomePrefs().widgets);
+	});
+
 	it("give a new copy at each call", () => {
 		const a = defaultHomePrefs();
 		a.shortcuts[0].visible = false;
@@ -48,6 +60,7 @@ describe("home preferences", () => {
 		p = setShortcutVisible(p, "new", true);
 		p = setShortcutVisible(p, "map", false);
 		p = { ...p, sections: { ...p.sections, tags: false }, quickNotesCount: 8, layout: "list", iconSize: "large" };
+		p = { ...p, widgets: { event: false, sync: true, unread: true, device: true } };
 		expect(parseHomePrefs(JSON.stringify(p))).toEqual(p);
 	});
 

@@ -13,6 +13,8 @@ import {
 	HOME_LAYOUTS,
 	HOME_SECTION_IDS,
 	HOME_SHORTCUT_ICONS,
+	HOME_WIDGET_ICONS,
+	HOME_WIDGET_IDS,
 	homePrefs,
 	MAX_OWN_SHORTCUTS,
 	moveShortcut,
@@ -30,6 +32,7 @@ import {
 	type HomeSectionId,
 	type HomeShortcutId,
 	type HomeShortcutPref,
+	type HomeWidgetId,
 	type OwnShortcutKind,
 } from "../../../models/homePrefs";
 
@@ -73,8 +76,9 @@ function reducedMotion(): boolean {
 /**
  * Options › Affichage › Personnaliser l'accueil: which shortcuts the home
  * page shows and in what order, the user's own shortcuts to a note, a tag,
- * an Odoo application, a row of Options or a conversation, its sections, the number of quick-access
- * notes, the layout of the shortcuts and the size of their icons.
+ * an Odoo application, a row of Options or a conversation, its information
+ * cards, its sections, the number of quick-access notes, the layout of the
+ * shortcuts and the size of their icons.
  *
  * Every change is in force at once (homePrefs) and stored; a failed write
  * is logged, the change staying in force until the app closes. A shortcut
@@ -185,6 +189,24 @@ export class OptionsHomeComponent extends EnhancedComponent {
           </div>
         </section>
 
+        <section class="home-custom__group" aria-labelledby="home-custom-widgets-title">
+          <h2 id="home-custom-widgets-title" class="home-custom__title" t-esc="t('home_custom.widgets')"/>
+          <p id="home-custom-widgets-hint" class="home-custom__hint" t-esc="t('home_custom.widgets_hint')"/>
+          <label t-foreach="widgetIds" t-as="id" t-key="id" class="options-check home-custom__check home-custom__widget">
+            <input type="checkbox" role="switch" t-att-data-widget="id" t-att-id="'home-custom-widget-' + id"
+                   aria-describedby="home-custom-widgets-hint"
+                   t-att-checked="state.prefs.widgets[id]"
+                   t-on-change="(ev) => this.onWidgetToggle(id, ev.target.checked)"/>
+            <span class="home-custom__widget-name">
+              <span class="home-custom__icon" aria-hidden="true" t-esc="widgetIcons[id]"/>
+              <span class="home-custom__name-text">
+                <span t-esc="t('home_widget.' + id + '.title')"/>
+                <span class="home-custom__name-hint" t-esc="t('home_custom.widget_hint.' + id)"/>
+              </span>
+            </span>
+          </label>
+        </section>
+
         <section class="home-custom__group" aria-labelledby="home-custom-sections-title">
           <h2 id="home-custom-sections-title" class="home-custom__title" t-esc="t('home_custom.sections')"/>
           <label t-foreach="sectionIds" t-as="id" t-key="id" class="options-check home-custom__check">
@@ -236,6 +258,8 @@ export class OptionsHomeComponent extends EnhancedComponent {
 
 	static components = { HeadingComponent, OptionsIconComponent };
 
+	widgetIds = HOME_WIDGET_IDS;
+	widgetIcons = HOME_WIDGET_ICONS;
 	sectionIds = HOME_SECTION_IDS;
 	sectionKeys = SECTION_KEYS;
 	quickNoteCounts = QUICK_NOTE_COUNTS;
@@ -472,6 +496,13 @@ export class OptionsHomeComponent extends EnhancedComponent {
 		item.remove();
 		from.insertBefore(item, from.children[oldIndex] ?? null);
 		if (oldIndex !== newIndex) this.moveShortcut(oldIndex, newIndex);
+	}
+
+	/** Switches an information card on or off, and announces it. */
+	onWidgetToggle(id: HomeWidgetId, on: boolean): void {
+		this.apply({ ...this.state.prefs, widgets: { ...this.state.prefs.widgets, [id]: on } });
+		const name = this.t(`home_widget.${id}.title`);
+		this.state.announce = this.t(on ? "home_custom.shown" : "home_custom.hidden", { name });
 	}
 
 	onSectionToggle(id: HomeSectionId, on: boolean): void {

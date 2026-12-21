@@ -1,0 +1,239 @@
+// The information cards of the home page (home_widgets_component.ts). A
+// card is the theme's card with its border and, as the shortcuts, a stripe
+// of the accent along its top edge; its title and second lines
+// are the muted text, its alerts the theme's warning text after a sign,
+// never the colour alone. Every button is 48 px tall at least; « Synchroniser »
+// is the one the accent fills, its text --on-accent. The global rules of
+// style.scss stop the transitions when motion is to be reduced.
+
+#home-widgets {
+	display: flex;
+	flex-direction: column;
+	gap: 0.75rem;
+	margin-bottom: 1.25rem;
+	max-width: 360px;
+	width: 100%;
+}
+
+.home-widget {
+	background: var(--card-bg);
+	border: 1px solid var(--section-border-color);
+	border-radius: 0.75rem;
+	box-shadow: inset 0 3px 0 var(--accent-stripe);
+	color: var(--text);
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+	padding: 0.75rem 0.9rem;
+}
+
+.home-widget__title {
+	align-items: center;
+	color: var(--text-greyed-out);
+	display: flex;
+	font-size: 0.72rem;
+	font-weight: 700;
+	gap: 0.4rem;
+	letter-spacing: 0.04em;
+	margin: 0;
+	text-transform: uppercase;
+}
+
+.home-widget__icon {
+	font-size: 1rem;
+	letter-spacing: 0;
+}
+
+// The title's words may break, hyphenated, rather than leave the card when
+// a larger text makes one word wider than the card.
+.home-widget__title-text {
+	hyphens: auto;
+	min-width: 0;
+	overflow-wrap: break-word;
+}
+
+.home-widget__muted,
+.home-widget__empty {
+	color: var(--text-greyed-out);
+	font-size: 0.88rem;
+	margin: 0;
+}
+
+.home-widget__headline {
+	font-size: 0.95rem;
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+
+.home-widget__detail {
+	color: var(--text-greyed-out);
+	font-size: 0.8rem;
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.home-widget__when {
+	color: var(--text);
+	font-size: 0.78rem;
+	font-weight: 700;
+	letter-spacing: 0.03em;
+	text-transform: uppercase;
+}
+
+// What the card leads to: the next event, a conversation.
+.home-widget__main,
+.home-widget__link {
+	align-items: flex-start;
+	background: var(--card-bg);
+	border: 1px solid var(--section-border-color);
+	border-radius: 0.5rem;
+	color: var(--text);
+	cursor: pointer;
+	display: flex;
+	flex-direction: column;
+	gap: 0.15rem;
+	min-height: 3rem;
+	padding: 0.5rem 0.75rem;
+	text-align: left;
+	transition: background 0.15s, border-color 0.15s;
+	width: 100%;
+
+	&:hover,
+	&:active {
+		background: var(--card-hover-bg);
+		border-color: var(--accent-color);
+	}
+}
+
+// Pressed, the muted line of the event takes the full text colour: the
+// muted one falls under 4.5:1 on the pressed fill of a dark theme.
+.home-widget__main:hover .home-widget__detail,
+.home-widget__main:active .home-widget__detail {
+	color: var(--text);
+}
+
+.home-widget__link {
+	align-items: center;
+	flex-direction: row;
+	gap: 0.75rem;
+	justify-content: space-between;
+}
+
+.home-widget__link-name {
+	font-size: 0.9rem;
+	font-weight: 600;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+// A conversation's count: the accent, as the badges of the shortcuts.
+.home-widget__count {
+	background: var(--accent-color);
+	border-radius: 999px;
+	color: var(--on-accent);
+	flex-shrink: 0;
+	font-size: 0.72rem;
+	font-weight: 700;
+	min-width: 1.4rem;
+	padding: 0.2rem 0.45rem;
+	text-align: center;
+}
+
+.home-widget__rows,
+.home-widget__facts {
+	display: flex;
+	flex-direction: column;
+	gap: 0.4rem;
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.home-widget__row {
+	border-top: 1px solid var(--section-border-color);
+	display: flex;
+	flex-direction: column;
+	gap: 0.1rem;
+	padding-top: 0.4rem;
+
+	&:first-child {
+		border-top: 0;
+		padding-top: 0;
+	}
+}
+
+.home-widget__state {
+	color: var(--text);
+	font-size: 0.8rem;
+}
+
+.home-widget__fact {
+	font-size: 0.88rem;
+}
+
+// An alert says itself by its sign and its words; the warning colour only
+// adds to them.
+.home-widget__alert,
+.home-widget__state--alert {
+	color: var(--status-warning-text);
+	font-size: 0.85rem;
+	font-weight: 600;
+	margin: 0;
+}
+
+// The result of « Synchroniser » stays rendered while empty, so that the
+// screen reader already knows the live region when its line arrives;
+// empty, it takes no room, its margin taking back the card's gap.
+.home-widget__status {
+	color: var(--text);
+	font-size: 0.82rem;
+	margin: 0;
+
+	&:empty {
+		margin-top: -0.5rem;
+	}
+}
+
+.home-widget__actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+}
+
+.home-widget__action {
+	background: var(--surface-btn);
+	border: 1px solid var(--section-border-color);
+	border-radius: 0.5rem;
+	color: var(--text);
+	cursor: pointer;
+	flex: 1 1 auto;
+	font-size: 0.85rem;
+	font-weight: 600;
+	min-height: 3rem;
+	padding: 0.4rem 0.9rem;
+	transition: background 0.15s, border-color 0.15s;
+
+	&:active {
+		background: var(--surface-btn-active);
+		border-color: var(--accent-color);
+	}
+
+	&--accent {
+		background: var(--accent-color);
+		border-color: var(--accent-color);
+		color: var(--on-accent);
+
+		// Pressed, a ring of its text colour inside: the fill keeps its contrast
+		&:active {
+			background: var(--accent-color);
+			box-shadow: inset 0 0 0 2px var(--on-accent);
+		}
+	}
+
+	// Waiting: its words say « Synchronisation… »; the colours stay readable
+	&[aria-disabled="true"] {
+		cursor: progress;
+	}
+}

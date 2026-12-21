@@ -2,7 +2,8 @@ import type { GraphicPrefsStore } from "./graphicPrefs";
 
 /**
  * What the home page shows and how: its shortcuts in their order, each
- * shown or hidden, the user's own shortcuts among them, the sections under them, the number of quick-access
+ * shown or hidden, the user's own shortcuts among them, the information
+ * cards (widgets) and the sections under them, the number of quick-access
  * notes, the layout of the shortcuts and the size of their icons.
  *
  * The preferences are one JSON value of user_graphic_prefs (HOME_PREFS_KEY).
@@ -33,6 +34,30 @@ export const HOME_SHORTCUT_ICONS: Readonly<Record<HomeShortcutId, string>> = {
 /** The sections of the home page under its shortcuts, in their order on the page. */
 export const HOME_SECTION_IDS = ["stats", "quickNotes", "tags", "startup"] as const;
 export type HomeSectionId = (typeof HOME_SECTION_IDS)[number];
+
+/**
+ * The information cards of the home page, in their order on the page: the
+ * next calendar event, the state of the sync, the unread chats, the device
+ * and its security check.
+ */
+export const HOME_WIDGET_IDS = ["event", "sync", "unread", "device"] as const;
+export type HomeWidgetId = (typeof HOME_WIDGET_IDS)[number];
+
+/**
+ * The cards shown until the user chooses: the next event and the sync,
+ * which read the phone's tables only; the unread chats repeat the chat
+ * shortcut's badge, and the device card asks the system for its battery,
+ * storage and security settings at each display.
+ */
+const WIDGETS_ON_BY_DEFAULT: ReadonlySet<HomeWidgetId> = new Set(["event", "sync"]);
+
+/** The icon of each card, on the home page and on the page that switches them. */
+export const HOME_WIDGET_ICONS: Readonly<Record<HomeWidgetId, string>> = {
+	event: "📅",
+	sync: "🔄",
+	unread: "💬",
+	device: "🛡️",
+};
 
 /** The layouts of the shortcuts: a grid of two, three or four columns, or one compact row each. */
 export const HOME_LAYOUTS = ["grid2", "grid3", "grid4", "list"] as const;
@@ -137,6 +162,8 @@ export interface HomePrefs {
 	 * most MAX_OWN_SHORTCUTS), in the order the home page shows them.
 	 */
 	shortcuts: HomeShortcutPref[];
+	/** The information cards switched on, shown between the shortcuts and the sections. */
+	widgets: Record<HomeWidgetId, boolean>;
 	sections: Record<HomeSectionId, boolean>;
 	/** One of QUICK_NOTE_COUNTS. */
 	quickNotesCount: number;
@@ -151,6 +178,7 @@ export const HOME_PREFS_KEY = "home_layout";
 export function defaultHomePrefs(): HomePrefs {
 	return {
 		shortcuts: HOME_SHORTCUT_IDS.map((id) => ({ id, visible: !HIDDEN_BY_DEFAULT.has(id) })),
+		widgets: Object.fromEntries(HOME_WIDGET_IDS.map((id) => [id, WIDGETS_ON_BY_DEFAULT.has(id)])) as Record<HomeWidgetId, boolean>,
 		sections: { stats: true, quickNotes: true, tags: true, startup: true },
 		quickNotesCount: 4,
 		layout: "grid2",
@@ -201,6 +229,12 @@ export function parseHomePrefs(raw: string | null | undefined): HomePrefs {
 		}
 		for (const s of out.shortcuts) if (!seen.has(s.id)) shortcuts.push(s);
 		out.shortcuts = shortcuts;
+	}
+	if (typeof stored.widgets === "object" && stored.widgets !== null) {
+		const widgets = stored.widgets as Record<string, unknown>;
+		for (const id of HOME_WIDGET_IDS) {
+			if (typeof widgets[id] === "boolean") out.widgets[id] = widgets[id] as boolean;
+		}
 	}
 	if (typeof stored.sections === "object" && stored.sections !== null) {
 		const sections = stored.sections as Record<string, unknown>;

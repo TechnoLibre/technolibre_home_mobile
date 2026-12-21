@@ -65,7 +65,7 @@ export function ownKindName(kind: OwnShortcutKind): string {
 }
 
 /** The host of an application's address, or the address itself when it does not parse. */
-function hostOf(url: string): string {
+export function hostOf(url: string): string {
 	try {
 		return new URL(url).host || url;
 	} catch {
@@ -136,10 +136,18 @@ async function optionsChoices(): Promise<TargetChoice[]> {
 	}));
 }
 
-async function chatChoices(services: TargetServices): Promise<TargetChoice[]> {
-	const chat = services.chatService;
-	const channels = await chat.conversations();
-	const out: TargetChoice[] = [];
+/** The key of a conversation in conversationNames: its account and channel. */
+export function conversationKey(c: Pick<ChatChannel, "configId" | "channelId">): string {
+	return joinTarget([c.configId, String(c.channelId)]);
+}
+
+/**
+ * The name of each conversation as the chat list shows it (displayNameOf
+ * in the app's language), by conversationKey; each account's partners,
+ * members and own partner are read once.
+ */
+export async function conversationNames(chat: ChatTargetSource, channels: readonly ChatChannel[]): Promise<Map<string, string>> {
+	const out = new Map<string, string>();
 	for (const configId of new Set(channels.map((c) => c.configId))) {
 		const [partners, membersOf, state] = await Promise.all([
 			chat.repo.partners(configId),
@@ -148,16 +156,29 @@ async function chatChoices(services: TargetServices): Promise<TargetChoice[]> {
 		]);
 		const byPartner = new Map(partners.map((p) => [p.partnerId, p]));
 		for (const c of channels.filter((ch) => ch.configId === configId)) {
-			out.push({
-				target: joinTarget([configId, String(c.channelId)]),
-				label: displayNameOf(c, membersOf.get(c.channelId) ?? [], byPartner as any, state.selfPartnerId, getCurrentLocale()),
-				detail: "",
-				open: { url: `/chat/${encodeURIComponent(configId)}/${c.channelId}` },
-				offered: true,
-			});
+			out.set(conversationKey(c), displayNameOf(c, membersOf.get(c.channelId) ?? [], byPartner as any, state.selfPartnerId, getCurrentLocale()));
 		}
 	}
 	return out;
+}
+
+/** The page of a conversation. */
+export function conversationUrl(configId: string, channelId: number | string): string {
+	return `/chat/${encodeURIComponent(configId)}/${channelId}`;
+}
+
+async function chatChoices(services: TargetServices): Promise<TargetChoice[]> {
+	const channels = await services.chatService.conversations();
+	const names = await conversationNames(services.chatService, channels);
+	// Grouped by account, as the names are read
+	const configIds = [...new Set(channels.map((c) => c.configId))];
+	return configIds.flatMap((configId) => channels.filter((c) => c.configId === configId).map((c) => ({
+		target: conversationKey(c),
+		label: names.get(conversationKey(c)) ?? "",
+		detail: "",
+		open: { url: conversationUrl(configId, c.channelId) },
+		offered: true,
+	})));
 }
 
 /** The targets of a kind, in the order the page offers them. */
@@ -184,7 +205,7 @@ export function openOfTarget(own: OwnShortcut): TargetOpen | null {
 		case "tag": return { url: `/tags/${parts[0]}` };
 		case "odoo": return { app: { url: parts[0], username: parts[1] } };
 		case "options": return { url: `/options#${parts[0]}` };
-		case "chat": return { url: `/chat/${encodeURIComponent(parts[0])}/${parts[1]}` };
+		case "chat": return { url: conversationUrl(parts[0], parts[1]) };
 	}
 }
 

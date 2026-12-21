@@ -16,6 +16,7 @@ import { contrast, declsOf, resolveVar, rules, sheet, THEMES, themeVars, type Ru
 
 const SHEETS = [
     "components/home/home_component.scss",
+    "components/home/home_widgets_component.scss",
     "components/applications/applications_component.scss",
     "components/applications/add/applications_add_component.scss",
     "components/applications/edit/applications_edit_component.scss",
@@ -62,6 +63,17 @@ const SURFACES: Record<string, string[]> = {
     ".home-quick-note__done": ["@.home-quick-note"],
     ".home-tags__heading": [PAGE],
     "#startup-time": [PAGE],
+    ".home-widget__title": ["@.home-widget"],
+    ".home-widget__muted": ["@.home-widget"],
+    ".home-widget__empty": ["@.home-widget"],
+    ".home-widget__detail": ["@.home-widget", "@.home-widget__main"],
+    ".home-widget__main:hover .home-widget__detail": ["@.home-widget__main:hover"],
+    ".home-widget__main:active .home-widget__detail": ["@.home-widget__main:active"],
+    ".home-widget__when": ["@.home-widget__main", "@.home-widget__main:active"],
+    ".home-widget__state": ["@.home-widget"],
+    ".home-widget__alert": ["@.home-widget"],
+    ".home-widget__state--alert": ["@.home-widget"],
+    ".home-widget__status": ["@.home-widget"],
     "#applications-component .scan-results__close": ["@#applications-component .scan-results__header"],
     "#applications-component .scan-host__hostname": ["@#applications-component #servers-scan-results"],
     "#applications-component .scan-host__banner": ["@#applications-component #servers-scan-results"],
@@ -317,6 +329,34 @@ describe("home and Services pages follow the theme", () => {
         const home = sheet("components/home/home_component.scss");
         for (const sel of [".home-action-card", ".home-quick-note", ".home-tag-chip"]) {
             expect(declsOf(home, sel)["min-height"], sel).toBe("3rem");
+        }
+    });
+});
+
+describe("home information cards", () => {
+    const css = () => sheet("components/home/home_widgets_component.scss");
+
+    it("carry the accent stripe of the shortcuts along their top edge", () => {
+        expect(declsOf(css(), ".home-widget")["box-shadow"]).toBe(declsOf(sheet("components/home/home_component.scss"), ".home-action-card")["box-shadow"]);
+    });
+
+    it("keep the line of « Synchroniser » rendered while empty, a live region the screen reader already knows", () => {
+        const empty = declsOf(css(), ".home-widget__status:empty");
+        expect(empty.display).toBeUndefined();
+        expect(empty.visibility).toBeUndefined();
+        expect(declsOf(css(), ".home-widget__status").display).toBeUndefined();
+    });
+
+    it("give every button a 48 px target", () => {
+        for (const sel of [".home-widget__main", ".home-widget__link", ".home-widget__action"]) {
+            expect(declsOf(css(), sel)["min-height"], sel).toBe("3rem");
+        }
+    });
+
+    it("fill « Synchroniser » and the unread counts with the accent, their text --on-accent", () => {
+        for (const sel of [".home-widget__action--accent", ".home-widget__count"]) {
+            expect(declsOf(css(), sel).background, sel).toBe("var(--accent-color)");
+            expect(declsOf(css(), sel).color, sel).toBe("var(--on-accent)");
         }
     });
 });

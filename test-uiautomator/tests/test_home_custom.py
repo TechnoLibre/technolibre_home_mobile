@@ -118,11 +118,64 @@ class OwnShortcutTest(unittest.TestCase):
             scenario.HomeCustomRun(Ctx()).own_shortcut()
 
 
+def widget_switch(widget: str, checked: bool | None) -> str:
+    checkable = "false" if checked is None else "true"
+    state = "false" if checked is None else str(checked).lower()
+    return (
+        f'<node text="" resource-id="home-custom-widget-{widget}" class="android.widget.Switch" '
+        f'package="ca.erplibre.home" content-desc="" checkable="{checkable}" checked="{state}" '
+        'bounds="[900,100][1040,200]"/>'
+    )
+
+
+def widget_card(widget: str) -> str:
+    return (
+        f'<node text="" resource-id="home-widget-{widget}-go" class="android.widget.Button" '
+        'package="ca.erplibre.home" content-desc="" bounds="[0,900][500,1000]"/>'
+    )
+
+
+WIDGETS = ["event", "sync", "unread", "device"]
+
+
+class InfoCardTest(unittest.TestCase):
+    def test_widget_states(self):
+        nodes = screen(*(widget_switch(w, w in ("event", "sync")) for w in WIDGETS), switch("notes", True))
+        self.assertEqual(home_custom.widget_states(nodes), {"event": True, "sync": True, "unread": False, "device": False})
+
+    def test_no_states_without_every_card_or_a_state(self):
+        self.assertIsNone(home_custom.widget_states(screen(widget_switch("event", True))))
+        nodes = screen(*(widget_switch(w, None if w == "sync" else True) for w in WIDGETS))
+        self.assertIsNone(home_custom.widget_states(nodes))
+
+    def test_home_widgets_in_order_and_expected(self):
+        nodes = screen(card("notes"), widget_card("event"), widget_card("device"), widget_card("event"), widget_card("x"))
+        self.assertEqual(home_custom.home_widgets(nodes), ["event", "device"])
+        states = {"event": True, "sync": False, "unread": False, "device": True}
+        self.assertEqual(home_custom.expected_widgets(states), ["event", "device"])
+        self.assertEqual(list(home_custom.WIDGETS), WIDGETS)
+
+    def test_a_failed_put_back_names_the_cards(self):
+        ctx = Ctx()
+        run = scenario.HomeCustomRun(ctx)
+        run.order, run.states = ORDER, {s: s != "new" for s in ORDER}
+        run.widgets, run.widget_switched = {w: w == "event" for w in WIDGETS}, True
+        run.put_back()
+        self.assertEqual(len(ctx.manuals), 1)
+        self.assertIn("cartes {'event': True", ctx.manuals[0])
+
+    def test_skips_without_the_page(self):
+        from uia.errors import ScenarioSkipped
+
+        with self.assertRaises(ScenarioSkipped):
+            scenario.HomeCustomRun(Ctx()).info_card()
+
+
 class RegistrationTest(unittest.TestCase):
     def test_registered_and_run_by_default(self):
         self.assertIs(SCENARIOS["home_custom"], scenario)
         self.assertIn("home_custom", DEFAULT)
-        self.assertEqual(scenario.CHECKS, ("page", "nouvelle_basculee", "ordre", "raccourci_a_soi"))
+        self.assertEqual(scenario.CHECKS, ("page", "nouvelle_basculee", "ordre", "raccourci_a_soi", "carte_info"))
 
     def test_every_shortcut_has_a_name(self):
         self.assertEqual(list(home_custom.NAMES), ORDER)

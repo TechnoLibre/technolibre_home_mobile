@@ -15,14 +15,19 @@ per kind ``id="home-custom-kind-<kind>"``, a search field
 ``id="home-custom-search"`` and a button per target
 ``id="home-custom-pick-<target>"``.
 
+Each information card has a switch ``id="home-custom-widget-<id>"`` on
+the page; on the home page, a card switched on shows its last button
+``id="home-widget-<id>-go"``, in the cards' fixed order.
+
 A uiautomator dump of some WebViews gives the switches no state
 (``checkable="false"``): switch_states then returns None, and only a DOM
 read of a debug build tells them.
 
 The pure functions (page_order, switch_states, home_order, own_cards,
-expected_home, move_label) take a dump or data and return data; the
-others drive the phone. tap_switch, tap_move, add_own and remove_own
-change the stored home layout.
+expected_home, move_label, widget_states, home_widgets, expected_widgets)
+take a dump or data and return data; the others drive the phone.
+tap_switch, tap_move, add_own, remove_own and tap_widget_switch change
+the stored home layout.
 """
 
 from __future__ import annotations
@@ -48,6 +53,8 @@ KIND_PREFIX = "home-custom-kind-"  # the picker's kind buttons, then the kind
 SEARCH_ID = "home-custom-search"  # the picker's search field
 PICK_PREFIX = "home-custom-pick-"  # the picker's targets, then the target
 REMOVE = "Retirer « {name} » de l'accueil"  # home_custom.own.remove
+WIDGET_SWITCH_PREFIX = "home-custom-widget-"  # the cards' switches, then the card's id
+WIDGET_PREFIX, WIDGET_SUFFIX = "home-widget-", "-go"  # a home card's last button: prefix, card id, suffix
 
 #: The name of each shortcut on the page (home_shortcuts.ts), in the default order.
 NAMES = {
@@ -59,6 +66,13 @@ NAMES = {
     "chat": "Clavardage",
     "odoo": "Odoo",
     "phone": "Téléphone",
+}
+#: The information cards (homePrefs.ts HOME_WIDGET_IDS), in their order on the home page, and their titles (fr.ts).
+WIDGETS = {
+    "event": "Prochain événement",
+    "sync": "Synchronisation",
+    "unread": "Messages non lus",
+    "device": "Appareil et sécurité",
 }
 #: Seconds the page or the home page is given to show a change.
 SETTLE = 8.0
@@ -122,6 +136,36 @@ def expected_home(order: list[str], states: dict[str, bool], dialer: bool) -> li
 def home_matches(shown: list[str], order: list[str], states: dict[str, bool]) -> bool:
     """Whether the home cards are those of the page, with or without « Téléphone » (the dialer role is not read)."""
     return shown in (expected_home(order, states, True), expected_home(order, states, False))
+
+
+def widget_states(nodes: list[Node]) -> dict[str, bool] | None:
+    """Each information card's switch, on or off; None unless every card's switch is there with a state."""
+    states: dict[str, bool] = {}
+    for n in nodes:
+        rid = _bare(n.resource_id)
+        key = rid[len(WIDGET_SWITCH_PREFIX) :] if rid.startswith(WIDGET_SWITCH_PREFIX) else ""
+        if key in WIDGETS and key not in states:
+            if not n.checkable:
+                return None
+            states[key] = n.checked
+    return states if len(states) == len(WIDGETS) else None
+
+
+def home_widgets(nodes: list[Node]) -> list[str]:
+    """The ids of the information cards the home page shows, in the order shown, each once."""
+    out: list[str] = []
+    for n in nodes:
+        rid = _bare(n.resource_id)
+        if rid.startswith(WIDGET_PREFIX) and rid.endswith(WIDGET_SUFFIX):
+            key = rid[len(WIDGET_PREFIX) : -len(WIDGET_SUFFIX)]
+            if key in WIDGETS and key not in out:
+                out.append(key)
+    return out
+
+
+def expected_widgets(states: dict[str, bool]) -> list[str]:
+    """The cards the home page shows for the page's switches, in their fixed order."""
+    return [w for w in WIDGETS if states.get(w)]
 
 
 def move_label(shortcut: str, up: bool) -> str:
@@ -212,4 +256,19 @@ def remove_own(d: Device, name: str) -> list[Node]:
         d,
         lambda nodes: not find_all(nodes, desc=label),
         (f"« {name} » n'est pas retiré", f"« {name} » is not removed"),
+    )
+
+
+def tap_widget_switch(d: Device, widget: str, before: bool) -> list[Node]:
+    """Touches the information card's switch, found on before; returns the dump once it reads the other state."""
+    app.tap_in_view(d, resource_id=WIDGET_SWITCH_PREFIX + widget)
+
+    def flipped(nodes: list[Node]) -> bool:
+        states = widget_states(nodes)
+        return states is not None and states.get(widget) is (not before)
+
+    return _wait(
+        d,
+        flipped,
+        (f"l'interrupteur « {WIDGETS[widget]} » ne bascule pas", f"the « {WIDGETS[widget]} » switch does not flip"),
     )

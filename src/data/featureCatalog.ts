@@ -6805,8 +6805,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "meta.home-custom",
                 label: { en: "Customise the home page", fr: "Personnaliser l'accueil" },
                 description: {
-                    en: "Which home shortcuts show and in what order, your own shortcuts to a note, a tag, an Odoo app, an Options page or a conversation, the sections, the quick-access notes count, the layout and the icon size.",
-                    fr: "Raccourcis de l'accueil affichés et leur ordre, vos propres raccourcis vers une note, une étiquette, une appli Odoo, une page d'Options ou une conversation, sections, nombre de notes en accès rapide, disposition et taille des icônes.",
+                    en: "Which home shortcuts show and in what order, your own shortcuts to a note, a tag, an Odoo app, an Options page or a conversation, the information cards (next event, sync, unread messages, device and security), the sections, the quick-access notes count, the layout and the icon size.",
+                    fr: "Raccourcis de l'accueil affichés et leur ordre, vos propres raccourcis vers une note, une étiquette, une appli Odoo, une page d'Options ou une conversation, cartes d'information (prochain événement, synchro, messages non lus, appareil et sécurité), sections, nombre de notes en accès rapide, disposition et taille des icônes.",
                 },
                 howItWorks: {
                     en: "One JSON value of user_graphic_prefs (home_layout), read at boot before the first render; an unknown "
@@ -6815,14 +6815,23 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "(SortableJS), each move announced in a live region; every change applies and is stored at once. "
                         + "An own shortcut stores its target's ids, never its name, which is read from the phone when the "
                         + "home page draws it (home_targets.ts, no server call); a target gone shows « introuvable » and a "
-                        + "touch offers to remove it. 24 own shortcuts at most.",
+                        + "touch offers to remove it. 24 own shortcuts at most. Four information cards, each switched on "
+                        + "or off (next event and sync on by default), read the phone only once the page is drawn "
+                        + "(home_widgets.ts): the calendar cache and dated notes, the per-server sync states and last "
+                        + "sync times, the cached conversations, and on a phone the battery, storage and the device "
+                        + "check's counts, kept five minutes. « Synchroniser » runs NotificationService.syncNow per server.",
                     fr: "Une valeur JSON de user_graphic_prefs (home_layout), lue au démarrage avant le premier rendu ; une "
                         + "valeur inconnue reprend son défaut, un raccourci absent s'ajoute à la fin. « Nouvelle » est "
                         + "masquée par défaut. La page déplace un raccourci par Monter / Descendre ou en glissant sa "
                         + "poignée (SortableJS), chaque déplacement annoncé dans une région live ; tout choix s'applique "
                         + "et s'enregistre aussitôt. Un raccourci à soi garde les identifiants de sa cible, jamais son nom, "
                         + "lu sur le téléphone quand l'accueil le dessine (home_targets.ts, aucun appel au serveur) ; une "
-                        + "cible disparue affiche « introuvable » et un toucher propose de la retirer. 24 raccourcis à soi au plus.",
+                        + "cible disparue affiche « introuvable » et un toucher propose de la retirer. 24 raccourcis à soi au plus. "
+                        + "Quatre cartes d'information, chacune activable (prochain événement et synchro par défaut), lisent "
+                        + "le téléphone seulement, une fois la page dessinée (home_widgets.ts) : le cache du calendrier et "
+                        + "les notes datées, les états de synchro et la dernière synchro de chaque serveur, les conversations "
+                        + "en cache et, sur le téléphone, la batterie, le stockage et le décompte du bilan de l'appareil, "
+                        + "gardé cinq minutes. « Synchroniser » lance NotificationService.syncNow pour chaque serveur.",
                 },
                 status: "stable",
                 demo: { kind: "route", url: "/options/home" },
@@ -6831,6 +6840,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/homeLayout.test.ts",
                     "src/__tests__/optionsHomePage.test.ts",
                     "src/__tests__/homeTargets.test.ts",
+                    "src/__tests__/homeWidgetReads.test.ts",
+                    "src/__tests__/homeWidgets.test.ts",
                 ],
                 files: [
                     "src/models/homePrefs.ts",
@@ -6840,6 +6851,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/components/options/home/options_home_component.ts",
                     "src/components/options/home/options_home_component.scss",
                     "src/components/home/home_component.ts",
+                    "src/components/home/home_widgets.ts",
+                    "src/components/home/home_widgets_component.ts",
+                    "src/components/home/home_widgets_component.scss",
+                    "src/components/options/security/device_check_cache.ts",
+                    "src/services/lastSyncRun.ts",
                 ],
             },
             {

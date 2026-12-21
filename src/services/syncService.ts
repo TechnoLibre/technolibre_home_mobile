@@ -3844,7 +3844,8 @@ export class SyncService {
    *    move the cursor to the highest write_date read (pullFromCursors)
    * 3. Send the trace in Odoo (flushTrace), then, in key mode, the
    *    activity ping (see ping())
-   * 4. With no error, store the time it ended (recordSyncRun)
+   * 4. With no error, store the time it ended, for any server and for this
+   *    one (recordSyncRun)
    *
    * A push the server does not answer (isServerUnreachable) leaves its note
    * pending and sets result.unreachable. A request that never left
@@ -4027,7 +4028,7 @@ export class SyncService {
     // The trace goes before the ping, which stays the run's last call
     await this.flushTrace(creds, configId);
     if (isKeyMode(creds)) await this.ping(creds);
-    if (result.errors.length === 0) recordSyncRun(new Date().toISOString());
+    if (result.errors.length === 0) recordSyncRun(new Date().toISOString(), configId);
     return result;
   }
 

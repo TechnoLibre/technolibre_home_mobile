@@ -356,6 +356,16 @@ label.home-custom__name {
 	color: var(--text);
 }
 
+// An information card's switch: its icon, then its name over what it
+// shows, the switch at the end of the row (.options-check's row-reverse).
+.home-custom__widget-name {
+	align-items: center;
+	display: flex;
+	flex: 1 1 auto;
+	gap: 0.75rem;
+	min-width: 0;
+}
+
 .home-custom__choice {
 	margin-top: 0.25rem;
 }

@@ -16,6 +16,7 @@ import {
     type OwnShortcut,
 } from "../../models/homePrefs";
 import {homeShortcutName} from "./home_shortcuts";
+import {HomeWidgetsComponent} from "./home_widgets_component";
 import {openOdooApplication} from "../../utils/openOdooApplication";
 import {openOfTarget, ownKindName, resolveOwnShortcuts, type ResolvedTarget, type TargetOpen} from "./home_targets";
 
@@ -141,6 +142,8 @@ export class HomeComponent extends EnhancedComponent {
       <button t-else="" type="button" id="home-customize" class="home-customize"
               t-on-click="onCustomizeClick" t-esc="t('home_custom.title')"/>
 
+      <HomeWidgetsComponent t-if="anyWidget" widgets="prefs.widgets"/>
+
       <div id="home-quick-notes" t-if="prefs.sections.quickNotes and state.loaded and state.quickNotes.length > 0">
         <p class="home-quick-notes__heading" aria-hidden="true" t-esc="t('label.quick_access')"/>
         <ul class="home-quick-notes__list" t-att-aria-label="t('label.quick_access_notes')">
@@ -186,6 +189,13 @@ export class HomeComponent extends EnhancedComponent {
       </p>
     </div>
   `;
+
+    static components = {HomeWidgetsComponent};
+
+    /** Some information card is switched on (prefs.widgets). */
+    get anyWidget(): boolean {
+        return Object.values(this.prefs.widgets).some(Boolean);
+    }
 
     private _uptimeTimer: ReturnType<typeof setInterval> | null = null;
     private _uptimePeriodMs = 1000;

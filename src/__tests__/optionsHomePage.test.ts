@@ -174,6 +174,22 @@ describe("Options › Personnaliser l'accueil", () => {
 		expect(storedPrefs().sections).toEqual({ stats: true, quickNotes: false, tags: false, startup: true });
 	});
 
+	it("switches the information cards, each named and announced", async () => {
+		await mountPage();
+		const input = (id: string) => host.querySelector<HTMLInputElement>(`input[data-widget="${id}"]`)!;
+		expect(["event", "sync", "unread", "device"].map((id) => input(id).checked)).toEqual([true, true, false, false]);
+		for (const id of ["event", "sync", "unread", "device"]) {
+			expect(input(id).getAttribute("role")).toBe("switch");
+			expect(input(id).closest("label")!.textContent).toContain(t(`home_widget.${id}.title`));
+		}
+		await change(input("device"), true);
+		expect(homePrefs().widgets.device).toBe(true);
+		expect(announced()).toBe(t("home_custom.shown", { name: t("home_widget.device.title") }));
+		await change(input("sync"), false);
+		expect(announced()).toBe(t("home_custom.hidden", { name: t("home_widget.sync.title") }));
+		expect(storedPrefs().widgets).toEqual({ event: true, sync: false, unread: false, device: true });
+	});
+
 	it("picks the layout and the icon size as radios", async () => {
 		await mountPage();
 		const radios = host.querySelectorAll('[role=radiogroup] [role=radio]');

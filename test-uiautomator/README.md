@@ -750,7 +750,7 @@ route la retouche jusqu'à cet état, sinon une ligne `À LA MAIN :` le dit.
 Écrit : le choix « Empêcher la mise en veille », remis. Aucune note, aucun
 autre réglage, rien vers un serveur.
 
-### `home_custom` — Personnaliser l'accueil : raccourci affiché, ordre, raccourci à soi, remis
+### `home_custom` — Personnaliser l'accueil : raccourci affiché, ordre, raccourci à soi, carte d'information, remis
 
 Options, la recherche « accueil », la ligne « Personnaliser l'accueil ».
 L'état des interrupteurs se lit dans le DOM (APK de débogage, lecture
@@ -763,9 +763,10 @@ ignorées :
 | `nouvelle_basculee` | l'interrupteur de « Nouvelle » touché passe à l'autre état ; l'accueil montre alors les cartes des raccourcis allumés, dans l'ordre de la page (« Téléphone » avec ou sans : le rôle de composeur n'est pas lu) ; retouché, l'accueil revient comme au départ |
 | `ordre` | « Descendre » du premier raccourci l'échange avec le second, l'accueil suit cet ordre ; « Monter » le remet |
 | `raccourci_a_soi` | « Ajouter un raccourci », le type « Page d'Options », la recherche « langue », la cible « Langue » : l'accueil montre sa carte après les autres raccourcis à soi, les raccourcis intégrés inchangés ; son bouton « Retirer » l'enlève. Ignorée si l'accueil a déjà ce raccourci, qui reste alors |
+| `carte_info` | l'interrupteur de la carte « Appareil et sécurité » touché passe à l'autre état ; l'accueil montre alors les cartes d'information allumées, dans leur ordre fixe ; retouché, l'accueil revient comme au départ. Ignorée si la lecture ne donne pas l'état des interrupteurs des cartes |
 
-Un échec en cours de route remet l'interrupteur, l'ordre et le raccourci à
-soi, sinon une
+Un échec en cours de route remet les interrupteurs, l'ordre et le raccourci
+à soi, sinon une
 ligne `À LA MAIN :` le dit. Écrit : la disposition de l'accueil
 (`home_layout`), remise comme trouvée. Aucune note, rien vers un serveur.
 
@@ -1300,7 +1301,9 @@ Python standard library only, nothing installed on the phone.
   kind « Page d'Options », the search « langue », the target « Langue »:
   the home page shows its card after the other own shortcuts, then its
   « Retirer » button removes it (skipped when the home page already holds
-  it). The switch states need the DOM read (debug APK): the changing
+  it). The switch of the card « Appareil et sécurité » touched, the home
+  page shows the information cards switched on, in their fixed order,
+  then touched back. The switch states need the DOM read (debug APK): the changing
   checks skip without it. The layout is put back as found, or a MANUAL
   line says so.
 - `graphic`: Options searched for « Apparence », the section unfolded:
