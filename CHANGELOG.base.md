@@ -912,6 +912,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   row per licence that opens its libraries, their source links and
   licence texts; the list is generated from the build, and a test fails
   when the build changes without it
+- **Four more colour themes** — Options › Appearance offers eight themes,
+  four light and four dark. Sepia is aged paper with brown ink, softer
+  than Warm for long reading; High-contrast light is black on white with
+  black borders, its text at 7:1 or more; OLED black draws the page,
+  cards, fields and navigation bar in pure black, which an OLED screen
+  leaves off, its borders at 3:1; Navy is a deep blue with a gold accent.
+  Every theme defines the same variables, and its body, muted, link,
+  navigation, tag and status text reach 4.5:1. A stored theme the app
+  does not know still shows the Night look
+- **Three reading fonts** — Atkinson Hyperlegible (low vision),
+  OpenDyslexic (dyslexia) and Lexend (reading fluency) join Sans, Serif
+  and Mono, bundled so they work offline (485 KB). The picker draws each
+  name in its own font, and each reading font with the readers it serves.
+  Options › Third-party licenses names them and Open Sans, with their SIL
+  Open Font License 1.1 text
+- **UI check of Appearance** — the `graphic` scenario of
+  `test-uiautomator` checks that the eight themes and six fonts are
+  offered, chooses each new theme and font in turn, saves a screenshot of
+  each, and puts the user's theme and font back
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
@@ -1063,6 +1082,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   bar above the keyboard. The manual form stays folded until it is opened,
   the password has a show button, and a short line says it is kept
   encrypted on this phone
+- **Contrast theme renamed Charcoal** — beside High-contrast light, its
+  name promised more contrast than its pale buttons give
 
 ### Fixed
 - **Workspace bundle under a git hook** — the build lists the files the
@@ -1386,6 +1407,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   card. They take the theme's warning colour, at least 4.5:1 on the card
   in the four themes, and the refused permission shows as a banner, like
   the refused exemption
+- **Blue buttons in the light themes** — fourteen buttons on the blue
+  fill, among them a note's date, wrote the theme's text colour, dark on
+  blue in the light themes. They write white, as the button style meant
+- **Note text in the chosen font** — a note's title and text were always
+  drawn in Open Sans; they follow the font chosen in Options › Appearance
+- **Navigation tab of a sub-page** — on a page under Applications, the
+  light themes drew the tab's dark text on a black fill; it takes the
+  theme's sub-page fill. In OLED black and Navy a lighter surface marks
+  the current tab
+- **Blue text in the dark themes** — links, running states and outlined
+  buttons drew the blue of the button fills, under 4.5:1 on a dark page;
+  they take the theme's link blue, 4.5:1 or more on the page and a card
 
 ### Security
 - **Secrets masked in the history** — before a read or a QR code made
@@ -2718,6 +2751,27 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   bibliothèques, leurs liens vers le code source et les textes de
   licence ; la liste est générée à partir de la construction, et un test
   échoue quand la construction change sans elle
+- **Quatre thèmes de couleurs de plus** — Options › Apparence offre huit
+  thèmes, quatre clairs et quatre sombres. Sépia est un papier vieilli à
+  l'encre brune, plus doux que Coloré pour lire longtemps ; Clair
+  contraste élevé est du noir sur blanc aux bordures noires, son texte à
+  7:1 ou plus ; Noir OLED peint la page, les cartes, les champs et la
+  barre de navigation en noir pur, qu'un écran OLED laisse éteint, ses
+  bordures à 3:1 ; Bleu nuit est un bleu profond à l'accent doré. Chaque
+  thème définit les mêmes variables, et son texte courant, atténué, de
+  lien, de navigation, d'étiquette et d'état atteint 4,5:1. Un thème
+  enregistré que l'app ne connaît pas garde l'aspect Nuit
+- **Trois polices de lecture** — Atkinson Hyperlegible (basse vision),
+  OpenDyslexic (dyslexie) et Lexend (fluidité de lecture) s'ajoutent à
+  Sans, Sérif et Mono, embarquées pour fonctionner hors ligne (485 Ko). Le
+  sélecteur dessine chaque nom dans sa police, une police de lecture avec
+  son public. Options › Licences tierces les nomme, ainsi qu'Open Sans,
+  avec le texte de la SIL Open Font License 1.1
+- **Vérification UI d'Apparence** — le scénario `graphic` de
+  `test-uiautomator` vérifie que les huit thèmes et les six polices sont
+  offerts, choisit tour à tour chaque nouveau thème et chaque nouvelle
+  police, enregistre une capture de chacun, et remet le thème et la
+  police de l'utilisateur
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un
@@ -2890,6 +2944,9 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   du clavier. La saisie manuelle reste repliée jusqu'à ce qu'on l'ouvre, le
   mot de passe a un bouton pour l'afficher, et une ligne courte dit qu'il
   est gardé chiffré sur ce téléphone
+- **Thème Contraste renommé Anthracite** — à côté de Clair contraste
+  élevé, son nom promettait plus de contraste que n'en donnent ses
+  boutons pâles
 
 ### Corrigé
 - **Bundle de l'espace de travail sous un hook git** — le build liste les
@@ -3254,6 +3311,21 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   sous 3:1 sur la carte sombre. Elles prennent la couleur d'alerte du
   thème, au moins 4,5:1 sur la carte dans les quatre thèmes, et la
   permission refusée s'affiche en bandeau, comme l'exemption refusée
+- **Boutons bleus des thèmes clairs** — quatorze boutons au fond bleu,
+  dont la date d'une note, écrivaient la couleur du texte du thème,
+  foncée sur du bleu dans les thèmes clairs. Ils écrivent en blanc, comme
+  le voulait le style de bouton
+- **Texte de la note dans la police choisie** — le titre et le texte d'une
+  note étaient toujours dessinés en Open Sans ; ils suivent la police
+  choisie dans Options › Apparence
+- **Onglet de navigation d'une sous-page** — sur une page sous
+  Applications, les thèmes clairs dessinaient le texte foncé de l'onglet
+  sur un fond noir ; il prend le fond de sous-page du thème. Dans Noir
+  OLED et Bleu nuit, une surface plus claire marque l'onglet courant
+- **Texte bleu des thèmes sombres** — liens, états en cours et boutons
+  à contour reprenaient le bleu des boutons pleins, sous 4,5:1 sur une
+  page sombre ; ils prennent le bleu de lien du thème, au moins 4,5:1 sur
+  la page et sur une carte
 
 ### Sécurité
 - **Secrets masqués dans l'historique** — avant qu'une lecture ou un QR

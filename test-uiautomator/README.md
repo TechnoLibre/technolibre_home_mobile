@@ -724,6 +724,26 @@ route la retouche jusqu'à cet état, sinon une ligne `À LA MAIN :` le dit.
 Écrit : le choix « Empêcher la mise en veille », remis. Aucune note, aucun
 autre réglage, rien vers un serveur.
 
+### `graphic` — Apparence : thèmes et polices, choix remis
+
+Options cherchée sur « Apparence », la section dépliée. Chaque vérification
+part de l'accueil et peut échouer seule. Le choix coché se lit par
+l'accessibilité, sinon dans le DOM d'un APK de débogage :
+
+| Vérification | Ce qui est prouvé |
+|--------------|-------------------|
+| `choix_listes` | les huit thèmes (« Clair », « Coloré », « Sépia », « Clair contraste élevé », « Anthracite », « Nuit », « Bleu nuit », « Noir OLED ») et les six polices, chaque police de lecture avec son public (« Atkinson Hyperlegible » « Basse vision », « OpenDyslexic » « Dyslexie », « Lexend » « Fluidité de lecture ») ; le thème et la police cochés sont lus et gardés |
+| `themes_nouveaux` | « Sépia », « Clair contraste élevé », « Noir OLED » et « Bleu nuit », touchés tour à tour, se lisent cochés ; l'écran de chacun est enregistré en PNG sous `out/` |
+| `polices_nouvelles` | les trois polices de lecture de la même façon |
+| `choix_remis` | le thème et la police lus au départ se lisent cochés de nouveau |
+
+Chaque vérification qui change de choix remet, dans un `finally`, le thème
+et la police lus par `choix_listes` ; sans eux (un APK de version dont la
+WebView ne donne pas l'état coché), elle est ignorée et rien ne change.
+Écrit : les préférences `color_theme` et `font_family`, laissées telles que
+trouvées. Les captures se regardent à l'œil : le scénario ne lit pas les
+couleurs.
+
 ### Ce que les tests ne touchent jamais
 
 Supprimer, archiver, désinstaller, `pm clear`, « Réinitialiser
@@ -1167,6 +1187,15 @@ Python standard library only, nothing installed on the phone.
   the last touch left, and the flag agrees. The box's state needs the
   DOM read (debug APK): both checks skip without it. Six touches bring
   the box back to its starting state.
+- `graphic`: Options searched for « Apparence », the section unfolded:
+  the eight themes and the six fonts are offered, each reading font with
+  the readers it serves; the theme and font checked (accessibility, else a
+  debug APK's DOM) are kept; « Sépia », « Clair contraste élevé »,
+  « Noir OLED » and « Bleu nuit », then the three reading fonts, touched
+  in turn read checked, each screen saved as a PNG; the starting theme
+  and font are put back in a `finally` and read checked again. Without a
+  readable start the switching checks are skipped. Writes the
+  `color_theme` and `font_family` preferences, left as found.
 - `nfc_read_actions` (semi-automatic, `UIA_NFC_CARD`, nfc_card's prompts
   and waits): writes a Wi-Fi network `UIA-NFC-<stamp>` with an invented
   password on a test card (the secret warning accepted only when it names
