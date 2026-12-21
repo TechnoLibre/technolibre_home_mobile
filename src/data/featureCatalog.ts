@@ -7887,6 +7887,144 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
             },
             {
+                id: "chat.call-protocol",
+                label: { en: "Odoo 18 call protocol", fr: "Protocole d'appel d'Odoo 18" },
+                description: {
+                    en: "Reads and writes the messages of Odoo 18's peer-to-peer calls: call sessions and invitations of a Store result, peer messages, offer rules and the data channel's info.",
+                    fr: "Lit et écrit les messages des appels pair à pair d'Odoo 18 : sessions d'appel et invitations d'un résultat Store, messages entre pairs, règles des offres et info du canal de données.",
+                },
+                status: "experimental",
+                dependsOn: ["chat.store"],
+                demo: NONE_PLUMBING,
+                howItWorks: {
+                    en: "Pure functions, no network: parseRtcStore reads rtcSessions and invitedMembers in both "
+                        + "forms of Odoo's Store.many (ADD/DELETE commands applied in order, or a plain list that "
+                        + "replaces the set), rtcInvitingSession, the Rtc key of join_call and the session names "
+                        + "through the member and the partner. decodeMessage keeps the six peer events of the "
+                        + "call's channel only; NotifyBatcher sends one notify_call_members per 100 ms window, in "
+                        + "order; the higher session id wins an offer collision; an offer older than the "
+                        + "sender's known sequence is refused. Every shape is pinned by the seventeen captured "
+                        + "goldens of src/__tests__/fixtures/call/.",
+                    fr: "Fonctions pures, sans réseau : parseRtcStore lit rtcSessions et invitedMembers sous les "
+                        + "deux formes du Store.many d'Odoo (commandes ADD/DELETE appliquées dans l'ordre, ou "
+                        + "liste simple qui remplace l'ensemble), rtcInvitingSession, la clé Rtc de join_call et "
+                        + "le nom des sessions par le membre et le partenaire. decodeMessage ne garde que les six "
+                        + "événements entre pairs du canal de l'appel ; NotifyBatcher envoie un seul "
+                        + "notify_call_members par fenêtre de 100 ms, dans l'ordre ; l'identifiant de session le "
+                        + "plus grand l'emporte lors d'une collision d'offres ; une offre plus ancienne que la "
+                        + "séquence connue de l'expéditeur est refusée. Les dix-sept captures de "
+                        + "src/__tests__/fixtures/call/ figent chaque forme.",
+                },
+                files: [
+                    "src/services/chat/call/callProtocol.ts",
+                ],
+                tests: [
+                    "src/__tests__/callProtocol.test.ts",
+                ],
+            },
+            {
+                id: "chat.call-lifecycle",
+                label: { en: "Call lifecycle", fr: "Cycle de vie d'un appel" },
+                description: {
+                    en: "Decides what a call does next: ringing, joining, waiting, connecting, active, held, reconnecting, and why it ends.",
+                    fr: "Décide de la suite d'un appel : sonnerie, entrée, attente, connexion, en cours, en attente, reconnexion, et la cause de sa fin.",
+                },
+                status: "experimental",
+                demo: NONE_PLUMBING,
+                howItWorks: {
+                    en: "A pure reducer, no network nor clock: reduce(snapshot, event) gives the next snapshot and "
+                        + "the ordered commands to run (routes, Telecom, microphone, peers, timers, notices). A "
+                        + "decline or a missed invitation sends cancel_call_invitation, never leave_call; a "
+                        + "cleared invitation followed within 2 s by an own session elsewhere ends « answered "
+                        + "elsewhere »; a one-to-one call nobody answers gives up after 60 s; a lost bus or "
+                        + "failing peers get 60 s to recover. Every end cancels every timer, and an event of a "
+                        + "call already ended changes nothing.",
+                    fr: "Un réducteur pur, sans réseau ni horloge : reduce(instantané, événement) donne l'instantané "
+                        + "suivant et les commandes à exécuter dans l'ordre (routes, Telecom, micro, pairs, "
+                        + "minuteries, avis). Un refus ou une invitation manquée envoie cancel_call_invitation, "
+                        + "jamais leave_call ; une invitation retirée suivie en moins de 2 s d'une session à soi "
+                        + "ailleurs finit « répondu ailleurs » ; un appel à deux sans réponse abandonne après "
+                        + "60 s ; un bus perdu ou des pairs en échec ont 60 s pour se rétablir. Toute fin annule "
+                        + "toutes les minuteries, et un événement d'un appel déjà fini ne change rien.",
+                },
+                files: [
+                    "src/services/chat/call/callMachine.ts",
+                ],
+                tests: [
+                    "src/__tests__/callMachine.test.ts",
+                ],
+            },
+            {
+                id: "chat.call-media",
+                label: { en: "Call audio", fr: "Audio d'un appel" },
+                description: {
+                    en: "Opens the microphone for a call, mutes and holds it, plays each remote participant and tells when the user is talking.",
+                    fr: "Ouvre le micro pour un appel, le coupe et le met en attente, fait entendre chaque participant distant et indique quand l'utilisateur parle.",
+                },
+                status: "experimental",
+                dependsOn: ["chat.call-protocol"],
+                demo: NONE_PLUMBING,
+                howItWorks: {
+                    en: "getUserMedia asks audio only, with echo cancellation, noise suppression and automatic "
+                        + "gain; a refusal is « denied », any other failure « unavailable ». Mute disables the "
+                        + "track without closing it; hold disables it and mutes every remote <audio> element, "
+                        + "and its release gives back the last mute state. Each remote session plays in its own "
+                        + "autoplay element. The talking detector reads the microphone's level every 100 ms: two "
+                        + "loud samples turn it on, five quiet ones off. A stop while the microphone is still "
+                        + "opening ends the track it then gets.",
+                    fr: "getUserMedia ne demande que l'audio, avec annulation d'écho, réduction de bruit et gain "
+                        + "automatique ; un refus donne « denied », tout autre échec « unavailable ». Couper le "
+                        + "micro désactive la piste sans la fermer ; l'attente la désactive et rend muet chaque "
+                        + "élément <audio> distant, et sa reprise rend le dernier état du micro. Chaque session "
+                        + "distante joue dans son propre élément en lecture automatique. Le détecteur de parole "
+                        + "lit le niveau du micro toutes les 100 ms : deux échantillons forts l'allument, cinq "
+                        + "faibles l'éteignent. Un arrêt pendant l'ouverture du micro termine la piste obtenue "
+                        + "ensuite.",
+                },
+                files: [
+                    "src/services/chat/call/callMedia.ts",
+                ],
+                tests: [
+                    "src/__tests__/callMedia.test.ts",
+                ],
+            },
+            {
+                id: "chat.call-mesh",
+                label: { en: "Call connections", fr: "Connexions d'un appel" },
+                description: {
+                    en: "Connects the phone to each participant of a call directly, the way Odoo's web client does, and repairs a connection that drops.",
+                    fr: "Relie le téléphone directement à chaque participant d'un appel, comme le fait le client web d'Odoo, et répare une connexion qui tombe.",
+                },
+                status: "experimental",
+                dependsOn: ["chat.call-protocol"],
+                demo: NONE_PLUMBING,
+                howItWorks: {
+                    en: "One RTCPeerConnection per remote session, with the negotiated data channel "
+                        + "« notifications ». The first offer carries only that channel; the side that answers "
+                        + "adds the audio, camera and screen transceivers and offers again with the same "
+                        + "sequence. Every accepted offer puts the microphone on transceiver 0 and sets the "
+                        + "directions before the answer. On a collision the side whose remote id is greater rolls "
+                        + "back. A peer is up once ICE is connected and its broadcast arrived; one that loses ICE, "
+                        + "or is not connected 2 s after an offer or an answer, gets a disconnect and a new "
+                        + "connection, the wait doubling up to 30 s.",
+                    fr: "Une RTCPeerConnection par session distante, avec le canal de données négocié "
+                        + "« notifications ». La première offre ne porte que ce canal ; le côté qui répond ajoute "
+                        + "les transceivers audio, caméra et écran et offre à son tour avec la même séquence. "
+                        + "Chaque offre acceptée met le micro sur le transceiver 0 et règle les directions avant "
+                        + "la réponse. Lors d'une collision, le côté dont l'id distant est le plus grand revient "
+                        + "en arrière. Un pair est établi quand l'ICE est connecté et que son broadcast est "
+                        + "arrivé ; celui qui perd l'ICE, ou n'est pas connecté 2 s après une offre ou une "
+                        + "réponse, reçoit un disconnect et une nouvelle connexion, l'attente doublant jusqu'à "
+                        + "30 s.",
+                },
+                files: [
+                    "src/services/chat/call/callMesh.ts",
+                ],
+                tests: [
+                    "src/__tests__/callMesh.test.ts",
+                ],
+            },
+            {
                 id: "chat.cache",
                 label: { en: "Chat cache", fr: "Cache du clavardage" },
                 description: {
@@ -8995,8 +9133,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "offers: notification settings and invite for a member, the profile for a direct chat. "
                         + "Below 48rem the two call buttons are icons and the others the ⋮ menu's items; from "
                         + "48rem every action is an icon of the bar, and the layout follows a change of width. "
-                        + "The calls, their buttons and « Call settings », hang on CHAT_CALLS_ENABLED, false "
-                        + "until the calls project turns it on. Notification settings and invite open the info "
+                        + "The call actions follow chatCallKinds: « Start a video call » with video calls, « Start "
+                        + "a call » with voice calls, « Call settings » with either; a kind is offered when the "
+                        + "build ships it (CALL_BUILD, nothing yet), the WebView has RTCPeerConnection and the "
+                        + "server itself reported major 18 in get_session_info (ChatService.serverMajor, read at "
+                        + "each load). Notification settings and invite open the info "
                         + "screen at that part (`?s=notify`, `?s=invite`). « Search messages » is a sheet that "
                         + "searches this conversation only: the phone's cache (messages, files by name) at "
                         + "once, then the server's search_read restricted to it, page by page; a hit goes to "
@@ -9006,9 +9147,13 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "conversation offre : paramètres de notification et invitation pour un membre, profil "
                         + "pour une conversation directe. Sous 48rem, les deux boutons d'appel sont des icônes et "
                         + "les autres les entrées du menu ⋮ ; dès 48rem, chaque action est une icône de la "
-                        + "barre, et la disposition suit un changement de largeur. Les appels, leurs boutons et "
-                        + "« Paramètres de l'appel », dépendent de CHAT_CALLS_ENABLED, faux tant que le projet "
-                        + "des appels ne l'active pas. Paramètres de notification et invitation ouvrent l'écran "
+                        + "barre, et la disposition suit un changement de largeur. Les actions d'appel suivent "
+                        + "chatCallKinds : « Démarrer un appel vidéo » avec les appels vidéo, « Démarrer un "
+                        + "appel » avec les appels vocaux, « Paramètres de l'appel » avec l'un ou l'autre ; un "
+                        + "type est offert quand la version de l'app le livre (CALL_BUILD, aucun encore), que "
+                        + "la WebView a RTCPeerConnection et que le serveur a lui-même déclaré la version "
+                        + "majeure 18 dans get_session_info (ChatService.serverMajor, lu à chaque chargement). "
+                        + "Paramètres de notification et invitation ouvrent l'écran "
                         + "d'infos à cette partie (`?s=notify`, `?s=invite`). « Rechercher des messages » est "
                         + "un panneau qui cherche dans cette seule conversation : le cache du téléphone "
                         + "(messages, fichiers par nom) tout de suite, puis le search_read du serveur restreint "
@@ -9032,9 +9177,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/components/chat/chat_pinned_component.ts",
                     "src/components/chat/chat_info_component.ts",
                     "src/services/chat/chatSearch.ts",
+                    "src/services/chat/call/callKinds.ts",
                 ],
                 tests: [
                     "src/__tests__/chatThreadHeader.test.ts",
+                    "src/__tests__/callKinds.test.ts",
                     "src/__tests__/chatThreadSearch.test.ts",
                     "src/__tests__/chatThreadComponent.test.ts",
                     "src/__tests__/chatInfoComponent.test.ts",
@@ -9115,7 +9262,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "server decides what the user may read. Offline it says the details are the phone's "
                         + "or that none was read yet. Email and phones are mailto: and tel: links. « Write a "
                         + "message » opens or creates the direct chat (startDirect) in place of the card's "
-                        + "history entry; « Call » shows only with CHAT_CALLS_ENABLED; « Open in Odoo » opens "
+                        + "history entry; « Call » shows only with voice calls (chatCallKinds); « Open in Odoo » opens "
                         + "the contact form in the web view, logged in (openRecordInApp). Migration 2026120601 "
                         + "adds chat_profiles.",
                     fr: "La fiche montre tout de suite la copie du téléphone (chat_partners pour le nom et la "
@@ -9126,7 +9273,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "ligne, elle dit que les coordonnées sont celles du téléphone, ou qu'aucune n'a été "
                         + "lue. Courriel et téléphones sont des liens mailto: et tel:. « Écrire un message » "
                         + "ouvre ou crée la conversation directe (startDirect) à la place de l'entrée "
-                        + "d'historique de la fiche ; « Appeler » n'apparaît qu'avec CHAT_CALLS_ENABLED ; "
+                        + "d'historique de la fiche ; « Appeler » n'apparaît qu'avec les appels vocaux (chatCallKinds) ; "
                         + "« Ouvrir dans Odoo » ouvre la fiche contact dans la vue web, connecté "
                         + "(openRecordInApp). La migration 2026120601 ajoute chat_profiles.",
                 },

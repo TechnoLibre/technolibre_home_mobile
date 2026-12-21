@@ -57,6 +57,7 @@ function fakeChat(messages: any[], members: any[] = [member(1), member(7)], ch: 
     return {
         sources: vi.fn().mockResolvedValue([{ configId: "a", label: "Srv", creds: {} }]),
         isOnline: vi.fn(async () => true),
+        serverMajor: vi.fn((_configId: string): number | null => 18),
         messages: vi.fn(async (_c: string, _ch: number, opts?: any) => cached(messages, opts)),
         loadOlder: vi.fn().mockResolvedValue(3),
         loadAll: vi.fn(async (_s: any, _c: number, on?: (n: number) => void) => { on?.(4); return 4; }),
@@ -3659,7 +3660,7 @@ describe("ChatThreadComponent authors", () => {
             expect(c.navigate).toHaveBeenLastCalledWith("/chat/a/5/info?s=invite");
             await c.onHeaderAction("info");
             expect(c.navigate).toHaveBeenLastCalledWith("/chat/a/5/info");
-            // A call action does nothing while calls are off
+            // A call action does nothing yet
             await c.onHeaderAction("video_call");
             expect(c.navigate).toHaveBeenCalledTimes(3);
             c.teardown();
@@ -3820,9 +3821,9 @@ describe("ChatThreadComponent authors", () => {
             c.teardown();
         });
 
-        it("« Appeler » runs the header's call in the person's chat; the card hides it while calls are off", async () => {
+        it("« Appeler » runs the header's call in the person's chat; the card hides it while voice calls are off", async () => {
             const c = make(fakeChat([msg(10)]));
-            expect(c.calls).toBe(false);
+            expect(c.callKinds()).toEqual({ voice: false, video: false });
             await c.open();
             await c.onHeaderAction("profile");
             const action = vi.spyOn(c, "onHeaderAction");

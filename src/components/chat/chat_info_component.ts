@@ -8,10 +8,10 @@ import { formatBytes } from "../../utils/formatBytes";
 import { displayNameOf } from "../../services/chat/chatNames";
 import { MUTE_CHOICES, NOTIFY_CHOICES, muteText } from "../../services/chat/chatMute";
 import { CHAT_JOIN } from "../../services/chat/chatOutbox";
+import { chatCallKinds, type CallKinds } from "../../services/chat/call/callKinds";
 import type { ChatSource } from "../../services/chat/chatSources";
 import type { ChatChannel, ChatMember, ChatPartner, OdooNotify } from "../../models/chat";
 import { SEARCH_DEBOUNCE_MS } from "./chat_new_component";
-import { CHAT_CALLS_ENABLED } from "./chatHeaderActions";
 import { BackEntry } from "./chatBackEntry";
 import { ChatProfileComponent, openProfileInOdoo, profileSheetOf, type ProfilePerson, type ProfileSheet } from "./chat_profile_component";
 
@@ -205,7 +205,7 @@ export class ChatInfoComponent extends EnhancedComponent {
         </section>
       </t>
       <ChatProfileComponent t-if="state.profile" t-key="state.profile.partnerId" person="state.profile" sheet="profileSheet"
-                            calls="calls" fixed="true" onWrite.bind="onProfileWrite" onCall.bind="onProfileWrite"
+                            calls="callKinds().voice" fixed="true" onWrite.bind="onProfileWrite" onCall.bind="onProfileWrite"
                             onOdoo.bind="onProfileOdoo" onClose.bind="closeProfile"/>
     </div>`;
 
@@ -347,8 +347,17 @@ export class ChatInfoComponent extends EnhancedComponent {
         el.scrollIntoView?.({ block: "start", behavior: "smooth" });
     }
 
-    /** Whether the app places calls: « Appeler » of a card shows with it (CHAT_CALLS_ENABLED). */
-    calls = CHAT_CALLS_ENABLED;
+    /**
+     * The kinds of call this conversation's account offers (chatCallKinds,
+     * the server major from ChatService.serverMajor): « Appeler » of a card
+     * shows with voice calls.
+     */
+    callKinds(): CallKinds {
+        return chatCallKinds({
+            peerConnection: typeof RTCPeerConnection === "function",
+            serverMajor: this.chatService.serverMajor(this.configId),
+        });
+    }
 
     /** What the open card reads (profileSheetOf), made when it opens. */
     profileSheet: ProfileSheet | null = null;

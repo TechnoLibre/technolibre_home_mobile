@@ -3,15 +3,11 @@
  * on a channel, a group or a direct chat, in Discuss's order. A
  * phone-width screen shows the two call buttons as icons and lists the
  * others in the ⋮ menu; a screen of WIDE_QUERY or more shows them all as
- * an icon bar (headerLayout).
+ * an icon bar (headerLayout). The call actions follow the call kinds the
+ * account offers (chatCallKinds): without any, nothing else of the header
+ * changes.
  */
-
-/**
- * Whether the app places calls. While it is false, the call buttons and
- * « Paramètres de l'appel » are hidden; turning it on shows them, and
- * nothing else of the header changes.
- */
-export const CHAT_CALLS_ENABLED = false;
+import type { CallKinds } from "../../services/chat/call/callKinds";
 
 /** The width from which the header is an icon bar, as the note screens' breakpoint. */
 export const WIDE_QUERY = "(min-width: 48rem)";
@@ -34,7 +30,7 @@ export interface HeaderAction {
     icon: string;
     /** The i18n key of its name. */
     label: string;
-    /** Part of calls: hidden while calls are off. */
+    /** Part of calls: hidden while the conversation offers no call kind it needs (headerActions). */
     call: boolean;
     /** An icon on every width (the call buttons); the others go to the ⋮ menu on a phone-width screen. */
     always: boolean;
@@ -56,8 +52,10 @@ export const HEADER_ACTIONS: readonly HeaderAction[] = [
 
 /** What decides the actions a conversation offers. */
 export interface HeaderContext {
-    /** The app places calls (CHAT_CALLS_ENABLED unless a test says otherwise). */
-    calls: boolean;
+    /** The kinds of call the account offers (chatCallKinds). */
+    callKinds: CallKinds;
+    /** A call runs in this conversation that the user is not in. */
+    liveCall: boolean;
     /** The conversation is on the phone (not left nor deleted). */
     found: boolean;
     /** The user is a member and the conversation is not refused by the server: its settings and invites apply. */
@@ -67,15 +65,17 @@ export interface HeaderContext {
 }
 
 /**
- * The actions offered, in HEADER_ACTIONS order: the call ones only while
- * calls are on, and only for a conversation a member writes in;
+ * The actions offered, in HEADER_ACTIONS order: the call ones only for a
+ * conversation a member writes in, « Démarrer un appel vidéo » with video
+ * calls, « Démarrer un appel » with voice calls, « Paramètres de l'appel »
+ * with either;
  * notifications and invite for a member; search, attachments and pinned
  * while the conversation is on the phone; the profile for a direct chat;
  * « Infos » always, as the screen it opens says what is gone.
  */
 export function headerActions(ctx: HeaderContext): HeaderAction[] {
     return HEADER_ACTIONS.filter((a) => {
-        if (a.call) return ctx.calls && ctx.found && ctx.member;
+        if (a.call) return ctx.found && ctx.member && offersCall(a.id, ctx.callKinds);
         switch (a.id) {
             case "notifications":
             case "invite":
@@ -90,6 +90,18 @@ export function headerActions(ctx: HeaderContext): HeaderAction[] {
                 return true;
         }
     });
+}
+
+/** Whether the call kinds offer a call action. */
+function offersCall(id: HeaderActionId, kinds: CallKinds): boolean {
+    switch (id) {
+        case "video_call":
+            return kinds.video;
+        case "voice_call":
+            return kinds.voice;
+        default:
+            return kinds.voice || kinds.video;
+    }
 }
 
 /**

@@ -8,9 +8,8 @@ vi.mock("@capacitor/camera", () => ({ Camera: {} }));
 vi.mock("@capacitor/filesystem", () => ({ Filesystem: {}, Directory: { Data: "DATA", External: "EXTERNAL" } }));
 vi.mock("capacitor-voice-recorder", () => ({ VoiceRecorder: {} }));
 
-import {
-    CHAT_CALLS_ENABLED, HEADER_ACTIONS, WIDE_QUERY, headerActions, headerLayout, type HeaderContext,
-} from "../components/chat/chatHeaderActions";
+import { HEADER_ACTIONS, WIDE_QUERY, headerActions, headerLayout, type HeaderContext } from "../components/chat/chatHeaderActions";
+import type { CallKinds } from "../services/chat/call/callKinds";
 
 function stubStorage(lang = "fr") {
     const store: Record<string, string> = { app_lang: lang };
@@ -47,7 +46,11 @@ function stubWidth(wide: boolean) {
 const until = <T>(fn: () => T) => vi.waitFor(fn, { timeout: 10_000 });
 
 const ids = (actions: { id: string }[]) => actions.map((a) => a.id);
-const ctx = (p: Partial<HeaderContext> = {}): HeaderContext => ({ calls: false, found: true, member: true, direct: false, ...p });
+const NONE: CallKinds = { voice: false, video: false };
+const VOICE: CallKinds = { voice: true, video: false };
+const BOTH: CallKinds = { voice: true, video: true };
+const ctx = (p: Partial<HeaderContext> = {}): HeaderContext =>
+    ({ callKinds: NONE, liveCall: false, found: true, member: true, direct: false, ...p });
 
 describe("header actions", () => {
     it("are Odoo Discuss's, in its order, « Infos » last", () => {
@@ -56,29 +59,37 @@ describe("header actions", () => {
         ]);
     });
 
-    it("calls stay hidden behind one flag, off until calls exist", () => {
-        expect(CHAT_CALLS_ENABLED).toBe(false);
+    it("the call actions follow the call kinds: none without a kind, both buttons and the settings with both", () => {
         expect(ids(headerActions(ctx()))).toEqual(["notifications", "invite", "search", "attachments", "pinned", "info"]);
-        expect(ids(headerActions(ctx({ calls: true, direct: true })))).toEqual([
+        expect(ids(headerActions(ctx({ callKinds: BOTH, direct: true })))).toEqual([
             "video_call", "voice_call", "notifications", "invite", "search", "attachments", "pinned", "call_settings", "profile", "info",
+        ]);
+    });
+
+    it("video_call is absent while callKinds.video is false, voice_call and the settings present", () => {
+        expect(ids(headerActions(ctx({ callKinds: VOICE })))).toEqual([
+            "voice_call", "notifications", "invite", "search", "attachments", "pinned", "call_settings", "info",
+        ]);
+        expect(ids(headerActions(ctx({ callKinds: { voice: false, video: true } })))).toEqual([
+            "video_call", "notifications", "invite", "search", "attachments", "pinned", "call_settings", "info",
         ]);
     });
 
     it("follow the conversation: the profile for a direct chat, settings and invite for a member, « Infos » always", () => {
         expect(ids(headerActions(ctx({ direct: true })))).toEqual(["notifications", "invite", "search", "attachments", "pinned", "profile", "info"]);
-        expect(ids(headerActions(ctx({ calls: true, member: false })))).toEqual(["search", "attachments", "pinned", "info"]);
-        expect(ids(headerActions(ctx({ calls: true, found: false, member: false, direct: true })))).toEqual(["info"]);
+        expect(ids(headerActions(ctx({ callKinds: BOTH, member: false })))).toEqual(["search", "attachments", "pinned", "info"]);
+        expect(ids(headerActions(ctx({ callKinds: BOTH, found: false, member: false, direct: true })))).toEqual(["info"]);
     });
 
     it("a phone-width screen shows the two call buttons, the menu the rest in order; a wide screen shows them all", () => {
-        const all = headerActions(ctx({ calls: true, direct: true }));
+        const all = headerActions(ctx({ callKinds: BOTH, direct: true }));
         const narrow = headerLayout(all, false);
         expect(ids(narrow.bar)).toEqual(["video_call", "voice_call"]);
         expect(ids(narrow.menu)).toEqual(["notifications", "invite", "search", "attachments", "pinned", "call_settings", "profile", "info"]);
         const wide = headerLayout(all, true);
         expect(ids(wide.bar)).toEqual(ids(all));
         expect(wide.menu).toEqual([]);
-        // Calls off: no icon on a phone, every action in the menu
+        // No call kind: no icon on a phone, every action in the menu
         expect(headerLayout(headerActions(ctx()), false).bar).toEqual([]);
     });
 });
@@ -96,6 +107,7 @@ function fakeChat(ch: any) {
     return {
         sources: vi.fn(async () => [{ configId: "a", label: "Srv", creds: {}, app: { url: "https://odoo.example.com", username: "u", password: "p" } }]),
         isOnline: vi.fn(async () => true),
+        serverMajor: vi.fn((_configId: string): number | null => 18),
         messages: vi.fn(async () => [message]),
         loadOlder: vi.fn(async () => 0),
         markRead: vi.fn(async () => {}),
@@ -160,6 +172,18 @@ async function mountThread(ch: any, wide: boolean) {
     return { c, host, width, chat };
 }
 
+/**
+ * The screen computes its call kinds with `build` in place of CALL_BUILD,
+ * the WebView offering RTCPeerConnection unless `peerConnection` is false.
+ */
+function withCallBuild(build: CallKinds, opts: { peerConnection?: boolean } = {}) {
+    vi.stubGlobal("RTCPeerConnection", opts.peerConnection === false ? undefined : function RTCPeerConnection() {});
+    vi.doMock("../services/chat/call/callKinds", async (orig) => {
+        const m = await orig<typeof import("../services/chat/call/callKinds")>();
+        return { ...m, chatCallKinds: (env: Parameters<typeof m.chatCallKinds>[0]) => m.chatCallKinds(env, build) };
+    });
+}
+
 const barOf = (host: HTMLElement) => [...host.querySelectorAll<HTMLElement>(".chat-thread__bar-btn")].map((b) => b.getAttribute("aria-label"));
 /** The ⋮ menu's items as they read, the icon of an action apart: « icon label », or the label of an item with none. */
 const menuOf = (host: HTMLElement) => [...host.querySelectorAll<HTMLElement>(".chat-thread__menu [role=menuitem]")].map((b) => {
@@ -187,7 +211,7 @@ describe("ChatThreadComponent header mounted", { timeout: 30_000 }, () => {
         document.body.innerHTML = "";
         vi.unstubAllGlobals();
         vi.restoreAllMocks();
-        vi.doUnmock("../components/chat/chatHeaderActions");
+        vi.doUnmock("../services/chat/call/callKinds");
         vi.resetModules();
     });
 
@@ -228,9 +252,10 @@ describe("ChatThreadComponent header mounted", { timeout: 30_000 }, () => {
         expect(width.listeners.size).toBe(0);
     });
 
-    it("flipping the calls flag alone shows the call buttons on a phone and « Paramètres de l'appel » in the menu", async () => {
-        vi.doMock("../components/chat/chatHeaderActions", async (orig) => ({ ...(await orig<object>()), CHAT_CALLS_ENABLED: true }));
-        const { c, host } = await mountThread(channel(), false);
+    it("a build with both kinds on an Odoo 18 server shows the call buttons on a phone and « Paramètres de l'appel » in the menu", async () => {
+        withCallBuild(BOTH);
+        const { c, host, chat } = await mountThread(channel(), false);
+        expect(chat.serverMajor).toHaveBeenCalledWith("a");
         expect(barOf(host)).toEqual(["Démarrer un appel vidéo", "Démarrer un appel"]);
         await openMenu(host);
         expect(menuOf(host).slice(0, 7)).toEqual([
@@ -259,8 +284,34 @@ describe("ChatThreadComponent header mounted", { timeout: 30_000 }, () => {
         c.__owl__.app.destroy();
     });
 
-    it("« Ouvrir le profil » of a direct chat shows the card, « Appeler » with the calls flag", async () => {
-        vi.doMock("../components/chat/chatHeaderActions", async (orig) => ({ ...(await orig<object>()), CHAT_CALLS_ENABLED: true }));
+    it("a voice-only build shows « Démarrer un appel » alone on a phone", async () => {
+        withCallBuild(VOICE);
+        const { c, host } = await mountThread(channel(), false);
+        expect(barOf(host)).toEqual(["Démarrer un appel"]);
+        c.__owl__.app.destroy();
+    });
+
+    it("a server that stops reporting 18 takes the call buttons away at the next render", async () => {
+        withCallBuild(BOTH);
+        const { c, host, chat } = await mountThread(channel(), false);
+        expect(barOf(host)).toEqual(["Démarrer un appel vidéo", "Démarrer un appel"]);
+        chat.serverMajor.mockReturnValue(null);
+        c.render();
+        await until(() => expect(host.querySelector(".chat-thread__bar")).toBeNull());
+        c.__owl__.app.destroy();
+    });
+
+    it("a WebView without RTCPeerConnection shows no call button", async () => {
+        withCallBuild(BOTH, { peerConnection: false });
+        const { c, host } = await mountThread(channel(), false);
+        expect(host.querySelector(".chat-thread__bar")).toBeNull();
+        await openMenu(host);
+        expect(menuOf(host)).not.toContain("⚙️ Paramètres de l'appel");
+        c.__owl__.app.destroy();
+    });
+
+    it("« Ouvrir le profil » of a direct chat shows the card, « Appeler » with voice calls", async () => {
+        withCallBuild(VOICE);
         const { c, host } = await mountThread(channel({ channelType: "chat", correspondentPartnerId: 7 }), false);
         await openMenu(host);
         host.querySelector<HTMLElement>(".chat-thread__action--profile")!.click();
