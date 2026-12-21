@@ -1,0 +1,101 @@
+// The Réglages du son card of Options › Ressources › Son et micros. Like
+// the other HardwarePlugin cards, it declares no text colour: the
+// template gives .devres__row-label or .devres__row-value, the fixed
+// palette of .devres__card, and the controls take the theme's button blue.
+
+// Label left, select right, on one 48 px line
+.devres__sound-ringer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    min-height: 48px;
+    font-size: 0.85rem;
+
+    select {
+        min-height: 48px;
+        padding: 0 0.6rem;
+        border: 1px solid var(--devres-card-line);
+        border-radius: 0.4rem;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+    }
+
+    // The options take the system colours of the dropdown, which does not
+    // sit on the card
+    option {
+        background-color: Canvas;
+        color: CanvasText;
+    }
+}
+
+.devres__sound-allow {
+    min-height: 48px;
+}
+
+// Sets the volumes apart from the modes above
+.devres__sound-heading {
+    margin: 0.6rem 0 0;
+    padding-top: 0.6rem;
+    border-top: 1px solid var(--devres-card-line);
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+.devres__sound-stream {
+    display: flex;
+    flex-direction: column;
+    font-size: 0.85rem;
+
+    // .devres__row-label stacks its children: « coupé » stays on the
+    // label's line here
+    > .devres__row-label {
+        display: block;
+    }
+}
+
+.devres__sound-slider {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+
+    input[type="range"] {
+        flex: 1;
+        min-height: 48px;
+        margin: 0;
+        accent-color: var(--btn-blue-color);
+    }
+}
+
+// .devres__row-value is a flex box: the level sits right through
+// justify-content; wide enough for « 15 / 15 », so the sliders line up
+.devres__sound-value {
+    min-width: 3.5rem;
+    justify-content: flex-end;
+    white-space: nowrap;
+}
+
+.devres__sound-muted::before {
+    content: " · ";
+}
+
+// The whole line is the checkbox's target
+.devres__sound-mic {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    min-height: 48px;
+    margin-top: 0.6rem;
+    padding-top: 0.6rem;
+    border-top: 1px solid var(--devres-card-line);
+    font-size: 0.85rem;
+    cursor: pointer;
+
+    input[type="checkbox"] {
+        width: 1.25rem;
+        height: 1.25rem;
+        margin: 0;
+        accent-color: var(--btn-blue-color);
+    }
+}

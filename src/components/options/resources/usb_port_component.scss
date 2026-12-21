@@ -1,0 +1,66 @@
+// The cards of Options › Ressources › Port USB. Like the other
+// HardwarePlugin cards, they declare no text colour on the card: the
+// template gives .devres__row-label or .devres__row-value, the fixed
+// palette of .devres__card, and the button takes the theme's button blue.
+
+// The cards stand apart like the section's own cards
+.devres__usb {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.devres__usb-dev {
+    min-height: 48px;
+    margin-top: 0.25rem;
+}
+
+// Every mode explained, folded. The summary is a 48 px target whose arrow
+// turns when open; .devres__row-label gives the colour, and a column this
+// row undoes
+.devres__usb-summary {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 48px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    text-align: left;
+    list-style: none;
+    cursor: pointer;
+
+    &::-webkit-details-marker {
+        display: none;
+    }
+
+    // The empty alt text keeps the marker out of the summary's name; a
+    // WebView without the syntax keeps the first declaration
+    &::before {
+        content: "▸";
+        content: "▸" / "";
+        transition: transform 150ms ease-out;
+    }
+}
+
+.devres__usb-modes[open] > .devres__usb-summary::before {
+    transform: rotate(90deg);
+}
+
+// The rows of the fold, spaced like a card's
+.devres__usb-explained {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    padding-bottom: 0.25rem;
+}
+
+.devres__usb-device {
+    margin-top: 0.5rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .devres__usb-summary::before {
+        transition: none;
+    }
+}

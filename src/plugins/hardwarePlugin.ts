@@ -1,9 +1,12 @@
 import { registerPlugin } from "@capacitor/core";
-import type { PluginListenerHandle } from "@capacitor/core";
+import type { PermissionState, PluginListenerHandle } from "@capacitor/core";
+import type { BatteryPlugged } from "./deviceStatsPlugin";
 
 /**
  * Bridge to the native HardwarePlugin: the torch, the cameras, the
- * vibrator, the audio devices and the hardware present.
+ * vibrator, the audio devices, the hardware present, the screen and sound
+ * settings, the microphones with their level meter, the buttons with
+ * their live test, and the USB port.
  *
  * The torch state comes only from `torch` events, which Android sends at
  * the watch's start (current state and level) and at each change, whoever
@@ -29,6 +32,49 @@ import type { PluginListenerHandle } from "@capacitor/core";
  *
  * openDeveloperSettings opens Android's developer options screen and
  * resolves once it is started, without waiting for the user to come back.
+ *
+ * The screen settings (getScreenSettings) read like the device sheet. The
+ * brightness is written only with Android's « modify system settings »
+ * access, which the user grants in the screen openWriteSettings opens;
+ * the app comes back through its resume, where the page reads again. The
+ * screen watch, by owner like the others, sends `screenSettings` with the
+ * whole reading after each change and `ambientLight` from the light
+ * sensor, four times per second at most; it pauses with the app.
+ *
+ * The sound settings (getSoundSettings) read the same way: each volume
+ * stream, the ringer mode, Do Not Disturb, the microphone mute. The
+ * writes — setStreamVolume, setRingerMode, setMicrophoneMute — reject
+ * `dnd_denied` when Android asks for the Do Not Disturb access, which the
+ * user grants in the screen openDndAccessSettings opens. The sound watch,
+ * by owner, sends `soundSettings` with the whole reading after each
+ * change, whoever makes it (volume keys, quick settings, this page).
+ *
+ * listMicrophones gives each microphone Android describes (Android 9+),
+ * or below that the input devices that carry one. startMicMeter runs one
+ * level meter on an input device: `micLevel` ten times per second, with
+ * the RMS and peak levels in dBFS, until stopMicMeter, the app's pause,
+ * another start, or its own end after two minutes or a failed read
+ * (`micMeterEnded`). Each run has a number its events carry, so an event
+ * of an older run is told apart. The meter needs RECORD_AUDIO, which the
+ * page asks with requestPermissions({ permissions: ["microphone"] });
+ * startMicMeter never asks and rejects `mic_denied` without it. Nothing
+ * of the sound is kept.
+ *
+ * getButtons says which keys of BUTTON_KEYS the phone has and lists its
+ * input devices. startKeyTest runs the live button test: `keyPress` for
+ * each key the activity dispatches, except Back (Capacitor's backButton)
+ * and the keys that write a character, and `screenPower` when the screen
+ * goes off or on, the only trace of the power key an app gets. No key is
+ * consumed: the volume still changes. The test runs through the app's
+ * pause, which the power key causes, until stopKeyTest, another start, or
+ * its own end after ten minutes (`keyTestEnded`); its events carry its
+ * number like the meter's.
+ *
+ * getUsbPort reads, like the device sheet, the power source and charge
+ * with the current and voltage, USB debugging, the USB data link with its
+ * functions, and the USB devices and accessories plugged in. It has no
+ * watch: the page reads it again at its refresh rate. No serial number
+ * is read.
  */
 
 export type TorchState = "on" | "off" | "unavailable";
@@ -287,9 +333,320 @@ export interface BootState {
     developerOptions: boolean | null;
 }
 
+// ── Screen settings ─────────────────────────────────────────────────────────
+
+/** Android's dark theme setting: on, off, by time of day (auto) or on a schedule (custom, Android 11+). */
+export type DarkThemeMode = "on" | "off" | "auto" | "custom";
+
+export interface ScreenSettings {
+    /** System brightness, 0 to brightnessMax; a phone with a wider scale reports more. Null when unreadable. */
+    brightness: number | null;
+    /** Top of the scale apps write: 255. */
+    brightnessMax: number;
+    autoBrightness: boolean | null;
+    screenOffTimeoutMs: number | null;
+    autoRotate: boolean | null;
+    /** Dark theme in effect for the system now. */
+    darkTheme: boolean | null;
+    darkThemeMode: DarkThemeMode | null;
+    /** Android's text size factor, 1 at the default size. */
+    fontScale: number | null;
+    refreshRateHz: number | null;
+    /** The phone has a light sensor: `ambientLight` events can come. */
+    lightSensor: boolean;
+    /** The app may write the brightness (« modify system settings » granted). */
+    canWrite: boolean;
+}
+
+export interface AmbientLightEvent {
+    lux: number;
+}
+
+/** Why setScreenBrightness failed: the access is missing, or Android refused. */
+export type BrightnessFailure = "no_permission" | "failed";
+
+/** Reads a setScreenBrightness rejection: `no_permission` stays, anything else is a refusal. */
+export function brightnessFailure(e: unknown): BrightnessFailure {
+    return (e as { code?: unknown } | null)?.code === "no_permission" ? "no_permission" : "failed";
+}
+
+// ── Sound settings ──────────────────────────────────────────────────────────
+
+/** The volume streams, in the section's order; `accessibility` only from Android 8. */
+export const SOUND_STREAMS = ["music", "ring", "alarm", "notification", "voice_call", "system", "accessibility"] as const;
+export type SoundStreamKey = (typeof SOUND_STREAMS)[number];
+
+export interface SoundStream {
+    key: SoundStreamKey;
+    volume: number | null;
+    /** Lowest index, Android 9 and later; null below, where it is 0 for most streams. */
+    min: number | null;
+    max: number | null;
+    muted: boolean | null;
+}
+
+export const RINGER_MODES = ["normal", "vibrate", "silent"] as const;
+export type RingerMode = (typeof RINGER_MODES)[number];
+
+/** Do Not Disturb: off (all), priority only, alarms only, total silence (none). */
+export type InterruptionFilter = "all" | "priority" | "none" | "alarms";
+
+export interface SoundSettings {
+    /** The streams this Android has, in SOUND_STREAMS order. */
+    streams: SoundStream[];
+    ringerMode: RingerMode | null;
+    interruptionFilter: InterruptionFilter | null;
+    /** The app holds the Do Not Disturb access, which silent mode may need. */
+    dndAccess: boolean | null;
+    /** The phone's microphone is muted, for every app and calls. */
+    micMuted: boolean | null;
+    /** The phone has a fixed volume: no stream can be set. */
+    volumeFixed: boolean | null;
+}
+
+/** Why a sound write failed: the Do Not Disturb access is missing, Android kept the state, or refused. */
+export type SoundFailure = "dnd" | "not_applied" | "failed";
+
+/** Reads a sound write rejection: `dnd_denied` → dnd, `not_applied` stays, anything else is a refusal. */
+export function soundFailure(e: unknown): SoundFailure {
+    const code = (e as { code?: unknown } | null)?.code;
+    if (code === "dnd_denied") return "dnd";
+    if (code === "not_applied") return "not_applied";
+    return "failed";
+}
+
+// ── Microphones ────────────────────────────────────────────────────────────
+
+/** MicrophoneInfo's location: the main body, a movable part of it, a peripheral. */
+export type MicLocation = "mainbody" | "mainbody_movable" | "peripheral";
+
+/** Where a microphone sits, as native reads it from its location, position and orientation. */
+export const MIC_PLACES = ["bottom", "top", "front", "back", "side", "body", "movable", "peripheral", "unknown"] as const;
+export type MicPlace = (typeof MIC_PLACES)[number];
+
+export type MicDirectionality = "omni" | "bi_directional" | "cardioid" | "hyper_cardioid" | "super_cardioid";
+
+/** A point in metres (position) or a direction (orientation) on the phone held in portrait. */
+export interface MicPoint {
+    x: number;
+    y: number;
+    z: number;
+}
+
+export interface Microphone {
+    /** MicrophoneInfo's id, or the input device's below Android 9. */
+    id: number;
+    /** The input device startMicMeter takes for it; null when Android ties it to none. */
+    deviceId: number | null;
+    /** Android's AudioDeviceInfo type. */
+    type: number;
+    kind: AudioKind;
+    /** What the manufacturer calls it (often in English), or the product name; may be empty. */
+    description: string;
+    address: string | null;
+    location: MicLocation | null;
+    place: MicPlace;
+    /** From the phone's bottom-left-back corner, in metres. */
+    position: MicPoint | null;
+    /** The direction it faces: x right, y top, z out of the screen. */
+    orientation: MicPoint | null;
+    directionality: MicDirectionality | null;
+    /** dBFS for a 1 kHz tone at 94 dB SPL. */
+    sensitivityDb: number | null;
+    /** Loudest and softest sound it takes, in dB SPL. */
+    maxSplDb: number | null;
+    minSplDb: number | null;
+}
+
+export interface MicrophonesResult {
+    microphones: Microphone[];
+    /** "microphones": Android 9+'s full description; "devices": the input list only. */
+    source: "microphones" | "devices";
+}
+
+export interface MicMeterStart {
+    /** Number of this run, carried by its events. */
+    meter: number;
+    /** The input device asked for; null when Android picks. */
+    deviceId: number | null;
+}
+
+export interface MicLevelEvent {
+    meter: number;
+    rmsDb: number;
+    peakDb: number;
+    /** The input Android records from, once known; null before. */
+    routedDeviceId: number | null;
+}
+
+export interface MicMeterEndedEvent {
+    meter: number;
+    reason: "time_limit" | "read_failed";
+}
+
+/** Lowest level the meter reports, in dBFS (silence). */
+export const MIC_DB_FLOOR = -90;
+
+/** Why a meter did not start: the permission, the device, or Android. */
+export type MicFailure = "denied" | "blocked" | "unknown_device" | "paused" | "unavailable";
+
+/** Reads a startMicMeter rejection: `mic_denied`, `unknown_device` and `paused` stay, anything else is unavailable. */
+export function micFailure(e: unknown): MicFailure {
+    const code = (e as { code?: unknown } | null)?.code;
+    if (code === "mic_denied") return "denied";
+    if (code === "unknown_device") return "unknown_device";
+    if (code === "paused") return "paused";
+    return "unavailable";
+}
+
+/**
+ * A refused RECORD_AUDIO request, from its states before and after:
+ * blocked when Android no longer asks, denied when the next test asks
+ * again. Capacitor reports "denied" also after a first dialog dismissed,
+ * so "denied" after a request made from "prompt" still asks again.
+ */
+export function micRefusal(before: PermissionState, after: PermissionState): "denied" | "blocked" {
+    return after === "denied" && before !== "prompt" ? "blocked" : "denied";
+}
+
+// ── Buttons ────────────────────────────────────────────────────────────────
+
+/** The keys getButtons checks and the key test names, in the page's order; native's BUTTON_KEYS. */
+export const BUTTON_KEYS = [
+    "volume_up", "volume_down", "volume_mute", "power",
+    "camera", "focus", "headsethook", "media_play_pause",
+    "media_next", "media_previous", "assist", "voice_assist",
+    "menu", "search", "back",
+] as const;
+export type ButtonKey = (typeof BUTTON_KEYS)[number];
+
+/** The InputDevice sources native names, in its order. */
+export const INPUT_SOURCES = [
+    "keyboard", "dpad", "gamepad", "touchscreen", "mouse", "stylus", "bluetooth_stylus", "trackball",
+    "mouse_relative", "touchpad", "touch_navigation", "rotary_encoder", "joystick", "hdmi", "sensor",
+] as const;
+export type InputSource = (typeof INPUT_SOURCES)[number];
+
+export interface InputDeviceInfo {
+    id: number;
+    /** The driver's name, often in English; may be empty. */
+    name: string;
+    /** None, keys without letters, or a full keyboard; null for a type Android added later. */
+    keyboardType: "none" | "non_alphabetic" | "alphabetic" | null;
+    sources: InputSource[];
+    /** The keys of BUTTON_KEYS this device has. */
+    keys: ButtonKey[];
+    /** Plugged rather than built in; null before Android 10. */
+    external: boolean | null;
+}
+
+export interface ButtonsResult {
+    /** Whether some input device has each key; null for all when Android does not answer. */
+    keys: Record<ButtonKey, boolean | null>;
+    /** The input devices, the virtual keyboard left out. */
+    devices: InputDeviceInfo[];
+}
+
+export interface KeyTestStart {
+    /** Number of this test, carried by its events. */
+    test: number;
+}
+
+export interface KeyPressEvent {
+    test: number;
+    keyCode: number;
+    /** The key of BUTTON_KEYS, or null for another key. */
+    key: ButtonKey | null;
+    action: "down" | "up";
+    /** 0 for a press, then 1, 2… while the key is held. */
+    repeat: number;
+}
+
+export interface ScreenPowerEvent {
+    test: number;
+    screen: "off" | "on";
+}
+
+export interface KeyTestEndedEvent {
+    test: number;
+    reason: "time_limit";
+}
+
+/** Longest key test, in minutes: native ends it by itself after this. */
+export const KEY_TEST_MAX_MIN = 10;
+
+// ── USB port ───────────────────────────────────────────────────────────────
+
+/** The USB functions the data link may carry, in the page's order; native's USB_FUNCTIONS. */
+export const USB_FUNCTIONS = [
+    "mtp", "ptp", "rndis", "ncm", "midi", "accessory", "uvc", "audio_source", "adb",
+] as const;
+export type UsbFunction = (typeof USB_FUNCTIONS)[number];
+
+/** The USB class names native gives, in its USB_CLASSES order, then `other` for a code it lacks. */
+export const USB_CLASSES = [
+    "audio", "communication", "hid", "physical", "image", "printer", "mass_storage", "hub", "cdc_data",
+    "smart_card", "content_security", "video", "healthcare", "audio_video", "diagnostic", "wireless",
+    "application", "vendor", "other",
+] as const;
+export type UsbClass = (typeof USB_CLASSES)[number];
+
+/** BatteryManager's charge status. */
+export type BatteryStatus = "charging" | "discharging" | "not_charging" | "full" | "unknown";
+
+/** The USB data link, from the broadcast Android keeps for the system. */
+export interface UsbDataState {
+    /** A computer has set the phone up, is seen but not set up yet, or none is. */
+    link: "configured" | "connected" | "disconnected";
+    /** The phone is the host of a device (OTG); null when Android does not say. */
+    hostConnected: boolean | null;
+    /** The functions on, in USB_FUNCTIONS order. */
+    functions: UsbFunction[];
+}
+
+/** A USB device plugged into the phone, the phone being the host. */
+export interface UsbDeviceInfo {
+    id: number;
+    /** Names the device gives itself, often in English; null when it gives none. */
+    product: string | null;
+    manufacturer: string | null;
+    /** Four lower-case hex digits each. */
+    vendorId: string;
+    productId: string;
+    /** Its classes, each once: its own, then its interfaces'. */
+    classes: UsbClass[];
+}
+
+/** A USB accessory driving the phone (Android Open Accessory). */
+export interface UsbAccessoryInfo {
+    manufacturer: string | null;
+    model: string | null;
+    description: string | null;
+    version: string | null;
+}
+
+export interface UsbPortInfo {
+    plugged: BatteryPlugged;
+    status: BatteryStatus;
+    /** The instantaneous current in µA, its sign the maker's; null when the phone does not measure it. */
+    currentUa: number | null;
+    voltageMv: number | null;
+    /** USB debugging and the developer options are on; null when unreadable. */
+    adb: boolean | null;
+    developerOptions: boolean | null;
+    /** null when the phone keeps no USB state to read. */
+    data: UsbDataState | null;
+    /** The phone can be a USB host (OTG), or be driven by an accessory; null when unknown. */
+    hostSupported: boolean | null;
+    accessorySupported: boolean | null;
+    /** null without a UsbManager. */
+    devices: UsbDeviceInfo[] | null;
+    accessories: UsbAccessoryInfo[] | null;
+}
+
 /** Watch owner of the torch page. */
 export const TORCH_PAGE_OWNER = "torch-page";
-/** Watch owner of the Resources › Hardware section. */
+/** Watch owner of the hardware sections of Resources, whichever section is open. */
 export const HARDWARE_SECTION_OWNER = "hardware-section";
 /** Duration of the vibrator test. */
 export const VIBRATE_TEST_MS = 300;
@@ -310,6 +667,9 @@ export function previewFailure(e: unknown): PreviewFailure {
     if (code === "CAMERA_DENIED") return "denied";
     return "unavailable";
 }
+
+/** The permission aliases HardwarePlugin declares. */
+export type HardwarePermission = "camera" | "microphone";
 
 export interface HardwarePluginInterface {
     getTorch(): Promise<TorchInfo>;
@@ -340,6 +700,58 @@ export interface HardwarePluginInterface {
     getBootState(): Promise<BootState>;
     /** Opens Android's developer options; rejects `no_settings` when no settings screen opens. */
     openDeveloperSettings(): Promise<void>;
+    /** Rejects `read_failed` when the settings cannot be read. */
+    getScreenSettings(): Promise<ScreenSettings>;
+    /**
+     * Writes the automatic mode, then the level (clamped to 0-255, or to
+     * the current level on a wider scale). Rejects
+     * `missing_value` without either, `no_permission` without the access,
+     * `write_failed` when Android refuses.
+     */
+    setScreenBrightness(o: { value?: number; auto?: boolean }): Promise<void>;
+    /** Opens the app's « modify system settings » page; rejects `no_settings`. */
+    openWriteSettings(): Promise<void>;
+    startScreenWatch(o: { owner: string }): Promise<void>;
+    stopScreenWatch(o: { owner: string }): Promise<void>;
+    /** Rejects `read_failed` without an AudioManager. */
+    getSoundSettings(): Promise<SoundSettings>;
+    /**
+     * Sets one stream, clamped to its bounds, without Android's volume
+     * panel. Rejects `missing_value`, `unknown_stream`, `dnd_denied`,
+     * `not_applied` when the level reads back unchanged (Android drops
+     * some writes without an error) or `write_failed`.
+     */
+    setStreamVolume(o: { stream: SoundStreamKey; value: number }): Promise<void>;
+    /** Rejects `missing_value`, `dnd_denied` (silent mode without the access) or `write_failed`. */
+    setRingerMode(o: { mode: RingerMode }): Promise<void>;
+    /** Mutes the phone's microphone; rejects `not_applied` when Android keeps its state. */
+    setMicrophoneMute(o: { muted: boolean }): Promise<void>;
+    /** Opens Android's Do Not Disturb access list; rejects `no_settings`. */
+    openDndAccessSettings(): Promise<void>;
+    startSoundWatch(o: { owner: string }): Promise<void>;
+    stopSoundWatch(o: { owner: string }): Promise<void>;
+    /** Rejects `read_failed` without an AudioManager. */
+    listMicrophones(): Promise<MicrophonesResult>;
+    /**
+     * Runs the level meter on `deviceId`, or on the input Android picks;
+     * stops any other run first. Rejects `mic_denied`, `unknown_device`,
+     * `paused` or `unavailable`.
+     */
+    startMicMeter(o: { deviceId?: number }): Promise<MicMeterStart>;
+    /** Stops the running meter, without `micMeterEnded`; resolves when none runs. */
+    stopMicMeter(): Promise<void>;
+    /** Rejects `read_failed` when native cannot read them. */
+    getButtons(): Promise<ButtonsResult>;
+    /** Runs the live button test, stopping any other first; rejects `unavailable`. */
+    startKeyTest(): Promise<KeyTestStart>;
+    /** Stops the running test, without `keyTestEnded`; resolves when none runs. */
+    stopKeyTest(): Promise<void>;
+    /** Rejects `read_failed` when native cannot read it. */
+    getUsbPort(): Promise<UsbPortInfo>;
+    /** Capacitor's: the state of RECORD_AUDIO under `microphone`, of CAMERA under `camera`. */
+    checkPermissions(): Promise<Record<HardwarePermission, PermissionState>>;
+    /** Capacitor's: asks the aliased permissions Android still asks for, then resolves their state. */
+    requestPermissions(o: { permissions: HardwarePermission[] }): Promise<Record<HardwarePermission, PermissionState>>;
     /**
      * Resolves when the preview screen is left; rejects `CAMERA_DENIED`,
      * `CAMERA_BLOCKED` or `UNAVAILABLE` (no id, or a camera CameraX cannot open).
@@ -353,6 +765,14 @@ export interface HardwarePluginInterface {
         e: "audioDevices",
         l: (ev: { devices: AudioDevice[] }) => void,
     ): Promise<PluginListenerHandle>;
+    addListener(e: "screenSettings", l: (ev: ScreenSettings) => void): Promise<PluginListenerHandle>;
+    addListener(e: "ambientLight", l: (ev: AmbientLightEvent) => void): Promise<PluginListenerHandle>;
+    addListener(e: "soundSettings", l: (ev: SoundSettings) => void): Promise<PluginListenerHandle>;
+    addListener(e: "micLevel", l: (ev: MicLevelEvent) => void): Promise<PluginListenerHandle>;
+    addListener(e: "micMeterEnded", l: (ev: MicMeterEndedEvent) => void): Promise<PluginListenerHandle>;
+    addListener(e: "keyPress", l: (ev: KeyPressEvent) => void): Promise<PluginListenerHandle>;
+    addListener(e: "screenPower", l: (ev: ScreenPowerEvent) => void): Promise<PluginListenerHandle>;
+    addListener(e: "keyTestEnded", l: (ev: KeyTestEndedEvent) => void): Promise<PluginListenerHandle>;
 }
 
 export const HardwarePlugin = registerPlugin<HardwarePluginInterface>("HardwarePlugin");

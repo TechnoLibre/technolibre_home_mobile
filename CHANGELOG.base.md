@@ -176,37 +176,100 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Flashlight and phone hardware** — Options › Tools › Flashlight turns
   the torch on and off, with a strength slider on Android 13+ when the
   phone offers levels; it stays on when the page is left and the page
-  always shows the real state. Options › System resources gains a
-  Hardware section: torch state, one card per camera with a live preview
+  always shows the real state. Options › System resources shows the
+  phone's hardware: torch state, one card per camera with a live preview
   (camera asked on tap, released when left or in background) and the
   depth sensor (ToF / lidar) or a line saying none is open to apps, the
   vibrator with a test in three modes (Hold vibrates as long as the finger
   stays on the button, Pulse gives one vibration, Pattern three), audio
   devices updated live, hardware presences and the maker's own sensors.
   Nothing polls, callbacks run only while shown
-- **Device sheet and hardware guides** — Options › System resources ›
-  Hardware opens on four cards: Chip (name, core groups and their
+- **Device sheet and hardware guides** — Options › System resources
+  shows four cards: Chip (name, core groups and their
   frequencies, GPU, OpenGL ES and Vulkan, ABIs, phone, Android, kernel,
   bootloader version), Memory (installed and usable RAM; Android does not
   give the RAM type, so a note names the types the chip supports when it
   is a known Qualcomm one), Display (resolution, diagonal computed from
   the density, refresh rates, HDR, cutout, touch points) and Battery as a
   part (design capacity from the maker's power profile, estimated full
-  capacity and health, cycles on Android 14+). A Guides card opens an
-  offline repair guide (checks in the app before opening the phone,
-  safety, common repairs, iFixit search for the model, right to repair)
-  and a free system guide: the bootloader state read from Android, what
-  can change in the boot chain, LineageOS, /e/OS, Nura (formerly
-  postmarketOS), Ubuntu Touch and Replicant, the warnings, the unlock
-  steps with copyable commands and links for the phone's code name.
-  Both guides open on a table of contents and a text size button that
-  names what it does: « Larger text », then « Smaller text ». The phone
-  is summed up in a card, the checks and repairs are cards with an icon
-  or a difficulty badge, the warnings stand out and the unlock steps are
-  numbered. A check's « Check › » opens Resources scrolled to the card
-  or line it names, outlined a moment and focused for TalkBack; Back
-  then returns to the checked card rather than to the top of the guide.
+  capacity and health, cycles on Android 14+). Options › Security &
+  device opens an offline repair guide (checks in the app before opening
+  the phone, safety, common repairs, iFixit search for the model, right
+  to repair) and a free system guide: the bootloader state read from
+  Android, what can change in the boot chain, LineageOS, /e/OS, Nura
+  (formerly postmarketOS), Ubuntu Touch and Replicant, the warnings, the
+  unlock steps with copyable commands and links for the phone's code
+  name. Both guides open on a table of contents and a text size button
+  that names what it does: « Larger text », then « Smaller text ». The
+  phone is summed up in a card, the checks and repairs are cards with an
+  icon or a difficulty badge, the warnings stand out and the unlock
+  steps are numbered. A check's « Check › » opens Resources scrolled to
+  the card or line it names, outlined a moment and focused for TalkBack;
+  Back then returns to the checked card rather than to the top of the
+  guide.
   Nothing is unlocked or installed from the app
+- **Resources in four families** — Options › System resources groups its
+  sections under four headings, System, Power, Hardware and
+  Connectivity, each section in a frame with its icon. The cards of the
+  former Hardware section move to Chip and memory, Battery and charging,
+  Display, Sound and microphones, Buttons and vibrator, Cameras and torch
+  and Other components; each reads the phone only while it is open.
+  « On this page », at the top, leads to a family, and « Open all » /
+  « Close all » set every section at once. Open sections keep their
+  state; a Hardware section left open opens the sections that took its
+  cards
+- **Display settings and brightness** — Options › System resources ›
+  Display opens on a Settings card: brightness with a slider in % and
+  adaptive brightness, ambient light live from the light sensor, screen
+  timeout, auto-rotate, dark theme, font size and current refresh rate,
+  updated as they change. Android lets an app change the brightness only
+  once « Modify system settings » is allowed: until then the slider and
+  the box are disabled, a note gives the reason and a button opens that
+  setting. Moving the slider turns adaptive brightness off, as its note
+  says
+- **Sound settings** — Options › System resources › Sound and
+  microphones opens on a Sound settings card: ringer mode (ring, vibrate,
+  silent), Do Not Disturb, a slider per volume (music, ringtone, alarms,
+  notifications, calls, system, accessibility) and a box that mutes the
+  microphone for the whole phone, all updated as they change, volume keys
+  included. Silent mode, and some volumes during Do Not Disturb, need
+  Android's Do Not Disturb access: a refusal says so and a button opens
+  that setting. A refusal, or a volume Android leaves as it was, shows
+  under the control it answers; the accessibility volume, which Android
+  keeps for accessibility services, shows without a way to change it
+- **Microphones** — Options › System resources › Sound and microphones
+  lists each microphone of the phone in its own card, titled with where it
+  sits (bottom, top, back…), with its type, directionality, sensitivity
+  and the loudest and softest sound it takes when Android gives them
+  (Android 9 and later; below, the audio inputs only). Test shows a live
+  level meter of that microphone, in dB with its peak; the first test asks
+  for microphone access, nothing is recorded, and the test stops after two
+  minutes or when the section or the app is left
+- **Buttons** — Options › System resources › Buttons and vibrator says
+  which keys Android finds on the phone (volume, power, camera, headset…)
+  and lists its input devices. The button test lights a tile for each
+  button pressed, says « pressed ✓ » with its count and keeps the
+  button's effect: the volume still changes. The power key is read from
+  the screen going off and on; Back is counted instead of going back while
+  the test runs. Keys that type text are never relayed, and the test
+  stops after ten minutes or when the section or the page is left
+- **USB port** — Options › System resources › USB port, in the Power
+  family, shows the power source, the charge, the current with its
+  direction, the voltage and, while charging, the power; whether a
+  computer is connected and which data mode runs, each mode explained in
+  a line; USB debugging and the developer options, with a button to the
+  latter; and the USB devices plugged in through an OTG adapter, with
+  their kind and id, and the USB accessories. It reads again at the
+  page's refresh rate while open; no serial number is shown
+- **uiautomator checks of the Resources families and tests** — the
+  `resources` scenario checks the four families, that neither guide is
+  listed there any more, « Open all », « On this page », which brings a
+  family heading on screen without a swipe, and « Close all ».
+  `hardware` checks the brightness and music sliders, disabled exactly
+  when the app may not change them; runs the first microphone's test,
+  only when the microphone access is already granted; and runs the
+  button test with Volume + and Volume − sent through adb, in the order
+  that puts the volume back, any volume that moved being logged
 - **QR codes** (Options › QR codes) — Read scans a QR code with the app's
   own camera screen, or reads one from a picture with « From an image… »,
   and shows it with the same views and actions as an NFC card: new note,
@@ -1912,7 +1975,7 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   éteint le flash, avec un curseur d'intensité sur Android 13+ quand le
   téléphone offre des niveaux ; elle reste allumée quand on quitte la page
   et la page montre toujours l'état réel. Options › Ressources système
-  gagne une section Matériel : état de la lampe, une carte par caméra avec
+  montre le matériel du téléphone : état de la lampe, une carte par caméra avec
   un aperçu en direct (caméra demandée au toucher, libérée à la sortie ou
   en arrière-plan) et le capteur de profondeur (ToF / lidar) ou une ligne
   qui dit qu'aucun n'est ouvert aux applis, le vibreur avec un test en
@@ -1922,7 +1985,7 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   fabricant. Rien n'interroge à intervalle, les rappels ne tournent que
   tant que la section est affichée
 - **Fiche de l'appareil et guides du matériel** — Options › Ressources
-  système › Matériel s'ouvre sur quatre cartes : Puce (nom, groupes de
+  système montre quatre cartes : Puce (nom, groupes de
   cœurs et leurs fréquences, processeur graphique, OpenGL ES et Vulkan,
   ABI, téléphone, Android, noyau, version du chargeur d'amorçage),
   Mémoire vive (installée et utilisable ; Android ne donne pas le type de
@@ -1931,24 +1994,92 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   calculée d'après la densité, fréquences, HDR, encoche, points de
   toucher) et Batterie comme pièce (capacité nominale tirée du profil
   d'énergie du fabricant, capacité pleine et santé estimées, cycles sur
-  Android 14+). Une carte Guides ouvre un guide de réparation hors ligne
-  (vérifications dans l'appli avant d'ouvrir le téléphone, sécurité,
-  réparations courantes, recherche iFixit du modèle, droit à la
-  réparation) et un guide de système libre : l'état du chargeur
-  d'amorçage lu dans Android, ce qui peut changer dans la chaîne
-  d'amorçage, LineageOS, /e/OS, Nura (anciennement postmarketOS), Ubuntu
-  Touch et Replicant, les avertissements, les étapes du déverrouillage
-  avec des commandes à copier et des liens pour le nom de code du
-  téléphone. Les deux guides s'ouvrent sur un sommaire et un bouton de
-  taille du texte qui nomme ce qu'il fait : « Agrandir le texte », puis
-  « Diminuer le texte ». Le téléphone est résumé dans une carte, les
-  vérifications et les réparations sont des cartes avec une icône ou une
-  pastille de difficulté, les avertissements ressortent et les étapes du
-  déverrouillage sont numérotées. Le « Vérifier › » d'un point ouvre la
-  page Ressources défilée jusqu'à la carte ou la ligne qu'il nomme ;
-  celle-ci est encadrée un instant et reçoit le focus pour TalkBack ; le
-  retour ramène ensuite à la carte vérifiée plutôt qu'en haut du guide.
+  Android 14+). Options › Sécurité & appareil ouvre un guide de
+  réparation hors ligne (vérifications dans l'appli avant d'ouvrir le
+  téléphone, sécurité, réparations courantes, recherche iFixit du
+  modèle, droit à la réparation) et un guide de système libre : l'état
+  du chargeur d'amorçage lu dans Android, ce qui peut changer dans la
+  chaîne d'amorçage, LineageOS, /e/OS, Nura (anciennement postmarketOS),
+  Ubuntu Touch et Replicant, les avertissements, les étapes du
+  déverrouillage avec des commandes à copier et des liens pour le nom de
+  code du téléphone. Les deux guides s'ouvrent sur un sommaire et un
+  bouton de taille du texte qui nomme ce qu'il fait : « Agrandir le
+  texte », puis « Diminuer le texte ». Le téléphone est résumé dans une
+  carte, les vérifications et les réparations sont des cartes avec une
+  icône ou une pastille de difficulté, les avertissements ressortent et
+  les étapes du déverrouillage sont numérotées. Le « Vérifier › » d'un
+  point ouvre la page Ressources défilée jusqu'à la carte ou la ligne
+  qu'il nomme ; celle-ci est encadrée un instant et reçoit le focus pour
+  TalkBack ; le retour ramène ensuite à la carte vérifiée plutôt qu'en
+  haut du guide.
   Rien n'est déverrouillé ni installé depuis l'appli
+- **Ressources en quatre familles** — Options › Ressources système range
+  ses sections sous quatre titres, Système, Énergie, Matériel et
+  Connectivité, chaque section dans un cadre avec son icône. Les cartes
+  de l'ancienne section Matériel passent dans Puce et mémoire, Batterie
+  et charge, Écran, Son et micros, Boutons et vibreur, Caméras et lampe
+  et Autres composants ; chacune ne lit le téléphone que lorsqu'elle est
+  ouverte. « Sur cette page », en haut, mène à une famille, et « Tout
+  ouvrir » / « Tout fermer » règlent toutes les sections d'un coup. Les
+  sections ouvertes gardent leur état ; une section Matériel restée
+  ouverte ouvre celles qui ont repris ses cartes
+- **Réglages de l'écran et luminosité** — Options › Ressources système ›
+  Écran s'ouvre sur une carte Réglages : la luminosité avec un curseur en
+  % et la luminosité automatique, la lumière ambiante en direct selon le
+  capteur de lumière, la mise en veille, la rotation automatique, le
+  thème sombre, la taille du texte et la fréquence actuelle, mis à jour à
+  chaque changement. Android ne laisse une appli changer la luminosité
+  qu'une fois « Modifier les paramètres système » autorisé : d'ici là, le
+  curseur et la case sont désactivés, une note en donne la raison et un
+  bouton ouvre ce réglage. Déplacer le curseur désactive la luminosité automatique, comme
+  le dit sa note
+- **Réglages du son** — Options › Ressources système › Son et micros
+  s'ouvre sur une carte Réglages du son : le mode de sonnerie (sonnerie,
+  vibreur, silencieux), Ne pas déranger, un curseur par volume (musique,
+  sonnerie, alarmes, notifications, appels, système, accessibilité) et une
+  case qui coupe le micro pour tout le téléphone, le tout mis à jour à
+  chaque changement, touches de volume comprises. Le mode silencieux, et
+  certains volumes pendant Ne pas déranger, demandent l'accès « Ne pas
+  déranger » d'Android : un refus le dit et un bouton ouvre ce réglage.
+  Un refus, ou un volume qu'Android laisse tel quel, s'affiche sous la
+  commande qu'il concerne ; le volume d'accessibilité, qu'Android réserve
+  aux services d'accessibilité, s'affiche sans pouvoir être changé
+- **Micros** — Options › Ressources système › Son et micros donne à
+  chaque micro du téléphone sa carte, titrée par sa place (bas, haut,
+  dos…), avec son type, sa directivité, sa sensibilité et les sons le plus
+  fort et le plus faible qu'il capte quand Android les donne (Android 9 et
+  plus ; avant, les entrées audio seulement). Tester affiche un vumètre en
+  direct de ce micro, en dB avec sa crête ; le premier test demande
+  l'accès au micro, rien n'est enregistré, et le test s'arrête après deux
+  minutes ou en quittant la section ou l'application
+- **Boutons** — Options › Ressources système › Boutons et vibreur dit
+  quelles touches Android trouve sur le téléphone (volume, marche, appareil
+  photo, casque…) et liste ses périphériques d'entrée. Le test des boutons
+  allume une case pour chaque bouton appuyé, dit « appuyé ✓ » avec son
+  compte et garde l'effet du bouton : le volume change toujours. Le bouton
+  Marche se lit à l'écran qui s'éteint et se rallume ; pendant le test,
+  Retour est compté au lieu de revenir en arrière. Les touches qui écrivent
+  du texte ne sont jamais relayées, et le test s'arrête après dix minutes
+  ou en quittant la section ou la page
+- **Port USB** — Options › Ressources système › Port USB, dans la famille
+  Énergie, montre la source d'alimentation, la charge, le courant et son
+  sens, la tension et, pendant la charge, la puissance ; si un ordinateur
+  est relié et quel mode de données tourne, chaque mode expliqué en une
+  ligne ; le débogage USB et les options pour les développeurs, avec un
+  bouton vers ces dernières ; et les appareils USB branchés par un
+  adaptateur OTG, avec leur type et leur identifiant, et les accessoires
+  USB. Il se relit au rythme d'actualisation de la page tant qu'il est
+  ouvert ; aucun numéro de série n'est montré
+- **Vérifications uiautomator des familles et des tests de Ressources** —
+  le scénario `resources` vérifie les quatre familles, qu'aucun des deux
+  guides n'y figure plus, « Tout ouvrir », « Sur cette page », qui amène
+  le titre d'une famille à l'écran sans glissement, et « Tout fermer ».
+  `hardware` vérifie les curseurs de luminosité et de la musique,
+  désactivés exactement quand l'appli ne peut pas les changer ; lance le
+  test du premier micro, seulement si l'accès au micro est déjà accordé ;
+  et lance le test des boutons avec Volume + et Volume − envoyés par
+  adb, dans l'ordre qui remet le volume en place, tout volume qui a
+  bougé étant consigné
 - **QR codes** (Options › QR code) — Lire scanne un QR code par l'écran
   caméra propre à l'app, ou en lit un dans une image avec « Depuis une
   image… », et le montre avec les mêmes vues et actions qu'une carte NFC :

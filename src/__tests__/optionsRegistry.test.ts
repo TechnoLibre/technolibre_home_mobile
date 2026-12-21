@@ -7,6 +7,7 @@ import { translations as fr } from "../i18n/fr";
 import { translations as en } from "../i18n/en";
 import { DEVELOPER_ROW_ID, OPTIONS_ROWS, OPTIONS_SECTIONS } from "../components/options/optionsRegistry";
 import { OPTIONS_ICONS } from "../components/options/optionsIcons";
+import { matchingRowIds } from "../services/options/optionsSearch";
 
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const ROUTES = readFileSync(resolve(SRC, "js/routes.ts"), "utf8");
@@ -164,6 +165,19 @@ describe("options registry", () => {
         expect(OPTIONS_ROWS.filter((r) => r.status).map((r) => r.id)).toEqual([
             "sync", "erplibre", "language", "keep-awake", "biometry", "developer",
         ]);
+    });
+
+    // The settings and readings Ressources holds, as a user searches for them
+    it.each([
+        ["fr", fr, ["luminosité", "ecran", "volume", "sonnerie", "micro", "boutons", "usb", "debogage"]],
+        ["en", en, ["brightness", "screen", "volume", "ringer", "microphone", "buttons", "usb", "debugging"]],
+    ] as Array<[string, Record<string, string>, string[]]>)("finds Ressources by what its sections show in %s", (_lang, dict, words) => {
+        const read = {
+            title: (r: { titleKey: string }) => dict[r.titleKey],
+            keywords: (r: { keywordsKey: string }) => dict[r.keywordsKey],
+            isShown: () => true,
+        };
+        for (const w of words) expect(matchingRowIds(OPTIONS_ROWS, w, read)).toContain("resources");
     });
 
     it("gives each row its own keyword key", () => {

@@ -36,8 +36,9 @@ import { OptionsLicenseReaderComponent } from "../components/options/licenses/op
 import { OptionsNativeLicenseReaderComponent } from "../components/options/licenses/options_native_license_reader_component";
 import { OptionsStreamDeckLogComponent } from "../components/options/streamdeck/options_streamdeck_log_component";
 import { OptionsTorchComponent } from "../components/options/torch/options_torch_component";
-import { OptionsRepairGuideComponent } from "../components/options/resources/guides/options_repair_guide_component";
-import { OptionsFreeOsGuideComponent } from "../components/options/resources/guides/options_free_os_guide_component";
+import { OptionsRepairGuideComponent } from "../components/options/guides/options_repair_guide_component";
+import { OptionsFreeOsGuideComponent } from "../components/options/guides/options_free_os_guide_component";
+import { LEGACY_GUIDE_ROUTES } from "../components/options/guides/guide_routes";
 import { ApplicationsGalleryComponent } from "../components/applications/gallery/applications_gallery_component";
 import { OptionsSmsGatewayComponent } from "../components/options/sms_gateway/options_sms_gateway_component";
 import { OptionsNfcComponent } from "../components/options/nfc/options_nfc_component";
@@ -59,6 +60,14 @@ export interface Route {
 	pathname: string;
 	component: any;
 }
+
+/**
+ * Earlier addresses of pages that moved, each with the page's address: the
+ * router shows that page and the address replaces the earlier one in the
+ * same history entry (SimpleRouter.redirectOf, ContentComponent). An exact
+ * path only; a query or a hash follows it unchanged.
+ */
+export const routeRedirects: Readonly<Record<string, string>> = { ...LEGACY_GUIDE_ROUTES };
 
 /** The app's routes; a developer tool's route shows its page only in developer mode (gateDeveloperRoutes). */
 export const routes: Route[] = gateDeveloperRoutes([
@@ -111,8 +120,8 @@ export const routes: Route[] = gateDeveloperRoutes([
 	{ pathname: "/options/processes", component: OptionsProcessesComponent },
 	{ pathname: "/options/resources", component: OptionsResourcesComponent },
 	{ pathname: "/options/resources/top", component: OptionsResourcesTopComponent },
-	{ pathname: "/options/resources/hardware/repair", component: OptionsRepairGuideComponent },
-	{ pathname: "/options/resources/hardware/free-os", component: OptionsFreeOsGuideComponent },
+	{ pathname: "/options/guides/repair", component: OptionsRepairGuideComponent },
+	{ pathname: "/options/guides/free-os", component: OptionsFreeOsGuideComponent },
 	{ pathname: "/options/code", component: OptionsCodeComponent },
 	{ pathname: "/options/features", component: OptionsFeaturesComponent },
 	{ pathname: "/options/sync_data", component: OptionsSyncDataComponent },

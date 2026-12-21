@@ -426,4 +426,420 @@ public class HardwareMathTest {
         assertNull(HardwareMath.getpropEntry("garbage"));
         assertNull(HardwareMath.getpropEntry(null));
     }
+
+    // ── Screen settings ──────────────────────────────────────────────────────
+
+    @Test
+    public void brightness_to_write_is_rounded_and_clamped() {
+        assertEquals(Integer.valueOf(0), HardwareMath.clampBrightness(-4, 255));
+        assertEquals(Integer.valueOf(128), HardwareMath.clampBrightness(127.6, 255));
+        assertEquals(Integer.valueOf(255), HardwareMath.clampBrightness(400, 255));
+        assertNull(HardwareMath.clampBrightness("128", 255));
+        assertNull(HardwareMath.clampBrightness(Double.NaN, 255));
+        assertNull(HardwareMath.clampBrightness(null, 255));
+    }
+
+    @Test
+    public void brightness_ceiling_follows_a_wider_scale_like_the_slider() {
+        // A level above 255 is a wider scale: a write below it stays as asked
+        int wide = HardwareMath.brightnessCeiling(1500);
+        assertEquals(1500, wide);
+        assertEquals(Integer.valueOf(1200), HardwareMath.clampBrightness(1200, wide));
+        assertEquals(Integer.valueOf(1500), HardwareMath.clampBrightness(4000, wide));
+        assertEquals(HardwareMath.BRIGHTNESS_MAX, HardwareMath.brightnessCeiling(200));
+        assertEquals(HardwareMath.BRIGHTNESS_MAX, HardwareMath.brightnessCeiling(null));
+    }
+
+    @Test
+    public void brightness_read_keeps_a_wider_scale_and_drops_negatives() {
+        assertEquals(Integer.valueOf(1023), HardwareMath.brightness(1023));
+        assertEquals(Integer.valueOf(0), HardwareMath.brightness(0));
+        assertNull(HardwareMath.brightness(-1));
+        assertNull(HardwareMath.brightness(null));
+    }
+
+    @Test
+    public void brightness_mode_reads_and_writes_one_for_automatic() {
+        assertEquals(Boolean.TRUE, HardwareMath.autoBrightness(1));
+        assertEquals(Boolean.FALSE, HardwareMath.autoBrightness(0));
+        assertNull(HardwareMath.autoBrightness(2));
+        assertNull(HardwareMath.autoBrightness(null));
+        assertEquals(1, HardwareMath.brightnessMode(true));
+        assertEquals(0, HardwareMath.brightnessMode(false));
+    }
+
+    @Test
+    public void flags_and_timeout_are_null_when_unread() {
+        assertEquals(Boolean.TRUE, HardwareMath.flag(1));
+        assertEquals(Boolean.FALSE, HardwareMath.flag(0));
+        assertNull(HardwareMath.flag(null));
+        assertEquals(Integer.valueOf(30_000), HardwareMath.screenTimeoutMs(30_000));
+        assertNull(HardwareMath.screenTimeoutMs(0));
+        assertNull(HardwareMath.screenTimeoutMs(-1));
+        assertNull(HardwareMath.screenTimeoutMs(null));
+    }
+
+    @Test
+    public void night_mode_and_night_bits_are_named() {
+        assertEquals("auto", HardwareMath.nightMode(0));
+        assertEquals("off", HardwareMath.nightMode(1));
+        assertEquals("on", HardwareMath.nightMode(2));
+        assertEquals("custom", HardwareMath.nightMode(3));
+        assertNull(HardwareMath.nightMode(-1));
+        // UI_MODE_TYPE_NORMAL (0x01) with each night value
+        assertEquals(Boolean.TRUE, HardwareMath.nightActive(0x21));
+        assertEquals(Boolean.FALSE, HardwareMath.nightActive(0x11));
+        assertNull(HardwareMath.nightActive(0x01));
+    }
+
+    @Test
+    public void font_scale_refresh_and_lux_round_and_reject_nonsense() {
+        assertEquals(Double.valueOf(1.15), HardwareMath.fontScale(1.149f));
+        assertNull(HardwareMath.fontScale(0f));
+        assertNull(HardwareMath.fontScale(Float.NaN));
+        assertEquals(Double.valueOf(90.0), HardwareMath.refreshHz(90.00001f));
+        assertNull(HardwareMath.refreshHz(-60f));
+        assertEquals(Double.valueOf(12.3), HardwareMath.lux(12.34f));
+        assertEquals(Double.valueOf(0.0), HardwareMath.lux(0f));
+        assertNull(HardwareMath.lux(-1f));
+        assertNull(HardwareMath.lux(Float.POSITIVE_INFINITY));
+    }
+
+    @Test
+    public void light_events_wait_for_the_rest_of_the_interval() {
+        assertEquals(0, HardwareMath.lightDelayMs(-1, 5_000));
+        assertEquals(150, HardwareMath.lightDelayMs(5_000, 5_100));
+        assertEquals(0, HardwareMath.lightDelayMs(5_000, 5_000 + HardwareMath.LIGHT_INTERVAL_MS));
+        assertEquals(0, HardwareMath.lightDelayMs(5_000, 9_000));
+    }
+
+    // ── Sound settings ───────────────────────────────────────────────────────
+
+    @Test
+    public void sound_streams_add_accessibility_from_api_26() {
+        assertArrayEquals(new int[] {3, 2, 4, 5, 0, 1}, HardwareMath.soundStreams(25));
+        assertArrayEquals(new int[] {3, 2, 4, 5, 0, 1, 10}, HardwareMath.soundStreams(26));
+        assertArrayEquals(new int[] {3, 2, 4, 5, 0, 1, 10}, HardwareMath.soundStreams(35));
+    }
+
+    @Test
+    public void stream_keys_go_both_ways() {
+        assertEquals("music", HardwareMath.streamKey(3));
+        assertEquals("ring", HardwareMath.streamKey(2));
+        assertEquals("voice_call", HardwareMath.streamKey(0));
+        assertEquals("accessibility", HardwareMath.streamKey(10));
+        assertNull(HardwareMath.streamKey(8));
+        for (int stream : HardwareMath.soundStreams(26)) {
+            assertEquals(Integer.valueOf(stream), HardwareMath.streamOf(HardwareMath.streamKey(stream), 26));
+        }
+        assertNull(HardwareMath.streamOf("accessibility", 25));
+        assertEquals(Integer.valueOf(1), HardwareMath.streamOf("system", 24));
+        assertNull(HardwareMath.streamOf("dtmf", 30));
+        assertNull(HardwareMath.streamOf(null, 30));
+    }
+
+    @Test
+    public void volume_write_dropped_in_silence_reads_back_unchanged() {
+        // Accessibility without its permission: 8 stays 8 when 3 is asked
+        assertFalse(HardwareMath.volumeApplied(8, 8, 3));
+        assertTrue(HardwareMath.volumeApplied(8, 3, 3));
+        // Already there, or moved elsewhere (a safe media volume caps it)
+        assertTrue(HardwareMath.volumeApplied(5, 5, 5));
+        assertTrue(HardwareMath.volumeApplied(5, 10, 12));
+        // Unread on either side: nothing to compare
+        assertTrue(HardwareMath.volumeApplied(null, 8, 3));
+        assertTrue(HardwareMath.volumeApplied(8, null, 3));
+    }
+
+    @Test
+    public void volume_to_write_is_rounded_and_clamped_to_the_stream() {
+        assertEquals(Integer.valueOf(7), HardwareMath.clampVolume(6.6, 0, 15));
+        assertEquals(Integer.valueOf(1), HardwareMath.clampVolume(0, 1, 7));
+        assertEquals(Integer.valueOf(15), HardwareMath.clampVolume(40, 0, 15));
+        assertNull(HardwareMath.clampVolume("5", 0, 15));
+        assertNull(HardwareMath.clampVolume(Double.NaN, 0, 15));
+        assertNull(HardwareMath.clampVolume(null, 0, 15));
+        assertNull(HardwareMath.clampVolume(3, 8, 7));
+        assertEquals(Integer.valueOf(0), HardwareMath.volumeIndex(0));
+        assertNull(HardwareMath.volumeIndex(-1));
+        assertNull(HardwareMath.volumeIndex(null));
+    }
+
+    @Test
+    public void ringer_mode_and_interruption_filter_are_named() {
+        assertEquals("silent", HardwareMath.ringerMode(0));
+        assertEquals("vibrate", HardwareMath.ringerMode(1));
+        assertEquals("normal", HardwareMath.ringerMode(2));
+        assertNull(HardwareMath.ringerMode(3));
+        for (int mode = 0; mode <= 2; mode++) {
+            assertEquals(Integer.valueOf(mode), HardwareMath.ringerModeValue(HardwareMath.ringerMode(mode)));
+        }
+        assertNull(HardwareMath.ringerModeValue("loud"));
+        assertNull(HardwareMath.ringerModeValue(null));
+        assertEquals("all", HardwareMath.interruptionFilter(1));
+        assertEquals("priority", HardwareMath.interruptionFilter(2));
+        assertEquals("none", HardwareMath.interruptionFilter(3));
+        assertEquals("alarms", HardwareMath.interruptionFilter(4));
+        assertNull(HardwareMath.interruptionFilter(0));
+    }
+
+    // ── Microphones ──────────────────────────────────────────────────────────
+
+    @Test
+    public void mic_inputs_leave_tuners_telephony_and_loopbacks_out() {
+        assertTrue(HardwareMath.isMicInput(15));
+        assertTrue(HardwareMath.isMicInput(3));
+        assertTrue(HardwareMath.isMicInput(7));
+        assertTrue(HardwareMath.isMicInput(22));
+        for (int type : new int[] {16, 17, 18, 25, 28}) assertFalse(String.valueOf(type), HardwareMath.isMicInput(type));
+    }
+
+    @Test
+    public void mic_location_directionality_and_levels_are_named_or_null() {
+        assertEquals("mainbody", HardwareMath.micLocation(1));
+        assertEquals("mainbody_movable", HardwareMath.micLocation(2));
+        assertEquals("peripheral", HardwareMath.micLocation(3));
+        assertNull(HardwareMath.micLocation(0));
+        assertEquals(1, HardwareMath.deviceMicLocation(15));
+        assertEquals(3, HardwareMath.deviceMicLocation(3));
+        assertEquals(3, HardwareMath.deviceMicLocation(7));
+        assertEquals(3, HardwareMath.deviceMicLocation(22));
+        assertEquals(0, HardwareMath.deviceMicLocation(21));
+        assertEquals("omni", HardwareMath.micDirectionality(1));
+        assertEquals("cardioid", HardwareMath.micDirectionality(3));
+        assertEquals("super_cardioid", HardwareMath.micDirectionality(5));
+        assertNull(HardwareMath.micDirectionality(0));
+        assertNull(HardwareMath.micDirectionality(9));
+        assertEquals(Double.valueOf(-37.5), HardwareMath.micLevel(-37.46f));
+        assertEquals(Double.valueOf(120.0), HardwareMath.micLevel(120f));
+        assertNull(HardwareMath.micLevel(-Float.MAX_VALUE));
+        assertNull(HardwareMath.micLevel(Float.NaN));
+    }
+
+    @Test
+    public void mic_position_and_orientation_drop_their_unknown_values() {
+        float u = -Float.MAX_VALUE;
+        assertNull(HardwareMath.micPosition(u, u, u));
+        assertNull(HardwareMath.micPosition(0.03f, u, 0.004f));
+        assertNull(HardwareMath.micPosition(0, 0, 0));
+        assertArrayEquals(new float[] {0.03f, 0.01f, 0.004f}, HardwareMath.micPosition(0.03f, 0.01f, 0.004f), 0f);
+        assertNull(HardwareMath.micOrientation(0, 0, 0));
+        assertNull(HardwareMath.micOrientation(Float.NaN, 1, 0));
+        assertArrayEquals(new float[] {0, -1, 0}, HardwareMath.micOrientation(0, -1, 0), 0f);
+    }
+
+    private static String[] places(int[] locations, float[][] positions, float[][] orientations) {
+        return HardwareMath.micPlaces(locations, positions, orientations);
+    }
+
+    @Test
+    public void mic_places_come_from_the_positions_first() {
+        // Three microphones of the body: bottom edge, middle of the back, top
+        String[] p = places(new int[] {1, 1, 1},
+            new float[][] {{0.035f, 0.004f, 0.005f}, {0.050f, 0.080f, 0.001f}, {0.040f, 0.150f, 0.008f}},
+            new float[][] {null, {0, 0, -1}, null});
+        assertArrayEquals(new String[] {"bottom", "back", "top"}, p);
+    }
+
+    @Test
+    public void mic_places_fall_back_on_the_orientation_then_the_location() {
+        assertArrayEquals(new String[] {"bottom", "top", "front", "back", "side", "body", "unknown"},
+            places(new int[] {1, 1, 1, 1, 1, 1, 0},
+                new float[][] {null, null, null, null, null, null, null},
+                new float[][] {{0, -1, 0}, {0.2f, 0.9f, 0}, {0, 0, 1}, {0, 0.3f, -0.9f}, {1, 0, 0}, {0.6f, 0.6f, 0.5f}, null}));
+    }
+
+    @Test
+    public void mic_places_name_peripherals_and_movable_parts_first() {
+        assertArrayEquals(new String[] {"peripheral", "movable"},
+            places(new int[] {3, 2}, new float[][] {{0, 0.001f, 0}, {0, 0.001f, 0}}, new float[][] {{0, -1, 0}, null}));
+    }
+
+    @Test
+    public void mic_places_ignore_positions_that_all_sit_at_one_point() {
+        // Two microphones reported at the same point: a filler, so the orientation decides
+        assertArrayEquals(new String[] {"top", "body"},
+            places(new int[] {1, 1}, new float[][] {{0.01f, 0.01f, 0}, {0.01f, 0.01f, 0}},
+                new float[][] {{0, 1, 0}, null}));
+        // A lone microphone 3 cm up says nothing about top or bottom
+        assertArrayEquals(new String[] {"body"}, places(new int[] {1}, new float[][] {{0.03f, 0.03f, 0}}, new float[][] {null}));
+        // Two microphones closer than MIC_SPAN_M in height: positions do not decide
+        assertArrayEquals(new String[] {"body", "body"},
+            places(new int[] {1, 1}, new float[][] {{0.01f, 0.05f, 0}, {0.02f, 0.07f, 0}}, new float[][] {null, null}));
+        assertArrayEquals(new String[0], places(new int[0], new float[0][], new float[0][]));
+    }
+
+    @Test
+    public void dbfs_floors_silence_and_rounds() {
+        assertEquals(0.0, HardwareMath.dbfs(1.0), 0);
+        assertEquals(-6.0, HardwareMath.dbfs(0.5), 0);
+        assertEquals(-20.0, HardwareMath.dbfs(0.1), 0);
+        assertEquals(HardwareMath.DB_FLOOR, HardwareMath.dbfs(0), 0);
+        assertEquals(HardwareMath.DB_FLOOR, HardwareMath.dbfs(1e-9), 0);
+        assertEquals(HardwareMath.DB_FLOOR, HardwareMath.dbfs(Double.NaN), 0);
+    }
+
+    @Test
+    public void levels_give_rms_and_peak_of_the_samples_read() {
+        short[] square = {16384, -16384, 16384, -16384, 0, 0};
+        double[] lv = HardwareMath.levels(square, 4);
+        assertEquals(-6.0, lv[0], 0);
+        assertEquals(-6.0, lv[1], 0);
+        short[] full = {-32768, 0, 0, 0};
+        lv = HardwareMath.levels(full, 4);
+        assertEquals(0.0, lv[1], 0);
+        assertEquals(-6.0, lv[0], 0);
+        assertArrayEquals(new double[] {HardwareMath.DB_FLOOR, HardwareMath.DB_FLOOR},
+            HardwareMath.levels(new short[] {0, 0}, 2), 0);
+        assertArrayEquals(new double[] {HardwareMath.DB_FLOOR, HardwareMath.DB_FLOOR},
+            HardwareMath.levels(new short[] {100}, 0), 0);
+        // A count past the buffer reads the buffer only
+        assertEquals(-6.0, HardwareMath.levels(new short[] {16384}, 10)[1], 0);
+    }
+
+    // ── Buttons ──────────────────────────────────────────────────────────────
+
+    @Test
+    public void button_keys_map_both_ways_in_catalog_order() {
+        int[] codes = HardwareMath.buttonKeyCodes();
+        assertEquals(HardwareMath.BUTTON_KEYS.length, codes.length);
+        assertEquals(24, codes[0]);
+        assertEquals(25, codes[1]);
+        assertEquals("volume_up", HardwareMath.buttonKey(24));
+        assertEquals("power", HardwareMath.buttonKey(26));
+        assertEquals("headsethook", HardwareMath.buttonKey(79));
+        assertEquals("back", HardwareMath.buttonKey(HardwareMath.KEYCODE_BACK));
+        assertNull(HardwareMath.buttonKey(29));
+        // Home (3) and the recent apps (187) never reach an app: not in the catalog
+        assertNull(HardwareMath.buttonKey(3));
+        assertNull(HardwareMath.buttonKey(187));
+        for (int code : codes) assertEquals(code, (int) HardwareMath.BUTTON_KEYS[indexOf(codes, code)][1]);
+    }
+
+    private static int indexOf(int[] values, int wanted) {
+        for (int i = 0; i < values.length; i++) if (values[i] == wanted) return i;
+        return -1;
+    }
+
+    @Test
+    public void button_keys_read_the_has_array_against_the_catalog() {
+        boolean[] has = new boolean[HardwareMath.BUTTON_KEYS.length];
+        has[0] = true;
+        has[3] = true;
+        assertEquals(Arrays.asList("volume_up", "power"), HardwareMath.buttonKeys(has));
+        assertEquals(Collections.emptyList(), HardwareMath.buttonKeys(null));
+        // A shorter answer reads what it has
+        assertEquals(Collections.singletonList("volume_up"), HardwareMath.buttonKeys(new boolean[] {true}));
+    }
+
+    @Test
+    public void relay_lets_buttons_and_non_printing_keys_through_only() {
+        assertTrue(HardwareMath.relayKey(24, false));
+        assertTrue(HardwareMath.relayKey(79, false));
+        // A vendor key outside the catalog writes nothing: relayed
+        assertTrue(HardwareMath.relayKey(1082, false));
+        // A letter or a digit never leaves the activity
+        assertFalse(HardwareMath.relayKey(29, true));
+        assertFalse(HardwareMath.relayKey(8, true));
+        // Back comes through Capacitor's backButton; unknown is no key
+        assertFalse(HardwareMath.relayKey(HardwareMath.KEYCODE_BACK, false));
+        assertFalse(HardwareMath.relayKey(0, false));
+    }
+
+    @Test
+    public void key_action_names_down_and_up_only() {
+        assertEquals("down", HardwareMath.keyAction(0));
+        assertEquals("up", HardwareMath.keyAction(1));
+        assertNull(HardwareMath.keyAction(2));
+    }
+
+    @Test
+    public void input_sources_need_every_bit_of_a_source() {
+        // A power key device: keyboard
+        assertEquals(Collections.singletonList("keyboard"), HardwareMath.inputSources(0x101));
+        assertEquals(Collections.singletonList("touchscreen"), HardwareMath.inputSources(0x1002));
+        // A Bluetooth stylus is also a stylus
+        assertEquals(Arrays.asList("stylus", "bluetooth_stylus"), HardwareMath.inputSources(0xC002));
+        // A gamepad with sticks: keyboard and gamepad bits, joystick
+        assertEquals(Arrays.asList("keyboard", "gamepad", "joystick"),
+            HardwareMath.inputSources(0x101 | 0x401 | 0x01000010));
+        // The class bit alone names nothing
+        assertEquals(Collections.emptyList(), HardwareMath.inputSources(0x1));
+        assertEquals(Collections.emptyList(), HardwareMath.inputSources(0));
+    }
+
+    @Test
+    public void keyboard_type_names_each_type() {
+        assertEquals("none", HardwareMath.keyboardType(0));
+        assertEquals("non_alphabetic", HardwareMath.keyboardType(1));
+        assertEquals("alphabetic", HardwareMath.keyboardType(2));
+        assertNull(HardwareMath.keyboardType(5));
+    }
+
+    // ── USB port ─────────────────────────────────────────────────────────────
+
+    @Test
+    public void battery_status_names_each_status() {
+        assertEquals("charging", HardwareMath.batteryStatus(2));
+        assertEquals("discharging", HardwareMath.batteryStatus(3));
+        assertEquals("not_charging", HardwareMath.batteryStatus(4));
+        assertEquals("full", HardwareMath.batteryStatus(5));
+        assertEquals("unknown", HardwareMath.batteryStatus(1));
+        assertEquals("unknown", HardwareMath.batteryStatus(-1));
+    }
+
+    @Test
+    public void current_keeps_the_makers_sign_and_drops_the_unmeasured_value() {
+        assertEquals(Integer.valueOf(-350_000), HardwareMath.currentUa(-350_000, "discharging"));
+        assertEquals(Integer.valueOf(1_200_000), HardwareMath.currentUa(1_200_000, "charging"));
+        assertEquals(Integer.valueOf(0), HardwareMath.currentUa(0, "charging"));
+        assertNull(HardwareMath.currentUa(Integer.MIN_VALUE, "charging"));
+        // A phone that reports mA: 1500 while charging is 1.5 A, not 1.5 mA
+        assertEquals(Integer.valueOf(1_500_000), HardwareMath.currentUa(1500, "charging"));
+        assertEquals(Integer.valueOf(-420_000), HardwareMath.currentUa(-420, "discharging"));
+        // Full or plugged without charging, a small current is real µA
+        assertEquals(Integer.valueOf(1500), HardwareMath.currentUa(1500, "full"));
+        assertEquals(Integer.valueOf(1500), HardwareMath.currentUa(1500, "not_charging"));
+        assertEquals(Integer.valueOf(1500), HardwareMath.currentUa(1500, "unknown"));
+    }
+
+    @Test
+    public void usb_functions_keep_the_catalog_order() {
+        List<String> on = Arrays.asList("adb", "mtp", "midi");
+        assertEquals(Arrays.asList("mtp", "midi", "adb"), HardwareMath.usbFunctions(on::contains));
+        assertEquals(Collections.emptyList(), HardwareMath.usbFunctions(f -> false));
+        assertEquals(Arrays.asList(HardwareMath.USB_FUNCTIONS), HardwareMath.usbFunctions(f -> true));
+    }
+
+    @Test
+    public void usb_link_needs_a_connection_to_be_configured() {
+        assertEquals("configured", HardwareMath.usbLink(true, true));
+        assertEquals("connected", HardwareMath.usbLink(true, false));
+        assertEquals("disconnected", HardwareMath.usbLink(false, false));
+        // configured without connected: a stale extra, no link
+        assertEquals("disconnected", HardwareMath.usbLink(false, true));
+    }
+
+    @Test
+    public void usb_classes_name_the_device_then_its_interfaces_once_each() {
+        assertEquals("hid", HardwareMath.usbClass(0x03));
+        assertEquals("mass_storage", HardwareMath.usbClass(0x08));
+        assertEquals("vendor", HardwareMath.usbClass(0xFF));
+        assertEquals("other", HardwareMath.usbClass(0x42));
+        // A keyboard declaring its class per interface: two HID interfaces
+        assertEquals(Collections.singletonList("hid"), HardwareMath.usbClasses(0, new int[] {3, 3}));
+        // A headset built of functions (0xEF): audio and HID interfaces
+        assertEquals(Arrays.asList("audio", "hid"), HardwareMath.usbClasses(0xEF, new int[] {1, 1, 3}));
+        // A hub states its own class
+        assertEquals(Collections.singletonList("hub"), HardwareMath.usbClasses(9, new int[] {9}));
+        assertEquals(Collections.emptyList(), HardwareMath.usbClasses(0, new int[0]));
+    }
+
+    @Test
+    public void usb_ids_read_as_four_hex_digits() {
+        assertEquals("046d", HardwareMath.usbId(0x046D));
+        assertEquals("c52b", HardwareMath.usbId(0xC52B));
+        assertEquals("0000", HardwareMath.usbId(0));
+        assertEquals("ffff", HardwareMath.usbId(-1));
+    }
 }

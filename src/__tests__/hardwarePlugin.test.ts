@@ -22,6 +22,25 @@ const native = vi.hoisted(() => ({
     getMemory: vi.fn(),
     getBootState: vi.fn(),
     openDeveloperSettings: vi.fn(),
+    getScreenSettings: vi.fn(),
+    setScreenBrightness: vi.fn(),
+    openWriteSettings: vi.fn(),
+    startScreenWatch: vi.fn(),
+    stopScreenWatch: vi.fn(),
+    getSoundSettings: vi.fn(),
+    setStreamVolume: vi.fn(),
+    setRingerMode: vi.fn(),
+    setMicrophoneMute: vi.fn(),
+    openDndAccessSettings: vi.fn(),
+    startSoundWatch: vi.fn(),
+    stopSoundWatch: vi.fn(),
+    listMicrophones: vi.fn(),
+    startMicMeter: vi.fn(),
+    stopMicMeter: vi.fn(),
+    getButtons: vi.fn(),
+    startKeyTest: vi.fn(),
+    stopKeyTest: vi.fn(),
+    getUsbPort: vi.fn(),
     addListener: vi.fn(),
 }));
 
@@ -40,7 +59,7 @@ import {
     BOOT_PROP_KEYS,
 } from "../plugins/hardwarePlugin";
 import type { HardwarePluginInterface } from "../plugins/hardwarePlugin";
-import { BATTERY_HW, CHIP, DISPLAY, MEMORY, bootState } from "./fixtures/hardwareMock";
+import { BATTERY_HW, CHIP, DISPLAY, MEMORY, SCREEN, SOUND, bootState, buttons, mics, usbPort } from "./fixtures/hardwareMock";
 
 describe("HardwarePlugin TS bridge", () => {
     beforeEach(() => {
@@ -177,5 +196,82 @@ describe("HardwarePlugin TS bridge", () => {
         expect(native.openDeveloperSettings).toHaveBeenCalledWith();
         native.openDeveloperSettings.mockRejectedValue({ code: "no_settings" });
         await expect(HardwarePlugin.openDeveloperSettings()).rejects.toEqual({ code: "no_settings" });
+    });
+
+    it("reads the screen settings and passes a brightness write and its rejections through", async () => {
+        native.getScreenSettings.mockResolvedValue({ ...SCREEN });
+        await expect(HardwarePlugin.getScreenSettings()).resolves.toEqual(SCREEN);
+        expect(native.getScreenSettings).toHaveBeenCalledWith();
+        native.setScreenBrightness.mockResolvedValue(undefined);
+        await HardwarePlugin.setScreenBrightness({ value: 128, auto: false });
+        expect(native.setScreenBrightness).toHaveBeenCalledWith({ value: 128, auto: false });
+        native.setScreenBrightness.mockRejectedValue({ code: "no_permission" });
+        await expect(HardwarePlugin.setScreenBrightness({ auto: true })).rejects.toEqual({ code: "no_permission" });
+        native.openWriteSettings.mockRejectedValue({ code: "no_settings" });
+        await expect(HardwarePlugin.openWriteSettings()).rejects.toEqual({ code: "no_settings" });
+    });
+
+    it("passes the screen watch's owner", async () => {
+        native.startScreenWatch.mockResolvedValue(undefined);
+        native.stopScreenWatch.mockResolvedValue(undefined);
+        await HardwarePlugin.startScreenWatch({ owner: HARDWARE_SECTION_OWNER });
+        await HardwarePlugin.stopScreenWatch({ owner: HARDWARE_SECTION_OWNER });
+        expect(native.startScreenWatch).toHaveBeenCalledWith({ owner: "hardware-section" });
+        expect(native.stopScreenWatch).toHaveBeenCalledWith({ owner: "hardware-section" });
+    });
+
+    it("reads the sound settings and passes each sound write and its rejections through", async () => {
+        native.getSoundSettings.mockResolvedValue(SOUND);
+        await expect(HardwarePlugin.getSoundSettings()).resolves.toEqual(SOUND);
+        native.setStreamVolume.mockResolvedValue(undefined);
+        await HardwarePlugin.setStreamVolume({ stream: "ring", value: 3 });
+        expect(native.setStreamVolume).toHaveBeenCalledWith({ stream: "ring", value: 3 });
+        native.setRingerMode.mockRejectedValue({ code: "dnd_denied" });
+        await expect(HardwarePlugin.setRingerMode({ mode: "silent" })).rejects.toEqual({ code: "dnd_denied" });
+        native.setMicrophoneMute.mockRejectedValue({ code: "not_applied" });
+        await expect(HardwarePlugin.setMicrophoneMute({ muted: true })).rejects.toEqual({ code: "not_applied" });
+        native.openDndAccessSettings.mockRejectedValue({ code: "no_settings" });
+        await expect(HardwarePlugin.openDndAccessSettings()).rejects.toEqual({ code: "no_settings" });
+    });
+
+    it("passes the sound watch's owner", async () => {
+        native.startSoundWatch.mockResolvedValue(undefined);
+        native.stopSoundWatch.mockResolvedValue(undefined);
+        await HardwarePlugin.startSoundWatch({ owner: HARDWARE_SECTION_OWNER });
+        await HardwarePlugin.stopSoundWatch({ owner: HARDWARE_SECTION_OWNER });
+        expect(native.startSoundWatch).toHaveBeenCalledWith({ owner: "hardware-section" });
+        expect(native.stopSoundWatch).toHaveBeenCalledWith({ owner: "hardware-section" });
+    });
+
+    it("lists the microphones and passes the meter's device and rejections through", async () => {
+        native.listMicrophones.mockResolvedValue(mics());
+        await expect(HardwarePlugin.listMicrophones()).resolves.toEqual(mics());
+        native.startMicMeter.mockResolvedValue({ meter: 3, deviceId: 22 });
+        await expect(HardwarePlugin.startMicMeter({ deviceId: 22 })).resolves.toEqual({ meter: 3, deviceId: 22 });
+        expect(native.startMicMeter).toHaveBeenCalledWith({ deviceId: 22 });
+        native.startMicMeter.mockRejectedValue({ code: "mic_denied" });
+        await expect(HardwarePlugin.startMicMeter({})).rejects.toEqual({ code: "mic_denied" });
+        native.stopMicMeter.mockResolvedValue(undefined);
+        await HardwarePlugin.stopMicMeter();
+        expect(native.stopMicMeter).toHaveBeenCalled();
+    });
+
+    it("reads the buttons and starts and stops the key test", async () => {
+        native.getButtons.mockResolvedValue(buttons());
+        await expect(HardwarePlugin.getButtons()).resolves.toEqual(buttons());
+        native.startKeyTest.mockResolvedValue({ test: 4 });
+        await expect(HardwarePlugin.startKeyTest()).resolves.toEqual({ test: 4 });
+        native.startKeyTest.mockRejectedValue({ code: "unavailable" });
+        await expect(HardwarePlugin.startKeyTest()).rejects.toEqual({ code: "unavailable" });
+        native.stopKeyTest.mockResolvedValue(undefined);
+        await HardwarePlugin.stopKeyTest();
+        expect(native.stopKeyTest).toHaveBeenCalled();
+    });
+
+    it("reads the USB port, and rejects what native rejects", async () => {
+        native.getUsbPort.mockResolvedValue(usbPort());
+        await expect(HardwarePlugin.getUsbPort()).resolves.toEqual(usbPort());
+        native.getUsbPort.mockRejectedValue({ code: "read_failed" });
+        await expect(HardwarePlugin.getUsbPort()).rejects.toEqual({ code: "read_failed" });
     });
 });

@@ -623,15 +623,24 @@ et le champ de recherche. Le mode développeur reste tel que trouvé.
 
 | Vérification | Ce qui est prouvé |
 |--------------|-------------------|
-| `sections_ressources` | Options › 📊 Ressources système liste ses sept sections : Système, Batterie, Réseaux, Stockage, Capteurs, GPS, Matériel |
-| `niveau_batterie` | la section Batterie, ouverte si elle est repliée, montre une ligne « Niveau » dont la valeur se lit « N % » (0 à 100) ; « Non disponible » est consigné et passe |
+| `sections_ressources` | Options › 📊 Ressources système montre ses quatre familles, Système, Énergie, Matériel et Connectivité, et ses treize sections : Système, Puce et mémoire, Stockage, Batterie et charge, Port USB, Écran, Son et micros, Boutons et vibreur, Caméras et lampe, Capteurs, Autres composants, Réseaux, Localisation (GPS) ; aucun des deux guides n'y figure, ils s'ouvrent depuis Options › Sécurité & appareil |
+| `tout_ouvrir` | « Tout ouvrir » ouvre toutes les sections : les sept qui montrent un texte dès leur ouverture le montrent (Classement des applis, Mémoire vive, Courant et charge, Caractéristiques, Réglages du son, Boutons du téléphone, Caméras), attendu 15 s |
+| `sur_cette_page` | toutes les sections ouvertes, les boutons « Énergie » puis « Connectivité » de « Sur cette page » amènent chacun le titre de leur famille entièrement à l'écran, sous le haut de la page, sans aucun glissement après le toucher |
+| `tout_fermer` | « Tout fermer » replie toutes les sections : aucun de ces sept textes ne reste, et les treize titres de section sont toujours là |
+| `niveau_batterie` | la section Batterie et charge, ouverte si elle est repliée, montre une ligne « Niveau » dont la valeur se lit « N % » (0 à 100) ; « Non disponible » est consigné et passe |
+| `port_usb` | la section Port USB, ouverte si elle est repliée, répond par sa carte « Courant et charge » : sa ligne « Charge » se lit « En charge », « Se décharge », « Branché, ne charge pas », « Pleine » ou « Inconnue » (attendue 15 s tant que la carte lit « … ») ; « Non disponible » fait échouer ; la charge, le courant et la ligne « Débogage USB » sont consignés, « Ouvrir les options pour les développeurs » n'est jamais touché |
 | `classements` | le bouton Classement des applis de Système ouvre l'écran à trois sections ; la mémoire PSS de chaque processus d'ERPLibre se lit « N Mo » ou « Non disponible » ; l'accès aux données d'utilisation manquant est consigné et passe, jamais accordé |
 
 Les valeurs des capteurs en direct et la liste des satellites demandent une
 main qui bouge le téléphone et un ciel dégagé ; les classements qui se
 remplissent au retour du réglage, une fois l'accès aux données
-d'utilisation accordé, demandent une main dans ce réglage : trois lignes
-`À LA MAIN :`. Rien n'est modifié ni accordé.
+d'utilisation accordé, demandent une main dans ce réglage ; le port USB
+avec un câble, un ordinateur ou un appareil OTG branché demande une main
+qui branche ; ce que TalkBack lit après un bouton de « Sur cette page »
+demande une oreille : sept lignes `À LA MAIN :`. Rien n'est modifié ni
+accordé. La page garde les sections ouvertes : elles restent comme les
+vérifications les laissent, toutes repliées après `tout_fermer`, puis
+celles que les suivantes ouvrent.
 
 ### `data_map` — où sont mes données
 
@@ -684,27 +693,44 @@ toutes deux (à supprimer à la main si voulu), et la description de cette
 tâche, remplacée une fois. Ni « Voir », ni « Annuler », ni ✕ n'est
 touché ; rien n'est supprimé.
 
-### `hardware` — Matériel, ses guides et Lampe, lecture seule
+### `hardware` — les cartes du matériel, leurs tests, les guides et Lampe
 
 | Vérification | Ce qui est prouvé |
 |--------------|-------------------|
-| `materiel` | Options › 📊 Ressources système, section Matériel ouverte si elle est repliée : au moins une carte « Caméra <id> · <orientation> », et soit la ligne « Capteur de profondeur (ToF / lidar) » d'une caméra, soit la ligne qui dit qu'aucun capteur de profondeur n'est ouvert aux applis ; les ids des caméras sont consignés |
-| `fiche` | la même section montre ses cartes Puce, Mémoire vive, Écran et Batterie, dans cet ordre, chacune répondue par sa première ligne (attendue 15 s tant qu'elle lit « … ») ; une carte absente, encore en lecture ou à « Non disponible » fait échouer ; les types de mémoire vive que la puce prend en charge sont consignés quand la carte les nomme |
-| `guide_reparation` | le bouton « Guide de réparation » de la carte Guides ouvre le guide : son titre, « Votre téléphone » et « Diagnostiquer avant d'ouvrir » ; le bouton iFixit, recherche du modèle ou page d'accueil, est consigné |
+| `materiel` | Options › 📊 Ressources système, section Caméras et lampe ouverte si elle est repliée : au moins une carte « Caméra <id> · <orientation> », et soit la ligne « Capteur de profondeur (ToF / lidar) » d'une caméra, soit la ligne qui dit qu'aucun capteur de profondeur n'est ouvert aux applis ; les ids des caméras sont consignés |
+| `fiche` | sections Puce et mémoire, Batterie et charge et Écran ouvertes si elles sont repliées, la page montre les cartes Puce, Mémoire vive, Batterie et Caractéristiques, dans cet ordre, chacune répondue par sa première ligne (attendue 15 s tant qu'elle lit « … ») ; une carte absente, encore en lecture ou à « Non disponible » fait échouer ; les types de mémoire vive que la puce prend en charge sont consignés quand la carte les nomme |
+| `ecran_reglages` | section Écran ouverte si elle est repliée, la carte Réglages répond : sa ligne « Mise en veille » se lit en délai, « Jamais » ou « Non disponible » (attendue 15 s tant qu'elle lit « … ») ; la luminosité en %, le délai, la lumière ambiante et le droit de changer la luminosité sont consignés, rien n'est touché |
+| `curseur_luminosite` | dans la même carte, le curseur « Luminosité » est là, actif quand l'appli peut changer la luminosité, désactivé quand « Autoriser la modification » s'affiche ; une ligne « Non disponible » à sa place est consignée et passe ; le curseur n'est pas déplacé |
+| `son_reglages` | section Son et micros ouverte si elle est repliée, la carte Réglages du son répond : sa ligne « Ne pas déranger » se lit « Désactivé », « Prioritaires seulement », « Alarmes seulement », « Silence total » ou « Non disponible » (attendue 15 s tant qu'elle lit « … ») ; cette ligne, le mode de sonnerie, le volume de la musique et la case du micro sont consignés, rien n'est touché |
+| `curseur_volume` | dans la même carte, le curseur « Musique et médias » est là avec sa valeur « N / M », désactivé seulement quand la note du volume fixe s'affiche ; une ligne « Non disponible » à sa place est consignée et passe ; le curseur n'est pas déplacé |
+| `micros` | dans la même section, la carte « Micros » répond par son titre « Micros (N) » (attendu 15 s tant qu'il se lit « Micros » seul) ; « Non disponible » fait échouer ; le nombre et la place de chaque carte « Micro N · place » montrée sont consignés, « Tester » n'est pas touché |
+| `micro_test` | l'accès au micro déjà accordé, « Tester » du premier micro affiche le vumètre « Niveau du micro » et devient « Arrêter le test », qui l'arrête : le vumètre s'en va et « Tester » revient ; une ligne d'échec du test fait échouer ; sans l'accès, ou sans micro listé, la vérification est ignorée, car « Tester » demanderait l'accès |
+| `boutons` | section Boutons et vibreur ouverte si elle est repliée, la carte « Boutons du téléphone » répond : sa ligne « Touches détectées » se lit (attendue 15 s tant qu'elle lit « … ») ; la carte à « Non disponible » fait échouer ; cette ligne et les cases du test sont consignées, « Démarrer le test » n'est pas touché |
+| `test_boutons` | « Démarrer le test » devient « Arrêter le test » ; Volume + et Volume −, envoyés par adb, allument chacun leur case, « appuyé ✓ · N fois » ; « Arrêter le test » ramène « Démarrer le test », et Retour revient de nouveau en arrière. Volume + passe d'abord, sauf quand un volume est à son maximum et aucun à 0 ; les volumes de « Réglages du son » sont lus avant et après, et celui qui a bougé est consigné pour être remis à la main |
+| `guide_reparation` | la ligne « Guide de réparation » des Options, sous « Sécurité & appareil », ouvre le guide : son titre, « Votre téléphone » et « Diagnostiquer avant d'ouvrir » ; le bouton iFixit, recherche du modèle ou page d'accueil, est consigné |
 | `guide_taille_texte` | dans le même guide, « Agrandir le texte » devient « Diminuer le texte » une fois touché, puis « Agrandir le texte » au second toucher ; la taille n'est pas gardée, la page reste comme elle s'est ouverte |
 | `guide_verifier` | le « Vérifier › » du vibreur, dans le même guide, ouvre Ressources avec le titre de la carte « Vibreur » entièrement à l'écran, sans aucun glissement : la page défile seule jusqu'à la carte |
 | `guide_retour` | le retour Android depuis là ramène au guide avec ce même « Vérifier › » entièrement à l'écran, sans aucun glissement : le guide revient à la carte vérifiée plutôt qu'en haut de page |
-| `guide_systeme_libre` | le bouton « Installer un système libre » ouvre le guide, dont la ligne « État du chargeur d'amorçage » se lit dans l'un des six états ; l'état et la ligne « Déverrouillage OEM » sont consignés |
+| `guide_systeme_libre` | la ligne « Installer un système libre » des Options ouvre le guide, dont la ligne « État du chargeur d'amorçage » se lit dans l'un des six états ; l'état et la ligne « Déverrouillage OEM » sont consignés |
 | `lampe` | la ligne Lampe des Options ouvre sa page, dont l'état se lit « Allumée », « Éteinte », « Indisponible : … » ou « Pas de lampe sur ce téléphone » ; l'état est consigné |
 
 Le scénario ne touche jamais l'interrupteur de la lampe, son curseur,
-« Aperçu », « Tester », « Relire », un lien, « Copier » ni le bouton des
-options pour les développeurs : il laisserait le flash dans un état que
-le propriétaire n'a pas choisi, un aperçu demande la caméra, un lien
-quitte l'appli et une copie remplace le presse-papiers. Tout ce qui
-allume la lampe, ouvre un aperçu, fait vibrer, demande des écouteurs
-branchés, ouvre un lien ou les réglages, et la comparaison de la fiche
-avec celle du fabricant sortent en lignes `À LA MAIN :`.
+le curseur de luminosité, sa case, « Autoriser la modification », les
+curseurs de volume, le mode de sonnerie, « Couper le micro »,
+« Autoriser l'accès Ne pas déranger », « Aperçu », « Tester » du
+vibreur, « Relire », un lien, « Copier » ni le bouton des options pour
+les développeurs : il laisserait le flash, l'écran ou le son dans un
+état que le propriétaire n'a pas choisi, un aperçu demande la caméra, un
+lien quitte l'appli et une copie remplace le presse-papiers. Deux tests
+tournent : « Tester » du premier micro, seulement si l'accès au micro est
+déjà accordé, rien n'est enregistré ; et le test des boutons, avec
+Volume + et Volume − envoyés une fois chacun, pour que le volume qu'ils
+déplacent revienne où il était. Tout ce qui allume la lampe, ouvre un
+aperçu, fait vibrer, change la luminosité, un volume, le mode de
+sonnerie ou le micro, demande une voix, un doigt ou une main sur un
+bouton, des écouteurs branchés, ouvre un lien ou les réglages, et la
+comparaison de la fiche avec celle du fabricant sortent en lignes
+`À LA MAIN :`.
 
 ### `keep_awake` — « Empêcher la mise en veille » : case et drapeau d'écran
 
@@ -1124,15 +1150,26 @@ Python standard library only, nothing installed on the phone.
   drag is not checked); two route rows
   opened in turn show in Récents, the last first. Pins and mode are put
   back; two uses stay in the Options recents.
-- `resources`: Options › System resources, read-only: the seven sections
-  (System, Battery, Networks, Storage, Sensors, GPS, Hardware) listed; the Battery
+- `resources`: Options › System resources, read-only: the four families
+  and thirteen sections listed, neither guide among them; « Tout
+  ouvrir » unfolds every section (the seven that show a text right away
+  show it), with every section open the « Énergie » then « Connectivité »
+  buttons of « Sur cette page » bring their family heading wholly on
+  screen without a swipe, and « Tout fermer » folds them all (the
+  sections stay as the checks leave them); the Battery
   section, opened when folded, shows a « Niveau » row reading « N % »
-  (0-100), or « Non disponible » (logged, passes); the « Classement des
+  (0-100), or « Non disponible » (logged, passes); the USB port section,
+  opened when folded, answers its « Courant et charge » card, whose
+  « Charge » row reads a charge status (the charge, the current and the
+  « Débogage USB » row logged, the developer options button never
+  touched); the « Classement des
   applis » button of System opens the rankings screen with its three
   sections, and the PSS memory of each ERPLibre process reads « N Mo » or
   « Non disponible »; a missing usage access is logged and passes, never
-  granted. Live sensor values, GNSS satellites and the rankings filling
-  in on returning from the granted usage access setting are MANUAL lines.
+  granted. Live sensor values, GNSS satellites, the rankings filling
+  in on returning from the granted usage access setting, the USB port
+  with a cable, a computer or an OTG device plugged in and what TalkBack
+  reads after a « Sur cette page » button are MANUAL lines.
 - `data_map`: Options › Synchronisation & Odoo › « Où sont mes
   données ? », read from one dump (the WebView lists the elements below
   the screen too), the state waited for until the page has read the
@@ -1161,25 +1198,47 @@ Python standard library only, nothing installed on the phone.
   rather than SKIPs.
   Writes a note and a task, both kept, and the task's description once;
   neither « Voir », « Annuler » nor ✕ is tapped, nothing is deleted.
-- `hardware`: Options › System resources › Hardware, its two guides and
-  Options › Flashlight, read-only: the Hardware section, opened when
-  folded, shows at least one camera card (« Caméra <id> · <facing> », ids
-  logged) and either a camera's depth sensor row or the line saying no
-  depth sensor is open to apps; its Chip, Memory, Display and Battery
-  cards, in that order, each answer with their first row (waited for
-  15 s while « … »), the RAM types the chip supports logged when named;
-  « Guide de réparation » opens the repair guide (title, phone card,
-  diagnosis section; the iFixit button's kind logged); its « Agrandir le
-  texte » turns into « Diminuer le texte » when tapped and back on the
-  second tap; its vibrator « Vérifier › » opens Ressources with the
-  « Vibreur » card title wholly on screen, with no swipe; « Installer un
+- `hardware`: the hardware sections of Options › System resources, the
+  two guides of Options › Security & device and Options › Flashlight:
+  the Cameras and torch section, opened when folded, shows at least one
+  camera card (« Caméra <id> · <facing> », ids logged) and either a
+  camera's depth sensor row or the line saying no depth sensor is open
+  to apps; the Chip, Memory, Battery and Display cards, in that order,
+  each answer with their first row (waited for 15 s while « … »), the
+  RAM types the chip supports logged when named; the Display section's
+  Settings card answers its « Mise en veille » line (brightness, timeout,
+  light and write access logged, nothing touched) and shows its
+  brightness slider, disabled exactly while « Autoriser la
+  modification » shows; the Sound section's Sound settings card answers
+  its « Ne pas déranger » line (that line, the ringer mode, the music
+  volume and the microphone box logged, nothing touched) and shows the
+  music slider with its « N / M », disabled only under a fixed volume;
+  its « Micros » card answers « Micros (N) » (the count and each card's
+  place logged); with the microphone access already granted, the first
+  microphone's « Tester » shows the level meter and « Arrêter le test »
+  stops it (skipped without the access, so nothing asks for it); the
+  Buttons section's « Boutons du téléphone » card answers its « Touches
+  détectées » line (that line and the test's tiles logged); the button
+  test, started, lights the Volume + and Volume − tiles for the keys
+  sent by adb, up then down so that the volume ends where it began
+  (down first when a stream sits at its maximum and none at 0; a volume
+  that moved is logged), and stops; the Options row
+  « Guide de
+  réparation » opens the repair guide (title, phone card, diagnosis
+  section; the iFixit button's kind logged); its « Agrandir le texte »
+  turns into « Diminuer le texte » when tapped and back on the second
+  tap; its vibrator « Vérifier › » opens Ressources with the « Vibreur »
+  card title wholly on screen, with no swipe; the row « Installer un
   système libre » opens the free system guide, whose bootloader line
   reads one of six states (logged, with the OEM unlock line); the
   Flashlight page reads one of its four states (logged). The torch
-  switch, its slider, « Aperçu », « Tester », « Relire », links, « Copier »
-  and the developer options button are never touched; switching the
-  torch, previews, the vibrator, plugged earphones, links, the settings
-  and the comparison with the maker's sheets are MANUAL lines.
+  switch, its slider, the brightness and volume sliders, the ringer
+  mode, the microphone box, « Aperçu », the vibrator's « Tester »,
+  « Relire », links, « Copier » and the developer options button are
+  never touched; switching the torch, previews, the vibrator, volumes,
+  the ringer mode, the microphone mute, what needs a voice, a finger or
+  a hand on a button, plugged earphones, links, the settings and the
+  comparison with the maker's sheets are MANUAL lines.
 - `keep_awake`: Options, the search « ecran », the row « Mise en
   veille » opened. The box and `KEEP_SCREEN_ON` on the app's window
   (`dumpsys window windows`) agree on opening and after each of six

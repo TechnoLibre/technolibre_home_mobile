@@ -170,37 +170,100 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Flashlight and phone hardware** — Options › Tools › Flashlight turns
   the torch on and off, with a strength slider on Android 13+ when the
   phone offers levels; it stays on when the page is left and the page
-  always shows the real state. Options › System resources gains a
-  Hardware section: torch state, one card per camera with a live preview
+  always shows the real state. Options › System resources shows the
+  phone's hardware: torch state, one card per camera with a live preview
   (camera asked on tap, released when left or in background) and the
   depth sensor (ToF / lidar) or a line saying none is open to apps, the
   vibrator with a test in three modes (Hold vibrates as long as the finger
   stays on the button, Pulse gives one vibration, Pattern three), audio
   devices updated live, hardware presences and the maker's own sensors.
   Nothing polls, callbacks run only while shown
-- **Device sheet and hardware guides** — Options › System resources ›
-  Hardware opens on four cards: Chip (name, core groups and their
+- **Device sheet and hardware guides** — Options › System resources
+  shows four cards: Chip (name, core groups and their
   frequencies, GPU, OpenGL ES and Vulkan, ABIs, phone, Android, kernel,
   bootloader version), Memory (installed and usable RAM; Android does not
   give the RAM type, so a note names the types the chip supports when it
   is a known Qualcomm one), Display (resolution, diagonal computed from
   the density, refresh rates, HDR, cutout, touch points) and Battery as a
   part (design capacity from the maker's power profile, estimated full
-  capacity and health, cycles on Android 14+). A Guides card opens an
-  offline repair guide (checks in the app before opening the phone,
-  safety, common repairs, iFixit search for the model, right to repair)
-  and a free system guide: the bootloader state read from Android, what
-  can change in the boot chain, LineageOS, /e/OS, Nura (formerly
-  postmarketOS), Ubuntu Touch and Replicant, the warnings, the unlock
-  steps with copyable commands and links for the phone's code name.
-  Both guides open on a table of contents and a text size button that
-  names what it does: « Larger text », then « Smaller text ». The phone
-  is summed up in a card, the checks and repairs are cards with an icon
-  or a difficulty badge, the warnings stand out and the unlock steps are
-  numbered. A check's « Check › » opens Resources scrolled to the card
-  or line it names, outlined a moment and focused for TalkBack; Back
-  then returns to the checked card rather than to the top of the guide.
+  capacity and health, cycles on Android 14+). Options › Security &
+  device opens an offline repair guide (checks in the app before opening
+  the phone, safety, common repairs, iFixit search for the model, right
+  to repair) and a free system guide: the bootloader state read from
+  Android, what can change in the boot chain, LineageOS, /e/OS, Nura
+  (formerly postmarketOS), Ubuntu Touch and Replicant, the warnings, the
+  unlock steps with copyable commands and links for the phone's code
+  name. Both guides open on a table of contents and a text size button
+  that names what it does: « Larger text », then « Smaller text ». The
+  phone is summed up in a card, the checks and repairs are cards with an
+  icon or a difficulty badge, the warnings stand out and the unlock
+  steps are numbered. A check's « Check › » opens Resources scrolled to
+  the card or line it names, outlined a moment and focused for TalkBack;
+  Back then returns to the checked card rather than to the top of the
+  guide.
   Nothing is unlocked or installed from the app
+- **Resources in four families** — Options › System resources groups its
+  sections under four headings, System, Power, Hardware and
+  Connectivity, each section in a frame with its icon. The cards of the
+  former Hardware section move to Chip and memory, Battery and charging,
+  Display, Sound and microphones, Buttons and vibrator, Cameras and torch
+  and Other components; each reads the phone only while it is open.
+  « On this page », at the top, leads to a family, and « Open all » /
+  « Close all » set every section at once. Open sections keep their
+  state; a Hardware section left open opens the sections that took its
+  cards
+- **Display settings and brightness** — Options › System resources ›
+  Display opens on a Settings card: brightness with a slider in % and
+  adaptive brightness, ambient light live from the light sensor, screen
+  timeout, auto-rotate, dark theme, font size and current refresh rate,
+  updated as they change. Android lets an app change the brightness only
+  once « Modify system settings » is allowed: until then the slider and
+  the box are disabled, a note gives the reason and a button opens that
+  setting. Moving the slider turns adaptive brightness off, as its note
+  says
+- **Sound settings** — Options › System resources › Sound and
+  microphones opens on a Sound settings card: ringer mode (ring, vibrate,
+  silent), Do Not Disturb, a slider per volume (music, ringtone, alarms,
+  notifications, calls, system, accessibility) and a box that mutes the
+  microphone for the whole phone, all updated as they change, volume keys
+  included. Silent mode, and some volumes during Do Not Disturb, need
+  Android's Do Not Disturb access: a refusal says so and a button opens
+  that setting. A refusal, or a volume Android leaves as it was, shows
+  under the control it answers; the accessibility volume, which Android
+  keeps for accessibility services, shows without a way to change it
+- **Microphones** — Options › System resources › Sound and microphones
+  lists each microphone of the phone in its own card, titled with where it
+  sits (bottom, top, back…), with its type, directionality, sensitivity
+  and the loudest and softest sound it takes when Android gives them
+  (Android 9 and later; below, the audio inputs only). Test shows a live
+  level meter of that microphone, in dB with its peak; the first test asks
+  for microphone access, nothing is recorded, and the test stops after two
+  minutes or when the section or the app is left
+- **Buttons** — Options › System resources › Buttons and vibrator says
+  which keys Android finds on the phone (volume, power, camera, headset…)
+  and lists its input devices. The button test lights a tile for each
+  button pressed, says « pressed ✓ » with its count and keeps the
+  button's effect: the volume still changes. The power key is read from
+  the screen going off and on; Back is counted instead of going back while
+  the test runs. Keys that type text are never relayed, and the test
+  stops after ten minutes or when the section or the page is left
+- **USB port** — Options › System resources › USB port, in the Power
+  family, shows the power source, the charge, the current with its
+  direction, the voltage and, while charging, the power; whether a
+  computer is connected and which data mode runs, each mode explained in
+  a line; USB debugging and the developer options, with a button to the
+  latter; and the USB devices plugged in through an OTG adapter, with
+  their kind and id, and the USB accessories. It reads again at the
+  page's refresh rate while open; no serial number is shown
+- **uiautomator checks of the Resources families and tests** — the
+  `resources` scenario checks the four families, that neither guide is
+  listed there any more, « Open all », « On this page », which brings a
+  family heading on screen without a swipe, and « Close all ».
+  `hardware` checks the brightness and music sliders, disabled exactly
+  when the app may not change them; runs the first microphone's test,
+  only when the microphone access is already granted; and runs the
+  button test with Volume + and Volume − sent through adb, in the order
+  that puts the volume back, any volume that moved being logged
 - **QR codes** (Options › QR codes) — Read scans a QR code with the app's
   own camera screen, or reads one from a picture with « From an image… »,
   and shows it with the same views and actions as an NFC card: new note,

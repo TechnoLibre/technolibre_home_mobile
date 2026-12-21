@@ -4544,15 +4544,24 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "system.device-resources",
                 label: { en: "Device resources page", fr: "Page Ressources de l'appareil" },
                 description: {
-                    en: "Options › Resources: system, battery, networks, storage, live sensors and GPS satellites, in collapsible sections.",
-                    fr: "Options › Ressources : système, batterie, réseaux, stockage, capteurs en direct et satellites GPS, en sections repliables.",
+                    en: "Options › Resources: collapsible sections under four families (System, Power, Hardware, Connectivity), with page contents and open all / close all buttons at the top.",
+                    fr: "Options › Ressources : sections repliables sous quatre familles (Système, Énergie, Matériel, Connectivité), avec « Sur cette page » et les boutons Tout ouvrir / Tout fermer en haut.",
                 },
                 permissions: ["location", "bluetooth", "phone_state"],
                 dependsOn: ["system.device-measures"],
                 status: "experimental",
                 howItWorks: {
-                    en: "Each open section is read at the 1/5/30 s refresh rate; the open state of "
-                        + "each section is kept in localStorage. Sensors and GNSS run through a "
+                    en: "FAMILIES groups the sections under four h2 headings: Système (Système, Puce "
+                        + "et mémoire, Stockage), Énergie (Batterie et charge, Port USB), Matériel (Écran, Son et "
+                        + "micros, Boutons et vibreur, Caméras et lampe, Capteurs, Autres composants) "
+                        + "and Connectivité (Réseaux, Localisation). Each section head is an h3 fold "
+                        + "button with its icon (resource_icons.ts). « Sur cette page » has one button "
+                        + "per family that scrolls to its heading and focuses it (scrollToHeading); "
+                        + "Tout ouvrir / Tout fermer set every section, start or stop the feeds and "
+                        + "read a polled section just opened. Each open polled section is read at the "
+                        + "1/5/30 s refresh rate; the open state of each section is kept in "
+                        + "localStorage, and a state stored before the families with Matériel open "
+                        + "opens that section's heirs once (loadOpenSections). Sensors and GNSS run through a "
                         + "LiveFeed only while their section is open: start and stop are queued "
                         + "one at a time against the latest wanted state, so a burst of taps "
                         + "leaves one listener at most. Sensor readings are shown at most "
@@ -4571,8 +4580,19 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "Alimentation line's section stands in for it until the battery is read "
                         + "(RESOURCE_ANCHOR_FALLBACKS). The hash is then taken off the history entry, "
                         + "so a Back to the page does not jump again.",
-                    fr: "Chaque section ouverte est lue au rythme de 1/5/30 s choisi ; l'état "
-                        + "ouvert de chaque section est gardé dans localStorage. Capteurs et GNSS "
+                    fr: "FAMILIES groupe les sections sous quatre titres h2 : Système (Système, Puce "
+                        + "et mémoire, Stockage), Énergie (Batterie et charge, Port USB), Matériel (Écran, Son et "
+                        + "micros, Boutons et vibreur, Caméras et lampe, Capteurs, Autres composants) "
+                        + "et Connectivité (Réseaux, Localisation). La tête de chaque section est un "
+                        + "bouton de repli dans un h3, avec son icône (resource_icons.ts). « Sur cette "
+                        + "page » a un bouton par famille qui fait défiler jusqu'à son titre et lui "
+                        + "donne le focus (scrollToHeading) ; Tout ouvrir / Tout fermer règlent toutes "
+                        + "les sections, démarrent ou arrêtent les flux et lisent une section "
+                        + "interrogée qui vient de s'ouvrir. Chaque section interrogée ouverte est lue "
+                        + "au rythme de 1/5/30 s choisi ; l'état ouvert de chaque section est gardé "
+                        + "dans localStorage, et un état enregistré avant les familles avec Matériel "
+                        + "ouvert ouvre une fois les sections qui en héritent (loadOpenSections). "
+                        + "Capteurs et GNSS "
                         + "passent par un LiveFeed, seulement tant que leur section est ouverte : "
                         + "démarrage et arrêt sont mis en file un à la fois contre le dernier "
                         + "état voulu, si bien qu'une rafale de touchers laisse au plus un "
@@ -4600,6 +4620,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/components/options/resources/options_resources_component.scss",
                     "src/components/options/resources/resource_row_component.ts",
                     "src/components/options/resources/resources_view.ts",
+                    "src/components/options/resources/resource_icons.ts",
                     "src/components/options/resources/live_feed.ts",
                     "src/components/options/resources/gpu_renderer.ts",
                     "src/utils/anchorScroll.ts",
@@ -4704,7 +4725,15 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "2 s and filtered as it is read, never logged; ro.* values are kept for "
                         + "the process, an empty value reads as not readable. openDeveloperSettings "
                         + "starts Android's developer options and rejects no_settings when no "
-                        + "screen takes the intent.",
+                        + "screen takes the intent. The screen settings (getScreenSettings, "
+                        + "setScreenBrightness, openWriteSettings, the screen watch) live in "
+                        + "ScreenSettings, the sound settings (getSoundSettings, setStreamVolume, "
+                        + "setRingerMode, setMicrophoneMute, openDndAccessSettings, the sound watch) "
+                        + "in SoundSettings, the microphones (listMicrophones) in Microphones and "
+                        + "their level meter (startMicMeter, stopMicMeter) in MicMeter, the buttons "
+                        + "(getButtons) in Buttons and their live test (startKeyTest, stopKeyTest), "
+                        + "fed by MainActivity.dispatchKeyEvent, in KeyTest, and the USB port "
+                        + "(getUsbPort) in UsbPort.",
                     fr: "HardwarePlugin pilote le flash de la première caméra qui en a un par "
                         + "CameraManager, sans la permission CAMERA, à une intensité sur Android 13+ "
                         + "quand le flash a plus d'un niveau, et rejette torch_unavailable tant "
@@ -4745,7 +4774,15 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "jamais journalisé ; les valeurs ro.* sont gardées pour le processus, une "
                         + "valeur vide se lit « non lisible ». openDeveloperSettings ouvre les "
                         + "options pour les développeurs d'Android et rejette no_settings quand "
-                        + "aucun écran ne prend l'intention.",
+                        + "aucun écran ne prend l'intention. Les réglages de l'écran "
+                        + "(getScreenSettings, setScreenBrightness, openWriteSettings, le suivi de "
+                        + "l'écran) vivent dans ScreenSettings, ceux du son (getSoundSettings, "
+                        + "setStreamVolume, setRingerMode, setMicrophoneMute, openDndAccessSettings, "
+                        + "le suivi du son) dans SoundSettings, les micros (listMicrophones) dans "
+                        + "Microphones et leur vumètre (startMicMeter, stopMicMeter) dans MicMeter, "
+                        + "les boutons (getButtons) dans Buttons et leur test en direct "
+                        + "(startKeyTest, stopKeyTest), alimenté par MainActivity.dispatchKeyEvent, "
+                        + "dans KeyTest, et le port USB (getUsbPort) dans UsbPort.",
                 },
                 demo: { kind: "route", url: "/options/resources" },
                 files: [
@@ -4753,6 +4790,13 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "android/app/src/main/java/ca/erplibre/home/HardwareReader.java",
                     "android/app/src/main/java/ca/erplibre/home/HardwareMath.java",
                     "android/app/src/main/java/ca/erplibre/home/DeviceInfoReader.java",
+                    "android/app/src/main/java/ca/erplibre/home/ScreenSettings.java",
+                    "android/app/src/main/java/ca/erplibre/home/SoundSettings.java",
+                    "android/app/src/main/java/ca/erplibre/home/Microphones.java",
+                    "android/app/src/main/java/ca/erplibre/home/MicMeter.java",
+                    "android/app/src/main/java/ca/erplibre/home/Buttons.java",
+                    "android/app/src/main/java/ca/erplibre/home/KeyTest.java",
+                    "android/app/src/main/java/ca/erplibre/home/UsbPort.java",
                     "android/app/src/main/java/ca/erplibre/home/CameraPreviewActivity.java",
                     "android/app/src/main/res/layout/activity_camera_preview.xml",
                     "src/plugins/hardwarePlugin.ts",
@@ -4767,27 +4811,31 @@ export const FEATURE_TREE: FeatureNode[] = [
             },
             {
                 id: "system.device-hardware",
-                label: { en: "Hardware section", fr: "Section Matériel" },
+                label: { en: "Hardware cards", fr: "Cartes du matériel" },
                 description: {
-                    en: "Options › Resources › Hardware: chip, memory, display and battery part, then torch state, each camera with its lenses and a live preview, vibrator test in three modes, audio devices, hardware present, manufacturer sensors and the guides.",
-                    fr: "Options › Ressources › Matériel : puce, mémoire, écran et pièce batterie, puis état de la lampe, chaque caméra avec ses optiques et un aperçu en direct, test du vibreur en trois modes, périphériques audio, matériel présent, capteurs du fabricant et les guides.",
+                    en: "Options › Resources, in their sections: chip and memory, battery part, display, audio devices, vibrator test in three modes, torch state and each camera with its lenses and a live preview, hardware present and manufacturer sensors.",
+                    fr: "Options › Ressources, dans leurs sections : puce et mémoire, pièce batterie, écran, périphériques audio, test du vibreur en trois modes, état de la lampe et chaque caméra avec ses optiques et un aperçu en direct, matériel présent et capteurs du fabricant.",
                 },
                 permissions: ["camera"],
                 dependsOn: ["system.hardware-measures", "system.device-resources"],
                 status: "experimental",
                 howItWorks: {
-                    en: "HardwareSectionComponent is mounted only while its section is open. It reads "
-                        + "the chip, the memory, the display, the battery part, the torch, the cameras, "
-                        + "the vibrator, the audio devices and the presences once at mount, each on its "
-                        + "own; a failed read shows « Non disponible » in its block only. Puce names the "
+                    en: "Each section of HARDWARE_PARTS (Puce et mémoire, Batterie et charge, Écran, "
+                        + "Son et micros, Boutons et vibreur, Caméras et lampe, Autres composants) mounts "
+                        + "a HardwareSectionComponent for its part, only while it is open. It reads once "
+                        + "at mount what its cards show, and nothing else: the chip and the memory, the "
+                        + "battery part, the display, the audio devices, the vibrator, the torch and the "
+                        + "cameras, or the presences, each on its own; a failed read shows « Non "
+                        + "disponible » in its block only. Puce names the "
                         + "chip from SOC_MODEL, /proc/cpuinfo, ro.board.platform then Build.HARDWARE, "
                         + "with the commercial name when soc_memory.ts knows its part number, and the "
                         + "WebView's GPU name. Mémoire says the type is not given by Android and, for "
-                        + "a chip of that table, which types the chip supports. Écran says Android "
+                        + "a chip of that table, which types the chip supports. Caractéristiques (Écran) says Android "
                         + "does not tell the panel technology. Batterie shows the design capacity, the "
                         + "gauge estimate and the estimated health as estimates; Relire reads it again. "
-                        + "Two LiveFeeds, the torch state (torch events only) and the audio list (read "
-                        + "again at each start, then audioDevices events), run only while the page "
+                        + "Two LiveFeeds, the torch state of Caméras et lampe (torch events only) and the "
+                        + "audio list of Son et micros (read again at each start, then audioDevices "
+                        + "events), run only while the page "
                         + "runs (visible, app not paused) and pass the hardware-section owner; nothing "
                         + "is polled. A camera with DEPTH_OUTPUT carries the depth sensor row; with "
                         + "none, one note says no depth sensor is open to apps. Aperçu, offered only "
@@ -4799,19 +4847,22 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "blur, the document hidden, the page inactive or the unmount; Impulsion "
                         + "plays one pulse and Motif three per click. The button cancels its context "
                         + "menu and, in CSS, selection, callout and touch panning.",
-                    fr: "HardwareSectionComponent n'est monté que tant que sa section est ouverte. Il "
-                        + "lit la puce, la mémoire, l'écran, la pièce batterie, la lampe, les caméras, "
-                        + "le vibreur, les périphériques audio et les présences une fois au montage, "
+                    fr: "Chaque section de HARDWARE_PARTS (Puce et mémoire, Batterie et charge, Écran, "
+                        + "Son et micros, Boutons et vibreur, Caméras et lampe, Autres composants) monte "
+                        + "un HardwareSectionComponent pour sa partie, seulement tant qu'elle est "
+                        + "ouverte. Il lit une fois au montage ce que ses cartes montrent, et rien "
+                        + "d'autre : la puce et la mémoire, la pièce batterie, l'écran, les "
+                        + "périphériques audio, le vibreur, la lampe et les caméras, ou les présences, "
                         + "chacun pour soi ; une lecture ratée affiche « Non disponible » dans son bloc "
                         + "seulement. Puce nomme la puce d'après SOC_MODEL, /proc/cpuinfo, "
                         + "ro.board.platform puis Build.HARDWARE, avec le nom commercial quand "
                         + "soc_memory.ts connaît sa référence, et le nom du GPU selon la WebView. "
                         + "Mémoire dit que le type n'est pas fourni par Android et, pour une puce de "
-                        + "cette table, quels types la puce prend en charge. Écran dit qu'Android ne "
+                        + "cette table, quels types la puce prend en charge. Caractéristiques (Écran) dit qu'Android ne "
                         + "donne pas la technologie de la dalle. Batterie montre capacité nominale, "
                         + "estimation de la jauge et santé estimée comme des estimations ; Relire la "
-                        + "relit. Deux LiveFeed, l'état de la lampe "
-                        + "(événements torch seulement) et la liste audio (relue à chaque démarrage, "
+                        + "relit. Deux LiveFeed, l'état de la lampe de Caméras et lampe "
+                        + "(événements torch seulement) et la liste audio de Son et micros (relue à chaque démarrage, "
                         + "puis événements audioDevices), ne tournent que tant que la page tourne "
                         + "(visible, application hors pause) et passent le propriétaire "
                         + "hardware-section ; rien n'est interrogé à intervalle. Une caméra "
@@ -4844,17 +4895,317 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
             },
             {
+                id: "system.device-screen",
+                label: { en: "Display settings", fr: "Réglages de l'écran" },
+                description: {
+                    en: "Options › Resources › Display: brightness with a slider and adaptive brightness, ambient light live, screen timeout, auto-rotate, dark theme, font size and current refresh rate.",
+                    fr: "Options › Ressources › Écran : luminosité avec un curseur et luminosité automatique, lumière ambiante en direct, mise en veille, rotation automatique, thème sombre, taille du texte et fréquence actuelle.",
+                },
+                permissions: ["write_settings"],
+                dependsOn: ["system.hardware-measures", "system.device-resources"],
+                status: "experimental",
+                howItWorks: {
+                    en: "Écran mounts a ScreenSettingsComponent above Caractéristiques, only while "
+                        + "the section is open. While the page runs (visible, app not paused) a "
+                        + "LiveFeed reads getScreenSettings, then follows the "
+                        + "screenSettings events, which native sends 100 ms after the last change of "
+                        + "the observed Settings.System keys, the display or the configuration, and "
+                        + "ambientLight from the light sensor, four per second at most, under the "
+                        + "hardware-section owner. A return from Android's settings resumes the app, "
+                        + "so the page reads again; a mount while the page is stopped reads once. "
+                        + "The brightness is Settings.System's 0-255 scale shown in %, a wider "
+                        + "scale kept: a write is clamped to 255 or to the current level above it, "
+                        + "the slider's own top; the dark theme is the system's, from UiModeManager and the "
+                        + "system configuration. Writing needs the WRITE_SETTINGS special access: "
+                        + "without it the slider and the checkbox are disabled, a note says why and "
+                        + "a button opens ACTION_MANAGE_WRITE_SETTINGS for the app. setScreenBrightness "
+                        + "writes the mode, then the level; moving the slider under the automatic "
+                        + "mode turns it off in the same write. Writes go one at a time, the latest "
+                        + "level of a drag winning; a refusal shows a message and reads the system "
+                        + "again.",
+                    fr: "Écran monte un ScreenSettingsComponent au-dessus de Caractéristiques, "
+                        + "seulement tant que la section est ouverte. Tant que la page tourne "
+                        + "(visible, application hors pause), un LiveFeed lit getScreenSettings, "
+                        + "puis suit les événements screenSettings, que le natif "
+                        + "envoie 100 ms après le dernier changement des clés Settings.System "
+                        + "observées, de l'affichage ou de la configuration, et ambientLight selon "
+                        + "le capteur de lumière, quatre par seconde au plus, sous le propriétaire "
+                        + "hardware-section. Un retour des paramètres d'Android reprend "
+                        + "l'application, si bien que la page relit ; un montage sur une page "
+                        + "arrêtée lit une fois. La luminosité est l'échelle 0-255 de "
+                        + "Settings.System, montrée en %, une échelle plus large gardée : une "
+                        + "écriture est bornée à 255 ou au niveau courant au-dessus, le haut même "
+                        + "du curseur ; le thème sombre est celui du "
+                        + "système, d'après UiModeManager et la configuration du système. Écrire "
+                        + "demande l'accès spécial WRITE_SETTINGS : sans lui, le curseur et la case "
+                        + "sont désactivés, une note dit pourquoi et un bouton ouvre "
+                        + "ACTION_MANAGE_WRITE_SETTINGS pour l'application. setScreenBrightness "
+                        + "écrit le mode, puis le niveau ; déplacer le curseur en mode automatique "
+                        + "le désactive dans la même écriture. Les écritures partent une à la fois, "
+                        + "le dernier niveau d'un glissement l'emporte ; un refus affiche un message "
+                        + "et relit le système.",
+                },
+                demo: { kind: "route", url: "/options/resources" },
+                files: [
+                    "src/components/options/resources/screen_settings_component.ts",
+                    "src/components/options/resources/screen_settings_component.scss",
+                    "src/components/options/resources/screen_view.ts",
+                ],
+                tests: [
+                    "src/__tests__/screenSettings.test.ts",
+                ],
+            },
+            {
+                id: "system.device-sound",
+                label: { en: "Sound settings", fr: "Réglages du son" },
+                description: {
+                    en: "Options › Resources › Sound and microphones: ringer mode, Do Not Disturb, a slider per volume stream (music, ringtone, alarms, notifications, calls, system, accessibility) and the microphone mute, followed live.",
+                    fr: "Options › Ressources › Son et micros : mode de sonnerie, Ne pas déranger, un curseur par volume (musique, sonnerie, alarmes, notifications, appels, système, accessibilité) et la coupure du micro, suivis en direct.",
+                },
+                permissions: ["dnd_access", "audio_routing"],
+                dependsOn: ["system.hardware-measures", "system.device-resources"],
+                status: "experimental",
+                howItWorks: {
+                    en: "Son et micros mounts a SoundSettingsComponent above the Audio card, only "
+                        + "while the section is open. While the page runs (visible, app not paused) "
+                        + "a LiveFeed reads getSoundSettings, then follows the soundSettings events, which native sends 100 ms after the last of a "
+                        + "burst of volume, stream mute, ringer mode, interruption filter, Do Not "
+                        + "Disturb access and (Android 9+) microphone mute broadcasts, under the "
+                        + "hardware-section owner. Each stream gives its index and bounds (the lower "
+                        + "one from Android 9; the accessibility stream from Android 8). A slider "
+                        + "writes setStreamVolume without flag, so no volume panel shows; writes go "
+                        + "one at a time, the latest level of each stream winning. Native reads the "
+                        + "level back: one left as it was rejects not_applied, since AudioService "
+                        + "drops some writes without an error, and the accessibility stream, which "
+                        + "needs a system permission, shows disabled with the reason. Each refusal "
+                        + "shows under its own control. Android throws "
+                        + "SecurityException when a change would toggle Do Not Disturb without that "
+                        + "access (silent mode, a ringtone at 0): native rejects dnd_denied, the "
+                        + "card says so, reads again, and without the access a note and a button "
+                        + "open ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS, where "
+                        + "ACCESS_NOTIFICATION_POLICY lists the app. The microphone mute is the "
+                        + "phone's own (MODIFY_AUDIO_SETTINGS) and is read back: a state Android "
+                        + "keeps rejects not_applied.",
+                    fr: "Son et micros monte un SoundSettingsComponent au-dessus de la carte Audio, "
+                        + "seulement tant que la section est ouverte. Tant que la page tourne "
+                        + "(visible, application hors pause), un LiveFeed lit getSoundSettings, puis "
+                        + "suit les événements soundSettings, que le natif "
+                        + "envoie 100 ms après la dernière d'une rafale de diffusions de volume, de "
+                        + "coupure d'un flux, de mode de sonnerie, de filtre d'interruption, "
+                        + "d'accès Ne pas déranger et (Android 9+) de coupure du micro, sous le "
+                        + "propriétaire hardware-section. Chaque flux donne son niveau et ses "
+                        + "bornes (la basse depuis Android 9 ; le flux d'accessibilité depuis "
+                        + "Android 8). Un curseur écrit setStreamVolume sans drapeau, donc sans "
+                        + "panneau de volume ; les écritures partent une à la fois, le dernier "
+                        + "niveau de chaque flux l'emporte. Le natif relit le niveau : un niveau "
+                        + "resté tel quel rejette not_applied, car AudioService ignore certaines "
+                        + "écritures sans erreur, et le flux d'accessibilité, qui demande une "
+                        + "permission système, s'affiche désactivé avec la raison. Chaque refus "
+                        + "s'affiche sous sa commande. Android lève SecurityException quand un "
+                        + "changement basculerait Ne pas déranger sans cet accès (mode silencieux, "
+                        + "sonnerie à 0) : le natif rejette dnd_denied, la carte le dit et relit, "
+                        + "et sans l'accès une note et un bouton ouvrent "
+                        + "ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS, où ACCESS_NOTIFICATION_POLICY "
+                        + "fait paraître l'application. La coupure du micro est celle du téléphone "
+                        + "(MODIFY_AUDIO_SETTINGS) et se relit : un état qu'Android garde rejette "
+                        + "not_applied.",
+                },
+                demo: { kind: "route", url: "/options/resources" },
+                files: [
+                    "src/components/options/resources/sound_settings_component.ts",
+                    "src/components/options/resources/sound_settings_component.scss",
+                    "src/components/options/resources/sound_view.ts",
+                ],
+                tests: [
+                    "src/__tests__/soundSettings.test.ts",
+                ],
+            },
+            {
+                id: "system.device-microphones",
+                label: { en: "Microphones and level meter", fr: "Micros et vumètre" },
+                description: {
+                    en: "Options › Resources › Sound and microphones: a card per microphone, titled with where it sits on the phone (bottom, top, back…), with its type, directionality, sensitivity and sound pressure bounds when Android gives them, and a live level meter to test it.",
+                    fr: "Options › Ressources › Son et micros : une carte par micro, titrée par sa place sur le téléphone (bas, haut, dos…), avec son type, sa directivité, sa sensibilité et ses bornes de pression sonore quand Android les donne, et un vumètre en direct pour le tester.",
+                },
+                permissions: ["microphone"],
+                dependsOn: ["system.hardware-measures", "system.device-resources"],
+                status: "experimental",
+                howItWorks: {
+                    en: "Son et micros mounts a MicrophonesComponent under the Sound settings card, "
+                        + "only while the section is open; it reads listMicrophones at mount and at "
+                        + "each return to the page. From Android 9, AudioManager.getMicrophones "
+                        + "describes each microphone (MicrophoneInfo, kept in its own class so no "
+                        + "older Android loads it); below, or when it lists nothing, the input "
+                        + "devices that carry a microphone stand in. Native names each place from "
+                        + "the location, then the positions when they differ (bottom edge, lowest "
+                        + "and highest quarter of their span), then the orientation. Tester asks "
+                        + "RECORD_AUDIO through requestPermissions at the first test, then "
+                        + "startMicMeter opens an AudioRecord (16-bit mono, 44.1 kHz) with the "
+                        + "microphone's input device as preferred device, and its own thread sends "
+                        + "the RMS and peak levels in dBFS every 100 ms; nothing is kept. One meter "
+                        + "runs at a time; it stops at stopMicMeter, the app's pause, the section "
+                        + "closing, the page left, after two minutes or a failed read. stopMicMeter, "
+                        + "like a start, waits up to 300 ms for the recorder to be released, since "
+                        + "below Android 10 the next test's recorder would not start. Each run is "
+                        + "numbered and its events carry the number, so an older run's events are "
+                        + "ignored. The meter is a role=meter bar from -60 to 0 dB whose value text "
+                        + "says the level, the peak and a saturation. Each Tester button is named "
+                        + "with its card's title, so TalkBack tells the microphones apart.",
+                    fr: "Son et micros monte un MicrophonesComponent sous la carte Réglages du son, "
+                        + "seulement tant que la section est ouverte ; il lit listMicrophones au "
+                        + "montage et à chaque retour sur la page. Depuis Android 9, "
+                        + "AudioManager.getMicrophones décrit chaque micro (MicrophoneInfo, gardé "
+                        + "dans sa propre classe pour qu'aucun Android plus ancien ne la charge) ; "
+                        + "avant, ou quand il ne liste rien, les entrées audio qui portent un micro "
+                        + "en tiennent lieu. Le natif nomme chaque place d'après l'emplacement, puis "
+                        + "les positions quand elles diffèrent (bord du bas, quart le plus bas et "
+                        + "le plus haut de leur étendue), puis l'orientation. Tester demande "
+                        + "RECORD_AUDIO par requestPermissions au premier test, puis startMicMeter "
+                        + "ouvre un AudioRecord (16 bits mono, 44,1 kHz) avec l'entrée du micro "
+                        + "comme appareil préféré, et son propre fil envoie les niveaux RMS et "
+                        + "crête en dBFS toutes les 100 ms ; rien n'est gardé. Un seul vumètre "
+                        + "tourne à la fois ; il s'arrête à stopMicMeter, à la pause de "
+                        + "l'application, à la fermeture de la section, en quittant la page, après "
+                        + "deux minutes ou sur une lecture en échec. stopMicMeter, comme un départ, "
+                        + "attend jusqu'à 300 ms que l'enregistreur soit libéré, car avant Android "
+                        + "10 celui du test suivant ne démarrerait pas. Chaque passage est numéroté et "
+                        + "ses événements portent ce numéro, si bien que ceux d'un passage plus "
+                        + "ancien sont ignorés. Le vumètre est une barre role=meter de -60 à 0 dB "
+                        + "dont le texte de valeur dit le niveau, la crête et une saturation. Chaque "
+                        + "bouton Tester porte le titre de sa carte, si bien que TalkBack distingue "
+                        + "les micros.",
+                },
+                demo: { kind: "route", url: "/options/resources" },
+                files: [
+                    "src/components/options/resources/microphones_component.ts",
+                    "src/components/options/resources/microphones_component.scss",
+                    "src/components/options/resources/mic_view.ts",
+                ],
+                tests: [
+                    "src/__tests__/microphones.test.ts",
+                ],
+            },
+            {
+                id: "system.device-buttons",
+                label: { en: "Buttons and live button test", fr: "Boutons et test en direct" },
+                description: {
+                    en: "Options › Resources › Buttons and vibrator: the keys Android says the phone has, its input devices, and a live test where each button pressed lights its tile and counts, the power key read from the screen going off and on.",
+                    fr: "Options › Ressources › Boutons et vibreur : les touches qu'Android dit présentes, les périphériques d'entrée, et un test en direct où chaque bouton appuyé allume sa case et se compte, le bouton Marche lu à l'écran qui s'éteint et se rallume.",
+                },
+                dependsOn: ["system.hardware-measures", "system.device-resources"],
+                status: "experimental",
+                howItWorks: {
+                    en: "Boutons et vibreur mounts a ButtonsComponent above the Vibreur card, only "
+                        + "while the section is open; it reads getButtons at mount and at each return "
+                        + "to the page. KeyCharacterMap.deviceHasKeys says which keys of BUTTON_KEYS "
+                        + "some input device maps to a code it reports; InputManager lists the input "
+                        + "devices, the virtual keyboard left out, with their sources, keyboard type, "
+                        + "keys and, on Android 10+, whether they are plugged. startKeyTest runs a "
+                        + "KeyTest: MainActivity.dispatchKeyEvent hands it each key event before "
+                        + "dispatching it as usual, never consuming it, so the volume still changes; "
+                        + "Back (reported by Capacitor's backButton) and keys that type a character "
+                        + "are never relayed. The power key never reaches an app: a receiver of "
+                        + "ACTION_SCREEN_OFF and ACTION_SCREEN_ON reports the screen instead, and the "
+                        + "test goes on through the pause this causes. While it runs, the page "
+                        + "counts Back from the backButton event and blocks the root's (backGuard). "
+                        + "It stops at « Arrêter le test », when the section closes or the page is "
+                        + "left, and by itself after ten minutes. Each run is numbered and its events "
+                        + "carry the number. A tile says « appuyé ✓ » and its count in words, a "
+                        + "status line says the last press.",
+                    fr: "Boutons et vibreur monte un ButtonsComponent au-dessus de la carte Vibreur, "
+                        + "seulement tant que la section est ouverte ; il lit getButtons au montage et "
+                        + "à chaque retour sur la page. KeyCharacterMap.deviceHasKeys dit quelles "
+                        + "touches de BUTTON_KEYS un périphérique d'entrée associe à un code qu'il "
+                        + "émet ; InputManager liste les périphériques d'entrée, clavier virtuel "
+                        + "exclu, avec leurs sources, leur type de clavier, leurs touches et, sur "
+                        + "Android 10+, s'ils sont branchés. startKeyTest lance un KeyTest : "
+                        + "MainActivity.dispatchKeyEvent lui passe chaque événement de touche avant "
+                        + "de le distribuer comme d'habitude, sans jamais le consommer, si bien que "
+                        + "le volume change toujours ; Retour (rapporté par le backButton de "
+                        + "Capacitor) et les touches qui écrivent un caractère ne sont jamais "
+                        + "relayés. Le bouton Marche n'arrive jamais à une application : un "
+                        + "récepteur d'ACTION_SCREEN_OFF et d'ACTION_SCREEN_ON rapporte l'écran à sa "
+                        + "place, et le test continue pendant la pause que cela cause. Pendant le "
+                        + "test, la page compte Retour à partir de l'événement backButton et bloque "
+                        + "celui de la racine (backGuard). Il s'arrête à « Arrêter le test », à la "
+                        + "fermeture de la section, en quittant la page, et de lui-même après dix "
+                        + "minutes. Chaque passage est numéroté et ses événements portent ce numéro. "
+                        + "Une case dit « appuyé ✓ » et son compte en mots, une ligne d'état dit le "
+                        + "dernier appui.",
+                },
+                demo: { kind: "route", url: "/options/resources" },
+                files: [
+                    "src/components/options/resources/buttons_component.ts",
+                    "src/components/options/resources/buttons_component.scss",
+                    "src/components/options/resources/buttons_view.ts",
+                    "android/app/src/main/java/ca/erplibre/home/MainActivity.java",
+                ],
+                tests: [
+                    "src/__tests__/buttons.test.ts",
+                ],
+            },
+            {
+                id: "system.device-usb",
+                label: { en: "USB port", fr: "Port USB" },
+                description: {
+                    en: "Options › Resources › USB port: the power source, the charge, the current with its direction, the voltage and the charging power; the computer link and its data modes, each explained; USB debugging; the USB devices plugged in through OTG and the accessories. No serial number is shown.",
+                    fr: "Options › Ressources › Port USB : la source d'alimentation, la charge, le courant et son sens, la tension et la puissance de charge ; le lien avec l'ordinateur et ses modes de données, chacun expliqué ; le débogage USB ; les appareils USB branchés par OTG et les accessoires. Aucun numéro de série n'est montré.",
+                },
+                dependsOn: ["system.hardware-measures", "system.device-resources"],
+                status: "experimental",
+                howItWorks: {
+                    en: "Port USB, in the Énergie family, mounts a UsbPortComponent only while the "
+                        + "section is open. It reads getUsbPort at mount, then at the page's refresh "
+                        + "rate while the page is visible and the app running, and at once on the "
+                        + "return. UsbPort reads the sticky ACTION_BATTERY_CHANGED (source, status, "
+                        + "voltage), BATTERY_PROPERTY_CURRENT_NOW (µA, null when unmeasured; "
+                        + "under 10 000 while charging or discharging, a phone's mA brought to µA), "
+                        + "Settings.Global ADB_ENABLED and DEVELOPMENT_SETTINGS_ENABLED, the sticky "
+                        + "android.hardware.usb.action.USB_STATE (connected, configured and the "
+                        + "functions; null when the phone keeps none), and UsbManager's device and "
+                        + "accessory lists, ids in hex and classes named, never a serial number. "
+                        + "The current's sign varies by maker: the page shows its size and takes "
+                        + "the direction from the charge status; the power, |current| × voltage, "
+                        + "shows while charging. Each part is read alone and a failure leaves only "
+                        + "its fields null.",
+                    fr: "Port USB, dans la famille Énergie, monte un UsbPortComponent seulement tant "
+                        + "que la section est ouverte. Il lit getUsbPort au montage, puis au rythme "
+                        + "d'actualisation de la page tant qu'elle est visible et l'application "
+                        + "active, et aussitôt au retour. UsbPort lit l'ACTION_BATTERY_CHANGED "
+                        + "collant (source, état, tension), BATTERY_PROPERTY_CURRENT_NOW (µA, null "
+                        + "sans mesure ; sous 10 000 en charge ou en décharge, les mA d'un téléphone "
+                        + "ramenés en µA), ADB_ENABLED et DEVELOPMENT_SETTINGS_ENABLED de "
+                        + "Settings.Global, l'android.hardware.usb.action.USB_STATE collant "
+                        + "(connected, configured et les fonctions ; null quand le téléphone n'en "
+                        + "garde pas) et les listes d'appareils et d'accessoires d'UsbManager, "
+                        + "identifiants en hexadécimal et classes nommées, jamais de numéro de "
+                        + "série. Le signe du courant varie selon le fabricant : la page montre sa "
+                        + "valeur et tire le sens de l'état de la charge ; la puissance, |courant| × "
+                        + "tension, s'affiche pendant la charge. Chaque partie se lit seule et un "
+                        + "échec ne laisse à null que ses champs.",
+                },
+                demo: { kind: "route", url: "/options/resources" },
+                files: [
+                    "src/components/options/resources/usb_port_component.ts",
+                    "src/components/options/resources/usb_port_component.scss",
+                    "src/components/options/resources/usb_view.ts",
+                ],
+                tests: [
+                    "src/__tests__/usbPort.test.ts",
+                ],
+            },
+            {
                 id: "system.repair-guide",
                 label: { en: "Repair guide", fr: "Guide de réparation" },
                 description: {
-                    en: "Options › Resources › Hardware › Repair guide: offline checks to run in the app before opening the phone, safety rules, common repairs and links for the phone's model.",
-                    fr: "Options › Ressources › Matériel › Guide de réparation : vérifications à faire dans l'appli avant d'ouvrir le téléphone, règles de sécurité, réparations courantes et liens pour le modèle du téléphone, hors ligne.",
+                    en: "Options › Security & device › Repair guide: offline checks to run in the app before opening the phone, safety rules, common repairs and links for the phone's model.",
+                    fr: "Options › Sécurité & appareil › Guide de réparation : vérifications à faire dans l'appli avant d'ouvrir le téléphone, règles de sécurité, réparations courantes et liens pour le modèle du téléphone, hors ligne.",
                 },
                 dependsOn: ["system.hardware-measures", "system.device-hardware"],
                 status: "experimental",
                 howItWorks: {
-                    en: "OptionsRepairGuideComponent, at /options/resources/hardware/repair, opened from "
-                        + "the Guides block of Matériel and from an Options row, takes all its text from "
+                    en: "OptionsRepairGuideComponent, at /options/guides/repair, opened from its row of "
+                        + "Options › Sécurité & appareil, takes all its text from "
                         + "the dictionaries and fetches nothing. On a native platform it reads getChip "
                         + "and getBatteryHardware once, each on its own: the phone card lists the maker, "
                         + "model, code name, Android's battery health and the estimated health, and is "
@@ -4869,9 +5220,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "rejection leaves a line under it. « Sur cette page » scrolls the column to "
                         + "each section and focuses its heading (guide_toc.ts). The text size button "
                         + "reads « Agrandir le texte », then « Diminuer le texte » while the larger size "
-                        + "is on; the size is not stored.",
-                    fr: "OptionsRepairGuideComponent, à /options/resources/hardware/repair, ouvert depuis "
-                        + "le bloc Guides de Matériel et depuis une ligne d'Options, tire tout son texte "
+                        + "is on; the size is not stored. Its earlier address, "
+                        + "/options/resources/hardware/repair, still opens it (guide_routes.ts).",
+                    fr: "OptionsRepairGuideComponent, à /options/guides/repair, ouvert depuis sa ligne "
+                        + "d'Options › Sécurité & appareil, tire tout son texte "
                         + "des dictionnaires et ne télécharge rien. Sur une plateforme native, il lit "
                         + "getChip et getBatteryHardware une fois, chacun pour soi : la carte du "
                         + "téléphone donne fabricant, modèle, nom de code, état de la batterie selon "
@@ -4887,19 +5239,22 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "sous le bouton. « Sur cette page » fait défiler la colonne jusqu'à chaque "
                         + "section et donne le focus à son titre (guide_toc.ts). Le bouton de taille "
                         + "du texte se lit « Agrandir le texte », puis « Diminuer le texte » tant que la "
-                        + "grande taille est active ; la taille n'est pas gardée.",
+                        + "grande taille est active ; la taille n'est pas gardée. Son ancienne adresse, "
+                        + "/options/resources/hardware/repair, l'ouvre toujours (guide_routes.ts).",
                 },
-                demo: { kind: "route", url: "/options/resources/hardware/repair" },
+                demo: { kind: "route", url: "/options/guides/repair" },
                 files: [
-                    "src/components/options/resources/guides/options_repair_guide_component.ts",
-                    "src/components/options/resources/guides/guide_page.scss",
-                    "src/components/options/resources/guides/guide_links.ts",
-                    "src/components/options/resources/guides/guide_icons.ts",
-                    "src/components/options/resources/guides/guide_toc.ts",
+                    "src/components/options/guides/options_repair_guide_component.ts",
+                    "src/components/options/guides/guide_page.scss",
+                    "src/components/options/guides/guide_links.ts",
+                    "src/components/options/guides/guide_icons.ts",
+                    "src/components/options/guides/guide_toc.ts",
+                    "src/components/options/guides/guide_routes.ts",
                     "src/utils/anchorScroll.ts",
                 ],
                 tests: [
                     "src/__tests__/repairGuide.test.ts",
+                    "src/__tests__/guideRoutes.test.ts",
                     "test-uiautomator/scenarios/hardware.py",
                 ],
             },
@@ -4907,14 +5262,14 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "system.free-os-guide",
                 label: { en: "Free system guide", fr: "Guide « Installer un système libre »" },
                 description: {
-                    en: "Options › Resources › Hardware › Install a free system: the bootloader's state read on the phone, what can change in the boot chain, free systems, warnings, general unlock steps and links for the phone's code name, offline.",
-                    fr: "Options › Ressources › Matériel › Installer un système libre : état du chargeur d'amorçage lu sur le téléphone, ce qui peut changer dans la chaîne d'amorçage, systèmes libres, avertissements, étapes générales de déverrouillage et liens pour le nom de code du téléphone, hors ligne.",
+                    en: "Options › Security & device › Install a free system: the bootloader's state read on the phone, what can change in the boot chain, free systems, warnings, general unlock steps and links for the phone's code name, offline.",
+                    fr: "Options › Sécurité & appareil › Installer un système libre : état du chargeur d'amorçage lu sur le téléphone, ce qui peut changer dans la chaîne d'amorçage, systèmes libres, avertissements, étapes générales de déverrouillage et liens pour le nom de code du téléphone, hors ligne.",
                 },
                 dependsOn: ["system.hardware-measures", "system.device-hardware"],
                 status: "experimental",
                 howItWorks: {
-                    en: "OptionsFreeOsGuideComponent, at /options/resources/hardware/free-os, opened from "
-                        + "the Guides block of Matériel and from an Options row, takes all its text from "
+                    en: "OptionsFreeOsGuideComponent, at /options/guides/free-os, opened from its row of "
+                        + "Options › Sécurité & appareil, takes all its text from "
                         + "the dictionaries and fetches nothing. On a native platform it reads getChip "
                         + "and getBootState once, each on its own, and getBootState again at each App "
                         + "resume so OEM unlocking and the developer options toggled in the settings "
@@ -4931,9 +5286,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "leaves a line under its button, also said by a live region. The lock state "
                         + "shows as a badge with its icon (guide_icons.ts), the steps as a numbered "
                         + "stepper, and « Sur cette page » scrolls to each section (guide_toc.ts). The "
-                        + "text size button names what it does, as in the repair guide.",
-                    fr: "OptionsFreeOsGuideComponent, à /options/resources/hardware/free-os, ouvert "
-                        + "depuis le bloc Guides de Matériel et depuis une ligne d'Options, tire tout son "
+                        + "text size button names what it does, as in the repair guide. Its earlier "
+                        + "address, /options/resources/hardware/free-os, still opens it (guide_routes.ts).",
+                    fr: "OptionsFreeOsGuideComponent, à /options/guides/free-os, ouvert depuis sa "
+                        + "ligne d'Options › Sécurité & appareil, tire tout son "
                         + "texte des dictionnaires et ne télécharge rien. Sur une plateforme native, il "
                         + "lit getChip et getBootState une fois, chacun pour soi, puis getBootState à "
                         + "chaque reprise de l'appli, pour que le déverrouillage OEM et les options pour "
@@ -4951,19 +5307,23 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "laisse une ligne sous son bouton, dite aussi par une région annoncée. L'état "
                         + "du verrou s'affiche en pastille avec son icône (guide_icons.ts), les étapes "
                         + "en suite numérotée, et « Sur cette page » mène à chaque section (guide_toc.ts). "
-                        + "Le bouton de taille du texte nomme ce qu'il fait, comme dans le guide de réparation.",
+                        + "Le bouton de taille du texte nomme ce qu'il fait, comme dans le guide de réparation. "
+                        + "Son ancienne adresse, /options/resources/hardware/free-os, l'ouvre toujours "
+                        + "(guide_routes.ts).",
                 },
-                demo: { kind: "route", url: "/options/resources/hardware/free-os" },
+                demo: { kind: "route", url: "/options/guides/free-os" },
                 files: [
-                    "src/components/options/resources/guides/options_free_os_guide_component.ts",
-                    "src/components/options/resources/guides/boot_state.ts",
-                    "src/components/options/resources/guides/guide_links.ts",
-                    "src/components/options/resources/guides/guide_page.scss",
-                    "src/components/options/resources/guides/guide_icons.ts",
-                    "src/components/options/resources/guides/guide_toc.ts",
+                    "src/components/options/guides/options_free_os_guide_component.ts",
+                    "src/components/options/guides/boot_state.ts",
+                    "src/components/options/guides/guide_links.ts",
+                    "src/components/options/guides/guide_page.scss",
+                    "src/components/options/guides/guide_icons.ts",
+                    "src/components/options/guides/guide_toc.ts",
+                    "src/components/options/guides/guide_routes.ts",
                 ],
                 tests: [
                     "src/__tests__/freeOsGuide.test.ts",
+                    "src/__tests__/guideRoutes.test.ts",
                     "test-uiautomator/scenarios/hardware.py",
                 ],
             },
@@ -5781,7 +6141,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "ui.router",
                 label: { en: "Router & navigation", fr: "Router & navigation" },
                 status: "stable",
-                tests: ["src/__tests__/router.test.ts"],
+                tests: ["src/__tests__/router.test.ts", "src/__tests__/guideRoutes.test.ts"],
                 description: {
                     en: "Hash-based router with route table and navbar.",
                     fr: "Router à hash avec table de routes et navbar.",
@@ -5790,17 +6150,23 @@ export const FEATURE_TREE: FeatureNode[] = [
                     en: "SimpleRouter is a tiny home-grown router (<200 lines) that maps "
                         + "location.pathname to a component class. Supports dynamic segments "
                         + "(/note/:id) parsed by getRouteParams, and event-bus navigation "
-                        + "(Events.ROUTER_NAVIGATION) so non-UI services can redirect.",
+                        + "(Events.ROUTER_NAVIGATION) so non-UI services can redirect. An "
+                        + "earlier address of a moved page (routeRedirects) shows that page, "
+                        + "whose address replaces it in the same history entry (redirectOf, "
+                        + "ContentComponent).",
                     fr: "SimpleRouter est un mini-routeur maison (<200 lignes) qui mappe "
                         + "location.pathname à une classe de composant. Supporte les segments "
                         + "dynamiques (/note/:id) parsés par getRouteParams, et la navigation "
                         + "par event-bus (Events.ROUTER_NAVIGATION) pour que les services non-UI "
-                        + "puissent rediriger.",
+                        + "puissent rediriger. Une ancienne adresse d'une page déplacée "
+                        + "(routeRedirects) montre cette page, dont l'adresse la remplace dans "
+                        + "la même entrée d'historique (redirectOf, ContentComponent).",
                 },
                 demo: NONE_PLUMBING,
                 files: [
                     "src/js/router.ts",
                     "src/js/routes.ts",
+                    "src/components/content/content_component.ts",
                     "src/components/navbar/navbar_component.ts",
                     "src/components/navbar/item/navbar_item_component.ts",
                 ],

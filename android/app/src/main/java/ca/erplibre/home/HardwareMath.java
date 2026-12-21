@@ -15,8 +15,15 @@ import java.util.TreeSet;
  * Pure conversions behind HardwarePlugin: camera characteristics, torch
  * strength, vibration bounds and waveforms, audio device kinds, vendor
  * sensors, the features probed for presence, the owner set of a watch,
- * and the device sheet read by DeviceInfoReader: display size and modes,
- * battery capacity, CPU cores, installed memory and boot properties.
+ * the device sheet read by DeviceInfoReader: display size and modes,
+ * battery capacity, CPU cores, installed memory and boot properties, the
+ * screen settings of ScreenSettings: brightness, modes and ambient light,
+ * the sound settings of SoundSettings: streams, ringer mode and Do Not
+ * Disturb, the microphones of Microphones and MicMeter: their
+ * characteristics, where each sits, and the level in dBFS, and the
+ * buttons of Buttons and KeyTest: the keys checked, the input sources
+ * and the key events relayed, and the USB port of UsbPort: the battery
+ * status, the current, the USB functions and the USB classes.
  *
  * No android.* class is touched: the Android constants these methods
  * decode are written as their numeric values, which the platform never
@@ -714,6 +721,675 @@ final class HardwareMath {
         String key = line.substring(1, sep);
         if (!isBootProp(key)) return null;
         return new String[] {key, line.substring(sep + 4, end)};
+    }
+
+    // ── Screen settings ──────────────────────────────────────────────────────
+
+    /** Top of {@code Settings.System.SCREEN_BRIGHTNESS}, the scale apps read and write. */
+    static final int BRIGHTNESS_MAX = 255;
+
+    /** Shortest gap between two ambient light events: four per second at most. */
+    static final long LIGHT_INTERVAL_MS = 250;
+
+    /**
+     * A brightness to write: a number rounded and clamped to 0..max; null
+     * when not a number. max is {@link #brightnessCeiling} of the current
+     * level, the same top as the page's slider.
+     */
+    static Integer clampBrightness(Object raw, int max) {
+        if (!(raw instanceof Number)) return null;
+        double v = ((Number) raw).doubleValue();
+        if (Double.isNaN(v)) return null;
+        return (int) Math.max(0, Math.min(max, Math.round(v)));
+    }
+
+    /**
+     * Top of the brightness a write may reach: BRIGHTNESS_MAX, or the
+     * current level when a wider scale puts it above (the page's slider
+     * then ends there too). null (unread) gives BRIGHTNESS_MAX.
+     */
+    static int brightnessCeiling(Integer current) {
+        return current == null ? BRIGHTNESS_MAX : Math.max(BRIGHTNESS_MAX, current);
+    }
+
+    /**
+     * A brightness read from the settings; null when unread or negative.
+     * It is not clamped: a value above BRIGHTNESS_MAX means the phone uses
+     * a wider scale, which the page shows as is.
+     */
+    static Integer brightness(Integer raw) {
+        return raw == null || raw < 0 ? null : raw;
+    }
+
+    /** {@code SCREEN_BRIGHTNESS_MODE}: 1 automatic, 0 manual; null for anything else. */
+    static Boolean autoBrightness(Integer mode) {
+        if (mode == null) return null;
+        if (mode == 1) return Boolean.TRUE;
+        return mode == 0 ? Boolean.FALSE : null;
+    }
+
+    /** The {@code SCREEN_BRIGHTNESS_MODE} value to write. */
+    static int brightnessMode(boolean auto) {
+        return auto ? 1 : 0;
+    }
+
+    /** A 0/1 system flag ({@code ACCELEROMETER_ROTATION}); null when unread. */
+    static Boolean flag(Integer raw) {
+        return raw == null ? null : Boolean.valueOf(raw != 0);
+    }
+
+    /** {@code SCREEN_OFF_TIMEOUT} in ms; null when unread or not positive. */
+    static Integer screenTimeoutMs(Integer raw) {
+        return raw == null || raw <= 0 ? null : raw;
+    }
+
+    /**
+     * {@code UiModeManager.getNightMode()}: 0 auto, 1 off, 2 on, 3 custom
+     * (a schedule, API 30+); null for any other value.
+     */
+    static String nightMode(int mode) {
+        switch (mode) {
+            case 0: return "auto";
+            case 1: return "off";
+            case 2: return "on";
+            case 3: return "custom";
+            default: return null;
+        }
+    }
+
+    /**
+     * The night bits of {@code Configuration.uiMode}
+     * ({@code UI_MODE_NIGHT_MASK} 0x30): 0x20 dark theme in effect, 0x10
+     * not; null when undefined.
+     */
+    static Boolean nightActive(int uiMode) {
+        int night = uiMode & 0x30;
+        if (night == 0x20) return Boolean.TRUE;
+        return night == 0x10 ? Boolean.FALSE : null;
+    }
+
+    /** {@code Configuration.fontScale} with two decimals; null when not a positive number. */
+    static Double fontScale(float scale) {
+        if (Float.isNaN(scale) || Float.isInfinite(scale) || scale <= 0) return null;
+        return Math.round(scale * 100) / 100.0;
+    }
+
+    /** {@code Display.getRefreshRate()} with one decimal; null when not a positive number. */
+    static Double refreshHz(float hz) {
+        if (Float.isNaN(hz) || Float.isInfinite(hz) || hz <= 0) return null;
+        return Math.round(hz * 10) / 10.0;
+    }
+
+    /** A light sensor value in lux, one decimal; null when not finite or negative. */
+    static Double lux(float raw) {
+        if (Float.isNaN(raw) || Float.isInfinite(raw) || raw < 0) return null;
+        return Math.round(raw * 10) / 10.0;
+    }
+
+    /**
+     * Wait before the next ambient light event goes out: none after no
+     * event yet ({@code lastMs} negative), else what remains of
+     * {@link #LIGHT_INTERVAL_MS} since the last one.
+     */
+    static long lightDelayMs(long lastMs, long nowMs) {
+        if (lastMs < 0) return 0;
+        return Math.max(0, lastMs + LIGHT_INTERVAL_MS - nowMs);
+    }
+
+    // ── Sound settings ───────────────────────────────────────────────────────
+
+    /**
+     * The volume streams of the Son section, in its order, as
+     * {@code AudioManager.STREAM_*} values: music 3, ring 2, alarm 4,
+     * notification 5, voice call 0, system 1, accessibility 10.
+     */
+    private static final int[] STREAMS = {3, 2, 4, 5, 0, 1, 10};
+    /** Their keys on the bridge, index for index. */
+    private static final String[] STREAM_KEYS = {
+        "music", "ring", "alarm", "notification", "voice_call", "system", "accessibility",
+    };
+    /** {@code STREAM_ACCESSIBILITY} appears in API 26. */
+    private static final int ACCESSIBILITY_STREAM = 10;
+    private static final int ACCESSIBILITY_SDK = 26;
+
+    /** The streams the section shows on {@code sdk}: the accessibility one from API 26 only. */
+    static int[] soundStreams(int sdk) {
+        int n = sdk >= ACCESSIBILITY_SDK ? STREAMS.length : STREAMS.length - 1;
+        return Arrays.copyOf(STREAMS, n);
+    }
+
+    /** The bridge key of a stream; null for a stream the section does not show. */
+    static String streamKey(int stream) {
+        for (int i = 0; i < STREAMS.length; i++) {
+            if (STREAMS[i] == stream) return STREAM_KEYS[i];
+        }
+        return null;
+    }
+
+    /** The stream of a bridge key on {@code sdk}; null when unknown or absent on that version. */
+    static Integer streamOf(String key, int sdk) {
+        if (key == null) return null;
+        for (int i = 0; i < STREAM_KEYS.length; i++) {
+            if (!STREAM_KEYS[i].equals(key)) continue;
+            if (STREAMS[i] == ACCESSIBILITY_STREAM && sdk < ACCESSIBILITY_SDK) return null;
+            return STREAMS[i];
+        }
+        return null;
+    }
+
+    /**
+     * A volume index to write: a number rounded and clamped to
+     * {@code min..max}; null when not a number or when min exceeds max.
+     */
+    static Integer clampVolume(Object raw, int min, int max) {
+        if (!(raw instanceof Number) || min > max) return null;
+        double v = ((Number) raw).doubleValue();
+        if (Double.isNaN(v)) return null;
+        return (int) Math.max(min, Math.min(max, Math.round(v)));
+    }
+
+    /**
+     * False when a stream write was dropped: the index read after it is
+     * still the one read before and not the one asked. Android drops some
+     * writes without an error (the accessibility stream without
+     * CHANGE_ACCESSIBILITY_VOLUME, the voice call at 0 without
+     * MODIFY_PHONE_STATE). An index unread on either side, or one that
+     * moved at all (a safe media volume that caps it), counts as applied.
+     */
+    static boolean volumeApplied(Integer before, Integer after, int asked) {
+        return before == null || after == null || after == asked || !after.equals(before);
+    }
+
+    /** A volume index or bound read from AudioManager; null when unread or negative. */
+    static Integer volumeIndex(Integer raw) {
+        return raw == null || raw < 0 ? null : raw;
+    }
+
+    /** {@code AudioManager.getRingerMode()}: 0 silent, 1 vibrate, 2 normal; null for anything else. */
+    static String ringerMode(int mode) {
+        switch (mode) {
+            case 0: return "silent";
+            case 1: return "vibrate";
+            case 2: return "normal";
+            default: return null;
+        }
+    }
+
+    /** The {@code RINGER_MODE_*} value of a bridge mode; null when unknown. */
+    static Integer ringerModeValue(String mode) {
+        if ("silent".equals(mode)) return 0;
+        if ("vibrate".equals(mode)) return 1;
+        if ("normal".equals(mode)) return 2;
+        return null;
+    }
+
+    /**
+     * {@code NotificationManager.getCurrentInterruptionFilter()}: 1 all
+     * (Do Not Disturb off), 2 priority, 3 none, 4 alarms; null for 0
+     * (unknown) and anything else.
+     */
+    static String interruptionFilter(int filter) {
+        switch (filter) {
+            case 1: return "all";
+            case 2: return "priority";
+            case 3: return "none";
+            case 4: return "alarms";
+            default: return null;
+        }
+    }
+
+    // ── Microphones ──────────────────────────────────────────────────────────
+
+    /**
+     * {@code AudioDeviceInfo.TYPE_*} of an input that is no microphone: FM
+     * tuner (16), TV tuner (17), telephony (18), remote submix (25), echo
+     * reference (28). The other inputs carry a microphone or a line in.
+     */
+    static boolean isMicInput(int type) {
+        switch (type) {
+            case 16: case 17: case 18: case 25: case 28: return false;
+            default: return true;
+        }
+    }
+
+    /**
+     * {@code MicrophoneInfo.LOCATION_*}: 1 the main body, 2 a movable part
+     * of it (a slider, a flip), 3 a peripheral; null for 0 (unknown) and
+     * anything else.
+     */
+    static String micLocation(int location) {
+        switch (location) {
+            case 1: return "mainbody";
+            case 2: return "mainbody_movable";
+            case 3: return "peripheral";
+            default: return null;
+        }
+    }
+
+    /**
+     * The {@code MicrophoneInfo.LOCATION_*} value an input device implies
+     * when Android gives no MicrophoneInfo (below API 28): the built-in
+     * microphone (15) is on the main body, a wired, Bluetooth, USB or
+     * hearing-aid input is a peripheral, anything else unknown (0).
+     */
+    static int deviceMicLocation(int type) {
+        if (type == 15) return 1;
+        switch (audioKind(type)) {
+            case "wired": case "bluetooth": case "usb": case "hearing_aid": return 3;
+            default: return 0;
+        }
+    }
+
+    /**
+     * {@code MicrophoneInfo.DIRECTIONALITY_*}: 1 omni, 2 bi-directional,
+     * 3 cardioid, 4 hyper-cardioid, 5 super-cardioid; null for 0 (unknown)
+     * and anything else.
+     */
+    static String micDirectionality(int directionality) {
+        switch (directionality) {
+            case 1: return "omni";
+            case 2: return "bi_directional";
+            case 3: return "cardioid";
+            case 4: return "hyper_cardioid";
+            case 5: return "super_cardioid";
+            default: return null;
+        }
+    }
+
+    /**
+     * A level MicrophoneInfo reports (sensitivity, SPL) rounded to 0.1 dB;
+     * null for its unknown value {@code -Float.MAX_VALUE} and for a value
+     * that is not finite.
+     */
+    static Double micLevel(float value) {
+        if (value <= -Float.MAX_VALUE || Float.isNaN(value) || Float.isInfinite(value)) return null;
+        return Math.round(value * 10.0) / 10.0;
+    }
+
+    /**
+     * A microphone's position in metres from the bottom-left-back corner
+     * of the phone held in portrait; null for {@code POSITION_UNKNOWN}
+     * (every axis at {@code -Float.MAX_VALUE}), when an axis is not finite
+     * or unknown, and for (0, 0, 0), the corner itself, which a phone
+     * reports when it fills no position.
+     */
+    static float[] micPosition(float x, float y, float z) {
+        for (float v : new float[] {x, y, z}) {
+            if (v <= -Float.MAX_VALUE || Float.isNaN(v) || Float.isInfinite(v)) return null;
+        }
+        if (x == 0 && y == 0 && z == 0) return null;
+        return new float[] {x, y, z};
+    }
+
+    /**
+     * A microphone's orientation, the direction it faces in the phone's
+     * sensor axes (x to the right, y to the top, z out of the screen);
+     * null for {@code ORIENTATION_UNKNOWN} (0, 0, 0) and when an axis is
+     * not finite.
+     */
+    static float[] micOrientation(float x, float y, float z) {
+        for (float v : new float[] {x, y, z}) {
+            if (Float.isNaN(v) || Float.isInfinite(v)) return null;
+        }
+        if (x == 0 && y == 0 && z == 0) return null;
+        return new float[] {x, y, z};
+    }
+
+    /** Within this distance of the bottom edge, in metres, a microphone is at the bottom. */
+    static final float MIC_EDGE_M = 0.02f;
+    /** Height between the lowest and highest microphones, in metres, from which their positions tell top from bottom. */
+    static final float MIC_SPAN_M = 0.04f;
+    /** Share of the orientation's length one axis needs to name a direction. */
+    static final float MIC_AXIS_SHARE = 0.7f;
+
+    /**
+     * Where each microphone sits, as a key the page names in plain words:
+     * peripheral, movable, bottom, top, front, back, side, body (the main
+     * body, place unknown) or unknown. {@code locations} holds the
+     * {@code LOCATION_*} values; {@code positions} and
+     * {@code orientations} hold the readings of micPosition and
+     * micOrientation, null when unknown. The arrays have the same length.
+     *
+     * A peripheral or a movable part names itself. Positions count only
+     * when they differ, or when a single microphone of the body has one:
+     * several microphones at one point is a filler, not a layout. Then a
+     * position within MIC_EDGE_M of the bottom edge is the bottom and, when the
+     * microphones of the body with a known position span at least
+     * MIC_SPAN_M in height, the lowest quarter of that span is the bottom
+     * and the highest quarter the top. The orientation comes next: an axis
+     * with at least MIC_AXIS_SHARE of its length gives the bottom, the top,
+     * the front (screen side), the back or a side. Last, a microphone of
+     * the main body is « body », any other « unknown ».
+     */
+    static String[] micPlaces(int[] locations, float[][] positions, float[][] orientations) {
+        int n = locations.length;
+        float low = Float.MAX_VALUE;
+        float high = -Float.MAX_VALUE;
+        int known = 0;
+        for (int i = 0; i < n; i++) {
+            if (locations[i] == 2 || locations[i] == 3 || positions[i] == null) continue;
+            low = Math.min(low, positions[i][1]);
+            high = Math.max(high, positions[i][1]);
+            known++;
+        }
+        float span = known >= 2 ? high - low : 0;
+        boolean filler = known >= 2 && span == 0 && samePoint(locations, positions);
+        String[] places = new String[n];
+        for (int i = 0; i < n; i++) {
+            places[i] = micPlace(locations[i], filler ? null : positions[i], orientations[i], low, high, span);
+        }
+        return places;
+    }
+
+    /** True when every microphone of the body with a known position has the same one. */
+    private static boolean samePoint(int[] locations, float[][] positions) {
+        float[] first = null;
+        for (int i = 0; i < locations.length; i++) {
+            if (locations[i] == 2 || locations[i] == 3 || positions[i] == null) continue;
+            if (first == null) {
+                first = positions[i];
+            } else if (!Arrays.equals(first, positions[i])) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static String micPlace(int location, float[] position, float[] orientation,
+                                   float low, float high, float span) {
+        if (location == 3) return "peripheral";
+        if (location == 2) return "movable";
+        if (position != null) {
+            float y = position[1];
+            if (y >= 0 && y <= MIC_EDGE_M) return "bottom";
+            if (span >= MIC_SPAN_M) {
+                if (y <= low + span / 4) return "bottom";
+                if (y >= high - span / 4) return "top";
+            }
+        }
+        if (orientation != null) {
+            float x = orientation[0];
+            float y = orientation[1];
+            float z = orientation[2];
+            double share = MIC_AXIS_SHARE * Math.sqrt(x * x + y * y + z * z);
+            if (Math.abs(y) >= share) return y < 0 ? "bottom" : "top";
+            if (Math.abs(z) >= share) return z > 0 ? "front" : "back";
+            if (Math.abs(x) >= share) return "side";
+        }
+        return location == 1 ? "body" : "unknown";
+    }
+
+    // ── Microphone level ─────────────────────────────────────────────────────
+
+    /** Lowest level the meter reports, in dBFS: silence and digital zero read as this floor. */
+    static final double DB_FLOOR = -90;
+
+    /** Full scale of a 16-bit PCM sample. */
+    private static final double FULL_SCALE = 32768.0;
+
+    /**
+     * An amplitude as a share of full scale (0 to 1) in dBFS, rounded to
+     * 0.1 dB and held at DB_FLOOR or above; NaN and 0 read as the floor.
+     */
+    static double dbfs(double amplitude) {
+        if (Double.isNaN(amplitude) || amplitude <= 0) return DB_FLOOR;
+        double db = 20 * Math.log10(amplitude);
+        return Math.max(DB_FLOOR, Math.round(db * 10.0) / 10.0);
+    }
+
+    /**
+     * The RMS and peak levels, in dBFS, of the first {@code count} 16-bit
+     * samples of {@code samples}: {@code {rms, peak}}. Both are DB_FLOOR
+     * for no sample; a full-scale sample (-32768) peaks at 0 dB.
+     */
+    static double[] levels(short[] samples, int count) {
+        int n = Math.min(count, samples.length);
+        if (n <= 0) return new double[] {DB_FLOOR, DB_FLOOR};
+        double sum = 0;
+        int peak = 0;
+        for (int i = 0; i < n; i++) {
+            int s = samples[i];
+            sum += (double) s * s;
+            peak = Math.max(peak, Math.abs(s));
+        }
+        return new double[] {dbfs(Math.sqrt(sum / n) / FULL_SCALE), dbfs(peak / FULL_SCALE)};
+    }
+
+    // ── Buttons ──────────────────────────────────────────────────────────────
+
+    /**
+     * Button key → {@code KeyEvent.KEYCODE_*}, in the order the page lists
+     * them: the keys Buttons asks Android about and the key test names.
+     * Home and the recent apps are left out: Android keeps them and never
+     * hands them to an app.
+     */
+    static final Object[][] BUTTON_KEYS = {
+        {"volume_up", 24},
+        {"volume_down", 25},
+        {"volume_mute", 164},
+        {"power", 26},
+        {"camera", 27},
+        {"focus", 80},
+        {"headsethook", 79},
+        {"media_play_pause", 85},
+        {"media_next", 87},
+        {"media_previous", 88},
+        {"assist", 219},
+        {"voice_assist", 231},
+        {"menu", 82},
+        {"search", 84},
+        {"back", 4},
+    };
+
+    /** {@code KeyEvent.KEYCODE_BACK}: Capacitor's backButton event reports it, the key relay never does. */
+    static final int KEYCODE_BACK = 4;
+
+    /** {@code KeyEvent.KEYCODE_UNKNOWN}. */
+    private static final int KEYCODE_UNKNOWN = 0;
+
+    /** Longest key test: KeyTest ends it by itself after this delay. */
+    static final long KEY_TEST_MAX_MS = 10 * 60_000;
+
+    /** The key codes of {@link #BUTTON_KEYS}, in its order. */
+    static int[] buttonKeyCodes() {
+        int[] codes = new int[BUTTON_KEYS.length];
+        for (int i = 0; i < codes.length; i++) codes[i] = (Integer) BUTTON_KEYS[i][1];
+        return codes;
+    }
+
+    /** The button key of {@code keyCode}, or null for a key outside {@link #BUTTON_KEYS}. */
+    static String buttonKey(int keyCode) {
+        for (Object[] k : BUTTON_KEYS) {
+            if ((Integer) k[1] == keyCode) return (String) k[0];
+        }
+        return null;
+    }
+
+    /** The button keys whose entry is true in {@code has}, read against {@link #BUTTON_KEYS}; empty for null. */
+    static List<String> buttonKeys(boolean[] has) {
+        List<String> out = new ArrayList<>();
+        if (has == null) return out;
+        for (int i = 0; i < BUTTON_KEYS.length && i < has.length; i++) {
+            if (has[i]) out.add((String) BUTTON_KEYS[i][0]);
+        }
+        return out;
+    }
+
+    /**
+     * Whether the key test relays a key: a button key, or any other key
+     * that writes no character. Back never goes through, Capacitor's
+     * backButton reports it; a printing key never does, so nothing typed
+     * leaves the activity.
+     */
+    static boolean relayKey(int keyCode, boolean printing) {
+        if (keyCode == KEYCODE_UNKNOWN || keyCode == KEYCODE_BACK) return false;
+        return buttonKey(keyCode) != null || !printing;
+    }
+
+    /** {@code KeyEvent.ACTION_DOWN} (0) "down", ACTION_UP (1) "up"; null for ACTION_MULTIPLE and anything else. */
+    static String keyAction(int action) {
+        switch (action) {
+            case 0: return "down";
+            case 1: return "up";
+            default: return null;
+        }
+    }
+
+    /**
+     * {@code InputDevice.SOURCE_*} → name, in output order. A source is a
+     * class bit and a source bit together; a device has it when it carries
+     * every bit of it, so a Bluetooth stylus also reads as a stylus.
+     */
+    private static final Object[][] INPUT_SOURCES = {
+        {0x00000101, "keyboard"},
+        {0x00000201, "dpad"},
+        {0x00000401, "gamepad"},
+        {0x00001002, "touchscreen"},
+        {0x00002002, "mouse"},
+        {0x00004002, "stylus"},
+        {0x0000C002, "bluetooth_stylus"},
+        {0x00010004, "trackball"},
+        {0x00020004, "mouse_relative"},
+        {0x00100008, "touchpad"},
+        {0x00200000, "touch_navigation"},
+        {0x00400000, "rotary_encoder"},
+        {0x01000010, "joystick"},
+        {0x02000001, "hdmi"},
+        {0x04000000, "sensor"},
+    };
+
+    /** The names of the sources {@code sources} carries, in {@link #INPUT_SOURCES} order. */
+    static List<String> inputSources(int sources) {
+        List<String> out = new ArrayList<>();
+        for (Object[] s : INPUT_SOURCES) {
+            int bits = (Integer) s[0];
+            if ((sources & bits) == bits) out.add((String) s[1]);
+        }
+        return out;
+    }
+
+    /** {@code InputDevice.KEYBOARD_TYPE_*}: 0 none, 1 keys without letters, 2 a full keyboard; null otherwise. */
+    static String keyboardType(int type) {
+        switch (type) {
+            case 0: return "none";
+            case 1: return "non_alphabetic";
+            case 2: return "alphabetic";
+            default: return null;
+        }
+    }
+
+    // ── USB port ─────────────────────────────────────────────────────────────
+
+    /**
+     * {@code BatteryManager.BATTERY_STATUS_*}: 2 charging, 3 discharging,
+     * 4 plugged but not charging, 5 full; 1 (unknown) and any other value
+     * give {@code unknown}.
+     */
+    static String batteryStatus(int status) {
+        switch (status) {
+            case 2: return "charging";
+            case 3: return "discharging";
+            case 4: return "not_charging";
+            case 5: return "full";
+            default: return "unknown";
+        }
+    }
+
+    /** Below this many units, a current read while charging or discharging is in mA, not µA. */
+    static final int MILLIAMP_BOUND = 10_000;
+
+    /**
+     * {@code BATTERY_PROPERTY_CURRENT_NOW} in µA, or null for
+     * {@link Integer#MIN_VALUE}, the value of a phone that does not
+     * measure it. Android documents µA, and some phones report mA: under
+     * {@link #MILLIAMP_BOUND} (10 mA in µA, too little to charge a phone or
+     * to run one with its screen on) while {@code status} is charging or
+     * discharging, the value is taken as mA and multiplied by 1000. The
+     * sign is the maker's: Android documents positive as entering the
+     * battery, and some phones report the opposite.
+     */
+    static Integer currentUa(int raw, String status) {
+        if (raw == Integer.MIN_VALUE) return null;
+        boolean flowing = "charging".equals(status) || "discharging".equals(status);
+        if (flowing && raw != 0 && Math.abs(raw) < MILLIAMP_BOUND) return raw * 1000;
+        return raw;
+    }
+
+    /**
+     * The USB functions the sticky {@code USB_STATE} broadcast may carry as
+     * boolean extras, in the page's order; the bridge's USB_FUNCTIONS
+     * follows it. ncm is a newer tethering, uvc the webcam mode, adb USB
+     * debugging over the cable.
+     */
+    static final String[] USB_FUNCTIONS = {
+        "mtp", "ptp", "rndis", "ncm", "midi", "accessory", "uvc", "audio_source", "adb",
+    };
+
+    /** The functions of {@link #USB_FUNCTIONS} that {@code on} says are set, in that order. */
+    static List<String> usbFunctions(java.util.function.Predicate<String> on) {
+        List<String> out = new ArrayList<>();
+        for (String f : USB_FUNCTIONS) {
+            if (on.test(f)) out.add(f);
+        }
+        return out;
+    }
+
+    /**
+     * The data link {@code USB_STATE} describes: {@code configured} once
+     * the computer has set the phone up, {@code connected} while a
+     * computer is seen but not yet set up, {@code disconnected} otherwise.
+     */
+    static String usbLink(boolean connected, boolean configured) {
+        if (connected && configured) return "configured";
+        return connected ? "connected" : "disconnected";
+    }
+
+    /** USB class codes, from the USB-IF list, and their names; the bridge's USB_CLASSES follows it. */
+    static final Object[][] USB_CLASSES = {
+        {0x01, "audio"},
+        {0x02, "communication"},
+        {0x03, "hid"},
+        {0x05, "physical"},
+        {0x06, "image"},
+        {0x07, "printer"},
+        {0x08, "mass_storage"},
+        {0x09, "hub"},
+        {0x0A, "cdc_data"},
+        {0x0B, "smart_card"},
+        {0x0D, "content_security"},
+        {0x0E, "video"},
+        {0x0F, "healthcare"},
+        {0x10, "audio_video"},
+        {0xDC, "diagnostic"},
+        {0xE0, "wireless"},
+        {0xFE, "application"},
+        {0xFF, "vendor"},
+    };
+
+    /** The name of a USB class code; {@code other} for a code the list lacks. */
+    static String usbClass(int code) {
+        for (Object[] c : USB_CLASSES) {
+            if ((Integer) c[0] == code) return (String) c[1];
+        }
+        return "other";
+    }
+
+    /**
+     * The classes of a USB device, each once: its own class, unless it is
+     * 0 (each interface states its own) or 0xEF (miscellaneous, a device
+     * built of several functions), then the class of each interface, in
+     * the interfaces' order.
+     */
+    static List<String> usbClasses(int deviceClass, int[] interfaceClasses) {
+        Set<String> out = new java.util.LinkedHashSet<>();
+        if (deviceClass != 0 && deviceClass != 0xEF) out.add(usbClass(deviceClass));
+        for (int c : interfaceClasses) out.add(usbClass(c));
+        return new ArrayList<>(out);
+    }
+
+    /** A USB vendor or product id as four lower-case hex digits: 0x46D → {@code 046d}. */
+    static String usbId(int id) {
+        return String.format(java.util.Locale.ROOT, "%04x", id & 0xFFFF);
     }
 
     private static boolean contains(int[] values, int wanted) {

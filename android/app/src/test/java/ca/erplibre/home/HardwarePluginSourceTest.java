@@ -312,4 +312,370 @@ public class HardwarePluginSourceTest {
         assertTrue(b.contains("call.reject(\"no_settings\", \"no_settings\")"));
         assertTrue(read(BRIDGE).contains("openDeveloperSettings(): Promise<void>;"));
     }
+
+    // ── Screen settings ──────────────────────────────────────────────────────
+
+    private static final Path SCREEN =
+        Paths.get("src/main/java/ca/erplibre/home/ScreenSettings.java");
+
+    @Test
+    public void screen_settings_read_and_write_through_their_class() throws IOException {
+        String get = body(PLUGIN, "public void getScreenSettings(PluginCall call)");
+        assertTrue(get.contains("resolveRead("));
+        assertTrue(get.contains("ScreenSettings.read("));
+        String set = body(PLUGIN, "public void setScreenBrightness(PluginCall call)");
+        assertTrue(set.contains("HardwareMath.clampBrightness("));
+        // The write's top is the slider's: the current level on a wider scale
+        assertTrue(set.contains("HardwareMath.brightnessCeiling(ScreenSettings.brightness("));
+        assertTrue(set.contains("\"missing_value\""));
+        assertTrue(set.contains("ScreenSettings.write("));
+        String write = body(SCREEN, "static String write(");
+        int check = write.indexOf("Settings.System.canWrite(ctx)");
+        assertTrue(check >= 0 && check < write.indexOf("putInt("));
+        assertTrue(write.contains("\"no_permission\""));
+        assertTrue(write.contains("catch (RuntimeException e)"));
+        // The mode first: a manual level written under the automatic mode would be overridden
+        assertTrue(write.indexOf("SCREEN_BRIGHTNESS_MODE") < write.indexOf("Settings.System.SCREEN_BRIGHTNESS, value"));
+    }
+
+    @Test
+    public void screen_reads_never_throw() throws IOException {
+        String sysInt = body(SCREEN, "private static Integer systemInt(");
+        assertTrue(sysInt.contains("catch (Settings.SettingNotFoundException | RuntimeException e)"));
+        assertTrue(body(PLUGIN, "private void emitScreen()").contains("catch (RuntimeException e)"));
+    }
+
+    @Test
+    public void write_settings_screen_rejects_no_settings_when_none_opens() throws IOException {
+        String open = body(PLUGIN, "public void openWriteSettings(PluginCall call)");
+        assertTrue(open.contains("Settings.ACTION_MANAGE_WRITE_SETTINGS"));
+        assertTrue(open.contains("\"package:\" + getContext().getPackageName()"));
+        assertTrue(open.contains("call.reject(\"no_settings\", \"no_settings\")"));
+        assertTrue(read(MANIFEST).contains("android.permission.WRITE_SETTINGS"));
+    }
+
+    @Test
+    public void screen_watch_follows_owners_pause_resume_and_destroy() throws IOException {
+        assertTrue(body(PLUGIN, "public void startScreenWatch(PluginCall call)").contains("screenOwners.add(owner) && !paused"));
+        assertTrue(body(PLUGIN, "public void stopScreenWatch(PluginCall call)").contains("screenOwners.remove(owner)"));
+        assertTrue(body(PLUGIN, "protected void handleOnPause()").contains("unregisterScreen()"));
+        assertTrue(body(PLUGIN, "protected void handleOnResume()").contains("screenOwners.isEmpty()"));
+        String destroy = body(PLUGIN, "protected void handleOnDestroy()");
+        assertTrue(destroy.contains("screenOwners.clear()"));
+        assertTrue(destroy.contains("unregisterScreen()"));
+        String stop = body(SCREEN, "        void stop()");
+        for (String call : new String[] {"unregisterContentObserver", "unregisterDisplayListener",
+                "unregisterComponentCallbacks", "unregisterListener(lightListener)", "removeCallbacks(flushLight)"}) {
+            assertTrue(call, stop.contains(call));
+        }
+    }
+
+    @Test
+    public void bridge_declares_the_screen_api() throws IOException {
+        String bridge = read(BRIDGE);
+        for (String s : new String[] {"getScreenSettings(): Promise<ScreenSettings>;",
+                "setScreenBrightness(o: { value?: number; auto?: boolean }): Promise<void>;",
+                "openWriteSettings(): Promise<void>;", "startScreenWatch(o: { owner: string }): Promise<void>;",
+                "stopScreenWatch(o: { owner: string }): Promise<void>;", "\"screenSettings\"", "\"ambientLight\"",
+                "canWrite: boolean;", "lightSensor: boolean;"}) {
+            assertTrue(s, bridge.contains(s));
+        }
+    }
+
+    // ── Sound settings ───────────────────────────────────────────────────────
+
+    private static final Path SOUND =
+        Paths.get("src/main/java/ca/erplibre/home/SoundSettings.java");
+
+    @Test
+    public void sound_settings_read_and_write_through_their_class() throws IOException {
+        String get = body(PLUGIN, "public void getSoundSettings(PluginCall call)");
+        assertTrue(get.contains("resolveRead("));
+        assertTrue(get.contains("SoundSettings.read("));
+        String vol = body(PLUGIN, "public void setStreamVolume(PluginCall call)");
+        assertTrue(vol.contains("HardwareMath.streamOf("));
+        assertTrue(vol.contains("\"unknown_stream\""));
+        assertTrue(vol.contains("SoundSettings.setVolume("));
+        assertTrue(body(PLUGIN, "public void setRingerMode(PluginCall call)").contains("HardwareMath.ringerModeValue("));
+        assertTrue(body(PLUGIN, "public void setMicrophoneMute(PluginCall call)").contains("instanceof Boolean"));
+    }
+
+    @Test
+    public void sound_writes_turn_a_dnd_refusal_into_a_code() throws IOException {
+        String vol = body(SOUND, "static String setVolume(");
+        // Flag 0: no volume panel and no sound over the page
+        assertTrue(vol.contains("am.setStreamVolume(stream, value, 0)"));
+        assertTrue(vol.contains("HardwareMath.clampVolume("));
+        for (String sig : new String[] {"static String setVolume(", "static String setRingerMode("}) {
+            String b = body(SOUND, sig);
+            assertTrue(sig, b.contains("catch (SecurityException e)"));
+            assertTrue(sig, b.contains("return \"dnd_denied\""));
+            assertTrue(sig, b.indexOf("SecurityException") < b.indexOf("RuntimeException"));
+        }
+        String mic = body(SOUND, "static String setMicMute(");
+        assertTrue(mic.contains("am.isMicrophoneMute() == mute ? null : \"not_applied\""));
+        // A write Android drops in silence reads back unchanged
+        int write = vol.indexOf("am.setStreamVolume(");
+        assertTrue(vol.indexOf("am.getStreamVolume(stream)") < write);
+        assertTrue(vol.lastIndexOf("am.getStreamVolume(stream)") > write);
+        assertTrue(vol.contains("HardwareMath.volumeApplied(before, after, value) ? null : \"not_applied\""));
+    }
+
+    @Test
+    public void sound_reads_never_throw_and_keep_newer_apis_behind_sdk_checks() throws IOException {
+        assertTrue(body(SOUND, "private static Integer safeInt(").contains("catch (RuntimeException e)"));
+        assertTrue(body(SOUND, "private static Boolean safeBool(").contains("catch (RuntimeException e)"));
+        String min = body(SOUND, "private static Integer minVolume(");
+        assertTrue(min.indexOf("Build.VERSION_CODES.P") < min.indexOf("getStreamMinVolume"));
+        String emit = body(PLUGIN, "private void emitSound()");
+        assertTrue(emit.contains("catch (RuntimeException e)"));
+        assertTrue(emit.contains("if (ev != null)"));
+        assertTrue(read(MANIFEST).contains("android.permission.ACCESS_NOTIFICATION_POLICY"));
+        assertTrue(read(MANIFEST).contains("android.permission.MODIFY_AUDIO_SETTINGS"));
+    }
+
+    @Test
+    public void sound_watch_follows_owners_pause_resume_and_destroy() throws IOException {
+        assertTrue(body(PLUGIN, "public void startSoundWatch(PluginCall call)").contains("soundOwners.add(owner) && !paused"));
+        assertTrue(body(PLUGIN, "public void stopSoundWatch(PluginCall call)").contains("soundOwners.remove(owner)"));
+        assertTrue(body(PLUGIN, "protected void handleOnPause()").contains("unregisterSound()"));
+        assertTrue(body(PLUGIN, "protected void handleOnResume()").contains("soundOwners.isEmpty()"));
+        String destroy = body(PLUGIN, "protected void handleOnDestroy()");
+        assertTrue(destroy.contains("soundOwners.clear()"));
+        assertTrue(destroy.contains("unregisterSound()"));
+        String watch = body(SOUND, "        void start()");
+        for (String action : new String[] {"VOLUME_CHANGED", "STREAM_MUTE_CHANGED", "RINGER_MODE_CHANGED_ACTION",
+                "ACTION_INTERRUPTION_FILTER_CHANGED", "ACTION_NOTIFICATION_POLICY_ACCESS_GRANTED_CHANGED",
+                "MIC_MUTE_CHANGED", "Context.RECEIVER_NOT_EXPORTED", "unregisterReceiver(receiver)",
+                "removeCallbacks(settle)"}) {
+            assertTrue(action, watch.contains(action));
+        }
+    }
+
+    @Test
+    public void dnd_access_screen_rejects_no_settings_when_none_opens() throws IOException {
+        String open = body(PLUGIN, "public void openDndAccessSettings(PluginCall call)");
+        assertTrue(open.contains("Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS"));
+        assertTrue(open.contains("call.reject(\"no_settings\", \"no_settings\")"));
+    }
+
+    @Test
+    public void bridge_declares_the_sound_api() throws IOException {
+        String bridge = read(BRIDGE);
+        for (String s : new String[] {"getSoundSettings(): Promise<SoundSettings>;",
+                "setStreamVolume(o: { stream: SoundStreamKey; value: number }): Promise<void>;",
+                "setRingerMode(o: { mode: RingerMode }): Promise<void>;",
+                "setMicrophoneMute(o: { muted: boolean }): Promise<void>;",
+                "openDndAccessSettings(): Promise<void>;", "startSoundWatch(o: { owner: string }): Promise<void>;",
+                "stopSoundWatch(o: { owner: string }): Promise<void>;", "\"soundSettings\"",
+                "dndAccess: boolean | null;", "micMuted: boolean | null;"}) {
+            assertTrue(s, bridge.contains(s));
+        }
+    }
+
+    // ── Microphones ──────────────────────────────────────────────────────────
+
+    private static final Path MICS =
+        Paths.get("src/main/java/ca/erplibre/home/Microphones.java");
+
+    private static final Path METER =
+        Paths.get("src/main/java/ca/erplibre/home/MicMeter.java");
+
+    @Test
+    public void microphones_read_through_their_class_with_microphone_info_kept_apart() throws IOException {
+        String list = body(PLUGIN, "public void listMicrophones(PluginCall call)");
+        assertTrue(list.contains("resolveRead("));
+        assertTrue(list.contains("Microphones.list("));
+        String mics = read(MICS);
+        // MicrophoneInfo (API 28) is named inside Api28 only, which runs behind the SDK_INT check
+        int api28 = mics.indexOf("static final class Api28");
+        assertTrue(api28 > 0);
+        assertFalse(mics.substring(mics.indexOf("final class Microphones"), api28).contains("MicrophoneInfo m"));
+        String l = body(MICS, "static JSObject list(AudioManager am)");
+        assertTrue(l.indexOf("Build.VERSION_CODES.P") < l.indexOf("Api28.microphones("));
+        assertTrue(l.contains("fromDevices(inputs)"));
+        String get = body(MICS, "static List<Entry> microphones(");
+        assertTrue(get.contains("catch (IOException | RuntimeException e)"));
+        assertTrue(body(MICS, "private static List<Entry> fromDevices(").contains("HardwareMath.isMicInput("));
+        assertFalse(read(PLUGIN).contains("MicrophoneInfo"));
+    }
+
+    @Test
+    public void mic_meter_asks_nothing_itself_and_runs_one_at_a_time() throws IOException {
+        assertTrue(read(PLUGIN).contains("@Permission(alias = HardwarePlugin.MICROPHONE, strings = { Manifest.permission.RECORD_AUDIO })"));
+        String start = body(PLUGIN, "public void startMicMeter(PluginCall call)");
+        assertTrue(start.contains("getPermissionState(MICROPHONE) != PermissionState.GRANTED"));
+        assertTrue(start.contains("\"mic_denied\""));
+        assertFalse(start.contains("requestPermissionForAlias"));
+        assertTrue(start.contains("\"unknown_device\""));
+        assertTrue(start.contains("\"paused\""));
+        assertTrue(start.contains("\"unavailable\""));
+        // The previous meter is stopped, and waited for outside the lock, before the next opens
+        assertTrue(start.indexOf("previous.stopAndWait(METER_HANDOVER_MS)") < start.indexOf("MicMeter.open("));
+        // The page stops a test before the next: the stop waits for the recorder too
+        String stop = body(PLUGIN, "public void stopMicMeter(PluginCall call)");
+        assertTrue(stop.contains("takeMeter()"));
+        int wait = stop.indexOf("previous.stopAndWait(METER_HANDOVER_MS)");
+        assertTrue(wait >= 0 && wait < stop.indexOf("call.resolve()"));
+        assertTrue(start.contains("takeMeter()"));
+        assertTrue(body(PLUGIN, "protected void handleOnPause()").contains("stopMeter()"));
+        assertTrue(body(PLUGIN, "protected void handleOnDestroy()").contains("stopMeter()"));
+        assertTrue(read(MANIFEST).contains("android.permission.RECORD_AUDIO"));
+    }
+
+    @Test
+    public void mic_meter_releases_its_recorder_on_its_own_thread_and_ends_by_itself() throws IOException {
+        String loop = body(METER, "private void loop(Listener listener)");
+        assertTrue(loop.contains("HardwareMath.levels(buf, n)"));
+        assertTrue(loop.contains("\"read_failed\""));
+        assertTrue(loop.contains("\"time_limit\""));
+        assertTrue(loop.indexOf("record.release()") > loop.indexOf("while (running)"));
+        assertTrue(body(METER, "    void stop()").contains("running = false"));
+        assertFalse(body(METER, "    void stop()").contains("release"));
+        String open = body(METER, "static MicMeter open(AudioDeviceInfo device)");
+        assertTrue(open.contains("AudioRecord.STATE_INITIALIZED"));
+        assertTrue(open.contains("setPreferredDevice(device)"));
+        assertTrue(open.contains("catch (RuntimeException e)"));
+    }
+
+    @Test
+    public void bridge_declares_the_microphone_api() throws IOException {
+        String bridge = read(BRIDGE);
+        for (String s : new String[] {"listMicrophones(): Promise<MicrophonesResult>;",
+                "startMicMeter(o: { deviceId?: number }): Promise<MicMeterStart>;",
+                "stopMicMeter(): Promise<void>;", "\"micLevel\"", "\"micMeterEnded\"",
+                "routedDeviceId: number | null;", "deviceId: number | null;"}) {
+            assertTrue(s, bridge.contains(s));
+        }
+    }
+
+    // ── Buttons ──────────────────────────────────────────────────────────────
+
+    private static final Path BUTTONS =
+        Paths.get("src/main/java/ca/erplibre/home/Buttons.java");
+
+    private static final Path KEY_TEST =
+        Paths.get("src/main/java/ca/erplibre/home/KeyTest.java");
+
+    private static final Path ACTIVITY =
+        Paths.get("src/main/java/ca/erplibre/home/MainActivity.java");
+
+    @Test
+    public void buttons_read_through_their_class_with_newer_calls_guarded() throws IOException {
+        String get = body(PLUGIN, "public void getButtons(PluginCall call)");
+        assertTrue(get.contains("resolveRead("));
+        assertTrue(get.contains("Buttons.read("));
+        String read = body(BUTTONS, "static JSObject read(Context ctx)");
+        assertTrue(read.contains("KeyCharacterMap.deviceHasKeys(codes)"));
+        String devices = body(BUTTONS, "private static JSArray devices(");
+        assertTrue(devices.contains("d.isVirtual()"));
+        assertTrue(devices.contains("catch (RuntimeException e)"));
+        // isExternal is public from API 29 only
+        String device = body(BUTTONS, "private static JSObject device(");
+        assertTrue(device.indexOf("Build.VERSION_CODES.Q") < device.indexOf("d.isExternal()"));
+    }
+
+    @Test
+    public void activity_hands_keys_to_the_test_without_consuming_them() throws IOException {
+        String dispatch = body(ACTIVITY, "public boolean dispatchKeyEvent(KeyEvent event)");
+        assertTrue(dispatch.contains("KeyTest.active()"));
+        assertTrue(dispatch.indexOf("KeyTest.offer(") < dispatch.indexOf("return super.dispatchKeyEvent(event);"));
+        assertFalse(dispatch.contains("return true"));
+        assertFalse(dispatch.contains("return false"));
+    }
+
+    @Test
+    public void key_test_relays_through_the_filter_and_reads_the_power_key_from_the_screen() throws IOException {
+        String key = body(KEY_TEST, "private void key(int keyCode, int action, int repeat, boolean printing)");
+        assertTrue(key.contains("HardwareMath.relayKey(keyCode, printing)"));
+        String start = body(KEY_TEST, "synchronized void start()");
+        assertTrue(start.contains("Intent.ACTION_SCREEN_OFF"));
+        assertTrue(start.contains("Intent.ACTION_SCREEN_ON"));
+        assertTrue(start.contains("HardwareMath.KEY_TEST_MAX_MS"));
+        assertTrue(start.contains("Context.RECEIVER_NOT_EXPORTED"));
+        String stop = body(KEY_TEST, "synchronized void stop()");
+        assertTrue(stop.contains("running = null"));
+        assertTrue(stop.contains("unregisterReceiver(receiver)"));
+        assertTrue(body(KEY_TEST, "private void timeLimit()").contains("\"time_limit\""));
+    }
+
+    @Test
+    public void key_test_survives_the_pause_and_ends_at_its_stop_and_the_destruction() throws IOException {
+        assertFalse(body(PLUGIN, "protected void handleOnPause()").contains("stopKeys()"));
+        assertTrue(body(PLUGIN, "protected void handleOnDestroy()").contains("stopKeys()"));
+        assertTrue(body(PLUGIN, "public void stopKeyTest(PluginCall call)").contains("stopKeys()"));
+        // A start replaces the running test
+        String start = body(PLUGIN, "public void startKeyTest(PluginCall call)");
+        assertTrue(start.indexOf("stopKeys()") < start.indexOf("new KeyTest("));
+    }
+
+    @Test
+    public void bridge_declares_the_button_api() throws IOException {
+        String bridge = read(BRIDGE);
+        for (String s : new String[] {"getButtons(): Promise<ButtonsResult>;",
+                "startKeyTest(): Promise<KeyTestStart>;", "stopKeyTest(): Promise<void>;",
+                "\"keyPress\"", "\"screenPower\"", "\"keyTestEnded\""}) {
+            assertTrue(s, bridge.contains(s));
+        }
+        // The catalog of the bridge follows the native one, in its order
+        StringBuilder names = new StringBuilder();
+        for (Object[] k : HardwareMath.BUTTON_KEYS) {
+            if (names.length() > 0) names.append(", ");
+            names.append('"').append(k[0]).append('"');
+        }
+        assertTrue(bridge.replaceAll("\\s+", " ").contains("BUTTON_KEYS = [ " + names + ", ] as const"));
+    }
+
+    // ── USB port ─────────────────────────────────────────────────────────────
+
+    private static final Path USB_PORT =
+        Paths.get("src/main/java/ca/erplibre/home/UsbPort.java");
+
+    @Test
+    public void usb_port_reads_through_its_class_each_part_alone() throws IOException {
+        String get = body(PLUGIN, "public void getUsbPort(PluginCall call)");
+        assertTrue(get.contains("resolveRead("));
+        assertTrue(get.contains("UsbPort.read("));
+        String power = body(USB_PORT, "private static void power(Context ctx, JSObject ret)");
+        assertTrue(power.contains("BatteryManager.BATTERY_PROPERTY_CURRENT_NOW"));
+        // The status, read first, tells a current in mA from one in µA
+        assertTrue(power.contains("HardwareMath.currentUa(bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW), status)"));
+        assertTrue(power.indexOf("status = HardwareMath.batteryStatus(") < power.indexOf("HardwareMath.currentUa("));
+        assertTrue(power.contains("catch (RuntimeException e)"));
+        assertTrue(body(USB_PORT, "private static void debugging(").contains("Settings.Global.ADB_ENABLED"));
+        // The flag is named from API 33, where the constant appears
+        String data = body(USB_PORT, "private static JSObject data(Context ctx)");
+        assertTrue(data.indexOf("SDK_INT >= 33") < data.indexOf("Context.RECEIVER_NOT_EXPORTED"));
+        assertTrue(data.contains("if (s == null) return null;"));
+        assertTrue(read(USB_PORT).contains("\"android.hardware.usb.action.USB_STATE\""));
+        assertTrue(body(USB_PORT, "private static JSArray devices(UsbManager usb)").contains("catch (RuntimeException e)"));
+    }
+
+    @Test
+    public void usb_port_reads_no_serial_number() throws IOException {
+        String src = read(USB_PORT);
+        assertFalse(src.contains("getSerialNumber"));
+        assertFalse(src.contains("getSerial("));
+        assertFalse(src.contains("getDeviceName"));
+    }
+
+    @Test
+    public void bridge_declares_the_usb_api() throws IOException {
+        String bridge = read(BRIDGE);
+        assertTrue(bridge.contains("getUsbPort(): Promise<UsbPortInfo>;"));
+        String flat = bridge.replaceAll("\\s+", " ");
+        // The catalogs of the bridge follow the native ones, in their order
+        StringBuilder functions = new StringBuilder();
+        for (String f : HardwareMath.USB_FUNCTIONS) {
+            if (functions.length() > 0) functions.append(", ");
+            functions.append('"').append(f).append('"');
+        }
+        assertTrue(flat.contains("USB_FUNCTIONS = [ " + functions + ", ] as const"));
+        StringBuilder classes = new StringBuilder();
+        for (Object[] c : HardwareMath.USB_CLASSES) {
+            if (classes.length() > 0) classes.append(", ");
+            classes.append('"').append(c[1]).append('"');
+        }
+        assertTrue(flat.contains("USB_CLASSES = [ " + classes + ", \"other\", ] as const"));
+    }
 }

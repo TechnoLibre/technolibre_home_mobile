@@ -388,12 +388,26 @@
     <!-- HardwarePlugin: the vibrator test of Options › Resources.
          Normal permission, granted at install. -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- HardwarePlugin: the brightness slider of Options › Resources › Écran.
+         Special access, granted by the user in the system screen that
+         openWriteSettings opens, never at runtime; without it the slider
+         stays read-only. -->
+    <uses-permission android:name="android.permission.WRITE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
+    <!-- HardwarePlugin: the ringer mode of Options › Resources › Son et micros.
+         Normal permission; it only lists the app in Android's Do Not
+         Disturb access screen, where the user grants the access that
+         silent mode needs. -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
 
-    <!-- CapacitorVoiceRecorder Plugin -->
+    <!-- CapacitorVoiceRecorder Plugin. HardwarePlugin's level meter of
+         Options › Resources › Son et micros uses it too, asked at the
+         first test; the meter keeps no sound. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Demonstration seulement : mettre l'appel sur haut-parleur
          pour que le microphone reprenne la melodie. Permission
-         normale, accordee a l'installation. -->
+         normale, accordee a l'installation. La case « Couper le micro »
+         de Ressources › Son et micros s'en sert aussi. -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
     <!-- CapacitorVideoPlayer Plugin (legacy, no-op on API 33+) -->

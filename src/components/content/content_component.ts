@@ -27,7 +27,7 @@ export class ContentComponent extends EnhancedComponent {
 	contentRoot = useRef("contentRoot");
 
 	setup() {
-		this.state = useState({ currentRoute: window.location.pathname, params: {}, hasError: false });
+		this.state = useState({ currentRoute: this.currentPath(), params: {}, hasError: false });
 		this.listenForEvents();
 		this.keepAboveKeyboard();
 		onError((error) => {
@@ -73,15 +73,29 @@ export class ContentComponent extends EnhancedComponent {
 			this.state.hasError = false;
 			clearContentInset(this.contentRoot.el as HTMLElement | null);
 			this._resetScroll();
-			this.state.currentRoute = window.location.pathname;
+			this.state.currentRoute = this.currentPath();
 		});
 
 		window.addEventListener("popstate", () => {
 			this.state.hasError = false;
 			clearContentInset(this.contentRoot.el as HTMLElement | null);
 			this._resetScroll();
-			this.state.currentRoute = window.location.pathname;
+			this.state.currentRoute = this.currentPath();
 		});
+	}
+
+	/**
+	 * The path to show: the address bar's, or the page that replaces an
+	 * earlier address (SimpleRouter.redirectOf). In that case the current
+	 * history entry takes the new address, its state kept, so Back and a
+	 * reload both lead to the page's own address.
+	 */
+	private currentPath(): string {
+		const { pathname, search, hash } = window.location;
+		const target = this.router.redirectOf(pathname + search + hash);
+		if (target === null) return pathname;
+		history.replaceState(history.state, "", target);
+		return window.location.pathname;
 	}
 
 	private _resetScroll() {

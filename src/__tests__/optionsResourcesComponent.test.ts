@@ -31,7 +31,19 @@ import { mount } from "@odoo/owl";
 import { Capacitor, __setPluginMock, __clearPluginMocks } from "@capacitor/core";
 import { Geolocation } from "@capacitor/geolocation";
 import { OptionsResourcesComponent } from "../components/options/resources/options_resources_component";
-import { OPEN_SECTIONS_KEY, RESOURCE_ANCHOR_IDS, RESOURCE_ANCHORS } from "../components/options/resources/resources_view";
+import {
+    DEFAULT_OPEN,
+    FAMILIES,
+    familyAnchor,
+    OPEN_SECTIONS_KEY,
+    RESOURCE_ANCHOR_IDS,
+    RESOURCE_ANCHORS,
+    SECTION_IDS,
+    sectionAnchor,
+    sectionHeadId,
+} from "../components/options/resources/resources_view";
+import type { OpenSections } from "../components/options/resources/resources_view";
+import { REPAIR_CHECKS } from "../components/options/guides/options_repair_guide_component";
 import type { BatteryInfo, NetworksInfo, SensorInfo } from "../plugins/deviceStatsPlugin";
 import { t } from "../i18n";
 import { makeHardwareMock } from "./fixtures/hardwareMock";
@@ -516,20 +528,55 @@ describe("Options › Ressources page", () => {
         expect(urls).toEqual(["/options/resources/top"]);
     });
 
-    it("Matériel starts closed and calls no HardwarePlugin method", async () => {
+    it("puts each section under its family heading, with an icon and a heading of its own", async () => {
         await mountPage();
-        expect(header("resources.section.hardware").getAttribute("aria-expanded")).toBe("false");
-        for (const fn of Object.values(hardware.hw)) expect(fn).not.toHaveBeenCalled();
+        const families = [...host.querySelectorAll<HTMLElement>("section.devres__family")];
+        expect(families.map((f) => f.querySelector("h2")!.textContent)).toEqual(
+            FAMILIES.map((f) => t(`resources.family.${f.id}`)),
+        );
+        for (const [i, family] of FAMILIES.entries()) {
+            const el = families[i];
+            const heading = el.querySelector("h2")!;
+            expect(heading.id).toBe(familyAnchor(family.id));
+            expect(el.getAttribute("aria-labelledby")).toBe(heading.id);
+            const sections = [...el.querySelectorAll<HTMLElement>(":scope > .devres__section")];
+            expect(sections.map((x) => x.id)).toEqual(family.sections.map((id) => sectionAnchor(id)));
+            for (const [j, id] of family.sections.entries()) {
+                const head = sections[j].querySelector<HTMLButtonElement>("h3 > button.devres__section-head")!;
+                expect(head.id).toBe(sectionHeadId(id));
+                expect(head.querySelector(".devres__section-title")!.textContent).toBe(t(`resources.section.${id}`));
+                const icon = head.querySelector("svg.devres__icon")!;
+                expect(icon.getAttribute("aria-hidden")).toBe("true");
+                expect(icon.querySelector("path")!.getAttribute("d")).toBeTruthy();
+            }
+        }
     });
 
-    it("opening Matériel starts its watches; a hidden page stops them; showing restarts them; closing stops them", async () => {
+    it("the hardware sections start closed but Batterie et charge, so the page reads only the battery part", async () => {
+        await mountPage();
+        for (const key of [
+            "resources.section.chip", "resources.section.display", "resources.section.audio",
+            "resources.section.buttons", "resources.section.cameras", "resources.section.others",
+        ]) {
+            expect(header(key).getAttribute("aria-expanded"), key).toBe("false");
+        }
+        const called = Object.entries(hardware.hw).filter(([, fn]) => fn.mock.calls.length > 0).map(([name]) => name);
+        expect(called).toEqual(["getBatteryHardware"]);
+        const battery = section("resources.section.battery");
+        expect([...battery.querySelectorAll(".devres__card-title")].map((e) => e.textContent!.trim()))
+            .toEqual([t("resources.battery.live"), t("resources.hw.battery_hw")]);
+    });
+
+    it("Caméras et lampe watches the torch and Son et micros the audio list, while open and the page runs", async () => {
         const owner = { owner: "hardware-section" };
         await mountPage();
-        await toggle("resources.section.hardware");
+        await toggle("resources.section.cameras");
         expect(hardware.hw.listCameras).toHaveBeenCalledTimes(1);
         expect(hardware.hw.startTorchWatch).toHaveBeenCalledWith(owner);
+        expect(hardware.hw.startAudioWatch).not.toHaveBeenCalled();
+        expect(section("resources.section.cameras").querySelectorAll(".devres__camera")).toHaveLength(2);
+        await toggle("resources.section.audio");
         expect(hardware.hw.startAudioWatch).toHaveBeenCalledWith(owner);
-        expect(section("resources.section.hardware").querySelectorAll(".devres__camera")).toHaveLength(2);
 
         setHidden(true);
         await settle();
@@ -549,22 +596,93 @@ describe("Options › Ressources page", () => {
         await settle();
         expect(hardware.hw.startTorchWatch).toHaveBeenCalledTimes(3);
 
-        await toggle("resources.section.hardware");
+        await toggle("resources.section.cameras");
+        await toggle("resources.section.audio");
         expect(hardware.hw.stopTorchWatch).toHaveBeenCalledTimes(3);
         expect(hardware.hw.stopAudioWatch).toHaveBeenCalledTimes(3);
         expect(hardware.live("torch") + hardware.live("audioDevices")).toBe(0);
         expect(hardware.hw.listCameras).toHaveBeenCalledTimes(1);
     });
 
-    it("leaving the page with Matériel open stops its watches", async () => {
+    it("a state stored with Matériel open opens its heirs; leaving the page stops their watches", async () => {
         localStorage.setItem(OPEN_SECTIONS_KEY, JSON.stringify({ hardware: true }));
         await mountPage();
+        for (const key of ["resources.section.chip", "resources.section.cameras", "resources.section.others"]) {
+            expect(header(key).getAttribute("aria-expanded"), key).toBe("true");
+        }
+        expect("hardware" in JSON.parse(localStorage.getItem(OPEN_SECTIONS_KEY)!)).toBe(false);
         expect(hardware.live("torch")).toBe(1);
         app!.destroy();
         app = null;
         await settle();
         expect(hardware.hw.stopTorchWatch).toHaveBeenCalledTimes(1);
         expect(hardware.live("torch") + hardware.live("audioDevices")).toBe(0);
+    });
+
+    it("Tout ouvrir opens and stores every section and starts their feeds; Tout fermer closes them all", async () => {
+        await mountPage();
+        const button = (key: string) => [...host.querySelectorAll<HTMLButtonElement>(".devres__fold-button")]
+            .find((b) => b.textContent!.trim() === t(key))!;
+        native.getNetworks.mockClear();
+        button("resources.open_all").click();
+        await settle();
+        for (const id of SECTION_IDS) {
+            expect(host.querySelector(`#${sectionHeadId(id)}`)!.getAttribute("aria-expanded"), id).toBe("true");
+        }
+        const all: OpenSections = Object.fromEntries(SECTION_IDS.map((id) => [id, true])) as OpenSections;
+        expect(JSON.parse(localStorage.getItem(OPEN_SECTIONS_KEY)!)).toEqual(all);
+        expect(native.startSensors).toHaveBeenCalledTimes(1);
+        expect(native.startGnss).toHaveBeenCalledTimes(1);
+        expect(hardware.hw.startTorchWatch).toHaveBeenCalledTimes(1);
+        // Réseaux was already open: nothing new to read at once
+        expect(native.getNetworks).not.toHaveBeenCalled();
+
+        button("resources.close_all").click();
+        await settle();
+        expect(host.querySelectorAll(".devres__section-body")).toHaveLength(0);
+        expect(JSON.parse(localStorage.getItem(OPEN_SECTIONS_KEY)!))
+            .toEqual(Object.fromEntries(SECTION_IDS.map((id) => [id, false])));
+        expect(live("sensor") + live("gnss")).toBe(0);
+        expect(hardware.live("torch") + hardware.live("audioDevices")).toBe(0);
+    });
+
+    it("sections stored open mount active: each reads its plugin once at the page's opening", async () => {
+        localStorage.setItem(OPEN_SECTIONS_KEY, JSON.stringify({ display: true, audio: true, buttons: true, usb: true }));
+        await mountPage();
+        for (const read of ["getScreenSettings", "getSoundSettings", "listMicrophones", "getButtons", "getUsbPort"] as const) {
+            expect(hardware.hw[read], read).toHaveBeenCalledTimes(1);
+        }
+        expect(hardware.hw.startScreenWatch).toHaveBeenCalledTimes(1);
+        expect(hardware.hw.startSoundWatch).toHaveBeenCalledTimes(1);
+    });
+
+    it("Tout ouvrir reads at once a polled section it opens", async () => {
+        localStorage.setItem(OPEN_SECTIONS_KEY, JSON.stringify({ ...DEFAULT_OPEN, storage: false }));
+        await mountPage();
+        expect(native.getStorage).not.toHaveBeenCalled();
+        [...host.querySelectorAll<HTMLButtonElement>(".devres__fold-button")][0].click();
+        await settle();
+        expect(native.getStorage).toHaveBeenCalledTimes(1);
+        expect(row("resources.section.storage", t("label.free")).textContent).toMatch(/Go/);
+    });
+
+    it("Sur cette page: one button per family, which brings its heading up and gives it the focus", async () => {
+        const scrolled: Element[] = [];
+        Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this); };
+        try {
+            await mountPage();
+            const nav = host.querySelector<HTMLElement>("nav.devres__toc")!;
+            expect(nav.querySelector(`#${nav.getAttribute("aria-labelledby")}`)!.textContent).toBe(t("resources.toc"));
+            const links = [...nav.querySelectorAll<HTMLButtonElement>("button")];
+            expect(links.map((b) => b.textContent)).toEqual(FAMILIES.map((f) => t(`resources.family.${f.id}`)));
+            links[2].click();
+            const heading = host.querySelector<HTMLElement>(`#${familyAnchor("hardware")}`)!;
+            expect(scrolled).toEqual([heading.closest("section")]);
+            expect(document.activeElement).toBe(heading);
+            expect(heading.getAttribute("tabindex")).toBe("-1");
+        } finally {
+            delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+        }
     });
 
     it("shows the web notice and calls nothing outside the app", async () => {
@@ -582,7 +700,9 @@ describe("Options › Ressources anchors", () => {
     beforeEach(() => {
         scrolled = [];
         Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this); };
-        localStorage.setItem(OPEN_SECTIONS_KEY, JSON.stringify({ battery: true, sensors: true, hardware: true }));
+        localStorage.setItem(OPEN_SECTIONS_KEY, JSON.stringify({
+            battery: true, sensors: true, buttons: true, cameras: true, audio: true,
+        }));
     });
 
     afterEach(() => {
@@ -606,6 +726,16 @@ describe("Options › Ressources anchors", () => {
         }
         expect(host.querySelectorAll(".devres__row[id]")).toHaveLength(1);
     });
+
+    it.each(REPAIR_CHECKS.flatMap((c) => (c.target && "anchor" in c.target ? [[c.id, c.target] as const] : [])))(
+        "the sections the %s check opens hold its anchor",
+        async (_id, target) => {
+            const only = Object.fromEntries(SECTION_IDS.map((id) => [id, target.sections.includes(id)]));
+            localStorage.setItem(OPEN_SECTIONS_KEY, JSON.stringify(only));
+            await mountPage();
+            expect(host.querySelectorAll(`#${target.anchor}`)).toHaveLength(1);
+        },
+    );
 
     it("mounted at #hw-audio, scrolls to the Audio card, highlights it and moves the focus there", async () => {
         history.replaceState(null, "", `/options/resources#${RESOURCE_ANCHORS.audio}`);

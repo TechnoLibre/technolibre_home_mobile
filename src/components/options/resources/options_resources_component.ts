@@ -20,8 +20,19 @@ import { LiveFeed } from "./live_feed";
 import { readGpuRenderer } from "./gpu_renderer";
 import { ResourceRowComponent } from "./resource_row_component";
 import { HardwareSectionComponent } from "./hardware_section_component";
+import { ScreenSettingsComponent } from "./screen_settings_component";
+import { SoundSettingsComponent } from "./sound_settings_component";
+import { MicrophonesComponent } from "./microphones_component";
+import { ButtonsComponent } from "./buttons_component";
+import { UsbPortComponent } from "./usb_port_component";
+import { hardwarePart } from "./hardware_view";
+import type { HardwarePart } from "./hardware_view";
+import { ResourceIconComponent } from "./resource_icons";
 import type { Grant, ResourceRow } from "./resource_row_component";
+import { scrollToHeading } from "../guides/guide_toc";
 import {
+    familyAnchor,
+    FAMILIES,
     fmtBytes,
     fmtPct,
     fmtSensorValues,
@@ -33,10 +44,12 @@ import {
     RESOURCE_ANCHOR_IDS,
     RESOURCE_ANCHORS,
     saveOpenSections,
+    SECTION_IDS,
     sectionAnchor,
+    sectionHeadId,
     signalBars,
 } from "./resources_view";
-import type { GnssFailure, OpenSections, SectionId } from "./resources_view";
+import type { FamilyId, GnssFailure, OpenSections, ResourceFamily, SectionId } from "./resources_view";
 import { TOP_ROUTE } from "./resources_top_view";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -50,27 +63,38 @@ const REFRESH_OPTS = [1, 5, 30] as const;
 
 type RefreshSec = typeof REFRESH_OPTS[number];
 
-/** Sections below Système, in display order. */
-const DETAIL_SECTIONS: SectionId[] = ["battery", "networks", "storage", "sensors", "gps", "hardware"];
-
 /** Sections read at each refresh while open; sensors and GPS are live feeds instead. */
 const POLLED_SECTIONS: SectionId[] = ["system", "battery", "networks", "storage"];
+
+/** Sections with a card of rows (rowsOf): the polled ones but Système, and the two live feeds. */
+const ROW_SECTIONS: SectionId[] = ["battery", "networks", "storage", "sensors", "gps"];
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
 /**
- * Options › Ressources: RAM, CPU, network rates and GPU (Système), then
- * battery, radios, storage, live sensors, GPS satellites and Matériel, each
- * in a collapsible section whose open state is remembered. A button at the
- * end of Système opens the app rankings.
+ * Options › Ressources: collapsible sections grouped under four family
+ * headings (FAMILIES): Système (RAM, CPU, GPU and network rates; Puce et
+ * mémoire; Stockage), Énergie (Batterie et charge, Port USB), Matériel
+ * (Écran, Son et micros, Boutons et vibreur, Caméras et lampe, Capteurs,
+ * Autres composants) and Connectivité (Réseaux, Localisation). Each section's
+ * open state is remembered. At the top, « Sur cette page » has one button
+ * per family, which scrolls to its heading, and « Tout ouvrir » / « Tout
+ * fermer » open or close every section. A button at the end of Système
+ * opens the app rankings.
  *
  * The open polled sections are read at each refresh (1, 5 or 30 s).
- * Sensors and GNSS run only while their section is open; Matériel is
- * mounted only while open and watches only while `state.active`. Polling,
- * sensors, GNSS and the Matériel watches all stop while the page is hidden
- * or the app paused, and when the page is left. A measure needing a permission shows « Permission
- * requise » with a button; missing hardware or a failed read shows « Non
- * disponible ».
+ * Sensors and GNSS run only while their section is open. A section holding
+ * HardwarePlugin cards mounts a HardwareSectionComponent for its part only
+ * while open, which reads at mount and watches only while `state.active`;
+ * Écran mounts a ScreenSettingsComponent the same way, above it, Son et
+ * micros a SoundSettingsComponent and a MicrophonesComponent, Boutons et
+ * vibreur a ButtonsComponent, and Port USB a UsbPortComponent, which reads
+ * the port again at the page's refresh rate while `state.active`.
+ * Polling, sensors, GNSS and the hardware watches all stop while the page
+ * is hidden or the app paused, and when the page is left; the button test
+ * alone goes on through the pause, which its power key causes. A measure
+ * needing a permission shows « Permission requise » with a button; missing
+ * hardware or a failed read shows « Non disponible ».
  */
 export class OptionsResourcesComponent extends EnhancedComponent {
     static template = xml`
@@ -85,6 +109,27 @@ export class OptionsResourcesComponent extends EnhancedComponent {
                 </t>
 
                 <t t-if="isNative">
+
+                    <!-- ── Sur cette page, Tout ouvrir / Tout fermer ── -->
+                    <div class="devres__contents">
+                        <nav class="devres__toc" aria-labelledby="res-toc-title">
+                            <p id="res-toc-title" class="devres__toc-title" t-esc="t('resources.toc')"/>
+                            <ul class="devres__toc-list">
+                                <li t-foreach="families" t-as="family" t-key="family.id">
+                                    <button type="button" class="devres__chip devres__toc-link"
+                                            t-att-id="'res-toc-' + family.id"
+                                            t-on-click="() => this.goToFamily(family.id)"
+                                            t-esc="t('resources.family.' + family.id)"/>
+                                </li>
+                            </ul>
+                        </nav>
+                        <div class="devres__fold-all">
+                            <button type="button" class="devres__chip devres__fold-button" id="res-open-all"
+                                    t-on-click="() => this.setAllSections(true)" t-esc="t('resources.open_all')"/>
+                            <button type="button" class="devres__chip devres__fold-button" id="res-close-all"
+                                    t-on-click="() => this.setAllSections(false)" t-esc="t('resources.close_all')"/>
+                        </div>
+                    </div>
 
                     <!-- ── Refresh rate selector ────────────────────── -->
                     <div class="devres__rate-section">
@@ -124,152 +169,167 @@ export class OptionsResourcesComponent extends EnhancedComponent {
                         <div class="devres__error" t-esc="state.error" />
                     </t>
 
-                    <!-- ── Système ─────────────────────────────────── -->
-                    <section class="devres__section">
-                        <button type="button" class="devres__section-head"
-                                t-att-aria-expanded="state.open.system ? 'true' : 'false'"
-                                t-on-click="() => this.toggleSection('system')">
-                            <span class="devres__section-title" t-esc="t('resources.section.system')"/>
-                            <span class="devres__section-chevron" aria-hidden="true">›</span>
-                        </button>
-                        <div class="devres__section-body" t-if="state.open.system">
+                    <!-- ── Families, then their sections ──────────── -->
+                    <section t-foreach="families" t-as="family" t-key="family.id" class="devres__family"
+                             t-att-aria-labelledby="familyAnchor(family.id)">
+                        <h2 class="devres__family-title" t-att-id="familyAnchor(family.id)"
+                            t-esc="t('resources.family.' + family.id)"/>
+                        <section t-foreach="family.sections" t-as="id" t-key="id"
+                                 class="devres__section devres__anchor" t-att-id="sectionAnchor(id)"
+                                 t-att-class="{'devres__section--open': state.open[id]}">
+                            <h3 class="devres__section-heading">
+                                <button type="button" class="devres__section-head" t-att-id="sectionHeadId(id)"
+                                        t-att-aria-expanded="state.open[id] ? 'true' : 'false'"
+                                        t-on-click="() => this.toggleSection(id)">
+                                    <span class="devres__section-icon"><ResourceIconComponent name="id"/></span>
+                                    <span class="devres__section-title" t-esc="sectionTitle(id)"/>
+                                    <span class="devres__section-chevron" aria-hidden="true">›</span>
+                                </button>
+                            </h3>
+                            <div class="devres__section-body" t-if="state.open[id]">
+                                <t t-if="id === 'system'">
+                                    <!-- RAM -->
+                                    <div class="devres__card">
+                                        <div class="devres__card-header">
+                                            <span class="devres__card-title">RAM</span>
+                                            <span class="devres__card-pct devres__card-pct--ram"
+                                                  t-esc="fmtPct(state.ramPct)" />
+                                        </div>
+                                        <div class="devres__bar">
+                                            <div class="devres__bar-fill devres__bar-fill--ram"
+                                                 t-att-style="'width:' + state.ramPct + '%'" />
+                                        </div>
+                                        <div class="devres__metrics">
+                                            <span><span class="devres__label"><t t-esc="t('label.used_f')"/></span>
+                                                  <span class="devres__val" t-esc="fmtBytes(state.ramUsed)" /></span>
+                                            <span><span class="devres__label"><t t-esc="t('label.free')"/></span>
+                                                  <span class="devres__val devres__val--ok" t-esc="fmtBytes(state.ramAvail)" /></span>
+                                            <span><span class="devres__label"><t t-esc="t('label.total')"/></span>
+                                                  <span class="devres__val" t-esc="fmtBytes(state.ramTotal)" /></span>
+                                        </div>
+                                        <svg class="devres__chart devres__chart--ram"
+                                             viewBox="0 0 200 50" preserveAspectRatio="none">
+                                            <polygon class="devres__chart-area devres__chart-area--ram"
+                                                     t-att-points="chartArea(state.ramHistory, 100)" />
+                                            <polyline class="devres__chart-line devres__chart-line--ram"
+                                                      fill="none"
+                                                      t-att-points="chartLine(state.ramHistory, 100)" />
+                                        </svg>
+                                    </div>
 
-                            <!-- RAM -->
-                            <div class="devres__card">
-                                <div class="devres__card-header">
-                                    <span class="devres__card-title">RAM</span>
-                                    <span class="devres__card-pct devres__card-pct--ram"
-                                          t-esc="fmtPct(state.ramPct)" />
-                                </div>
-                                <div class="devres__bar">
-                                    <div class="devres__bar-fill devres__bar-fill--ram"
-                                         t-att-style="'width:' + state.ramPct + '%'" />
-                                </div>
-                                <div class="devres__metrics">
-                                    <span><span class="devres__label"><t t-esc="t('label.used_f')"/></span>
-                                          <span class="devres__val" t-esc="fmtBytes(state.ramUsed)" /></span>
-                                    <span><span class="devres__label"><t t-esc="t('label.free')"/></span>
-                                          <span class="devres__val devres__val--ok" t-esc="fmtBytes(state.ramAvail)" /></span>
-                                    <span><span class="devres__label"><t t-esc="t('label.total')"/></span>
-                                          <span class="devres__val" t-esc="fmtBytes(state.ramTotal)" /></span>
-                                </div>
-                                <svg class="devres__chart devres__chart--ram"
-                                     viewBox="0 0 200 50" preserveAspectRatio="none">
-                                    <polygon class="devres__chart-area devres__chart-area--ram"
-                                             t-att-points="chartArea(state.ramHistory, 100)" />
-                                    <polyline class="devres__chart-line devres__chart-line--ram"
-                                              fill="none"
-                                              t-att-points="chartLine(state.ramHistory, 100)" />
-                                </svg>
-                            </div>
+                                    <!-- CPU -->
+                                    <div class="devres__card">
+                                        <div class="devres__card-header">
+                                            <span class="devres__card-title">CPU</span>
+                                            <span class="devres__card-pct devres__card-pct--cpu"
+                                                  t-esc="fmtPct(state.cpuPct)" />
+                                        </div>
+                                        <div class="devres__bar">
+                                            <div class="devres__bar-fill devres__bar-fill--cpu"
+                                                 t-att-style="'width:' + state.cpuPct + '%'" />
+                                        </div>
+                                        <svg class="devres__chart devres__chart--cpu"
+                                             viewBox="0 0 200 50" preserveAspectRatio="none">
+                                            <polygon class="devres__chart-area devres__chart-area--cpu"
+                                                     t-att-points="chartArea(state.cpuHistory, 100)" />
+                                            <polyline class="devres__chart-line devres__chart-line--cpu"
+                                                      fill="none"
+                                                      t-att-points="chartLine(state.cpuHistory, 100)" />
+                                        </svg>
+                                    </div>
 
-                            <!-- CPU -->
-                            <div class="devres__card">
-                                <div class="devres__card-header">
-                                    <span class="devres__card-title">CPU</span>
-                                    <span class="devres__card-pct devres__card-pct--cpu"
-                                          t-esc="fmtPct(state.cpuPct)" />
-                                </div>
-                                <div class="devres__bar">
-                                    <div class="devres__bar-fill devres__bar-fill--cpu"
-                                         t-att-style="'width:' + state.cpuPct + '%'" />
-                                </div>
-                                <svg class="devres__chart devres__chart--cpu"
-                                     viewBox="0 0 200 50" preserveAspectRatio="none">
-                                    <polygon class="devres__chart-area devres__chart-area--cpu"
-                                             t-att-points="chartArea(state.cpuHistory, 100)" />
-                                    <polyline class="devres__chart-line devres__chart-line--cpu"
-                                              fill="none"
-                                              t-att-points="chartLine(state.cpuHistory, 100)" />
-                                </svg>
-                            </div>
+                                    <!-- GPU -->
+                                    <div class="devres__card">
+                                        <div class="devres__card-header">
+                                            <span class="devres__card-title">GPU</span>
+                                        </div>
+                                        <t t-foreach="gpuRows" t-as="row" t-key="row.key">
+                                            <ResourceRowComponent row="row" onGrant.bind="grant"/>
+                                        </t>
+                                    </div>
 
-                            <!-- GPU -->
-                            <div class="devres__card">
-                                <div class="devres__card-header">
-                                    <span class="devres__card-title">GPU</span>
-                                </div>
-                                <t t-foreach="gpuRows" t-as="row" t-key="row.key">
-                                    <ResourceRowComponent row="row" onGrant.bind="grant"/>
+                                    <!-- Network rates -->
+                                    <div class="devres__card">
+                                        <div class="devres__card-header">
+                                            <span class="devres__card-title"><t t-esc="t('section.network')"/></span>
+                                        </div>
+                                        <div class="devres__net-row">
+                                            <div class="devres__net-col">
+                                                <span class="devres__net-dir"><t t-esc="t('label.download_short')"/></span>
+                                                <span class="devres__net-val devres__net-val--rx"
+                                                      t-esc="fmtSpeed(state.netRx)" />
+                                            </div>
+                                            <div class="devres__net-col">
+                                                <span class="devres__net-dir"><t t-esc="t('label.upload')"/></span>
+                                                <span class="devres__net-val devres__net-val--tx"
+                                                      t-esc="fmtSpeed(state.netTx)" />
+                                            </div>
+                                        </div>
+                                        <!-- Download chart -->
+                                        <span class="devres__chart-label">↓ <t t-esc="netPeakLabel(state.netRxHistory)" /></span>
+                                        <svg class="devres__chart devres__chart--rx"
+                                             viewBox="0 0 200 50" preserveAspectRatio="none">
+                                            <polygon class="devres__chart-area devres__chart-area--rx"
+                                                     t-att-points="chartArea(state.netRxHistory, netPeak(state.netRxHistory))" />
+                                            <polyline class="devres__chart-line devres__chart-line--rx"
+                                                      fill="none"
+                                                      t-att-points="chartLine(state.netRxHistory, netPeak(state.netRxHistory))" />
+                                        </svg>
+                                        <!-- Upload chart -->
+                                        <span class="devres__chart-label">↑ <t t-esc="netPeakLabel(state.netTxHistory)" /></span>
+                                        <svg class="devres__chart devres__chart--tx"
+                                             viewBox="0 0 200 50" preserveAspectRatio="none">
+                                            <polygon class="devres__chart-area devres__chart-area--tx"
+                                                     t-att-points="chartArea(state.netTxHistory, netPeak(state.netTxHistory))" />
+                                            <polyline class="devres__chart-line devres__chart-line--tx"
+                                                      fill="none"
+                                                      t-att-points="chartLine(state.netTxHistory, netPeak(state.netTxHistory))" />
+                                        </svg>
+                                    </div>
+
+                                    <button type="button" class="devres__top-link" t-on-click="openTop" t-esc="t('resources.top.open')"/>
                                 </t>
-                            </div>
-
-                            <!-- Network rates -->
-                            <div class="devres__card">
-                                <div class="devres__card-header">
-                                    <span class="devres__card-title"><t t-esc="t('section.network')"/></span>
-                                </div>
-                                <div class="devres__net-row">
-                                    <div class="devres__net-col">
-                                        <span class="devres__net-dir"><t t-esc="t('label.download_short')"/></span>
-                                        <span class="devres__net-val devres__net-val--rx"
-                                              t-esc="fmtSpeed(state.netRx)" />
+                                <div t-if="hasRows(id)" class="devres__card">
+                                    <div t-if="id === 'battery'" class="devres__card-header">
+                                        <span class="devres__card-title" t-esc="t('resources.battery.live')"/>
                                     </div>
-                                    <div class="devres__net-col">
-                                        <span class="devres__net-dir"><t t-esc="t('label.upload')"/></span>
-                                        <span class="devres__net-val devres__net-val--tx"
-                                              t-esc="fmtSpeed(state.netTx)" />
-                                    </div>
-                                </div>
-                                <!-- Download chart -->
-                                <span class="devres__chart-label">↓ <t t-esc="netPeakLabel(state.netRxHistory)" /></span>
-                                <svg class="devres__chart devres__chart--rx"
-                                     viewBox="0 0 200 50" preserveAspectRatio="none">
-                                    <polygon class="devres__chart-area devres__chart-area--rx"
-                                             t-att-points="chartArea(state.netRxHistory, netPeak(state.netRxHistory))" />
-                                    <polyline class="devres__chart-line devres__chart-line--rx"
-                                              fill="none"
-                                              t-att-points="chartLine(state.netRxHistory, netPeak(state.netRxHistory))" />
-                                </svg>
-                                <!-- Upload chart -->
-                                <span class="devres__chart-label">↑ <t t-esc="netPeakLabel(state.netTxHistory)" /></span>
-                                <svg class="devres__chart devres__chart--tx"
-                                     viewBox="0 0 200 50" preserveAspectRatio="none">
-                                    <polygon class="devres__chart-area devres__chart-area--tx"
-                                             t-att-points="chartArea(state.netTxHistory, netPeak(state.netTxHistory))" />
-                                    <polyline class="devres__chart-line devres__chart-line--tx"
-                                              fill="none"
-                                              t-att-points="chartLine(state.netTxHistory, netPeak(state.netTxHistory))" />
-                                </svg>
-                            </div>
-
-                            <button type="button" class="devres__top-link" t-on-click="openTop" t-esc="t('resources.top.open')"/>
-                        </div>
-                    </section>
-
-                    <!-- ── Batterie, Réseaux, Stockage, Capteurs, GPS, Matériel ─ -->
-                    <t t-foreach="detailSections" t-as="id" t-key="id">
-                        <section class="devres__section devres__anchor" t-att-id="sectionAnchor(id)">
-                            <button type="button" class="devres__section-head"
-                                    t-att-aria-expanded="state.open[id] ? 'true' : 'false'"
-                                    t-on-click="() => this.toggleSection(id)">
-                                <span class="devres__section-title" t-esc="sectionTitle(id)"/>
-                                <span class="devres__section-chevron" aria-hidden="true">›</span>
-                            </button>
-                            <div class="devres__section-body" t-if="state.open[id] and id === 'hardware'">
-                                <HardwareSectionComponent active="state.active"/>
-                            </div>
-                            <div class="devres__section-body devres__card" t-elif="state.open[id]">
-                                <t t-set="rows" t-value="rowsOf(id)"/>
-                                <div t-if="!rows" class="devres__reading">…</div>
-                                <t t-else="">
-                                    <t t-foreach="rows" t-as="row" t-key="row.key">
-                                        <ResourceRowComponent row="row" onGrant.bind="grant"/>
+                                    <t t-set="rows" t-value="rowsOf(id)"/>
+                                    <div t-if="!rows" class="devres__reading">…</div>
+                                    <t t-else="">
+                                        <t t-foreach="rows" t-as="row" t-key="row.key">
+                                            <ResourceRowComponent row="row" onGrant.bind="grant"/>
+                                        </t>
                                     </t>
-                                </t>
-                                <t t-foreach="notesOf(id)" t-as="note" t-key="note_index">
-                                    <p class="devres__note" t-esc="note"/>
-                                </t>
+                                    <t t-foreach="notesOf(id)" t-as="note" t-key="note_index">
+                                        <p class="devres__note" t-esc="note"/>
+                                    </t>
+                                </div>
+                                <ScreenSettingsComponent t-if="id === 'display'" active="state.active"/>
+                                <SoundSettingsComponent t-if="id === 'audio'" active="state.active"/>
+                                <MicrophonesComponent t-if="id === 'audio'" active="state.active"/>
+                                <ButtonsComponent t-if="id === 'buttons'" active="state.active"/>
+                                <UsbPortComponent t-if="id === 'usb'" active="state.active" refreshSec="state.refreshSec"/>
+                                <HardwareSectionComponent t-if="hardwarePart(id)" part="hardwarePart(id)" active="state.active"/>
                             </div>
                         </section>
-                    </t>
+                    </section>
 
                 </t>
             </div>
         </div>
     `;
 
-    static components = { HeadingComponent, ResourceRowComponent, HardwareSectionComponent };
+    static components = {
+        HeadingComponent,
+        ResourceRowComponent,
+        HardwareSectionComponent,
+        ResourceIconComponent,
+        ScreenSettingsComponent,
+        SoundSettingsComponent,
+        MicrophonesComponent,
+        ButtonsComponent,
+        UsbPortComponent,
+    };
 
     get breadcrumbs() { return BREADCRUMBS; }
 
@@ -305,8 +365,12 @@ export class OptionsResourcesComponent extends EnhancedComponent {
             updatedAt:     "",
             error:         "",
             open:          loadOpenSections() as OpenSections,
-            /** True while polling and feeds run; the Matériel section watches only then. */
-            active:        false,
+            /**
+             * True while polling and feeds run; the hardware sections watch
+             * only then. It starts at the value activate() gives it at mount,
+             * so a section stored open mounts active and reads once.
+             */
+            active:        this.isNative && !document.hidden,
             // Current values
             ramTotal:      0,
             ramUsed:       0,
@@ -362,8 +426,8 @@ export class OptionsResourcesComponent extends EnhancedComponent {
         return Capacitor.isNativePlatform();
     }
 
-    get detailSections(): SectionId[] {
-        return DETAIL_SECTIONS;
+    get families(): readonly ResourceFamily[] {
+        return FAMILIES;
     }
 
     /** Polling and live feeds run only on a visible page of a running app. */
@@ -424,13 +488,33 @@ export class OptionsResourcesComponent extends EnhancedComponent {
     // ── Sections ──────────────────────────────────────────────────────────────
 
     toggleSection(id: SectionId): void {
-        const open = !this.state.open[id];
-        this.state.open[id] = open;
+        this.setSections([id], !this.state.open[id]);
+    }
+
+    /** « Tout ouvrir » / « Tout fermer »: every section at once. */
+    setAllSections(open: boolean): void {
+        this.setSections(SECTION_IDS, open);
+    }
+
+    /**
+     * Opens or closes `ids` and stores the state. A live feed follows its
+     * section; a polled section just opened is read at once. A hardware
+     * section needs nothing here: mounted while open, it follows
+     * state.active.
+     */
+    private setSections(ids: readonly SectionId[], open: boolean): void {
+        const opened = ids.filter((id) => open && !this.state.open[id]);
+        for (const id of ids) this.state.open[id] = open;
         saveOpenSections({ ...this.state.open });
-        if (id === "sensors") void this.sensorFeed.set(open && this.running);
-        else if (id === "gps") void this.gnssFeed.set(open && this.running);
-        // Matériel needs nothing here: mounted while open, it follows state.active
-        else if (id !== "hardware" && open && this.running) void this.readSection(id);
+        if (ids.includes("sensors")) void this.sensorFeed.set(open && this.running);
+        if (ids.includes("gps")) void this.gnssFeed.set(open && this.running);
+        if (!this.running) return;
+        for (const id of opened) if (POLLED_SECTIONS.includes(id)) void this.readSection(id);
+    }
+
+    /** Brings the family's heading to the top of the page and gives it the focus. */
+    goToFamily(id: FamilyId): void {
+        scrollToHeading(familyAnchor(id));
     }
 
     /** Opens Options › Ressources › Classements. */
@@ -440,6 +524,24 @@ export class OptionsResourcesComponent extends EnhancedComponent {
 
     sectionAnchor(id: SectionId): string {
         return sectionAnchor(id);
+    }
+
+    sectionHeadId(id: SectionId): string {
+        return sectionHeadId(id);
+    }
+
+    familyAnchor(id: FamilyId): string {
+        return familyAnchor(id);
+    }
+
+    /** True for a section showing a card of rows (rowsOf). */
+    hasRows(id: SectionId): boolean {
+        return ROW_SECTIONS.includes(id);
+    }
+
+    /** The part of the HardwareSectionComponent a section mounts, or null for none. */
+    hardwarePart(id: SectionId): HardwarePart | null {
+        return hardwarePart(id);
     }
 
     sectionTitle(id: SectionId): string {

@@ -1,0 +1,58 @@
+// The Réglages card of Options › Ressources › Écran. Like the
+// HardwarePlugin cards, it declares no text colour: the template gives
+// .devres__row-label or .devres__row-value, the fixed palette of
+// .devres__card, and the controls take the theme's button blue.
+
+.devres__screen-brightness {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    font-size: 0.85rem;
+}
+
+.devres__screen-slider {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+
+    input[type="range"] {
+        flex: 1;
+        min-height: 48px;
+        margin: 0;
+        accent-color: var(--btn-blue-color);
+    }
+}
+
+// .devres__row-value is a flex box: the number sits right through
+// justify-content
+.devres__screen-value {
+    min-width: 3rem;
+    justify-content: flex-end;
+}
+
+// The whole line is the checkbox's target
+.devres__screen-auto {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    min-height: 48px;
+    font-size: 0.85rem;
+    cursor: pointer;
+
+    input[type="checkbox"] {
+        width: 1.25rem;
+        height: 1.25rem;
+        margin: 0;
+        accent-color: var(--btn-blue-color);
+    }
+
+    // The label keeps its contrast: the note under the slider says why
+    // the box cannot change
+    input:disabled {
+        cursor: default;
+    }
+}
+
+.devres__screen-allow {
+    min-height: 48px;
+}

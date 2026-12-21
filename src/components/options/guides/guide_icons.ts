@@ -1,6 +1,6 @@
 import { Component, xml } from "@odoo/owl";
 
-import { OPTIONS_ICONS } from "../../optionsIcons";
+import { OPTIONS_ICONS } from "../optionsIcons";
 
 /**
  * The stroke icons of the hardware guides, on the 24×24 grid of

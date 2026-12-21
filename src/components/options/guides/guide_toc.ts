@@ -1,4 +1,4 @@
-import { prefersStill } from "../../../../utils/reducedMotion";
+import { prefersStill } from "../../../utils/reducedMotion";
 
 /** One entry of a guide's « Sur cette page »: the id of a section's h2 and its title. */
 export interface TocEntry {

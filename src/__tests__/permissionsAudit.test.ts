@@ -77,6 +77,14 @@ const LOGICAL_TO_ANDROID: Record<string, string[]> = {
     // Faire vibrer le téléphone : permission normale, accordée à
     // l'installation ; le test du vibreur la réclame.
     vibrate:       ["android.permission.VIBRATE"],
+    // Modifier les paramètres système : accès spécial, accordé par
+    // l'utilisateur dans le réglage système, jamais à l'exécution ; il
+    // change la luminosité de tout l'appareil, il se réclame.
+    write_settings: ["android.permission.WRITE_SETTINGS"],
+    // Accès « Ne pas déranger » : permission normale qui fait seulement
+    // paraître l'appli dans la liste de cet accès, que l'utilisateur
+    // accorde ; il change ce qui sonne sur tout l'appareil, il se réclame.
+    dnd_access:    ["android.permission.ACCESS_NOTIFICATION_POLICY"],
 };
 
 // Android perms not expected to map to any catalog logical name —
