@@ -24,8 +24,32 @@ public class DeviceStatsPluginSourceTest {
     private static final Path PLUGIN =
         Paths.get("src/main/java/ca/erplibre/home/DeviceStatsPlugin.java");
 
+    private static final Path READER =
+        Paths.get("src/main/java/ca/erplibre/home/AppUsageReader.java");
+
+    private static final Path MANIFEST = Paths.get("src/main/AndroidManifest.xml");
+
+    private static String read(Path path) throws IOException {
+        return new String(Files.readAllBytes(path), StandardCharsets.UTF_8);
+    }
+
     private static String source() throws IOException {
-        return new String(Files.readAllBytes(PLUGIN), StandardCharsets.UTF_8);
+        return read(PLUGIN);
+    }
+
+    /** True when one line of {@code src} contains every one of {@code parts}. */
+    private static boolean lineWithAll(String src, String... parts) {
+        for (String line : src.split("\n")) {
+            boolean all = true;
+            for (String part : parts) {
+                if (!line.contains(part)) {
+                    all = false;
+                    break;
+                }
+            }
+            if (all) return true;
+        }
+        return false;
     }
 
     private static String body(String signature) throws IOException {
@@ -147,5 +171,68 @@ public class DeviceStatsPluginSourceTest {
         String gpu = body("private Double readGpuBusy()");
         assertTrue(gpu.contains("gpuUnreadable"));
         assertFalse("no log at each refresh", gpu.contains("Log."));
+    }
+
+    @Test
+    public void top_lists_refuse_without_usage_access() throws IOException {
+        String[][] cases = {
+            {"public void getTopNetwork(PluginCall call)", "usage.topNetwork("},
+            {"public void getTopScreenTime(PluginCall call)", "usage.topScreenTime("},
+        };
+        for (String[] c : cases) {
+            String body = body(c[0]);
+            assertTrue(c[0], body.contains("\"no_usage_access\""));
+            assertTrue(c[0], body.contains("\"bad_period\""));
+            int check = body.indexOf("usage.hasUsageAccess()");
+            int query = body.indexOf(c[1]);
+            assertTrue(c[0] + " checks access", check >= 0);
+            assertTrue(c[0] + " queries", query >= 0);
+            assertTrue(c[0] + " checks access before the query", check < query);
+        }
+    }
+
+    @Test
+    public void usage_access_settings_fall_back_to_the_list() throws IOException {
+        String open = body("public void openUsageAccessSettings(PluginCall call)");
+        assertTrue(open.contains("ACTION_USAGE_ACCESS_SETTINGS"));
+        assertTrue(open.contains("package:"));
+        assertTrue(open.contains("ActivityNotFoundException"));
+        assertTrue(open.contains("no_settings"));
+    }
+
+    @Test
+    public void own_processes_are_the_app_uid_only() throws IOException {
+        String reader = read(READER);
+        assertTrue(reader.contains("Process.myUid()"));
+        assertTrue(reader.contains("Process.myPid()"));
+        // The own PSS is not read through the rate-limited getProcessMemoryInfo.
+        assertTrue(reader.contains("Debug.getMemoryInfo"));
+    }
+
+    @Test
+    public void nullable_fields_reach_js_as_null() throws IOException {
+        String src = source();
+        assertTrue(src.contains("static void putOrNull("));
+        assertFalse(src.contains("private static void putOrNull("));
+        String reader = read(READER);
+        assertTrue("mobileBytes", lineWithAll(reader, "putOrNull(", "\"mobileBytes\""));
+        assertTrue("pssKb", lineWithAll(reader, "putOrNull(", "\"pssKb\""));
+    }
+
+    @Test
+    public void screen_time_reads_sessions_open_before_the_window() throws IOException {
+        assertTrue(read(READER).contains("start - UsageRankMath.USAGE_LOOKBACK_MS"));
+    }
+
+    @Test
+    public void manifest_declares_usage_stats_and_launcher_visibility() throws IOException {
+        String manifest = read(MANIFEST);
+        assertTrue(manifest.contains("android.permission.PACKAGE_USAGE_STATS"));
+        assertTrue(manifest.contains("tools:ignore=\"ProtectedPermissions\""));
+        int from = manifest.indexOf("<queries>");
+        int to = manifest.indexOf("</queries>");
+        assertTrue("queries block", from >= 0 && to > from);
+        assertTrue(manifest.substring(from, to).contains("android.intent.category.LAUNCHER"));
+        assertFalse(manifest.contains("QUERY_ALL_PACKAGES"));
     }
 }

@@ -25,6 +25,7 @@ import { OptionsTranscriptionComponent } from "../components/options/transcripti
 import { OptionsTranslationComponent } from "../components/options/translation/options_translation_component";
 import { OptionsProcessesComponent } from "../components/options/processes/options_processes_component";
 import { OptionsResourcesComponent } from "../components/options/resources/options_resources_component";
+import { OptionsResourcesTopComponent } from "../components/options/resources/options_resources_top_component";
 import { OptionsCodeComponent } from "../components/options/code/options_code_component";
 import { OptionsLanguageComponent } from "../components/options/language/options_language_component";
 import { OptionsFeaturesComponent } from "../components/options/features/options_features_component";
@@ -105,6 +106,7 @@ export const routes: Route[] = gateDeveloperRoutes([
 	{ pathname: "/options/translation", component: OptionsTranslationComponent },
 	{ pathname: "/options/processes", component: OptionsProcessesComponent },
 	{ pathname: "/options/resources", component: OptionsResourcesComponent },
+	{ pathname: "/options/resources/top", component: OptionsResourcesTopComponent },
 	{ pathname: "/options/code", component: OptionsCodeComponent },
 	{ pathname: "/options/features", component: OptionsFeaturesComponent },
 	{ pathname: "/options/sync_data", component: OptionsSyncDataComponent },

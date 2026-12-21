@@ -164,6 +164,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   syncing », which keeps or removes the Odoo copies; « Sync again »
   undoes it.
   Migration 2026121501
+- **Resources: app rankings** — the « App rankings » button of System
+  opens rankings of apps by network data (Wi-Fi and mobile apart) and by
+  screen time over 1 h / 24 h / 7 days, with name and icon, and the detail
+  of ERPLibre's own processes (PSS memory, CPU time and share since start,
+  threads). Usage access is granted once in the device setting the screen
+  opens; without it the rankings explain why. Android 7+ hides other apps'
+  processes, which the screen states instead of showing per-app memory,
+  CPU or GPU. Reads happen on opening and on « Refresh », nothing runs in
+  between
 - **QR codes** (Options › QR codes) — Read scans a QR code with the app's
   own camera screen, or reads one from a picture with « From an image… »,
   and shows it with the same views and actions as an NFC card: new note,
@@ -1712,6 +1721,16 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   « Ne plus synchroniser », qui garde ou retire les copies d'Odoo ;
   « Synchroniser à nouveau » l'annule.
   Migration 2026121501
+- **Ressources : classements des applis** — le bouton « Classement des
+  applis » de Système ouvre le classement des applis par données réseau
+  (Wi-Fi et mobile à part) et par temps d'écran sur 1 h / 24 h / 7 jours,
+  avec nom et icône, et le détail des processus d'ERPLibre (mémoire PSS,
+  temps CPU et part depuis le démarrage, fils d'exécution). L'accès aux
+  données d'utilisation s'accorde une fois dans le réglage de l'appareil
+  que l'écran ouvre ; sans lui, les classements expliquent pourquoi.
+  Android 7+ cache les processus des autres applis, ce que l'écran dit au
+  lieu d'afficher leur mémoire, leur CPU ou leur GPU. Les lectures se font
+  à l'ouverture et sur « Actualiser », rien ne tourne entre les deux
 - **QR codes** (Options › QR code) — Lire scanne un QR code par l'écran
   caméra propre à l'app, ou en lit un dans une image avec « Depuis une
   image… », et le montre avec les mêmes vues et actions qu'une carte NFC :

@@ -145,6 +145,68 @@ export interface GnssStatusEvent {
     used: number;
 }
 
+export type TopPeriod = "1h" | "24h" | "7d";
+/** Periods the native side accepts, in display order. */
+export const TOP_PERIODS: readonly TopPeriod[] = ["1h", "24h", "7d"];
+/** Length of a ranking asked by the page; the native side clamps to 1-50. */
+export const TOP_LIMIT = 20;
+
+export type UidKind = "app" | "system" | "removed" | "tethering";
+/** How mobile bytes were read: every network (Android 10+), the SIM's subscriber, or not at all. */
+export type MobileQuery = "all" | "subscriber" | "needs_permission";
+
+export interface AppNetworkUsage {
+    uid: number;
+    kind: UidKind;
+    packageName: string | null;
+    label: string | null;
+    /** PNG data URL; null when the package is not visible. */
+    icon: string | null;
+    wifiBytes: number;
+    /** Null when `mobile` is "needs_permission". */
+    mobileBytes: number | null;
+}
+
+export interface TopNetworkResult {
+    period: TopPeriod;
+    sinceMs: number;
+    untilMs: number;
+    mobile: MobileQuery;
+    apps: AppNetworkUsage[];
+}
+
+export interface AppScreenTime {
+    packageName: string;
+    label: string | null;
+    icon: string | null;
+    foregroundMs: number;
+}
+
+export interface TopScreenTimeResult {
+    period: TopPeriod;
+    sinceMs: number;
+    untilMs: number;
+    apps: AppScreenTime[];
+}
+
+export interface OwnProcess {
+    pid: number;
+    name: string;
+    self: boolean;
+    pssKb: number | null;
+    cpuMs: number | null;
+    cpuPctSinceStart: number | null;
+    threads: number | null;
+}
+
+export type RendererProcess = "separate" | "in_app" | "unknown";
+
+export interface OwnProcessesResult {
+    cores: number;
+    renderer: RendererProcess;
+    processes: OwnProcess[];
+}
+
 /** Capacitor permission aliases: `bluetooth` is BLUETOOTH_CONNECT, `phone` READ_PHONE_STATE. */
 export type DeviceStatsPermission = "bluetooth" | "phone";
 
@@ -152,7 +214,9 @@ export type DeviceStatsPermission = "bluetooth" | "phone";
  * Native device measures (Android). Snapshots are read at each call.
  * `sensor` and `gnss` events flow only between their start and stop, are
  * never retained (a listener added later waits for the next reading), and
- * pause with the app, resuming with it while still started.
+ * pause with the app, resuming with it while still started. The app
+ * rankings need Android's usage access, granted by the user in a system
+ * setting and checked by the native side before every ranking query.
  */
 export interface DeviceStatsPluginInterface {
     getStats(): Promise<DeviceStats>;
@@ -181,6 +245,14 @@ export interface DeviceStatsPluginInterface {
     requestPermissions(options: {
         permissions: DeviceStatsPermission[];
     }): Promise<Record<DeviceStatsPermission, PermissionState>>;
+    getUsageAccess(): Promise<{ granted: boolean }>;
+    /** Opens Android's usage-access setting (the app's own page when the system offers it). Rejects `no_settings`. */
+    openUsageAccessSettings(): Promise<void>;
+    /** Rejects `bad_period`, `no_usage_access` (checked before any query) or `read_failed`. */
+    getTopNetwork(options: { period: TopPeriod; limit?: number }): Promise<TopNetworkResult>;
+    getTopScreenTime(options: { period: TopPeriod; limit?: number }): Promise<TopScreenTimeResult>;
+    /** ERPLibre's own processes; Android 7+ shows no other app's. */
+    getOwnProcesses(): Promise<OwnProcessesResult>;
     addListener(
         eventName: "sensor",
         listener: (event: SensorReading) => void,

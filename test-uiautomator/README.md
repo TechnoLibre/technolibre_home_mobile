@@ -625,10 +625,13 @@ et le champ de recherche. Le mode développeur reste tel que trouvé.
 |--------------|-------------------|
 | `sections_ressources` | Options › 📊 Ressources système liste ses six sections : Système, Batterie, Réseaux, Stockage, Capteurs, GPS |
 | `niveau_batterie` | la section Batterie, ouverte si elle est repliée, montre une ligne « Niveau » dont la valeur se lit « N % » (0 à 100) ; « Non disponible » est consigné et passe |
+| `classements` | le bouton Classement des applis de Système ouvre l'écran à trois sections ; la mémoire PSS de chaque processus d'ERPLibre se lit « N Mo » ou « Non disponible » ; l'accès aux données d'utilisation manquant est consigné et passe, jamais accordé |
 
 Les valeurs des capteurs en direct et la liste des satellites demandent une
-main qui bouge le téléphone et un ciel dégagé : deux lignes `À LA MAIN :`.
-Rien n'est modifié ni accordé.
+main qui bouge le téléphone et un ciel dégagé ; les classements qui se
+remplissent au retour du réglage, une fois l'accès aux données
+d'utilisation accordé, demandent une main dans ce réglage : trois lignes
+`À LA MAIN :`. Rien n'est modifié ni accordé.
 
 ### `data_map` — où sont mes données
 
@@ -1060,8 +1063,12 @@ Python standard library only, nothing installed on the phone.
 - `resources`: Options › System resources, read-only: the six sections
   (System, Battery, Networks, Storage, Sensors, GPS) listed; the Battery
   section, opened when folded, shows a « Niveau » row reading « N % »
-  (0-100), or « Non disponible » (logged, passes). Live sensor values and
-  GNSS satellites are MANUAL lines.
+  (0-100), or « Non disponible » (logged, passes); the « Classement des
+  applis » button of System opens the rankings screen with its three
+  sections, and the PSS memory of each ERPLibre process reads « N Mo » or
+  « Non disponible »; a missing usage access is logged and passes, never
+  granted. Live sensor values, GNSS satellites and the rankings filling
+  in on returning from the granted usage access setting are MANUAL lines.
 - `data_map`: Options › Synchronisation & Odoo › « Où sont mes
   données ? », read from one dump (the WebView lists the elements below
   the screen too), the state waited for until the page has read the

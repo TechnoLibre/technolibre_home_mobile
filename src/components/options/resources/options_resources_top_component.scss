@@ -1,0 +1,199 @@
+// Options › Ressources › Classements. The page reuses .devres__body,
+// .devres__card, .devres__bar, .devres__row and .devres__grant of the
+// Ressources page; what is its own is prefixed devtop__.
+
+#options-resources-top-component {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+}
+
+// ── Toolbar: periods, Refresh, time of the last read ────────────────────────
+
+.devtop__toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+}
+
+.devtop__periods {
+    display: flex;
+    border: 1.5px solid var(--section-border-color);
+    border-radius: 0.6rem;
+    overflow: hidden;
+}
+
+.devtop__period {
+    min-width: 3.5rem;
+    min-height: 44px;
+    padding: 0 0.9rem;
+    background: var(--card-bg);
+    border: none;
+    border-right: 1px solid var(--section-border-color);
+    color: var(--text);
+    cursor: pointer;
+    font-size: 0.95rem;
+    font-weight: 500;
+
+    &:last-child {
+        border-right: none;
+    }
+
+    &--active {
+        background: var(--btn-blue-color);
+        color: var(--btn-on-color-text);
+        font-weight: 700;
+    }
+}
+
+.devtop__refresh {
+    min-height: 44px;
+    padding: 0 1rem;
+    border: 1.5px solid var(--section-border-color);
+    border-radius: 0.6rem;
+    background: var(--card-bg);
+    color: var(--text);
+    cursor: pointer;
+    font-weight: 600;
+}
+
+// ── Sections ────────────────────────────────────────────────────────────────
+
+.devtop__section-title {
+    margin: 0;
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: #888;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+}
+
+.devtop__status {
+    margin: 0;
+    color: #888;
+    font-size: 0.85rem;
+
+    &--error {
+        color: #ef5350;
+    }
+}
+
+.devtop__note {
+    margin: 0;
+    color: #aaa;
+    font-size: 0.78rem;
+}
+
+// ── Usage access card ───────────────────────────────────────────────────────
+
+.devtop__access {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.5rem;
+}
+
+.devtop__access-title {
+    margin: 0;
+    color: #ddd;
+    font-weight: 700;
+}
+
+.devtop__access-text {
+    margin: 0;
+    color: #aaa;
+    font-size: 0.85rem;
+}
+
+// ── Ranking rows ────────────────────────────────────────────────────────────
+
+.devtop__list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.7rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.devtop__row {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.devtop__icon {
+    flex: none;
+    width: 32px;
+    height: 32px;
+    border-radius: 0.4rem;
+
+    &--none {
+        display: inline-block;
+        background: #2a2a2a;
+    }
+}
+
+.devtop__main {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 0.3rem;
+    min-width: 0;
+}
+
+.devtop__line {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+
+.devtop__name {
+    overflow: hidden;
+    color: #ddd;
+    font-size: 0.9rem;
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.devtop__value {
+    flex: none;
+    color: #ddd;
+    font-size: 0.85rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.devtop__figures {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+    color: #ddd;
+    font-size: 0.8rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.devtop__figure-label {
+    margin-right: 0.35rem;
+    color: #888;
+}
+
+.devtop__share-fill {
+    background: #42a5f5;
+}
+
+// ── Link from the Système section of Ressources ─────────────────────────────
+
+.devres__top-link {
+    align-self: flex-start;
+    min-height: 44px;
+    padding: 0 1rem;
+    border: 1px solid var(--btn-blue-color);
+    border-radius: 0.4rem;
+    background: var(--btn-blue-color);
+    color: var(--btn-on-color-text);
+    cursor: pointer;
+    font-weight: 600;
+}

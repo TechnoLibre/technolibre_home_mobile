@@ -69,6 +69,11 @@ const LOGICAL_TO_ANDROID: Record<string, string[]> = {
         "android.permission.FOREGROUND_SERVICE_PHONE_CALL",
         "android.permission.FOREGROUND_SERVICE_MICROPHONE",
     ],
+    // Accès aux données d'utilisation : le trafic et le temps d'écran de
+    // chaque application. Accordé par l'utilisateur dans le réglage système,
+    // jamais à l'exécution ; il décrit l'usage de tout l'appareil, il se
+    // réclame.
+    usage_stats:   ["android.permission.PACKAGE_USAGE_STATS"],
 };
 
 // Android perms not expected to map to any catalog logical name —
