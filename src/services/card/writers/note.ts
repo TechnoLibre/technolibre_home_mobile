@@ -37,13 +37,14 @@ export interface NoteDraft {
 }
 
 function noMedia(): Record<NoteMediaKey, number> {
-  return { photo: 0, audio: 0, video: 0, file: 0 };
+  return { photo: 0, audio: 0, video: 0, file: 0, track: 0 };
 }
 
 function mediaLabel(key: NoteMediaKey, t: Translate): string {
   if (key === "photo") return t("nfc.part.photo");
   if (key === "audio") return t("nfc.part.audio");
   if (key === "video") return t("nfc.part.video");
+  if (key === "track") return t("nfc.part.track");
   return t("nfc.part.file");
 }
 

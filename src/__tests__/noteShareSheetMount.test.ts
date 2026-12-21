@@ -508,7 +508,7 @@ describe("NoteShareSheetComponent mounted", () => {
                 { type: "geolocation", text: "", latitude: 45.5, longitude: -73.6 },
             ],
         });
-        expect(draft.media).toEqual({ photo: 1, audio: 0, video: 0, file: 0 });
+        expect(draft.media).toEqual({ photo: 1, audio: 0, video: 0, file: 0, track: 0 });
     });
 
     it("a second tap on As QR while the sheet leaves does nothing", async () => {
