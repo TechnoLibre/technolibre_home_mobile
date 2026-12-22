@@ -23,6 +23,7 @@ import { HardwareSectionComponent } from "./hardware_section_component";
 import { ScreenSettingsComponent } from "./screen_settings_component";
 import { SoundSettingsComponent } from "./sound_settings_component";
 import { MicrophonesComponent } from "./microphones_component";
+import { SpeakerTestComponent } from "./speaker_test_component";
 import { ButtonsComponent } from "./buttons_component";
 import { UsbPortComponent } from "./usb_port_component";
 import { hardwarePart } from "./hardware_view";
@@ -87,9 +88,11 @@ const ROW_SECTIONS: SectionId[] = ["battery", "networks", "storage", "sensors", 
  * HardwarePlugin cards mounts a HardwareSectionComponent for its part only
  * while open, which reads at mount and watches only while `state.active`;
  * Écran mounts a ScreenSettingsComponent the same way, above it, Son et
- * micros a SoundSettingsComponent and a MicrophonesComponent, Boutons et
- * vibreur a ButtonsComponent, and Port USB a UsbPortComponent, which reads
- * the port again at the page's refresh rate while `state.active`.
+ * micros a SoundSettingsComponent, a SpeakerTestComponent and a
+ * MicrophonesComponent, Boutons et vibreur a ButtonsComponent, and Port
+ * USB a UsbPortComponent, which reads the port again at the page's
+ * refresh rate while `state.active`. The speaker test stops its sound when
+ * `state.active` turns false, but for the microphone dialog it asked for.
  * Polling, sensors, GNSS and the hardware watches all stop while the page
  * is hidden or the app paused, and when the page is left; the button test
  * alone goes on through the pause, which its power key causes. A measure
@@ -306,6 +309,7 @@ export class OptionsResourcesComponent extends EnhancedComponent {
                                 </div>
                                 <ScreenSettingsComponent t-if="id === 'display'" active="state.active"/>
                                 <SoundSettingsComponent t-if="id === 'audio'" active="state.active"/>
+                                <SpeakerTestComponent t-if="id === 'audio'" active="state.active"/>
                                 <MicrophonesComponent t-if="id === 'audio'" active="state.active"/>
                                 <ButtonsComponent t-if="id === 'buttons'" active="state.active"/>
                                 <UsbPortComponent t-if="id === 'usb'" active="state.active" refreshSec="state.refreshSec"/>
@@ -326,6 +330,7 @@ export class OptionsResourcesComponent extends EnhancedComponent {
         ResourceIconComponent,
         ScreenSettingsComponent,
         SoundSettingsComponent,
+        SpeakerTestComponent,
         MicrophonesComponent,
         ButtonsComponent,
         UsbPortComponent,

@@ -34,7 +34,7 @@ import java.util.function.Supplier;
  * The phone's hardware beyond DeviceStatsPlugin: the torch, the cameras,
  * the vibrator, the audio devices, the hardware present, the screen and
  * sound settings, the microphones with their level meter, the buttons
- * with their live test, and the USB port.
+ * with their live test, the USB port and the speaker test.
  *
  * Torch: getTorch describes the flash of the first camera that has one;
  * setTorch switches it, at a strength on API 33+ when the flash has more
@@ -149,6 +149,29 @@ import java.util.function.Supplier;
  * the power source and charge, the USB data link and its functions, USB
  * debugging and the USB devices and accessories plugged in. The page reads
  * it again at its own pace; there is no watch.
+ *
+ * Speaker test: playTestSound({sound}) plays one sound of
+ * {@link SpeakerMath#SOUNDS} through a {@link SpeakerTest} and
+ * startLoopback records {@link SpeakerMath#LOOP_MS} from the microphone,
+ * then plays it back; each resolves {@code {run}}, the number its events
+ * carry. Only one runs: a start stops the previous one and waits up to
+ * {@link #SPEAKER_HANDOVER_MS} for its release, and stopSpeakerTest stops
+ * it. Capacitor runs the plugin methods one at a time on its plugin
+ * thread, so no other start installs its test between a start's take of
+ * the previous one and its own install, as for the level meter.
+ * playTestSound rejects {@code missing_value} for an unknown sound,
+ * {@code no_earpiece} for the earpiece sound on a phone without one,
+ * {@code busy} while the audio mode is not MODE_NORMAL (a call, another
+ * communication app); startLoopback rejects {@code mic_denied} without
+ * RECORD_AUDIO, which the page asks for, and {@code mic_busy} while a
+ * level meter runs; both reject {@code paused} while the activity is
+ * paused and {@code unavailable} when Android gives no track or
+ * recorder. startMicMeter in turn rejects {@code unavailable} while the
+ * loop records. The event {@code speakerTest} {@code {run, phase, reason}}
+ * says each phase (recording, playing) and the end (done, or failed with
+ * read_failed, write_failed or route_failed). stopSpeakerTest, the pause
+ * and the destruction stop it without an event. The recording lives in
+ * memory only and is zero-filled after its playback.
  */
 @CapacitorPlugin(
         name = "HardwarePlugin",
@@ -161,11 +184,14 @@ public class HardwarePlugin extends Plugin {
     /** Permission alias of CAMERA, needed by the preview only. */
     static final String CAMERA = "camera";
 
-    /** Permission alias of RECORD_AUDIO, needed by the level meter only. */
+    /** Permission alias of RECORD_AUDIO, needed by the level meter and the speaker test's loop only. */
     static final String MICROPHONE = "microphone";
 
     /** Longest wait, in ms, for the previous meter's recorder to be released before the next one opens. */
     static final long METER_HANDOVER_MS = 300;
+
+    /** Longest wait, in ms, for the previous speaker test to release its track and recorder. */
+    static final long SPEAKER_HANDOVER_MS = 300;
 
     /** Key of the call data holding the camera permission state before the request. */
     private static final String STATE_BEFORE = "_cameraStateBefore";
@@ -194,6 +220,12 @@ public class HardwarePlugin extends Plugin {
     /** Number of the running key test, 0 when none; each start takes the next. */
     private int keyTestId;
     private int keyTestSeq;
+
+    /** The running speaker test; null when none. */
+    private SpeakerTest speaker;
+    /** Number of the running speaker test, 0 when none; each start takes the next. */
+    private int speakerId;
+    private int speakerSeq;
 
     /** True from startVibration until its stop, its cap, a pulse or pattern, the pause or the destruction. */
     private boolean holding;
@@ -667,6 +699,10 @@ public class HardwarePlugin extends Plugin {
                 call.reject("app paused", "paused");
                 return;
             }
+            if (speaker != null && speaker.recording()) {
+                call.reject("the speaker test records", "unavailable");
+                return;
+            }
             MicMeter m = MicMeter.open(device);
             id = ++meterSeq;
             if (m == null || !m.start(meterListener(m, id))) {
@@ -848,6 +884,148 @@ public class HardwarePlugin extends Plugin {
         }
     }
 
+    // ── Speaker test ─────────────────────────────────────────────────────────
+
+    @PluginMethod
+    public void playTestSound(PluginCall call) {
+        String sound = call.getString("sound");
+        if (!SpeakerMath.isSound(sound)) {
+            call.reject("sound is left, right, both, earpiece or sweep", "missing_value");
+            return;
+        }
+        AudioManager am = audioManager();
+        if (am == null) {
+            call.reject("no AudioManager", "unavailable");
+            return;
+        }
+        if ("earpiece".equals(sound) && !SpeakerRoute.hasEarpiece(am)) {
+            call.reject("this phone has no earpiece", "no_earpiece");
+            return;
+        }
+        // The previous test gives its route back before the mode is read
+        SpeakerTest previous = takeSpeaker();
+        if (previous != null) previous.stopAndWait(SPEAKER_HANDOVER_MS);
+        int id;
+        synchronized (this) {
+            if (paused) {
+                call.reject("app paused", "paused");
+                return;
+            }
+            if (SpeakerMath.routeBusy(am.getMode())) {
+                call.reject("a call or another app holds the audio", "busy");
+                return;
+            }
+            id = ++speakerSeq;
+            SpeakerTest test = SpeakerTest.forSound(sound);
+            if (!test.start(am, speakerListener(id))) {
+                call.reject("speaker unavailable", "unavailable");
+                return;
+            }
+            speaker = test;
+            speakerId = id;
+        }
+        resolveRun(call, id);
+    }
+
+    /**
+     * Records LOOP_MS from the microphone, then plays it back. RECORD_AUDIO
+     * is asked by the page, never here; a running level meter keeps the
+     * microphone, so the loop does not stop it.
+     */
+    @PluginMethod
+    public void startLoopback(PluginCall call) {
+        if (getPermissionState(MICROPHONE) != PermissionState.GRANTED) {
+            call.reject("RECORD_AUDIO is not granted", "mic_denied");
+            return;
+        }
+        synchronized (this) {
+            if (meter != null) {
+                call.reject("the level meter holds the microphone", "mic_busy");
+                return;
+            }
+        }
+        SpeakerTest previous = takeSpeaker();
+        if (previous != null) previous.stopAndWait(SPEAKER_HANDOVER_MS);
+        int id;
+        synchronized (this) {
+            if (paused) {
+                call.reject("app paused", "paused");
+                return;
+            }
+            if (meter != null) {
+                call.reject("the level meter holds the microphone", "mic_busy");
+                return;
+            }
+            id = ++speakerSeq;
+            SpeakerTest test = SpeakerTest.forLoop();
+            if (!test.start(audioManager(), speakerListener(id))) {
+                call.reject("microphone or speaker unavailable", "unavailable");
+                return;
+            }
+            speaker = test;
+            speakerId = id;
+        }
+        resolveRun(call, id);
+    }
+
+    /** Stops the running speaker test, without an event, once its track is released; resolves when none runs. */
+    @PluginMethod
+    public void stopSpeakerTest(PluginCall call) {
+        SpeakerTest previous = takeSpeaker();
+        if (previous != null) previous.stopAndWait(SPEAKER_HANDOVER_MS);
+        call.resolve();
+    }
+
+    private static void resolveRun(PluginCall call, int id) {
+        JSObject ret = new JSObject();
+        ret.put("run", id);
+        call.resolve(ret);
+    }
+
+    /** Forgets the running speaker test and returns it, still running; null when none. */
+    private synchronized SpeakerTest takeSpeaker() {
+        SpeakerTest t = speaker;
+        speaker = null;
+        speakerId = 0;
+        return t;
+    }
+
+    /** Stops the running speaker test, without an event or a wait (pause, destruction); nothing when none runs. */
+    private synchronized void stopSpeaker() {
+        if (speaker != null) speaker.stop();
+        speaker = null;
+        speakerId = 0;
+    }
+
+    /** Sends the phases of speaker test {@code id}; at its own end, forgets it and sends how it ended. */
+    private SpeakerTest.Listener speakerListener(int id) {
+        return new SpeakerTest.Listener() {
+            @Override
+            public void phase(String phase) {
+                notifyListeners("speakerTest", speakerEvent(id, phase, null));
+            }
+
+            @Override
+            public void ended(String phase, String reason) {
+                synchronized (HardwarePlugin.this) {
+                    if (speakerId == id) {
+                        speaker = null;
+                        speakerId = 0;
+                    }
+                }
+                notifyListeners("speakerTest", speakerEvent(id, phase, reason));
+            }
+        };
+    }
+
+    private static JSObject speakerEvent(int id, String phase, String reason) {
+        JSObject ev = new JSObject();
+        ev.put("run", id);
+        ev.put("phase", phase);
+        DeviceStatsPlugin.putOrNull(ev, "reason", reason);
+        return ev;
+    }
+
     // ── Lifecycle ────────────────────────────────────────────────────────────
 
     @Override
@@ -859,6 +1037,7 @@ public class HardwarePlugin extends Plugin {
             unregisterScreen();
             unregisterSound();
             stopMeter();
+            stopSpeaker();
             endHold();
             // The key test keeps running: the power key it reports turns the screen off, which pauses
         }
@@ -890,6 +1069,7 @@ public class HardwarePlugin extends Plugin {
             unregisterScreen();
             unregisterSound();
             stopMeter();
+            stopSpeaker();
             stopKeys();
             endHold();
         }

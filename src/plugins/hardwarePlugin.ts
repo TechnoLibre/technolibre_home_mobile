@@ -6,7 +6,7 @@ import type { BatteryPlugged } from "./deviceStatsPlugin";
  * Bridge to the native HardwarePlugin: the torch, the cameras, the
  * vibrator, the audio devices, the hardware present, the screen and sound
  * settings, the microphones with their level meter, the buttons with
- * their live test, and the USB port.
+ * their live test, the USB port and the speaker test.
  *
  * The torch state comes only from `torch` events, which Android sends at
  * the watch's start (current state and level) and at each change, whoever
@@ -75,6 +75,17 @@ import type { BatteryPlugged } from "./deviceStatsPlugin";
  * functions, and the USB devices and accessories plugged in. It has no
  * watch: the page reads it again at its refresh rate. No serial number
  * is read.
+ *
+ * The speaker test plays one sound of TEST_SOUNDS (playTestSound) or runs
+ * the microphone loop (startLoopback), which records LOOP_SECONDS and
+ * plays them back; native caps every sound at a quarter of full scale.
+ * One run at a time: a start stops the previous one, as do
+ * stopSpeakerTest and the app's pause. Each run has a number its
+ * `speakerTest` events carry, like the meter's: the phases (recording,
+ * playing), then done or failed. The loop needs RECORD_AUDIO, which the
+ * page asks; startLoopback never asks and rejects `mic_denied` without it,
+ * and `mic_busy` while a level meter runs. The recording stays in memory
+ * and is cleared after its playback.
  */
 
 export type TorchState = "on" | "off" | "unavailable";
@@ -644,6 +655,40 @@ export interface UsbPortInfo {
     accessories: UsbAccessoryInfo[] | null;
 }
 
+// ── Speaker test ───────────────────────────────────────────────────────────
+
+/** The sounds playTestSound takes, in the card's order; native's SpeakerMath.SOUNDS. */
+export const TEST_SOUNDS = ["left", "right", "both", "earpiece", "sweep"] as const;
+export type TestSound = (typeof TEST_SOUNDS)[number];
+
+/** A run's phase: recording and playing while it runs, done or failed at its end. */
+export type SpeakerPhase = "recording" | "playing" | "done" | "failed";
+
+export interface SpeakerTestEvent {
+    run: number;
+    phase: SpeakerPhase;
+    /** Why a run failed; null for every other phase. */
+    reason: "write_failed" | "read_failed" | "route_failed" | null;
+}
+
+/** Length of the loop's recording, in seconds: native's SpeakerMath.LOOP_MS. */
+export const LOOP_SECONDS = 3;
+
+/** Why a speaker test did not start: the microphone permission, the phone, or Android. */
+export type SpeakerFailure = "denied" | "blocked" | "no_earpiece" | "busy" | "mic_busy" | "paused" | "unavailable";
+
+/**
+ * Reads a playTestSound or startLoopback rejection: `mic_denied` → denied;
+ * `no_earpiece`, `busy`, `mic_busy` and `paused` stay; anything else is
+ * unavailable. `blocked` comes from micRefusal only.
+ */
+export function speakerFailure(e: unknown): SpeakerFailure {
+    const code = (e as { code?: unknown } | null)?.code;
+    if (code === "mic_denied") return "denied";
+    if (code === "no_earpiece" || code === "busy" || code === "mic_busy" || code === "paused") return code;
+    return "unavailable";
+}
+
 /** Watch owner of the torch page. */
 export const TORCH_PAGE_OWNER = "torch-page";
 /** Watch owner of the hardware sections of Resources, whichever section is open. */
@@ -748,6 +793,16 @@ export interface HardwarePluginInterface {
     stopKeyTest(): Promise<void>;
     /** Rejects `read_failed` when native cannot read it. */
     getUsbPort(): Promise<UsbPortInfo>;
+    /**
+     * Plays one test sound, stopping any other run first. Rejects
+     * `missing_value`, `paused`, `no_earpiece`, `busy` (a call or another
+     * app holds the audio) or `unavailable`.
+     */
+    playTestSound(o: { sound: TestSound }): Promise<{ run: number }>;
+    /** Records LOOP_SECONDS, then plays them back; rejects `mic_denied`, `mic_busy`, `paused` or `unavailable`. */
+    startLoopback(): Promise<{ run: number }>;
+    /** Stops the running speaker test, without an event; resolves when none runs. */
+    stopSpeakerTest(): Promise<void>;
     /** Capacitor's: the state of RECORD_AUDIO under `microphone`, of CAMERA under `camera`. */
     checkPermissions(): Promise<Record<HardwarePermission, PermissionState>>;
     /** Capacitor's: asks the aliased permissions Android still asks for, then resolves their state. */
@@ -773,6 +828,7 @@ export interface HardwarePluginInterface {
     addListener(e: "keyPress", l: (ev: KeyPressEvent) => void): Promise<PluginListenerHandle>;
     addListener(e: "screenPower", l: (ev: ScreenPowerEvent) => void): Promise<PluginListenerHandle>;
     addListener(e: "keyTestEnded", l: (ev: KeyTestEndedEvent) => void): Promise<PluginListenerHandle>;
+    addListener(e: "speakerTest", l: (ev: SpeakerTestEvent) => void): Promise<PluginListenerHandle>;
 }
 
 export const HardwarePlugin = registerPlugin<HardwarePluginInterface>("HardwarePlugin");

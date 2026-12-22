@@ -288,6 +288,12 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   adaptateur OTG, avec leur type et leur identifiant, et les accessoires
   USB. Il se relit au rythme d'actualisation de la page tant qu'il est
   ouvert ; aucun numéro de série n'est montré
+- **Test des haut-parleurs** — Options › Ressources système › Son et
+  micros teste le haut-parleur gauche, le droit et les deux, l'écouteur
+  d'appel et un balayage 100 Hz → 10 kHz, chacun à volume plafonné, et
+  demande si chacun a été entendu ; une boucle micro enregistre 3 s au
+  toucher et les rejoue, sans rien garder. Un rappel de baisser le volume
+  s'affiche toujours, un avertissement au-dessus de la moitié du volume
 - **Vérifications uiautomator des familles et des tests de Ressources** —
   le scénario `resources` vérifie les quatre familles, qu'aucun des deux
   guides n'y figure plus, « Tout ouvrir », « Sur cette page », qui amène

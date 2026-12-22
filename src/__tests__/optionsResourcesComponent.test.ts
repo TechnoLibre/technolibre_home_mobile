@@ -605,6 +605,15 @@ describe("Options › Ressources page", () => {
         expect(hardware.hw.listCameras).toHaveBeenCalledTimes(1);
     });
 
+    it("Son et micros mounts the speaker test while open", async () => {
+        await mountPage();
+        expect(host.querySelector(".devres__speaker")).toBeNull();
+        await toggle("resources.section.audio");
+        expect(section("resources.section.audio").querySelectorAll(".devres__speaker")).toHaveLength(1);
+        await toggle("resources.section.audio");
+        expect(host.querySelector(".devres__speaker")).toBeNull();
+    });
+
     it("a state stored with Matériel open opens its heirs; leaving the page stops their watches", async () => {
         localStorage.setItem(OPEN_SECTIONS_KEY, JSON.stringify({ hardware: true }));
         await mountPage();
@@ -650,9 +659,11 @@ describe("Options › Ressources page", () => {
     it("sections stored open mount active: each reads its plugin once at the page's opening", async () => {
         localStorage.setItem(OPEN_SECTIONS_KEY, JSON.stringify({ display: true, audio: true, buttons: true, usb: true }));
         await mountPage();
-        for (const read of ["getScreenSettings", "getSoundSettings", "listMicrophones", "getButtons", "getUsbPort"] as const) {
+        for (const read of ["getScreenSettings", "listMicrophones", "getButtons", "getUsbPort"] as const) {
             expect(hardware.hw[read], read).toHaveBeenCalledTimes(1);
         }
+        // Once by Réglages du son, once by the speaker test for its volume warning
+        expect(hardware.hw.getSoundSettings).toHaveBeenCalledTimes(2);
         expect(hardware.hw.startScreenWatch).toHaveBeenCalledTimes(1);
         expect(hardware.hw.startSoundWatch).toHaveBeenCalledTimes(1);
     });

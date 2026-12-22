@@ -25,6 +25,7 @@ from . import (
     qr_generate,
     resources,
     security,
+    speaker_test,
     sync_stars,
 )
 
@@ -47,6 +48,7 @@ SCENARIOS = {
         data_map,
         resources,
         hardware,
+        speaker_test,
         keep_awake,
         home_custom,
         security,

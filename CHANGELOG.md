@@ -255,6 +255,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   latter; and the USB devices plugged in through an OTG adapter, with
   their kind and id, and the USB accessories. It reads again at the
   page's refresh rate while open; no serial number is shown
+- **Speaker test** — Options › System resources › Sound and microphones
+  tests the left, right and both speakers, the call earpiece and a
+  100 Hz → 10 kHz sweep, each at a capped volume, and asks whether each
+  was heard; a microphone loop records 3 s at the touch and plays them
+  back, kept nowhere. A reminder to turn the volume down shows always, a
+  warning above half volume
 - **uiautomator checks of the Resources families and tests** — the
   `resources` scenario checks the four families, that neither guide is
   listed there any more, « Open all », « On this page », which brings a

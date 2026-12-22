@@ -5495,6 +5495,56 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
             },
             {
+                id: "system.device-speaker-test",
+                label: { en: "Speaker test", fr: "Test des haut-parleurs" },
+                description: {
+                    en: "Options › Resources › Sound and microphones: plays a sound on the left, right and both speakers, through the call earpiece and as a 100 Hz → 10 kHz sweep, each at a capped volume, and asks whether it was heard; a microphone loop records 3 s at the touch and plays them back, kept nowhere. A reminder to turn the volume down shows always, a warning above half volume.",
+                    fr: "Options › Ressources › Son et micros : joue un son sur le haut-parleur gauche, le droit et les deux, par l'écouteur d'appel et en balayage 100 Hz → 10 kHz, chacun à volume plafonné, et demande s'il a été entendu ; une boucle micro enregistre 3 s au toucher et les rejoue, sans rien garder. Un rappel de baisser le volume s'affiche toujours, un avertissement au-dessus de la moitié.",
+                },
+                dependsOn: ["system.hardware-measures", "system.device-resources"],
+                status: "experimental",
+                permissions: ["microphone", "audio_routing"],
+                howItWorks: {
+                    en: "Son et micros mounts a SpeakerTestComponent only while the section is open. "
+                        + "HardwarePlugin.playTestSound runs a SpeakerTest on its own thread: SpeakerMath "
+                        + "builds a 1 kHz tone of 1.5 s or an exponential 100 Hz → 10 kHz sweep of 6 s, "
+                        + "16-bit PCM at 44.1 kHz, peaking at a quarter of full scale with a 20 ms fade at "
+                        + "each end, laid out in stereo on one side or both. The earpiece sound plays mono "
+                        + "as voice communication, routed by SpeakerRoute (setCommunicationDevice on "
+                        + "Android 12+, MODE_IN_COMMUNICATION with the speakerphone off below) and given "
+                        + "back after; a call or another communication app rejects it busy. startLoopback "
+                        + "records 3 s from the microphone into one in-memory buffer, scales it down to "
+                        + "the cap, plays it back and zero-fills it. RECORD_AUDIO is asked at the loop's "
+                        + "touch only, and the loop waits through the pause the dialog causes. One run at "
+                        + "a time; speakerTest events carry its number; the page's pause stops it.",
+                    fr: "Son et micros monte un SpeakerTestComponent seulement tant que la section est "
+                        + "ouverte. HardwarePlugin.playTestSound fait tourner un SpeakerTest sur son propre "
+                        + "fil : SpeakerMath construit un son de 1 kHz de 1,5 s ou un balayage exponentiel "
+                        + "100 Hz → 10 kHz de 6 s, en PCM 16 bits à 44,1 kHz, plafonné au quart de la pleine "
+                        + "échelle avec un fondu de 20 ms à chaque bout, placé en stéréo d'un côté ou des "
+                        + "deux. Le son de l'écouteur joue en mono comme communication vocale, routé par "
+                        + "SpeakerRoute (setCommunicationDevice sur Android 12+, MODE_IN_COMMUNICATION "
+                        + "haut-parleur coupé en dessous) puis rendu ; un appel ou une autre appli de "
+                        + "communication le refuse (busy). startLoopback enregistre 3 s du micro dans un "
+                        + "seul tampon en mémoire, le ramène au plafond, le rejoue puis le remplit de zéros. "
+                        + "RECORD_AUDIO est demandé au toucher de la boucle seulement, et la boucle attend "
+                        + "pendant la pause que cause la boîte de dialogue. Un test à la fois ; les "
+                        + "événements speakerTest portent son numéro ; la pause de la page l'arrête.",
+                },
+                demo: { kind: "route", url: "/options/resources" },
+                files: [
+                    "src/components/options/resources/speaker_test_component.ts",
+                    "src/components/options/resources/speaker_test_component.scss",
+                    "src/components/options/resources/speaker_view.ts",
+                    "android/app/src/main/java/ca/erplibre/home/SpeakerMath.java",
+                    "android/app/src/main/java/ca/erplibre/home/SpeakerTest.java",
+                    "android/app/src/main/java/ca/erplibre/home/SpeakerRoute.java",
+                ],
+                tests: [
+                    "src/__tests__/speakerTest.test.ts",
+                ],
+            },
+            {
                 id: "system.repair-guide",
                 label: { en: "Repair guide", fr: "Guide de réparation" },
                 description: {

@@ -41,6 +41,9 @@ const native = vi.hoisted(() => ({
     startKeyTest: vi.fn(),
     stopKeyTest: vi.fn(),
     getUsbPort: vi.fn(),
+    playTestSound: vi.fn(),
+    startLoopback: vi.fn(),
+    stopSpeakerTest: vi.fn(),
     addListener: vi.fn(),
 }));
 
@@ -57,6 +60,8 @@ import {
     HARDWARE_SECTION_OWNER,
     previewFailure,
     BOOT_PROP_KEYS,
+    LOOP_SECONDS,
+    TEST_SOUNDS,
 } from "../plugins/hardwarePlugin";
 import type { HardwarePluginInterface } from "../plugins/hardwarePlugin";
 import { BATTERY_HW, CHIP, DISPLAY, MEMORY, SCREEN, SOUND, bootState, buttons, mics, usbPort } from "./fixtures/hardwareMock";
@@ -273,5 +278,25 @@ describe("HardwarePlugin TS bridge", () => {
         await expect(HardwarePlugin.getUsbPort()).resolves.toEqual(usbPort());
         native.getUsbPort.mockRejectedValue({ code: "read_failed" });
         await expect(HardwarePlugin.getUsbPort()).rejects.toEqual({ code: "read_failed" });
+    });
+
+    it("exports the speaker test sounds in native order", () => {
+        expect(TEST_SOUNDS).toEqual(["left", "right", "both", "earpiece", "sweep"]);
+        expect(LOOP_SECONDS).toBe(3);
+    });
+
+    it("plays a test sound, runs the loop and stops, and rejects what native rejects", async () => {
+        native.playTestSound.mockResolvedValue({ run: 5 });
+        await expect(HardwarePlugin.playTestSound({ sound: "left" })).resolves.toEqual({ run: 5 });
+        expect(native.playTestSound).toHaveBeenCalledWith({ sound: "left" });
+        native.playTestSound.mockRejectedValue({ code: "no_earpiece" });
+        await expect(HardwarePlugin.playTestSound({ sound: "earpiece" })).rejects.toEqual({ code: "no_earpiece" });
+        native.startLoopback.mockResolvedValue({ run: 6 });
+        await expect(HardwarePlugin.startLoopback()).resolves.toEqual({ run: 6 });
+        native.startLoopback.mockRejectedValue({ code: "mic_busy" });
+        await expect(HardwarePlugin.startLoopback()).rejects.toEqual({ code: "mic_busy" });
+        native.stopSpeakerTest.mockResolvedValue(undefined);
+        await HardwarePlugin.stopSpeakerTest();
+        expect(native.stopSpeakerTest).toHaveBeenCalled();
     });
 });

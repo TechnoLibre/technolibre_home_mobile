@@ -354,6 +354,7 @@ class ScenarioRegistryTest(unittest.TestCase):
                 "data_map",
                 "resources",
                 "hardware",
+                "speaker_test",
                 "keep_awake",
                 "home_custom",
                 "security",
