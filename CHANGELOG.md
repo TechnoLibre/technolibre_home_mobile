@@ -1301,6 +1301,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   once, the interrupted album keeps its place, the same tag touched again
   resumes instead of starting over, and a song played alone leaves the
   album's own resume untouched
+- **Media tags with the app closed** — a media tag touched on an unlocked
+  phone while the app is closed or in the background acts at once without
+  opening it: a transparent screen hands the action to the player and
+  closes; an album that cannot be found, or whose folder access was
+  withdrawn, is said by a notification that opens the app, or by a
+  message when notifications are off
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared

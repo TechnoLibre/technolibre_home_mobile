@@ -1197,3 +1197,35 @@ Les méthodes qui passent par le service (toutes sauf `volume`, `adjustVolume`, 
   le bouton fermer de la fenêtre : l'appli reçoit
   `videoMode {mode: "none", by: "close"}` et garde cet élément en son à
   son retour. Agrandir l'image revient au mode d'avant.
+
+### MediaTagActivity
+
+- Une carte dont le premier enregistrement est du type externe
+  `erplibre.ca:media` ouvre `MediaTagActivity`, jamais l'écran principal
+  de l'appli : ni déverrouillage, ni vue web, ni « carte reçue ».
+  L'activité est translucide, d'alpha 0 et insensible au toucher, dans une
+  tâche à elle et hors des Récents ; elle exécute l'action du tag et se
+  ferme. La plupart des téléphones ne lisent les tags NFC qu'écran
+  déverrouillé : « appli fermée » y veut dire « téléphone déverrouillé » ;
+  là où le téléphone les lit verrouillé, l'activité s'affiche par-dessus
+  l'écran de verrouillage, joue l'album et laisse le téléphone verrouillé.
+- Elle lit l'intention par la garde de lancement de `NfcPlugin` (une
+  intention fraîche portant le Tag de la carte, ni relancée depuis les
+  Récents ni déjà traitée), puis seulement le premier enregistrement,
+  décodé en UTF-8 strict et lu comme le texte de `tagAction`. Volume plus
+  bas ou plus haut fait un pas du flux musique avec le panneau d'Android,
+  sans le service ; suivant et précédent quand rien ne tourne disent
+  « Rien ne joue. » ; lecture/pause et un album vont à la commande `TAG`
+  du service, comme l'envoie `tagAction`.
+- Android 12 et suivants ne permettent le démarrage au premier plan du
+  lecteur que pendant que l'appli a une activité visible : après un
+  succès, l'activité reste donc 1,5 s de plus. Sans réponse en 8 s, elle
+  envoie `TAG_CANCEL`, pour que l'album ne démarre jamais plus tard, et
+  dit que le tag n'a pas pu lancer la lecture.
+- Un album introuvable, deux albums de ce nom, un accès au dossier retiré
+  ou un tag illisible sont dits par une notification sur le canal du
+  lecteur (id 9403, dans la langue de l'appli) qui ouvre l'appli au
+  toucher ; « Rien ne joue. » est un court message, comme toute notice
+  quand l'appli ne peut pas publier de notifications. Aucune permission
+  n'est ajoutée : `NFC` et `FOREGROUND_SERVICE_MEDIA_PLAYBACK` sont déjà
+  là.

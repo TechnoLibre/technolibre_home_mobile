@@ -147,6 +147,38 @@ public class MediaTagTest {
         assertEquals(ascii120, MediaTag.cutName(ascii120 + "x"));
     }
 
+    @Test
+    public void only_the_media_external_type_with_strict_utf8_is_read() {
+        byte[] control = MediaTag.control(MediaTag.Action.NEXT).encode().getBytes(StandardCharsets.UTF_8);
+        byte[] type = MediaTag.TYPE.getBytes(StandardCharsets.US_ASCII);
+        assertEquals(MediaTag.Action.NEXT, MediaTag.ofRecord((short) 4, type, control).action);
+        notMedia((short) 2, type, control);
+        notMedia((short) 4, "erplibre.ca:open".getBytes(StandardCharsets.US_ASCII), control);
+        notMedia((short) 4, "Erplibre.ca:media".getBytes(StandardCharsets.US_ASCII), control);
+        notMedia((short) 4, null, control);
+        try {
+            MediaTag.ofRecord((short) 4, type, new byte[] {0x7b, (byte) 0xff});
+            fail("malformed UTF-8 accepted");
+        } catch (IllegalArgumentException e) {
+            assertEquals("invalid_arguments", e.getMessage());
+        }
+        try {
+            MediaTag.ofRecord((short) 4, type, null);
+            fail("no payload accepted");
+        } catch (IllegalArgumentException e) {
+            assertEquals("invalid_arguments", e.getMessage());
+        }
+    }
+
+    private static void notMedia(short tnf, byte[] type, byte[] payload) {
+        try {
+            MediaTag.ofRecord(tnf, type, payload);
+            fail("read as media: tnf " + tnf);
+        } catch (IllegalArgumentException e) {
+            assertEquals("not_media", e.getMessage());
+        }
+    }
+
     private static String repeat(char c, int n) {
         StringBuilder b = new StringBuilder(n);
         for (int i = 0; i < n; i++) b.append(c);

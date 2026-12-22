@@ -1140,3 +1140,32 @@ The methods that reach the service (all but `volume`, `adjustVolume`, `positions
   leaves the sound, as the window's close button does: the app hears
   `videoMode {mode: "none", by: "close"}` and keeps that item as sound
   when it comes back. Expanding the picture returns to the mode before.
+
+### MediaTagActivity
+
+- A card whose first record is of the external type `erplibre.ca:media`
+  opens `MediaTagActivity`, never the app's main screen: no unlock, no web
+  view, no « card received ». The activity is translucent, of alpha 0 and
+  not touchable, in a task of its own and out of Recents; it runs the
+  tag's action and finishes. Most phones read NFC tags only on an
+  unlocked screen, so « app closed » means « phone unlocked » there;
+  where the phone reads them locked, the activity shows over the lock
+  screen, plays the album and leaves the phone locked.
+- It reads the intent through the launch guard of `NfcPlugin` (a fresh
+  intent with the card's Tag, not replayed from Recents nor already
+  handled), then only the first record, decoded as strict UTF-8 and parsed
+  like `tagAction`'s text. Volume down and up step the music stream with
+  Android's panel, without the service; next and previous with nothing
+  running say « Nothing is playing. »; play/pause and an album go to the
+  service's `TAG`, as `tagAction` sends it.
+- Android 12 and later allow the player's foreground start only while the
+  app has a visible activity, so after a success the activity stays
+  1.5 s more. Without an answer within 8 s it sends `TAG_CANCEL`, so the
+  album never starts later, and says that the tag could not start
+  playback.
+- An album not found, two albums of that name, folder access withdrawn or
+  an unreadable tag are said by a notification on the player's channel
+  (id 9403, in the app's language) whose tap opens the app; « Nothing is
+  playing. » is a short message, and so is every notice while the app may
+  not post notifications. No permission is added: `NFC` and
+  `FOREGROUND_SERVICE_MEDIA_PLAYBACK` are already there.

@@ -3,7 +3,11 @@ package ca.erplibre.home.media;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.regex.Pattern;
 
 /**
@@ -41,6 +45,9 @@ final class MediaTag {
     static final int MAX_PATH = 300;
     static final int MAX_NAME = 120;
     static final int MAX_FILE = 255;
+
+    /** NdefRecord.TNF_EXTERNAL_TYPE, written out so the class needs no Android type. */
+    static final short TNF_EXTERNAL = 4;
 
     private static final String CONTINUE = "continue";
     private static final String SINGLE = "single";
@@ -141,6 +148,34 @@ final class MediaTag {
         }
         if (!tag.encode().equals(text)) throw AlbumRef.invalid();
         return tag;
+    }
+
+    /**
+     * The tag an NDEF record carries, from the record's TNF, type and
+     * payload. A record that is not of the external type TYPE, exactly and
+     * in that case, is not a media tag: IllegalArgumentException("not_media").
+     * A payload over MAX_BYTES is refused before it is decoded. The payload
+     * is decoded as strict UTF-8, malformed bytes refused as ndef.ts's
+     * strictText refuses them, then read by parse:
+     * IllegalArgumentException("invalid_arguments") for any of these.
+     */
+    static MediaTag ofRecord(short tnf, byte[] type, byte[] payload) {
+        if (tnf != TNF_EXTERNAL || type == null
+            || !Arrays.equals(type, TYPE.getBytes(StandardCharsets.US_ASCII))) {
+            throw new IllegalArgumentException("not_media");
+        }
+        if (payload == null || payload.length > MAX_BYTES) throw AlbumRef.invalid();
+        String text;
+        try {
+            text = StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(payload))
+                .toString();
+        } catch (CharacterCodingException e) {
+            throw AlbumRef.invalid();
+        }
+        return parse(text);
     }
 
     /** The canonical text: the keys in their one order, no whitespace, strings through quote. */

@@ -1465,6 +1465,12 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   l'album interrompu garde sa place, le même tag touché de nouveau reprend
   au lieu de recommencer, et une chanson jouée seule ne touche pas à la
   reprise de l'album
+- **Tags média appli fermée** — un tag média touché sur un téléphone
+  déverrouillé quand l'appli est fermée ou en arrière-plan agit tout de
+  suite sans l'ouvrir : un écran transparent remet l'action au lecteur et
+  se ferme ; un album introuvable, ou dont l'accès au dossier a été
+  retiré, est dit par une notification qui ouvre l'appli, ou par un
+  message quand les notifications sont coupées
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

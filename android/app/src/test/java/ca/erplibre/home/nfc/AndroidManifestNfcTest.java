@@ -1,6 +1,7 @@
 package ca.erplibre.home.nfc;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
@@ -24,9 +25,9 @@ import org.w3c.dom.NodeList;
 
 /**
  * The manifest declarations that hand an NFC card to the app: the ERPLibre
- * JSON type and the open-app marker on MainActivity, and text, vCard and
- * geo: on the alias that NfcCardAlias drives, enabled by default like the
- * NFC tool setting.
+ * JSON type and the open-app marker on MainActivity, text, vCard and geo:
+ * on the alias that NfcCardAlias drives, enabled by default like the NFC
+ * tool setting, and the media type on MediaTagActivity alone.
  */
 public class AndroidManifestNfcTest {
 
@@ -41,6 +42,11 @@ public class AndroidManifestNfcTest {
      *  Android dispatches it as {@code vnd.android.nfc://ext/erplibre.ca:open}. */
     private static final String OPEN_APP =
         "scheme:vnd.android.nfc host:ext path:/erplibre.ca:open";
+    /** The web layer's media tag format, which names the media external type. */
+    private static final File MEDIA_TAG_TS = new File("../../src/services/media/mediaTag.ts");
+    /** The data of the filter for the external type {@code erplibre.ca:media}. */
+    private static final String MEDIA =
+        "scheme:vnd.android.nfc host:ext path:/erplibre.ca:media";
 
     private static Document manifest() throws Exception {
         assertTrue(MANIFEST.getAbsolutePath(), MANIFEST.isFile());
@@ -139,5 +145,46 @@ public class AndroidManifestNfcTest {
             NfcCardAlias.CLASS_NAME.substring(NAMESPACE.length()));
         assertNotNull(alias);
         assertEquals("true", alias.getAttribute("android:enabled"));
+    }
+
+    /** The number of NDEF_DISCOVERED filters of the component. */
+    private static int ndefFilters(Element component) {
+        int n = 0;
+        for (Element filter : children(component, "intent-filter")) {
+            for (Element action : children(filter, "action")) {
+                if (NDEF.equals(action.getAttribute("android:name"))) n++;
+            }
+        }
+        return n;
+    }
+
+    /** A media tag opens the translucent media activity in a task of its
+     *  own, and never MainActivity (biometric unlock, web layer, « card
+     *  received »); the path is the type mediaTag.ts writes. */
+    @Test
+    public void media_tags_reach_the_media_activity_and_not_main() throws Exception {
+        Document doc = manifest();
+        Element media = named(doc, "activity", ".media.MediaTagActivity");
+        assertNotNull(".media.MediaTagActivity", media);
+        assertEquals("true", media.getAttribute("android:exported"));
+        assertTrue(media.hasAttribute("android:taskAffinity"));
+        assertEquals("", media.getAttribute("android:taskAffinity"));
+        assertEquals("true", media.getAttribute("android:noHistory"));
+        assertEquals("true", media.getAttribute("android:excludeFromRecents"));
+        assertEquals("@style/AppTheme.MediaTag", media.getAttribute("android:theme"));
+        assertEquals(1, ndefFilters(media));
+        assertEquals(Set.of(MEDIA), ndefData(media));
+
+        assertTrue(MEDIA_TAG_TS.getAbsolutePath(), MEDIA_TAG_TS.isFile());
+        String source = new String(Files.readAllBytes(MEDIA_TAG_TS.toPath()), StandardCharsets.UTF_8);
+        Matcher m = Pattern.compile("export const MEDIA_TAG_TYPE = \"([^\"]+)\";").matcher(source);
+        assertTrue("MEDIA_TAG_TYPE in mediaTag.ts", m.find());
+        assertTrue(MEDIA.endsWith(" path:/" + m.group(1)));
+
+        Element main = named(doc, "activity", ".MainActivity");
+        Element alias = named(doc, "activity-alias", NfcCardAlias.CLASS_NAME.substring(NAMESPACE.length()));
+        for (Element other : new Element[] {main, alias}) {
+            for (String data : ndefData(other)) assertFalse(data, data.contains("erplibre.ca:media"));
+        }
     }
 }

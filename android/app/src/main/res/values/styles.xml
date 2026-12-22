@@ -17,6 +17,12 @@
         <item name="android:background">@null</item>
     </style>
 
+    <!-- MediaTagActivity: a window without content, transparent and without
+         animation, which hands a media tag to the player and finishes. -->
+    <style name="AppTheme.MediaTag" parent="android:Theme.Translucent.NoTitleBar">
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
 
     <!--
       « postSplashScreenTheme » n'est pas decoratif : androidx l'exige pour
