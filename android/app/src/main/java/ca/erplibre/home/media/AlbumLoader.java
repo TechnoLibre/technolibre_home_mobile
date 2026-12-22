@@ -37,6 +37,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * equals the album's gives the queue, none throws FileNotFoundException.
  * With neither kind granted, SecurityException("denied"). A provider's
  * failure propagates (SecurityException, IOException).
+ *
+ * reachable answers, without listing anything, whether the album's root
+ * is still open to the app: a persisted read grant on a "saf" tree, a
+ * granted read permission for "mediastore". It reads only the grants and
+ * permissions, so any thread may call it.
  */
 final class AlbumLoader {
 
@@ -70,6 +75,16 @@ final class AlbumLoader {
         }
         AlbumQueue.requireAllowed(items, allowed::item);
         return items;
+    }
+
+    static boolean reachable(Context c, AlbumRef a) {
+        int sdk = Build.VERSION.SDK_INT;
+        boolean audio = granted(c, MediaAccess.audioAlias(sdk));
+        boolean video = granted(c, MediaAccess.videoAlias(sdk));
+        if (AlbumRef.SAF.equals(a.rootKind)) {
+            return allowed(c, c.getContentResolver(), audio, video).tree(a.rootUri);
+        }
+        return audio || video;
     }
 
     /** The guard of MediaLibraryPlugin, from the grants and permissions the app holds now. */

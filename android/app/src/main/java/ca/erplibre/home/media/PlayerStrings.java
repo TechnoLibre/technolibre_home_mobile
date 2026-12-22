@@ -9,7 +9,8 @@ import java.util.Map;
 
 /**
  * The texts the player shows outside the WebView (notification channel,
- * Stop button), in the app's language. JavaScript sends them with each
+ * Stop button, the notice of a resume Android refused), in the app's
+ * language. JavaScript sends them with each
  * play request; write keeps them under the key "strings" of the player's
  * prefs, so a service started with the app closed reads them too. A
  * mirrored non-empty value wins, else the French FALLBACK, else the key
@@ -27,6 +28,7 @@ final class PlayerStrings {
         Map<String, String> f = new HashMap<>();
         f.put("channel", "Lecture de médias");
         f.put("stop", "Arrêter");
+        f.put("resume_failed", "La lecture n'a pas pu reprendre : touchez pour ouvrir l'appli.");
         FALLBACK = Collections.unmodifiableMap(f);
     }
 

@@ -1250,6 +1250,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Media library: mini-player** — while an album plays, a bar above the
   navigation shows the track and its album on every page, with
   play/pause and next; a touch opens the player
+- **Media library: resume from a headset** — the player keeps each
+  album's track and second, and the last queue, on the phone; with the
+  app closed, a headset's Play button or Android's media card resumes
+  where it stopped
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared

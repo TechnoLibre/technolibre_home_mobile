@@ -1027,6 +1027,7 @@ tenu, une requête ou un fragment, et toute autorité du paquet de l'appli
 - Implémentation Java : `android/app/src/main/java/ca/erplibre/home/media/MediaPlayerPlugin.java`
 - Pas du volume, pur et testable : `android/app/src/main/java/ca/erplibre/home/media/VolumeStep.java`
 - Le service qu'il pilote : `MediaPlaybackService.java`, dans le même dossier
+- Reprise, pure et testable : `ResumePolicy.java`, `ResumeStore.java`, `LastSession.java`, `IsoTime.java` ; le récepteur des boutons média `PlayerButtonReceiver.java`, même dossier
 - Appelant : `src/services/media/mediaPlayerService.ts` (`env.mediaPlayer`)
 
 **Nom d'enregistrement :** `MediaPlayer`.
@@ -1049,10 +1050,16 @@ notification média), par un `MediaController` de Media3.
 | `stop()` | Envoie le STOP du service : le son et la notification s'arrêtent, la file reste dans le service, inactive. Résout tout de suite quand aucun service ne tourne. |
 | `volume()` | Résout `{ level, max }` du flux musique d'Android. Sans besoin du service. |
 | `adjustVolume({ direction })` | Un pas `up` ou `down` sur le flux musique, le panneau de volume d'Android affiché, et résout le nouveau `{ level, max }`. Rejette `invalid_arguments` pour une autre direction. |
+| `positions()` | Résout `{ positions: [{ albumId, rootId, fileName, positionMs, updatedAt }] }`, les positions que le service a gardées, par identifiant d'album ; `fileName` `null` pour un album joué jusqu'au bout. Lit le stockage du lecteur et ne lie jamais le service. |
+| `lastSession()` | Résout `{ session }` : `{ album, fileName, positionMs, shuffle, repeat, title }` de la dernière file (`title` le tag du fichier, sinon son nom sans extension), ou `null`. Lit le stockage du lecteur, ne lie rien et ne démarre rien. |
+| `resumeLast({ strings })` | Joue la dernière file depuis son fichier et sa position, avec son mélange et sa répétition, par le `RESUME_LAST` du service ; l'album est listé de nouveau comme pour `playAlbum`. Rejette `no_session` tout de suite sans dernière file, sinon avec les codes de `playAlbum`. |
+| `forgetRoot({ rootId })` | Pour une racine retirée : le `FORGET_ROOT` du service arrête son album s'il est en file ; ses positions et la dernière file quand elle est de cette racine sont oubliées, directement dans le stockage du lecteur quand aucun service ne tourne. Rejette `invalid_arguments` sans `rootId`. |
+| `dismiss()` | Range la dernière file : le `DISMISS` du service garde où elle en était, arrête et vide la file ; la dernière file est oubliée (directement dans le stockage quand aucun service ne tourne) ; les positions restent. |
 | Événement `state` | L'objet de `state()` après chaque changement du lecteur ou de l'album. `{ active: false, … }` quand le service disparaît. |
 | Événement `trackSkipped` | `{ fileName, code }` : un fichier que le service n'a pas pu lire et a sauté (`denied`, `not_found`, `uri_not_allowed`, `failed`) ; `fileName` `null` et `code` `all_unreadable` quand aucun fichier de l'album ne se lit. |
+| Événement `positionSaved` | Une entrée de `positions()`, chaque fois que le service la garde pendant que l'appli y est connectée ; `positions()` lit celles gardées appli fermée. |
 
-Les méthodes qui passent par le service (toutes sauf `volume` et `adjustVolume`) rejettent `unavailable` quand il ne répond pas en 5 s.
+Les méthodes qui passent par le service (toutes sauf `volume`, `adjustVolume`, `positions` et `lastSession`) rejettent `unavailable` quand il ne répond pas en 5 s.
 
 ### Session
 
@@ -1074,3 +1081,45 @@ Les méthodes qui passent par le service (toutes sauf `volume` et `adjustVolume`
   en attente est abandonnée. Une déconnexion libère le contrôleur et envoie
   `state` inactif ; la commande suivante ou le retour dans l'appli se
   reconnecte. `handleOnDestroy` le libère.
+
+### Reprise
+
+- Le service garde, dans ses propres SharedPreferences
+  `erplibre_media_player` (privées, lisibles sans la vue web), la clé
+  `strings` (les textes reflétés), `last` (la dernière file : album,
+  fichier, position, mélange, répétition, tags) et une clé
+  `pos.<albumId>` par album (`{ rootId, file, positionMs, updatedAt }`).
+  Rien d'autre : ni jeton, ni serveur, ni note. `updatedAt` est l'heure
+  ISO qu'écrit `Date.toISOString()`, si bien que l'appli compare deux
+  sauvegardes comme des chaînes.
+- Où un album reprend (`ResumePolicy`) : dans les 3 premières secondes
+  d'un fichier, à son début ; dans ses 5 dernières, au début du fichier
+  que le lecteur joue ensuite (dans l'ordre aléatoire quand le mélange est
+  actif) ; quand aucun fichier ne suit, nulle part : l'album laisse une
+  pierre tombale (`file` `null`, datée) et recommence, et la dernière file
+  pointe sur son premier fichier. Un album qui finit sur son dernier
+  fichier illisible finit de même.
+- Gardée à une pause, à un changement de fichier, toutes les 10 s pendant
+  la lecture, à Arrêter, à `dismiss`, à un nouvel album et à la fin du
+  service ; chaque sauvegarde part en `positionSaved` vers l'appli
+  seulement.
+- Appli fermée, la touche Lecture d'un casque (`PlayerButtonReceiver`, le
+  récepteur des boutons média de Media3) ou la carte média d'Android (le
+  service déclare aussi `android.media.browse.MediaBrowserService`) fait
+  demander par Media3 la dernière file au service
+  (`onPlaybackResumption`) : elle est listée de nouveau par le garde
+  d'URI de la bibliothèque, comme pour `playAlbum`, si bien qu'une file
+  gardée n'ouvre jamais un fichier que le garde refuse. Ce sont les seuls
+  démarrages sans l'appli, et chacun est un geste. La carte reprend tant
+  qu'Android l'affiche après la fin de la lecture ; après un redémarrage,
+  Android n'affiche aucune carte, car il n'en demande qu'à un
+  `MediaLibraryService`, ce que ce service n'est pas.
+- La touche Lecture d'un casque ne démarre rien sans dernière file, ni
+  quand sa racine n'est plus autorisée (l'avis ci-dessous le dit alors).
+  Une reprise qui échoue une fois démarrée (dossier déplacé ou vidé) le
+  dit par le même avis ; quand un casque a démarré le service, l'avis est
+  un instant sa notification de premier plan, puis le service s'arrête.
+- Quand Android 12 ou plus récent refuse le démarrage au premier plan
+  d'une reprise (l'appli longtemps en arrière-plan), un avis sous l'id
+  9402, sur le canal du lecteur et dans la langue de l'appli, le dit ; un
+  toucher ouvre l'appli.

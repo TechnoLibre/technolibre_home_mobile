@@ -12,9 +12,12 @@ import {
     positionAt,
 } from "../services/media/mediaPlayerService";
 import type {
+    LastSession,
     MediaPlayerPluginApi,
     PlayAlbumRequest,
     PlayerState,
+    PlayerStringsMap,
+    SavedPosition,
     TrackSkipped,
     VolumeLevel,
 } from "../plugins/mediaPlayerPlugin";
@@ -124,12 +127,17 @@ function fakePlayer() {
         stop: vi.fn(async (): Promise<void> => undefined),
         volume: vi.fn(async (): Promise<VolumeLevel> => level),
         adjustVolume: vi.fn(async (_o: { direction: "up" | "down" }): Promise<VolumeLevel> => level),
+        positions: vi.fn(async (): Promise<{ positions: SavedPosition[] }> => ({ positions: [] })),
+        lastSession: vi.fn(async (): Promise<{ session: LastSession | null }> => ({ session: null })),
+        resumeLast: vi.fn(async (_o: { strings: PlayerStringsMap }): Promise<void> => undefined),
+        forgetRoot: vi.fn(async (_o: { rootId: string }): Promise<void> => undefined),
+        dismiss: vi.fn(async (): Promise<void> => undefined),
         addListener: vi.fn(async (
-            event: "state" | "trackSkipped",
-            fn: ((s: PlayerState) => void) | ((s: TrackSkipped) => void),
+            event: "state" | "trackSkipped" | "positionSaved",
+            fn: ((s: PlayerState) => void) | ((s: TrackSkipped) => void) | ((p: SavedPosition) => void),
         ): Promise<PluginListenerHandle> => {
             if (event === "state") stateListeners.push(fn as (s: PlayerState) => void);
-            else skipListeners.push(fn as (s: TrackSkipped) => void);
+            else if (event === "trackSkipped") skipListeners.push(fn as (s: TrackSkipped) => void);
             return { remove: async () => undefined };
         }),
     };

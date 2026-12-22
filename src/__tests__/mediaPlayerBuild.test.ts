@@ -100,4 +100,17 @@ describe("media player build", () => {
 		expect(service).toContain("androidx.media3.session.MediaSessionService");
 		expect(xml).toContain('<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />');
 	});
+
+	it("a headset or the media card can resume the last queue", () => {
+		const xml = read(MANIFEST);
+		const service = serviceBlock(xml, ".media.MediaPlaybackService");
+		expect(service).toContain('<action android:name="android.media.browse.MediaBrowserService" />');
+		const at = xml.indexOf('android:name=".media.PlayerButtonReceiver"');
+		expect(at).toBeGreaterThan(0);
+		const receiver = xml.slice(xml.lastIndexOf("<receiver", at), xml.indexOf("</receiver>", at));
+		expect(receiver).toContain('android:exported="true"');
+		expect(receiver).toContain('<action android:name="android.intent.action.MEDIA_BUTTON" />');
+		expect(xml).not.toContain('<receiver android:name="androidx.media3.session.MediaButtonReceiver"');
+		expect(xml).not.toContain('android:name="androidx.media3.session.MediaButtonReceiver"');
+	});
 });

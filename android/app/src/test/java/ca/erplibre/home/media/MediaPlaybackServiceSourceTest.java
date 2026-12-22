@@ -24,7 +24,13 @@ import java.util.regex.Pattern;
  * extras reach the app only, never Media3's notification controller,
  * whose extras the platform session carries; a queue and its cover are
  * found off the main thread, through the library's URI guard, and phone
- * albums share the scan's primary root.
+ * albums share the scan's primary root. Positions
+ * follow ResumePolicy and reach the app only; Stop saves first; a headset
+ * or the media card rebuilds the last queue through the same loader; a
+ * forgotten root stops its album; a foreground start Android refuses is
+ * said by a notice; a headset starts nothing without a last session it
+ * can reach, and a resume that fails after such a start reaches the
+ * foreground with its notice, then stops.
  */
 public class MediaPlaybackServiceSourceTest {
 
@@ -37,6 +43,11 @@ public class MediaPlaybackServiceSourceTest {
     private static final Path LIBRARY = Paths.get("src/main/java/ca/erplibre/home/media/MediaLibraryPlugin.java");
 
     private static final Path FOLDERS = Paths.get("src/main/java/ca/erplibre/home/media/MediaStoreFolders.java");
+
+    private static final Path RECEIVER =
+        Paths.get("src/main/java/ca/erplibre/home/media/PlayerButtonReceiver.java");
+
+    private static final Path NOTICE = Paths.get("src/main/java/ca/erplibre/home/media/PlayerNotice.java");
 
     private static int count(String src, String needle) {
         int n = 0;
@@ -228,9 +239,156 @@ public class MediaPlaybackServiceSourceTest {
     }
 
     @Test
+    public void positions_follow_the_policy() throws IOException {
+        String src = read(SERVICE);
+        assertTrue(src.contains("ResumePolicy.of("));
+        assertTrue(src.contains("ResumePolicy.SAVE_EVERY_MS"));
+        assertTrue(src.contains("store.finish("));
+        assertTrue(src.contains("PlayerCommands.POSITION_SAVED"));
+    }
+
+    @Test
+    public void stop_saves_before_stopping() throws IOException {
+        String custom = body(SERVICE, "public ListenableFuture<SessionResult> onCustomCommand(");
+        String stop = custom.substring(custom.indexOf("PlayerCommands.STOP.equals(action)"),
+            custom.indexOf("PlayerCommands.PLAY_ALBUM.equals(action)"));
+        int saved = stop.indexOf("savePosition(");
+        assertTrue(saved >= 0);
+        assertTrue(stop.indexOf("player.stop()") > saved);
+    }
+
+    @Test
+    public void resumption_rebuilds_the_last_queue() throws IOException {
+        String resume = body(SERVICE, "public ListenableFuture<MediaSession.MediaItemsWithStartPosition> onPlaybackResumption(");
+        assertTrue(resume.contains("store.last()"));
+        assertTrue(resume.contains("AlbumLoader.load("));
+        assertTrue(resume.contains("isForPlayback"));
+        assertTrue(resume.contains("Futures.immediateFailedFuture(new UnsupportedOperationException())"));
+    }
+
+    @Test
+    public void forget_root_stops_its_album() throws IOException {
+        String custom = body(SERVICE, "public ListenableFuture<SessionResult> onCustomCommand(");
+        int at = custom.indexOf("PlayerCommands.FORGET_ROOT.equals(action)");
+        assertTrue(at >= 0);
+        String forget = body(SERVICE, "private SessionResult forgetRoot(");
+        assertTrue(forget.contains("store.forgetRoot("));
+        assertTrue(forget.contains("player.stop()"));
+        assertTrue(forget.contains("player.clearMediaItems()"));
+        assertTrue(custom.substring(at).contains("forgetRoot("));
+    }
+
+    @Test
+    public void app_commands_reach_the_app_only() throws IOException {
+        String connect = body(SERVICE, "public MediaSession.ConnectionResult onConnect(");
+        String own = connect.substring(connect.indexOf("if (ownApp) {"));
+        own = own.substring(0, own.indexOf('}') + 1);
+        for (String action : new String[] {"PLAY_ALBUM", "RESUME_LAST", "FORGET_ROOT", "DISMISS"}) {
+            assertTrue(action, own.contains("PlayerCommands." + action));
+            assertEquals(action, 1, count(connect, "PlayerCommands." + action));
+        }
+    }
+
+    @Test
+    public void saved_positions_reach_the_app_only() throws IOException {
+        String src = read(SERVICE);
+        assertTrue(src.contains("sendToApp(new SessionCommand(PlayerCommands.POSITION_SAVED"));
+        assertFalse(src.contains("broadcastCustomCommand("));
+    }
+
+    @Test
+    public void an_unreadable_last_file_finishes_the_album() throws IOException {
+        String error = body(SERVICE, "public void onPlayerError(");
+        String end = error.substring(error.indexOf("action == SkipPolicy.Action.END"));
+        assertTrue(end.contains("store.finish("));
+    }
+
+    @Test
+    public void a_refused_foreground_start_is_said() throws IOException {
+        String create = body(SERVICE, "public void onCreate()");
+        assertTrue(create.contains("setListener("));
+        assertTrue(create.contains("onForegroundServiceStartNotAllowedException"));
+        assertTrue(create.contains("PlayerNotice.resumeFailed("));
+        assertTrue(body(SERVICE, "public void onDestroy()").contains("clearListener()"));
+        String receiver = read(RECEIVER);
+        assertTrue(receiver.contains("extends MediaButtonReceiver"));
+        assertTrue(receiver.contains("onForegroundServiceStartNotAllowedException(Context"));
+        assertTrue(receiver.contains("PlayerNotice.resumeFailed("));
+        String notice = body(NOTICE, "static void resumeFailed(");
+        assertTrue(notice.contains("areNotificationsEnabled()"));
+        assertTrue(notice.contains("resumeFailedNotice("));
+        String built = body(NOTICE, "static Notification resumeFailedNotice(");
+        assertTrue(built.contains("CHANNEL_ID"));
+        assertTrue(built.contains("strings.get(\"resume_failed\")"));
+    }
+
+    @Test
+    public void a_headset_starts_nothing_it_cannot_resume() throws IOException {
+        String should = body(RECEIVER, "protected boolean shouldStartForegroundService(Context");
+        int last = should.indexOf(".last()");
+        assertTrue(last >= 0);
+        assertTrue(should.indexOf("if (last == null) return false;") > last);
+        int reachable = should.indexOf("AlbumLoader.reachable(");
+        assertTrue(reachable > last);
+        assertTrue(should.substring(reachable).contains("PlayerNotice.resumeFailed("));
+        assertTrue(should.substring(reachable).contains("return false;"));
+        String reach = body(LOADER, "static boolean reachable(");
+        assertTrue(reach.contains(".tree(a.rootUri)"));
+    }
+
+    @Test
+    public void a_failed_resume_from_a_button_reaches_the_foreground_then_stops() throws IOException {
+        String start = body(SERVICE, "public int onStartCommand(");
+        assertTrue(start.contains("Intent.ACTION_MEDIA_BUTTON.equals(intent.getAction())"));
+        assertTrue(start.contains("owesForeground = true;"));
+        assertTrue(start.contains("super.onStartCommand("));
+        String resume = body(SERVICE, "public ListenableFuture<MediaSession.MediaItemsWithStartPosition> onPlaybackResumption(");
+        assertEquals(3, count(resume, "failResumption(result, "));
+        assertTrue(resume.contains("resumeFailed(false)"));
+        assertTrue(body(SERVICE, "private void failResumption(").contains("resumeFailed(true)"));
+        String failed = body(SERVICE, "private void resumeFailed(");
+        int fg = failed.indexOf("ServiceCompat.startForeground(this, PlayerNotice.RESUME_FAILED_ID");
+        assertTrue(fg >= 0);
+        assertTrue(failed.contains("ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK"));
+        int leave = failed.indexOf("ServiceCompat.stopForeground(this");
+        assertTrue(leave > fg);
+        assertTrue(failed.indexOf("stopSelf()") > leave);
+        assertTrue(failed.contains("isPlaybackOngoing()"));
+        assertTrue(failed.contains("PlayerNotice.resumeFailed(this, strings)"));
+    }
+
+    @Test
+    public void the_next_file_is_the_one_played_next() throws IOException {
+        String save = body(SERVICE, "private void savePosition(");
+        assertTrue(save.contains("ResumePolicy.of(player.getCurrentMediaItemIndex(), player.getNextMediaItemIndex(),"));
+    }
+
+    @Test
+    public void a_new_album_saves_the_one_it_replaces() throws IOException {
+        String queue = body(SERVICE, "private void queue(");
+        int saved = queue.indexOf("savePosition();");
+        assertTrue(saved >= 0);
+        int made = queue.indexOf("current(request.album, request.tags);");
+        assertTrue(made > saved);
+        assertTrue(queue.indexOf("player.setMediaItems(") > made);
+    }
+
+    @Test
+    public void the_last_session_passes_the_library_uri_guard() throws IOException {
+        String resume = body(SERVICE, "private ListenableFuture<SessionResult> resumeLast(");
+        assertTrue(resume.contains("store.last()"));
+        assertTrue(resume.contains("\"no_session\""));
+        assertTrue(resume.contains("playAlbum("));
+        String play = body(SERVICE, "private ListenableFuture<SessionResult> playAlbum(");
+        assertTrue(play.contains("AlbumLoader.load("));
+    }
+
+    @Test
     public void releases_on_destroy() throws IOException {
         String destroy = body(SERVICE, "public void onDestroy()");
         assertTrue(destroy.contains("session.release()"));
+        assertTrue(destroy.indexOf("savePosition();") >= 0);
+        assertTrue(destroy.indexOf("session.release()") > destroy.indexOf("savePosition();"));
         assertTrue(destroy.contains("player.release()"));
     }
 }

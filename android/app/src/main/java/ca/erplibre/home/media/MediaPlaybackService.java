@@ -1,7 +1,9 @@
 package ca.erplibre.home.media;
 
+import android.annotation.SuppressLint;
 import android.app.PendingIntent;
 import android.content.Intent;
+import android.content.pm.ServiceInfo;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -10,6 +12,8 @@ import android.os.Process;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.OptIn;
+import androidx.annotation.RequiresApi;
+import androidx.core.app.ServiceCompat;
 import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
@@ -37,8 +41,11 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.io.FileNotFoundException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
@@ -55,15 +62,16 @@ import java.util.concurrent.RejectedExecutionException;
  * Connections: a controller Media3 does not trust is rejected. Every
  * trusted one is offered STOP beside the default commands, so the
  * notification and the lock screen can always stop the sound; the app's
- * own uid is also offered PLAY_ALBUM. onCustomCommand checks each command
- * against PlayerCommands.allowed again, whatever was offered.
+ * own uid is also offered PLAY_ALBUM, RESUME_LAST, FORGET_ROOT and
+ * DISMISS. onCustomCommand checks each command against
+ * PlayerCommands.allowed again, whatever was offered.
  *
  * No controller sets the queue: COMMAND_SET_MEDIA_ITEM and
  * COMMAND_CHANGE_MEDIA_ITEMS are withheld from every one, and
  * onAddMediaItems / onSetMediaItems refuse with uri_not_allowed whatever
  * arrives, so a URI the library's guard has not accepted is never opened
  * under the app's identity. Only PLAY_ALBUM builds a queue, through
- * AlbumLoader.
+ * AlbumLoader, from a request or from the last session.
  *
  * PLAY_ALBUM parses a PlayRequest (bad → ERROR_BAD_VALUE with
  * invalid_arguments), keeps its texts, lists the album and finds its cover
@@ -87,6 +95,25 @@ import java.util.concurrent.RejectedExecutionException;
  * file, and an album whose files all fail stops. Events that name files
  * go to the app's own controllers only, never broadcast.
  *
+ * Resume: where the current album resumes (ResumePolicy) is saved in the
+ * player's prefs (ResumeStore) with the last session, on a pause, a change
+ * of file, every SAVE_EVERY_MS while playing, Stop, DISMISS, a new album
+ * and onDestroy, and each save is sent to the app (POSITION_SAVED). An
+ * album played to its end, or ended by its unreadable last file, leaves a
+ * tombstone and a last session at its first file. RESUME_LAST queues the
+ * last session like PLAY_ALBUM, with its shuffle and repeat;
+ * onPlaybackResumption, which Media3 calls for a headset's Play or
+ * Android's media card when nothing is queued, rebuilds it through the
+ * same AlbumLoader, so a stored queue passes the library's guard again.
+ * A resume that fails is said by PlayerNotice.resumeFailed; when a media
+ * button started the service as a foreground service, the service shows
+ * that notice in the foreground, leaves the foreground and stops, since
+ * Android ends a service so started that never reaches the foreground.
+ * FORGET_ROOT stops the album of a removed root and forgets its positions;
+ * DISMISS stops and clears the queue and forgets the last session. Both
+ * supersede an album still loading. A foreground start Android refuses
+ * while the service runs is said by PlayerNotice.resumeFailed.
+ *
  * running() is true from onCreate to onDestroy; any thread may read it.
  */
 @OptIn(markerClass = UnstableApi.class)
@@ -98,6 +125,7 @@ public class MediaPlaybackService extends MediaSessionService {
     private final Handler main = new Handler(Looper.getMainLooper());
 
     private PlayerPrefs.Backing prefs;
+    private ResumeStore store;
     private PlayerStrings strings;
     private ExoPlayer player;
     private MediaSession session;
@@ -112,6 +140,32 @@ public class MediaPlaybackService extends MediaSessionService {
      */
     private int generation;
     private boolean destroyed;
+    /** The queued album and the tags its request sent; null and empty when nothing is queued. Main looper. */
+    private AlbumRef album;
+    private Map<String, String[]> tags = Collections.emptyMap();
+    /**
+     * Set when the album ended at its unreadable last file, cleared when
+     * the player plays again or another album is queued: a save then
+     * keeps the tombstone. Main looper.
+     */
+    private boolean finished;
+    /**
+     * Set when a media button starts the service as a foreground service
+     * while it is not in the foreground: Android then requires the
+     * foreground within seconds, which only a queue that plays gives.
+     * Cleared once the player plays or a failed resume settles it. Main
+     * looper.
+     */
+    private boolean owesForeground;
+    /** Saves the position, then again every SAVE_EVERY_MS while the player plays. */
+    private final Runnable saver = new Runnable() {
+        @Override
+        public void run() {
+            if (destroyed) return;
+            savePosition();
+            if (player.isPlaying()) main.postDelayed(this, ResumePolicy.SAVE_EVERY_MS);
+        }
+    };
 
     /** Whether the service is created and not yet destroyed. */
     static boolean running() {
@@ -122,6 +176,7 @@ public class MediaPlaybackService extends MediaSessionService {
     public void onCreate() {
         super.onCreate();
         prefs = PlayerPrefs.of(this);
+        store = new ResumeStore(prefs);
         strings = PlayerStrings.read(prefs);
         ForegroundNotice.ensureChannel(this, PlayerNotice.channel(strings.get("channel")));
         player = new ExoPlayer.Builder(this)
@@ -142,7 +197,23 @@ public class MediaPlaybackService extends MediaSessionService {
         setShowNotificationForIdlePlayer(SHOW_NOTIFICATION_FOR_IDLE_PLAYER_NEVER);
         player.addListener(new Errors());
         player.addListener(new Gestures());
+        player.addListener(new Positions());
+        setListener(new MediaSessionService.Listener() {
+            @RequiresApi(31)
+            @Override
+            public void onForegroundServiceStartNotAllowedException() {
+                PlayerNotice.resumeFailed(MediaPlaybackService.this, strings);
+            }
+        });
         running = true;
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && Intent.ACTION_MEDIA_BUTTON.equals(intent.getAction()) && !isPlaybackOngoing()) {
+            owesForeground = true;
+        }
+        return super.onStartCommand(intent, flags, startId);
     }
 
     @Override
@@ -153,6 +224,9 @@ public class MediaPlaybackService extends MediaSessionService {
     @Override
     public void onDestroy() {
         running = false;
+        savePosition();
+        main.removeCallbacks(saver);
+        clearListener();
         destroyed = true;
         session.release();
         player.release();
@@ -219,9 +293,10 @@ public class MediaPlaybackService extends MediaSessionService {
     /**
      * Lists request's album and finds its cover on the loads thread, then,
      * unless a Stop, a pause or another album came meanwhile, queues and
-     * plays it on the main looper. Called on the main looper.
+     * plays it on the main looper, with the shuffle and repeat of resumed
+     * when it is not null. Called on the main looper.
      */
-    private ListenableFuture<SessionResult> playAlbum(PlayRequest request) {
+    private ListenableFuture<SessionResult> playAlbum(PlayRequest request, LastSession resumed) {
         SettableFuture<SessionResult> result = SettableFuture.create();
         int mine = ++generation;
         try {
@@ -248,7 +323,7 @@ public class MediaPlaybackService extends MediaSessionService {
                         return;
                     }
                     try {
-                        queue(request, items, artwork);
+                        queue(request, items, artwork, resumed);
                     } catch (RuntimeException e) {
                         result.set(failure(SessionError.ERROR_IO, "failed"));
                         return;
@@ -275,14 +350,22 @@ public class MediaPlaybackService extends MediaSessionService {
     }
 
     /**
-     * Replaces the queue with items, from the requested file and position,
-     * with artwork (nullable) on each, and plays. Main looper.
+     * Resumes the last session: its album from its file and position, with
+     * its shuffle and repeat. no_session when there is none. Main looper.
      */
-    private void queue(PlayRequest request, List<AlbumQueue.Item> items, Uri artwork) {
-        AlbumRef album = request.album;
+    private ListenableFuture<SessionResult> resumeLast() {
+        LastSession last = store.last();
+        if (last == null) return Futures.immediateFuture(failure(SessionError.ERROR_IO, "no_session"));
+        return playAlbum(new PlayRequest(last.album, last.fileName, last.positionMs, last.tags,
+            Collections.<String, String>emptyMap()), last);
+    }
+
+    /** The media items of album's files, with tags (file name → {title, artist}) and artwork (nullable). */
+    private static List<MediaItem> mediaItems(AlbumRef album, Map<String, String[]> tags,
+                                              List<AlbumQueue.Item> items, Uri artwork) {
         List<MediaItem> media = new ArrayList<>(items.size());
         for (AlbumQueue.Item item : items) {
-            String[] tag = request.tags.get(item.fileName);
+            String[] tag = tags.get(item.fileName);
             MediaMetadata metadata = new MediaMetadata.Builder()
                 .setMediaType(PlayerModes.mediaTypeOf(item.kind))
                 .setTitle(tag == null ? null : tag[0])
@@ -299,13 +382,167 @@ public class MediaPlaybackService extends MediaSessionService {
                 .setMediaMetadata(metadata)
                 .build());
         }
-        AlbumQueue.Start start = AlbumQueue.startOf(items, request.startFile, request.positionMs);
-        appExtras = json(album.toJson());
-        sendExtrasToApp(appExtras);
+        return media;
+    }
+
+    /**
+     * Makes album, with its tags, the queued album, and sends it to the
+     * app's controllers. Main looper.
+     */
+    private void current(AlbumRef queued, Map<String, String[]> queuedTags) {
+        album = queued;
+        tags = queuedTags;
+        finished = false;
         failuresInARow = 0;
+        appExtras = queued == null ? new Bundle() : json(queued.toJson());
+        sendExtrasToApp(appExtras);
+    }
+
+    /**
+     * Saves where the album it replaces resumes, then replaces the queue
+     * with items, from the requested file and position, with artwork
+     * (nullable) on each, and plays; resumed, when not null, sets the
+     * shuffle and repeat first. Main looper.
+     */
+    private void queue(PlayRequest request, List<AlbumQueue.Item> items, Uri artwork, LastSession resumed) {
+        savePosition();
+        List<MediaItem> media = mediaItems(request.album, request.tags, items, artwork);
+        AlbumQueue.Start start = AlbumQueue.startOf(items, request.startFile, request.positionMs);
+        current(request.album, request.tags);
+        if (resumed != null) {
+            player.setShuffleModeEnabled(resumed.shuffle);
+            player.setRepeatMode(PlayerModes.repeatOf(resumed.repeat));
+        }
         player.setMediaItems(media, start.index, start.positionMs);
         player.prepare();
         player.play();
+    }
+
+    /**
+     * Saves where the queued album resumes and the last session, then
+     * tells the app (POSITION_SAVED). An ended album, or one ended by its
+     * unreadable last file, leaves its tombstone instead. Nothing without
+     * an album and items. Main looper.
+     */
+    private void savePosition() {
+        int count = player.getMediaItemCount();
+        if (album == null || count == 0) return;
+        long now = System.currentTimeMillis();
+        ResumePolicy.Kept kept = finished || player.getPlaybackState() == Player.STATE_ENDED ? null
+            : ResumePolicy.of(player.getCurrentMediaItemIndex(), player.getNextMediaItemIndex(),
+                player.getCurrentPosition(), player.getDuration());
+        if (kept == null) {
+            ended(store.finish(album.albumId, album.rootId, now));
+            return;
+        }
+        String file = player.getMediaItemAt(kept.index).mediaId;
+        ResumeStore.Saved saved = store.savePosition(album.albumId, album.rootId, file, kept.positionMs, now);
+        store.saveLast(lastAt(file, kept.positionMs));
+        tellSaved(saved);
+    }
+
+    /** After a tombstone: the last session at the album's first file, and the app told. Main looper. */
+    private void ended(ResumeStore.Saved tombstone) {
+        store.saveLast(lastAt(player.getMediaItemAt(0).mediaId, 0L));
+        tellSaved(tombstone);
+    }
+
+    /** The last session of the queued album at file and positionMs, with the player's modes. */
+    private LastSession lastAt(String file, long positionMs) {
+        return new LastSession(album, file, positionMs, player.getShuffleModeEnabled(),
+            PlayerModes.repeatName(player.getRepeatMode()), tags);
+    }
+
+    private void tellSaved(ResumeStore.Saved saved) {
+        sendToApp(new SessionCommand(PlayerCommands.POSITION_SAVED, Bundle.EMPTY), json(saved.toJson()));
+    }
+
+    /**
+     * Settles a resume for playback that failed. When a media button
+     * started the service as a foreground service and it is still not in
+     * the foreground, the service shows the resume notice in the
+     * foreground, leaves the foreground (keeping the notice when say,
+     * removing it otherwise) and stops, as Android requires of such a
+     * start; a refused foreground falls back to the notice alone. Else the
+     * notice alone is posted when say. Main looper.
+     */
+    @SuppressLint("InlinedApi") // ServiceCompat ignores the type below API 29.
+    private void resumeFailed(boolean say) {
+        if (destroyed) return;
+        boolean owed = owesForeground && !isPlaybackOngoing();
+        owesForeground = false;
+        if (!owed) {
+            if (say) PlayerNotice.resumeFailed(this, strings);
+            return;
+        }
+        try {
+            ServiceCompat.startForeground(this, PlayerNotice.RESUME_FAILED_ID,
+                PlayerNotice.resumeFailedNotice(this, strings), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+            ServiceCompat.stopForeground(this,
+                say ? ServiceCompat.STOP_FOREGROUND_DETACH : ServiceCompat.STOP_FOREGROUND_REMOVE);
+        } catch (IllegalStateException e) {
+            // Android 12 and later refuse the foreground to an app long in the background.
+            if (say) PlayerNotice.resumeFailed(this, strings);
+        } finally {
+            stopSelf();
+        }
+    }
+
+    /** Fails a resumption for playback on the main looper, then says it through resumeFailed. Any thread. */
+    private void failResumption(SettableFuture<MediaSession.MediaItemsWithStartPosition> result, Throwable e) {
+        main.post(() -> {
+            result.setException(e);
+            resumeFailed(true);
+        });
+    }
+
+    /**
+     * Forgets a removed root: its album stops and leaves the queue when it
+     * is the queued one, then its positions and its last session go. An
+     * album still loading is superseded. Main looper.
+     */
+    private SessionResult forgetRoot(String rootId) {
+        generation++;
+        if (album != null && album.rootId.equals(rootId)) {
+            current(null, Collections.<String, String[]>emptyMap());
+            player.stop();
+            player.clearMediaItems();
+        }
+        store.forgetRoot(rootId);
+        return new SessionResult(SessionResult.RESULT_SUCCESS);
+    }
+
+    /**
+     * Puts the queue away: saves where it resumes, stops, clears the
+     * queue and forgets the last session; the positions stay. An album
+     * still loading is superseded. Main looper.
+     */
+    private SessionResult dismiss() {
+        generation++;
+        savePosition();
+        current(null, Collections.<String, String[]>emptyMap());
+        player.stop();
+        player.clearMediaItems();
+        store.clearLast();
+        return new SessionResult(SessionResult.RESULT_SUCCESS);
+    }
+
+    /** Keeps the texts a command sent and renames the Stop button with them. */
+    private void takeStrings(Map<String, String> sent) {
+        PlayerStrings.write(prefs, sent);
+        strings = PlayerStrings.read(prefs);
+        session.setMediaButtonPreferences(ImmutableList.of(stopButton()));
+    }
+
+    /** The JSON object under KEY_JSON, an empty one when absent; null when it does not parse. */
+    private static JSONObject argsOf(Bundle args) {
+        String raw = args.getString(PlayerCommands.KEY_JSON);
+        if (raw == null) return new JSONObject();
+        try {
+            return new JSONObject(raw);
+        } catch (JSONException e) {
+            return null;
+        }
     }
 
     private final class Callback implements MediaSession.Callback {
@@ -317,7 +554,12 @@ public class MediaPlaybackService extends MediaSessionService {
             boolean ownApp = controller.getUid() == Process.myUid();
             SessionCommands.Builder commands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
                 .add(new SessionCommand(PlayerCommands.STOP, Bundle.EMPTY));
-            if (ownApp) commands.add(new SessionCommand(PlayerCommands.PLAY_ALBUM, Bundle.EMPTY));
+            if (ownApp) {
+                commands.add(new SessionCommand(PlayerCommands.PLAY_ALBUM, Bundle.EMPTY))
+                    .add(new SessionCommand(PlayerCommands.RESUME_LAST, Bundle.EMPTY))
+                    .add(new SessionCommand(PlayerCommands.FORGET_ROOT, Bundle.EMPTY))
+                    .add(new SessionCommand(PlayerCommands.DISMISS, Bundle.EMPTY));
+            }
             MediaSession.ConnectionResult.AcceptedResultBuilder accepted =
                 new MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                     .setAvailableSessionCommands(commands.build())
@@ -340,6 +582,7 @@ public class MediaPlaybackService extends MediaSessionService {
             }
             if (PlayerCommands.STOP.equals(action)) {
                 generation++;
+                savePosition();
                 player.pause();
                 player.stop();
                 return Futures.immediateFuture(new SessionResult(SessionResult.RESULT_SUCCESS));
@@ -351,12 +594,89 @@ public class MediaPlaybackService extends MediaSessionService {
                 } catch (IllegalArgumentException e) {
                     return Futures.immediateFuture(failure(SessionError.ERROR_BAD_VALUE, "invalid_arguments"));
                 }
-                PlayerStrings.write(prefs, request.strings);
-                strings = PlayerStrings.read(prefs);
-                session.setMediaButtonPreferences(ImmutableList.of(stopButton()));
-                return playAlbum(request);
+                takeStrings(request.strings);
+                return playAlbum(request, null);
             }
+            JSONObject o = argsOf(args);
+            if (o == null) return Futures.immediateFuture(failure(SessionError.ERROR_BAD_VALUE, "invalid_arguments"));
+            if (PlayerCommands.RESUME_LAST.equals(action)) {
+                takeStrings(PlayRequest.strings(o.optJSONObject("strings")));
+                return resumeLast();
+            }
+            if (PlayerCommands.FORGET_ROOT.equals(action)) {
+                String rootId = AlbumRef.string(o, "rootId");
+                if (rootId == null || rootId.isEmpty()) {
+                    return Futures.immediateFuture(failure(SessionError.ERROR_BAD_VALUE, "invalid_arguments"));
+                }
+                return Futures.immediateFuture(forgetRoot(rootId));
+            }
+            if (PlayerCommands.DISMISS.equals(action)) return Futures.immediateFuture(dismiss());
             return Futures.immediateFuture(new SessionResult(SessionError.ERROR_NOT_SUPPORTED));
+        }
+
+        /**
+         * Rebuilds the last session for a headset's Play or Android's media
+         * card when nothing is queued: its album listed again by
+         * AlbumLoader on the loads thread, through the library's guard,
+         * then, on the main looper, its file and position, its shuffle and
+         * repeat. A failure (no last session, an album that no longer
+         * lists, a later command that supersedes it) fails the future and
+         * goes through resumeFailed, which says it, except for a missing
+         * last session or a superseded resume, and puts a service a media
+         * button started in the foreground before it stops.
+         *
+         * Media3 asks without playback (isForPlayback false) only of a
+         * MediaLibraryService, for the card Android shows after a reboot;
+         * this service is not one, so that call is refused and no card
+         * follows a reboot. A resume from the card shown once playback
+         * ends asks with playback, which this method serves.
+         */
+        @Override
+        public ListenableFuture<MediaSession.MediaItemsWithStartPosition> onPlaybackResumption(
+            @NonNull MediaSession session,
+            @NonNull MediaSession.ControllerInfo controller,
+            boolean isForPlayback) {
+            if (!isForPlayback) return Futures.immediateFailedFuture(new UnsupportedOperationException());
+            LastSession last = store.last();
+            if (last == null) {
+                main.post(() -> resumeFailed(false));
+                return Futures.immediateFailedFuture(new UnsupportedOperationException());
+            }
+            SettableFuture<MediaSession.MediaItemsWithStartPosition> result = SettableFuture.create();
+            int mine = ++generation;
+            try {
+                loads.execute(() -> {
+                    List<AlbumQueue.Item> items;
+                    try {
+                        items = AlbumLoader.load(MediaPlaybackService.this, last.album);
+                    } catch (Exception e) {
+                        failResumption(result, e);
+                        return;
+                    }
+                    if (items.isEmpty()) {
+                        failResumption(result, new FileNotFoundException(last.album.relPath));
+                        return;
+                    }
+                    Uri artwork = artworkOf(last.album);
+                    main.post(() -> {
+                        if (destroyed || mine != generation) {
+                            result.setException(new IllegalStateException("superseded"));
+                            resumeFailed(false);
+                            return;
+                        }
+                        List<MediaItem> media = mediaItems(last.album, last.tags, items, artwork);
+                        AlbumQueue.Start start = AlbumQueue.startOf(items, last.fileName, last.positionMs);
+                        current(last.album, last.tags);
+                        player.setShuffleModeEnabled(last.shuffle);
+                        player.setRepeatMode(PlayerModes.repeatOf(last.repeat));
+                        result.set(new MediaSession.MediaItemsWithStartPosition(media, start.index,
+                            start.positionMs));
+                    });
+                });
+            } catch (RejectedExecutionException e) {
+                failResumption(result, e);
+            }
+            return result;
         }
 
         /** Refuses every item a controller sends: the queue comes from PLAY_ALBUM alone. */
@@ -388,6 +708,37 @@ public class MediaPlaybackService extends MediaSessionService {
         }
     }
 
+    /**
+     * When the position is saved: a pause (the queue still there), a
+     * change of file, the end of the album, and every SAVE_EVERY_MS while
+     * playing. Playing again clears the end left by an unreadable last
+     * file.
+     */
+    private final class Positions implements Player.Listener {
+
+        @Override
+        public void onIsPlayingChanged(boolean isPlaying) {
+            main.removeCallbacks(saver);
+            if (isPlaying) {
+                finished = false;
+                owesForeground = false;
+                main.postDelayed(saver, ResumePolicy.SAVE_EVERY_MS);
+            } else if (player.getMediaItemCount() > 0) {
+                savePosition();
+            }
+        }
+
+        @Override
+        public void onMediaItemTransition(MediaItem mediaItem, int reason) {
+            savePosition();
+        }
+
+        @Override
+        public void onPlaybackStateChanged(int playbackState) {
+            if (playbackState == Player.STATE_ENDED) savePosition();
+        }
+    }
+
     /** Skips what fails to play; the ready state clears the count of failures. */
     private final class Errors implements Player.Listener {
 
@@ -415,8 +766,12 @@ public class MediaPlaybackService extends MediaSessionService {
             } catch (JSONException e) {
                 throw new IllegalStateException(e);
             }
+            if (action == SkipPolicy.Action.END) finished = true;
             if (action != SkipPolicy.Action.SKIP) player.stop();
             sendToApp(skipped, json(event));
+            if (action == SkipPolicy.Action.END && album != null) {
+                ended(store.finish(album.albumId, album.rootId, System.currentTimeMillis()));
+            }
             if (action == SkipPolicy.Action.SKIP) {
                 player.seekToNextMediaItem();
                 player.prepare();

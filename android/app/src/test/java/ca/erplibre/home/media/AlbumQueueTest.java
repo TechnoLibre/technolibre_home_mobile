@@ -120,6 +120,15 @@ public class AlbumQueueTest {
     }
 
     @Test
+    public void title_prefers_the_tag() {
+        assertEquals("Deux", AlbumQueue.title("Deux", "2 - Deux").toString());
+        assertEquals("2 - Deux", AlbumQueue.title(null, "2 - Deux").toString());
+        assertEquals("x", AlbumQueue.title("  ", "x").toString());
+        assertEquals("", AlbumQueue.title(null, null).toString());
+        assertEquals("", AlbumQueue.title(" ", " ").toString());
+    }
+
+    @Test
     public void stem_drops_the_last_extension() {
         assertEquals("2 - Deux", AlbumQueue.stem("2 - Deux.flac"));
         assertEquals(".flac", AlbumQueue.stem(".flac"));

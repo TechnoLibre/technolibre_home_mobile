@@ -17,7 +17,8 @@ import java.util.Set;
  * rest is sorted by NaturalOrder.compareFiles, as TreeWalk sorts an
  * album's files. fromFolder keeps the files of a MediaStoreFolders folder,
  * sorted the same way. startOf finds where to begin; requireAllowed holds
- * every URI to the library's guard before anything is queued.
+ * every URI to the library's guard before anything is queued; title names
+ * a file from its tag or its name.
  */
 final class AlbumQueue {
 
@@ -90,6 +91,18 @@ final class AlbumQueue {
         for (Item item : items) {
             if (!check.item(item.uri)) throw new PlayerCommands.NotAllowed();
         }
+    }
+
+    /**
+     * The title a file shows: its tag title when it holds more than blanks,
+     * else displayTitle (the file name without its extension) when it does,
+     * else "". The notification, the app's state and the last session all
+     * name a file through it.
+     */
+    static CharSequence title(CharSequence title, CharSequence displayTitle) {
+        if (title != null && !title.toString().trim().isEmpty()) return title;
+        if (displayTitle != null && !displayTitle.toString().trim().isEmpty()) return displayTitle;
+        return "";
     }
 
     /** fileName without its last ".ext"; a name whose only dot leads it is kept whole. */

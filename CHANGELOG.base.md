@@ -1256,6 +1256,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Media library: mini-player** — while an album plays, a bar above the
   navigation shows the track and its album on every page, with
   play/pause and next; a touch opens the player
+- **Media library: resume from a headset** — the player keeps each
+  album's track and second, and the last queue, on the phone; with the
+  app closed, a headset's Play button or Android's media card resumes
+  where it stopped
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
@@ -3491,6 +3495,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   barre au-dessus de la navigation montre la piste et son album sur
   toutes les pages, avec lecture/pause et suivant ; un toucher ouvre le
   lecteur
+- **Bibliothèque média : reprise depuis un casque** — le lecteur garde la
+  piste et la seconde de chaque album, et la dernière file, sur le
+  téléphone ; appli fermée, le bouton Lecture d'un casque ou la carte
+  média d'Android reprend là où la lecture s'était arrêtée
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

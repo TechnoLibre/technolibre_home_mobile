@@ -9,7 +9,8 @@ import type { MediaKind, MediaRootKind } from "../services/media/mediaLibrarySto
  * only for a command, or on load and resume when the service already runs
  * (started by a headset or Android's media card); state() with no service
  * answers an inactive state without binding it, and nothing here plays
- * without a call to playAlbum() or play().
+ * without a call to playAlbum(), play() or resumeLast(). positions() and
+ * lastSession() read the phone's storage, never the service.
  *
  * Rejection codes: "invalid_arguments" (a request or value that does not
  * parse), "not_found" (the album's folder or root is gone), "denied" (the
@@ -17,7 +18,8 @@ import type { MediaKind, MediaRootKind } from "../services/media/mediaLibrarySto
  * file the library's guard refuses), "empty" (the folder holds no media
  * any more), "superseded" (a Stop, a pause or another album came while
  * this one was loading), "unavailable" (no connection to the service
- * within 5 s), "failed" (anything else).
+ * within 5 s), "no_session" (resumeLast() with no last session), "failed"
+ * (anything else).
  */
 
 export type RepeatMode = "off" | "all" | "one";
@@ -35,10 +37,14 @@ export interface AlbumRef {
     relPath: string;
 }
 
-/** Texts the service shows without the WebView: the notification channel's name and the Stop button. */
+/**
+ * Texts the service shows without the WebView: the notification channel's
+ * name, the Stop button and the notice of a resume Android refused.
+ */
 export interface PlayerStringsMap {
     channel: string;
     stop: string;
+    resume_failed?: string;
     close_video?: string;
 }
 
@@ -93,6 +99,33 @@ export interface TrackSkipped {
     code: string;
 }
 
+/**
+ * Where an album resumes, as the service saved it: fileName null once the
+ * album was played to its end (it starts over). updatedAt is the ISO time
+ * of the save, comparable as a string with Date.toISOString().
+ */
+export interface SavedPosition {
+    albumId: string;
+    rootId: string;
+    fileName: string | null;
+    positionMs: number;
+    updatedAt: string;
+}
+
+/**
+ * The last queue the service kept: its album, the file and position to
+ * resume at, its modes, and the title of that file (tag, else file name
+ * without extension).
+ */
+export interface LastSession {
+    album: AlbumRef;
+    fileName: string;
+    positionMs: number;
+    shuffle: boolean;
+    repeat: RepeatMode;
+    title: string;
+}
+
 /** The music stream's volume, 0 to max steps. */
 export interface VolumeLevel {
     level: number;
@@ -122,8 +155,23 @@ export interface MediaPlayerPluginApi {
     volume(): Promise<VolumeLevel>;
     /** One step up or down on the music stream, Android's volume panel shown; resolves the new level. */
     adjustVolume(o: { direction: "up" | "down" }): Promise<VolumeLevel>;
+    /** The positions the service saved, by album id; reads the phone's storage and starts nothing. */
+    positions(): Promise<{ positions: SavedPosition[] }>;
+    /** The last queue the service kept, or null; reads the phone's storage and starts nothing. */
+    lastSession(): Promise<{ session: LastSession | null }>;
+    /** Plays the last queue from its file and position, with its modes; rejects "no_session" without one. */
+    resumeLast(o: { strings: PlayerStringsMap }): Promise<void>;
+    /** Stops the album of a removed root, if it plays, and forgets the root's positions and last queue. */
+    forgetRoot(o: { rootId: string }): Promise<void>;
+    /** Stops and clears the queue and forgets the last queue; the positions stay. */
+    dismiss(): Promise<void>;
     addListener(event: "state", fn: (s: PlayerState) => void): Promise<PluginListenerHandle>;
     addListener(event: "trackSkipped", fn: (s: TrackSkipped) => void): Promise<PluginListenerHandle>;
+    /**
+     * A position the service saves while the app's controller is connected;
+     * positions() reads every saved one, those made with the app closed included.
+     */
+    addListener(event: "positionSaved", fn: (p: SavedPosition) => void): Promise<PluginListenerHandle>;
 }
 
 export const MediaPlayer = registerPlugin<MediaPlayerPluginApi>("MediaPlayer");

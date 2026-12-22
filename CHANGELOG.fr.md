@@ -1412,6 +1412,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   barre au-dessus de la navigation montre la piste et son album sur
   toutes les pages, avec lecture/pause et suivant ; un toucher ouvre le
   lecteur
+- **Bibliothèque média : reprise depuis un casque** — le lecteur garde la
+  piste et la seconde de chaque album, et la dernière file, sur le
+  téléphone ; appli fermée, le bouton Lecture d'un casque ou la carte
+  média d'Android reprend là où la lecture s'était arrêtée
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

@@ -12703,6 +12703,31 @@ export const FEATURE_TREE: FeatureNode[] = [
                 demo: { kind: "route", url: "/media" },
                 dependsOn: ["media.player-bridge"],
             },
+            {
+                id: "media.resume",
+                label: { en: "Resume", fr: "Reprise" },
+                description: {
+                    en: "Per-album position and the last queue kept natively, so a headset's Play or Android's media card resumes with the app closed.",
+                    fr: "Position par album et dernière file gardées en natif : le bouton Lecture d'un casque ou la carte média d'Android reprend appli fermée.",
+                },
+                status: "experimental",
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/media/ResumePolicy.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/ResumeStore.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/LastSession.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/IsoTime.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/PlayerButtonReceiver.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/MediaPlaybackService.java",
+                ],
+                tests: [
+                    "android/app/src/test/java/ca/erplibre/home/media/ResumePolicyTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/media/ResumeStoreTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/media/LastSessionTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/media/IsoTimeTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/media/MediaPlaybackServiceSourceTest.java",
+                ],
+                dependsOn: ["media.player"],
+            },
         ],
     },
 ];

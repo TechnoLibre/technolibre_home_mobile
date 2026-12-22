@@ -30,8 +30,8 @@ final class PlayRequest {
     final Map<String, String[]> tags;
     final Map<String, String> strings;
 
-    private PlayRequest(AlbumRef album, String startFile, long positionMs, Map<String, String[]> tags,
-                        Map<String, String> strings) {
+    PlayRequest(AlbumRef album, String startFile, long positionMs, Map<String, String[]> tags,
+                Map<String, String> strings) {
         this.album = album;
         this.startFile = startFile;
         this.positionMs = positionMs;
@@ -49,18 +49,43 @@ final class PlayRequest {
         }
         AlbumRef album = AlbumRef.parse(o.optJSONObject("album"));
         long position = Math.max(0L, o.optLong("positionMs", 0L));
+        return new PlayRequest(album, AlbumRef.string(o, "startFile"), position, tags(o.optJSONObject("tags")),
+            Collections.unmodifiableMap(strings(o.optJSONObject("strings"))));
+    }
+
+    /**
+     * {<file>: {title, artist}} as file name → {title, artist}, each null
+     * when absent; an entry that is not an object is left out; empty for
+     * null. Unmodifiable.
+     */
+    static Map<String, String[]> tags(JSONObject o) {
         Map<String, String[]> tags = new HashMap<>();
-        JSONObject rawTags = o.optJSONObject("tags");
-        if (rawTags != null) {
-            for (Iterator<String> it = rawTags.keys(); it.hasNext(); ) {
+        if (o != null) {
+            for (Iterator<String> it = o.keys(); it.hasNext(); ) {
                 String file = it.next();
-                JSONObject tag = rawTags.optJSONObject(file);
+                JSONObject tag = o.optJSONObject(file);
                 if (tag == null) continue;
                 tags.put(file, new String[] {AlbumRef.string(tag, "title"), AlbumRef.string(tag, "artist")});
             }
         }
-        return new PlayRequest(album, AlbumRef.string(o, "startFile"), position,
-            Collections.unmodifiableMap(tags), Collections.unmodifiableMap(strings(o.optJSONObject("strings"))));
+        return Collections.unmodifiableMap(tags);
+    }
+
+    /** tags as tags() reads them back; a null title or artist is left out. */
+    static JSONObject tagsJson(Map<String, String[]> tags) {
+        JSONObject o = new JSONObject();
+        try {
+            for (Map.Entry<String, String[]> e : tags.entrySet()) {
+                JSONObject tag = new JSONObject();
+                String[] v = e.getValue();
+                if (v != null && v.length > 0 && v[0] != null) tag.put("title", v[0]);
+                if (v != null && v.length > 1 && v[1] != null) tag.put("artist", v[1]);
+                o.put(e.getKey(), tag);
+            }
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
+        return o;
     }
 
     /** The string values of o by key; empty for null. */

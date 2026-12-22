@@ -1,13 +1,17 @@
 package ca.erplibre.home.media;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
 
 import ca.erplibre.home.ForegroundNotice;
 
 import org.junit.Test;
 
-/** The player's notification: its own id and low channel, titled by the tag or the file name. */
+/**
+ * The player's notification: its own id and low channel; the notice of a resume Android refused has an id of
+ * its own.
+ */
 public class PlayerNoticeTest {
 
     @Test
@@ -22,11 +26,8 @@ public class PlayerNoticeTest {
     }
 
     @Test
-    public void title_prefers_the_tag() {
-        assertEquals("Deux", PlayerNotice.title("Deux", "2 - Deux").toString());
-        assertEquals("2 - Deux", PlayerNotice.title(null, "2 - Deux").toString());
-        assertEquals("x", PlayerNotice.title("  ", "x").toString());
-        assertEquals("", PlayerNotice.title(null, null).toString());
-        assertEquals("", PlayerNotice.title(" ", " ").toString());
+    public void the_resume_notice_has_its_own_id() {
+        assertEquals(9402, PlayerNotice.RESUME_FAILED_ID);
+        assertNotEquals(PlayerNotice.ID, PlayerNotice.RESUME_FAILED_ID);
     }
 }

@@ -43,6 +43,7 @@ public class PlayerStringsTest {
         assertEquals("Lecture de médias", s.get("channel"));
         assertEquals("Arrêter", s.get("stop"));
         assertEquals("x", s.get("x"));
+        assertEquals("La lecture n'a pas pu reprendre : touchez pour ouvrir l'appli.", s.get("resume_failed"));
     }
 
     @Test

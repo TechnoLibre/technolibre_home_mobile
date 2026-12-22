@@ -142,15 +142,28 @@
         <!-- Media library player: Media3 starts and stops its foreground
              itself. Exported because the system's controllers (media
              notification, lock screen, Bluetooth, media card) bind it;
-             onConnect rejects every controller Media3 does not trust. -->
+             onConnect rejects every controller Media3 does not trust. The
+             MediaBrowserService action lets Android's media card find the
+             session to resume the last queue. -->
         <service
             android:name=".media.MediaPlaybackService"
             android:foregroundServiceType="mediaPlayback"
             android:exported="true">
             <intent-filter>
                 <action android:name="androidx.media3.session.MediaSessionService" />
+                <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
+        <!-- A headset's Play with the app closed: Media3's media button
+             receiver starts the player, which resumes the last queue; this
+             subclass says a foreground start Android refuses. -->
+        <receiver
+            android:name=".media.PlayerButtonReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
 
         <!-- Passerelle SMS.
 

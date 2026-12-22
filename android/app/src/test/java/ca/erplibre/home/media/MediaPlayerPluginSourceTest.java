@@ -21,8 +21,11 @@ import java.util.regex.Pattern;
  * for the main looper; the service is bound only for a command, or when it
  * already runs; a disconnection releases the controller and says the
  * player is inactive; the volume is the music stream's; an album is sent as
- * one JSON custom command. Every plugin method has its bridge function,
- * and the plugin is registered.
+ * one JSON custom command. The saved positions and the last session are
+ * read from the player's prefs without binding the service; forgetting a
+ * root or putting the last queue away writes the prefs directly when no
+ * service runs. Every plugin method has its bridge function, and the
+ * plugin is registered.
  */
 public class MediaPlayerPluginSourceTest {
 
@@ -73,7 +76,7 @@ public class MediaPlayerPluginSourceTest {
             methods++;
             assertTrue(m.group(1) + " is in the bridge", bridge.contains(m.group(1) + "("));
         }
-        assertEquals("the plugin declares its twelve methods", 12, methods);
+        assertEquals("the plugin declares its seventeen methods", 17, methods);
     }
 
     @Test
@@ -85,6 +88,7 @@ public class MediaPlayerPluginSourceTest {
     public void controller_calls_run_on_main() throws IOException {
         for (String name : new String[] {
             "play", "pause", "next", "previous", "seekTo", "setShuffle", "setRepeat", "stop", "playAlbum",
+            "resumeLast", "forgetRoot", "dismiss",
         }) {
             String method = body(PLUGIN, "public void " + name + "(PluginCall call)");
             assertTrue(name + " runs on the main looper", method.contains("onMain(call,"));
@@ -141,5 +145,43 @@ public class MediaPlayerPluginSourceTest {
         assertTrue(play.contains("PlayerCommands.PLAY_ALBUM"));
         assertTrue(play.contains("PlayerCommands.KEY_JSON"));
         assertTrue(body(PLUGIN, "public void stop(PluginCall call)").contains("PlayerCommands.STOP"));
+    }
+
+    @Test
+    public void last_session_reads_the_prefs_without_binding_the_service() throws IOException {
+        for (String name : new String[] {"lastSession", "positions"}) {
+            String method = body(PLUGIN, "public void " + name + "(PluginCall call)");
+            assertTrue(name, method.contains("new ResumeStore(PlayerPrefs.of("));
+            assertFalse(name, method.contains("connect("));
+            assertFalse(name, method.contains("SessionToken"));
+            assertFalse(name, method.contains("onMain("));
+        }
+    }
+
+    @Test
+    public void forget_root_without_a_service_writes_the_prefs() throws IOException {
+        String forget = body(PLUGIN, "public void forgetRoot(PluginCall call)");
+        assertTrue(forget.contains("MediaPlaybackService.running()"));
+        assertTrue(forget.contains(".forgetRoot("));
+        assertTrue(forget.contains("PlayerCommands.FORGET_ROOT"));
+        String dismiss = body(PLUGIN, "public void dismiss(PluginCall call)");
+        assertTrue(dismiss.contains("MediaPlaybackService.running()"));
+        assertTrue(dismiss.contains(".clearLast()"));
+        assertTrue(dismiss.contains("PlayerCommands.DISMISS"));
+    }
+
+    @Test
+    public void resume_last_needs_a_last_session() throws IOException {
+        String resume = body(PLUGIN, "public void resumeLast(PluginCall call)");
+        assertTrue(resume.contains("\"no_session\""));
+        assertTrue(resume.indexOf("onMain(call,") > resume.indexOf("\"no_session\""));
+        assertTrue(resume.contains("PlayerCommands.RESUME_LAST"));
+    }
+
+    @Test
+    public void saved_positions_are_relayed() throws IOException {
+        String events = body(PLUGIN, "public ListenableFuture<SessionResult> onCustomCommand(");
+        assertTrue(events.contains("PlayerCommands.POSITION_SAVED"));
+        assertTrue(events.contains("notifyListeners(\"positionSaved\""));
     }
 }

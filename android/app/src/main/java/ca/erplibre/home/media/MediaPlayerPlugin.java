@@ -31,6 +31,8 @@ import com.google.common.util.concurrent.FutureCallback;
 import com.google.common.util.concurrent.Futures;
 import com.google.common.util.concurrent.ListenableFuture;
 
+import com.getcapacitor.JSArray;
+
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -55,7 +57,12 @@ import org.json.JSONObject;
  * playAlbum sends the call's data as one JSON string in the PLAY_ALBUM
  * custom command and rejects with the code the service answers
  * (invalid_arguments, not_found, denied, uri_not_allowed, empty, failed,
- * superseded). stop sends STOP. The other player commands go to the
+ * superseded). stop sends STOP. resumeLast sends RESUME_LAST and rejects
+ * no_session at once when the prefs hold no last session; forgetRoot and
+ * dismiss send FORGET_ROOT and DISMISS when a service runs or a controller
+ * exists, else write the player's prefs directly (ResumeStore). positions
+ * and lastSession read those prefs and never bind the service. The other
+ * player commands go to the
  * controller as they are; seekTo, setShuffle and setRepeat reject
  * invalid_arguments for a missing or bad value. volume and adjustVolume
  * read and step Android's music stream, with its volume panel shown, and
@@ -63,7 +70,8 @@ import org.json.JSONObject;
  *
  * Events: state, the PlayerState of the controller after each change of
  * the player or of the session extras (the album); trackSkipped, the
- * service's TRACK_SKIPPED {fileName, code}.
+ * service's TRACK_SKIPPED {fileName, code}; positionSaved, its
+ * POSITION_SAVED {albumId, rootId, fileName, positionMs, updatedAt}.
  */
 @OptIn(markerClass = UnstableApi.class)
 @CapacitorPlugin(name = "MediaPlayer")
@@ -339,6 +347,94 @@ public class MediaPlayerPlugin extends Plugin {
         });
     }
 
+    /** The positions the service saved, by album id, read from its prefs. */
+    @PluginMethod
+    public void positions(PluginCall call) {
+        JSArray positions = new JSArray();
+        for (ResumeStore.Saved saved : new ResumeStore(PlayerPrefs.of(getContext())).positions()) {
+            positions.put(saved.toJson());
+        }
+        call.resolve(new JSObject().put("positions", positions));
+    }
+
+    /** The last session kept in the service's prefs, or null; starts nothing. */
+    @PluginMethod
+    public void lastSession(PluginCall call) {
+        LastSession last = new ResumeStore(PlayerPrefs.of(getContext())).last();
+        if (last == null) {
+            call.resolve(new JSObject().put("session", JSONObject.NULL));
+            return;
+        }
+        call.resolve(new JSObject().put("session", new JSObject()
+            .put("album", last.album.toJson())
+            .put("fileName", last.fileName)
+            .put("positionMs", last.positionMs)
+            .put("shuffle", last.shuffle)
+            .put("repeat", last.repeat)
+            .put("title", last.title())));
+    }
+
+    /** Resumes the last session through RESUME_LAST; no_session without one, before any binding. */
+    @PluginMethod
+    public void resumeLast(PluginCall call) {
+        if (new ResumeStore(PlayerPrefs.of(getContext())).last() == null) {
+            call.reject("no_session", "no_session");
+            return;
+        }
+        String json = call.getData().toString();
+        onMain(call, controller -> {
+            Bundle args = new Bundle();
+            args.putString(PlayerCommands.KEY_JSON, json);
+            settle(call, controller.sendCustomCommand(
+                new SessionCommand(PlayerCommands.RESUME_LAST, Bundle.EMPTY), args));
+        });
+    }
+
+    /**
+     * Forgets a removed root: FORGET_ROOT when the service runs or a
+     * controller exists (its album stops), else its positions and last
+     * session go from the prefs directly.
+     */
+    @PluginMethod
+    public void forgetRoot(PluginCall call) {
+        String rootId = call.getString("rootId");
+        if (rootId == null || rootId.isEmpty()) {
+            call.reject(INVALID, INVALID);
+            return;
+        }
+        String json = call.getData().toString();
+        handler.post(() -> {
+            if (controllerFuture == null && !MediaPlaybackService.running()) {
+                new ResumeStore(PlayerPrefs.of(getContext())).forgetRoot(rootId);
+                call.resolve();
+                return;
+            }
+            onMain(call, controller -> {
+                Bundle args = new Bundle();
+                args.putString(PlayerCommands.KEY_JSON, json);
+                settle(call, controller.sendCustomCommand(
+                    new SessionCommand(PlayerCommands.FORGET_ROOT, Bundle.EMPTY), args));
+            });
+        });
+    }
+
+    /**
+     * Puts the last queue away: DISMISS when the service runs or a
+     * controller exists, else the last session goes from the prefs.
+     */
+    @PluginMethod
+    public void dismiss(PluginCall call) {
+        handler.post(() -> {
+            if (controllerFuture == null && !MediaPlaybackService.running()) {
+                new ResumeStore(PlayerPrefs.of(getContext())).clearLast();
+                call.resolve();
+                return;
+            }
+            onMain(call, controller -> settle(call, controller.sendCustomCommand(
+                new SessionCommand(PlayerCommands.DISMISS, Bundle.EMPTY), Bundle.EMPTY)));
+        });
+    }
+
     @PluginMethod
     public void volume(PluginCall call) {
         AudioManager audio = audio();
@@ -439,7 +535,7 @@ public class MediaPlayerPlugin extends Plugin {
         long duration = c.getDuration();
         return new JSObject()
             .put("fileName", item.mediaId)
-            .put("title", PlayerNotice.title(m.title, m.displayTitle).toString())
+            .put("title", AlbumQueue.title(m.title, m.displayTitle).toString())
             .put("artist", m.artist == null ? JSONObject.NULL : m.artist.toString())
             .put("kind", PlayerModes.kindOf(m.mediaType))
             .put("durationMs", duration == C.TIME_UNSET ? JSONObject.NULL : (Object) duration);
@@ -463,7 +559,28 @@ public class MediaPlayerPlugin extends Plugin {
             .put("code", code == null || code.isEmpty() ? "failed" : code);
     }
 
-    /** What the session sends the controller: disconnection, the album's extras, skipped files. Main looper. */
+    /** A POSITION_SAVED payload as the event sends it; null when it does not parse or lacks its ids. */
+    private static JSObject savedOf(String json) {
+        if (json == null) return null;
+        try {
+            JSONObject o = new JSONObject(json);
+            String albumId = AlbumRef.string(o, "albumId");
+            String rootId = AlbumRef.string(o, "rootId");
+            String updatedAt = AlbumRef.string(o, "updatedAt");
+            if (albumId == null || rootId == null || updatedAt == null) return null;
+            String fileName = AlbumRef.string(o, "fileName");
+            return new JSObject()
+                .put("albumId", albumId)
+                .put("rootId", rootId)
+                .put("fileName", fileName == null ? JSONObject.NULL : fileName)
+                .put("positionMs", Math.max(0L, o.optLong("positionMs", 0L)))
+                .put("updatedAt", updatedAt);
+        } catch (JSONException e) {
+            return null;
+        }
+    }
+
+    /** What the session sends the controller: disconnection, the album's extras, skipped files, saved positions. Main looper. */
     private final class ControllerEvents implements MediaController.Listener {
 
         @Override
@@ -488,6 +605,11 @@ public class MediaPlayerPlugin extends Plugin {
                                                                @NonNull Bundle args) {
             if (PlayerCommands.TRACK_SKIPPED.equals(command.customAction)) {
                 notifyListeners("trackSkipped", skippedOf(args.getString(PlayerCommands.KEY_JSON)));
+                return Futures.immediateFuture(new SessionResult(SessionResult.RESULT_SUCCESS));
+            }
+            if (PlayerCommands.POSITION_SAVED.equals(command.customAction)) {
+                JSObject saved = savedOf(args.getString(PlayerCommands.KEY_JSON));
+                if (saved != null) notifyListeners("positionSaved", saved);
                 return Futures.immediateFuture(new SessionResult(SessionResult.RESULT_SUCCESS));
             }
             return Futures.immediateFuture(new SessionResult(SessionError.ERROR_NOT_SUPPORTED));
