@@ -13,6 +13,7 @@ import { PULLED_RUN_MS } from "../../services/note/pullChanges";
 import { StorageGetResult, StorageUtils } from "../../utils/storageUtils";
 
 import { ContentComponent } from "../content/content_component";
+import { MediaMiniPlayerComponent } from "../media/mini_player/media_mini_player_component";
 import { NavbarComponent } from "../navbar/navbar_component";
 import { NfcReceivedNoticeComponent } from "../options/nfc/nfc_received_notice_component";
 import { PairingPromptComponent } from "../pairing/prompt/pairing_prompt_component";
@@ -34,6 +35,7 @@ export class RootComponent extends EnhancedComponent {
 			}"
 		>
 			<ContentComponent />
+			<MediaMiniPlayerComponent />
 			<NavbarComponent />
 		</main>
 		<t t-if="state.isLoadingApps or state.isSaving">
@@ -58,7 +60,7 @@ export class RootComponent extends EnhancedComponent {
 		<PairingPromptComponent />
 	`;
 
-	static components = { ContentComponent, NavbarComponent, NfcReceivedNoticeComponent, PairingPromptComponent, VideoCameraComponent };
+	static components = { ContentComponent, MediaMiniPlayerComponent, NavbarComponent, NfcReceivedNoticeComponent, PairingPromptComponent, VideoCameraComponent };
 
 	setup() {
 		this.state = useState({

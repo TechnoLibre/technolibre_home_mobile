@@ -3248,6 +3248,8 @@ export const translations: Record<string, string> = {
   "media.player.error.denied_phone": "Media access withdrawn: turn « All phone media » back on in Options › Media library.",
   "media.player.error.empty": "No playable file in this album.",
   "media.player.error.failed": "Playback could not start.",
+  "media.mini.label": "Mini player",
+  "media.mini.open": "Open the player: {title}",
   // Options › Resources
   "resources.native_only": "The resource monitor is only available in the Android mobile app.",
   "resources.error": "Error: {message}",

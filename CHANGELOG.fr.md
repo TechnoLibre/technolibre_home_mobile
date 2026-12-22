@@ -1408,6 +1408,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   l'album ou la piste et règle le volume de la musique. Un appel ou un
   casque débranché le met en pause ; un fichier illisible est dit et
   sauté
+- **Bibliothèque média : mini-lecteur** — pendant qu'un album joue, une
+  barre au-dessus de la navigation montre la piste et son album sur
+  toutes les pages, avec lecture/pause et suivant ; un toucher ouvre le
+  lecteur
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

@@ -1247,6 +1247,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   « Stop »; the player screen seeks, skips, shuffles, repeats the album or
   the track and sets the music volume. A call or unplugged headphones
   pause it; an unreadable file is said and skipped
+- **Media library: mini-player** — while an album plays, a bar above the
+  navigation shows the track and its album on every page, with
+  play/pause and next; a touch opens the player
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared

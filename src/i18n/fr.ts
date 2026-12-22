@@ -3248,6 +3248,8 @@ export const translations: Record<string, string> = {
   "media.player.error.denied_phone": "Accès aux médias retiré : réactivez « Tous les médias du téléphone » dans Options › Bibliothèque média.",
   "media.player.error.empty": "Aucun fichier lisible dans cet album.",
   "media.player.error.failed": "La lecture n'a pas pu démarrer.",
+  "media.mini.label": "Lecteur réduit",
+  "media.mini.open": "Ouvrir le lecteur : {title}",
   // Options › Ressources
   "resources.native_only": "Le moniteur de ressources n'est disponible que sur l'application mobile Android.",
   "resources.error": "Erreur : {message}",

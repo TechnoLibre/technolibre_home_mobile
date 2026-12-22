@@ -1253,6 +1253,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   « Stop »; the player screen seeks, skips, shuffles, repeats the album or
   the track and sets the music volume. A call or unplugged headphones
   pause it; an unreadable file is said and skipped
+- **Media library: mini-player** — while an album plays, a bar above the
+  navigation shows the track and its album on every page, with
+  play/pause and next; a touch opens the player
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
@@ -3484,6 +3487,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   l'album ou la piste et règle le volume de la musique. Un appel ou un
   casque débranché le met en pause ; un fichier illisible est dit et
   sauté
+- **Bibliothèque média : mini-lecteur** — pendant qu'un album joue, une
+  barre au-dessus de la navigation montre la piste et son album sur
+  toutes les pages, avec lecture/pause et suivant ; un toucher ouvre le
+  lecteur
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

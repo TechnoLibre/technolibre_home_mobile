@@ -12686,6 +12686,23 @@ export const FEATURE_TREE: FeatureNode[] = [
                 demo: { kind: "route", url: "/media/player" },
                 dependsOn: ["media.player-bridge", "media.albums"],
             },
+            {
+                id: "media.mini-player",
+                label: { en: "Mini-player", fr: "Mini-lecteur" },
+                description: {
+                    en: "A bar above the navigation that shows and controls what plays on every page.",
+                    fr: "Une barre au-dessus de la navigation qui montre et commande ce qui joue sur toutes les pages.",
+                },
+                status: "experimental",
+                files: [
+                    "src/components/media/mini_player/media_mini_player_component.ts",
+                    "src/components/media/mini_player/media_mini_player_component.scss",
+                    "src/components/root/root_component.ts",
+                ],
+                tests: ["src/__tests__/mediaMiniPlayer.test.ts"],
+                demo: { kind: "route", url: "/media" },
+                dependsOn: ["media.player-bridge"],
+            },
         ],
     },
 ];
