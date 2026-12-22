@@ -1178,6 +1178,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (JSON) » share the log with accounts, servers and device addresses
   replaced by numbers; « Clear the log » asks first. Older entries are
   erased automatically
+- **Phone changes in the security log** — at app start, at each return to
+  the app and once a day with the app closed, the phone's security
+  settings are compared with the last check: USB and wireless debugging,
+  the screen lock, unknown sources, the apps allowed to install apps, those
+  with accessibility, notification access or device admin, and the user
+  certificates. Each change is written in the Security log, dated when it
+  was found; a risky one is « To fix » and posts a notification on the
+  « Security alerts » channel, whose tap opens the log on that change.
+  The first check after install is silent. Options › Security and the log
+  say when notifications or that channel are off, with a button that asks
+  or opens the settings
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared

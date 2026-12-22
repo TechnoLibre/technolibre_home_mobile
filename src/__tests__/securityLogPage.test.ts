@@ -24,6 +24,8 @@ vi.mock("@capacitor/share", () => ({ Share: { share } }));
 
 import { App } from "@odoo/owl";
 import { Dialog } from "@capacitor/dialog";
+import { LocalNotifications } from "@capacitor/local-notifications";
+import { __clearPluginMocks, __setPluginMock } from "../__mocks__/@capacitor/core";
 import { SecureStoragePlugin } from "../__mocks__/capacitor-secure-storage-plugin";
 import { DatabaseService } from "../services/databaseService";
 import { SecurityLogService } from "../services/security/securityLogService";
@@ -92,6 +94,9 @@ afterEach(() => {
     owlApp = null;
     host.remove();
     vi.clearAllMocks();
+    __clearPluginMocks();
+    vi.mocked(LocalNotifications.checkPermissions).mockResolvedValue({ display: "granted" });
+    window.history.replaceState(null, "", "/");
 });
 
 describe("OptionsSecurityLogComponent", () => {
@@ -184,6 +189,95 @@ describe("OptionsSecurityLogComponent", () => {
     });
 });
 
+describe("the security alerts on the log page", () => {
+    function alerts(display: "prompt" | "denied" | "granted", channelBlocked = false) {
+        vi.mocked(LocalNotifications.checkPermissions).mockResolvedValue({ display });
+        const sec = {
+            getAlertState: vi.fn(async () => ({ notificationsEnabled: display === "granted", channelBlocked })),
+            openSettings: vi.fn(async () => undefined),
+        };
+        __setPluginMock("SecurityPlugin", sec);
+        return sec;
+    }
+    const notice = () => host.querySelector(".security__alert-notice");
+
+    it("asks for notifications when they are off", async () => {
+        alerts("prompt");
+        await mountPage();
+        expect(notice()!.textContent).toContain(t("security.log.notifications_off"));
+        const button = host.querySelector<HTMLButtonElement>("[data-notify]")!;
+        expect(button.textContent).toContain(t("security.log.notifications_allow"));
+        vi.mocked(LocalNotifications.checkPermissions).mockResolvedValue({ display: "granted" });
+        await click("[data-notify]");
+        expect(LocalNotifications.requestPermissions).toHaveBeenCalledTimes(1);
+    });
+
+    it("sends to the settings when notifications are refused or the channel is off", async () => {
+        const sec = alerts("denied");
+        await mountPage();
+        expect(notice()!.textContent).toContain(t("security.log.notifications_off"));
+        expect(host.querySelector("[data-notify]")!.textContent).toContain(t("security.log.notifications_settings"));
+        await click("[data-notify]");
+        expect(sec.openSettings).toHaveBeenCalledWith({ screen: "app_details" });
+        expect(LocalNotifications.requestPermissions).not.toHaveBeenCalled();
+        owlApp!.destroy();
+        owlApp = null;
+
+        const blocked = alerts("granted", true);
+        await mountPage();
+        expect(notice()).not.toBeNull();
+        await click("[data-notify]");
+        expect(blocked.openSettings).toHaveBeenCalledWith({ screen: "app_details" });
+    });
+
+    it("says nothing when the alerts can show", async () => {
+        alerts("granted");
+        await mountPage();
+        expect(notice()).toBeNull();
+        expect(host.querySelector("[data-notify]")).toBeNull();
+    });
+});
+
+describe("a tapped security alert", () => {
+    const USB: NewSecurityLogEntry = {
+        kind: "device", type: "usb_debugging_on", severity: "risk", at: iso(NOW - 5 * 60_000),
+        dedupeKey: "device:1700000000000:usb_debugging_on:", detail: { packageName: null, label: null },
+    };
+
+    it("opens the change it names, whatever the filter", async () => {
+        await log.add(PHONE);
+        const usb = await log.add(USB);
+        window.history.replaceState(null, "", "/options/security/log?change=1700000000000:usb_debugging_on:");
+        await mountPage();
+        const open = [...host.querySelectorAll<HTMLDetailsElement>("[data-entry] details")].filter((d) => d.open);
+        expect(open).toHaveLength(1);
+        expect(open[0].closest<HTMLElement>("[data-entry]")!.dataset.entry).toBe(usb!.id);
+        expect(window.location.search).toBe("");
+    });
+
+    it("opens a change written after the page opened", async () => {
+        window.history.replaceState(null, "", "/options/security/log?change=1700000000000:usb_debugging_on:");
+        await mountPage();
+        const usb = await log.add(USB);
+        await settle();
+        const details = host.querySelector<HTMLDetailsElement>(`[data-entry="${usb!.id}"] details`)!;
+        expect(details.open).toBe(true);
+    });
+
+    it("a tap while the page is open opens that change", async () => {
+        const usb = await log.add(USB);
+        const eventBus = new EventTarget();
+        await mountPage({ securityLog: log, eventBus });
+        await click('[data-filter="scan"]');
+        eventBus.dispatchEvent(new CustomEvent("routernav", {
+            detail: { url: "/options/security/log?change=1700000000000:usb_debugging_on:" },
+        }));
+        await settle();
+        const details = host.querySelector<HTMLDetailsElement>(`[data-entry="${usb!.id}"] details`)!;
+        expect(details.open).toBe(true);
+    });
+});
+
 describe("security log wiring", () => {
     it("lists the tool after the audit, routes it before /options", () => {
         expect(SECURITY_TOOLS.find((tool) => tool.id === "log")).toMatchObject({
@@ -222,5 +316,29 @@ describe("security log wiring", () => {
         expect(keys.length).toBeGreaterThan(20);
         for (const k of keys) expect(en[k], k).toBeTruthy();
         expect(en["security.tools.log"]).toBeTruthy();
+    });
+});
+
+describe("phone changes wiring", () => {
+    it("lists the watch in the catalog", () => {
+        const walk = (ns: FeatureNode[], id: string): FeatureNode | undefined =>
+            ns.map((n) => (n.id === id ? n : walk(n.children ?? [], id))).find(Boolean);
+        const node = walk(FEATURE_TREE, "security.watch")!;
+        expect(node.dependsOn).toEqual(["security.log", "security.device"]);
+        expect(node.permissions).toEqual(["notifications"]);
+        expect(node.demo).toBeUndefined();
+        for (const f of [
+            "src/services/security/deviceWatch.ts",
+            "src/components/options/security/alert_notice_component.ts",
+            "android/app/src/main/java/ca/erplibre/home/DeviceWatchMath.java",
+            "android/app/src/main/java/ca/erplibre/home/DeviceWatch.java",
+            "android/app/src/main/java/ca/erplibre/home/SecurityWatchJob.java",
+            "android/app/src/main/java/ca/erplibre/home/SecurityAlerts.java",
+        ]) expect(node.files).toContain(f);
+        for (const f of [
+            "src/__tests__/deviceWatch.test.ts",
+            "android/app/src/test/java/ca/erplibre/home/DeviceWatchMathTest.java",
+            "android/app/src/test/java/ca/erplibre/home/SecurityAlertsTest.java",
+        ]) expect(node.tests).toContain(f);
     });
 });

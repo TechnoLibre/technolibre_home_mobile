@@ -56,8 +56,10 @@ options, a finding's « Corriger » or « Vérifier », the lost phone guide's
 the app; nor is « Autoriser la localisation »,
 which would grant a permission, nor a server's « Vérifier », which would
 contact the server. They, and the reading of the pages by
-TalkBack, are MANUAL lines. Writes nothing but what the app itself logs:
-the security log keeps the phone scan and the audit the checks read; no
+TalkBack, are MANUAL lines, as are the security alerts, which need a
+setting of Android changed. Writes nothing but what the app itself logs:
+the security log keeps the phone scan and the audit the checks read, and
+the app keeps the phone's settings it compares at the next check; no
 note, no setting, nothing sent to a server.
 """
 
@@ -270,6 +272,26 @@ MANUAL = (
     (
         "« Vider le journal » demande confirmation",
         "« Clear the log » asks first",
+    ),
+    (
+        "activer le débogage USB, revenir dans l'appli : une notification « Débogage USB activé » arrive et le Journal de sécurité la liste",
+        "turn USB debugging on and come back: a « USB debugging turned on » notification arrives and the Security log lists it",
+    ),
+    (
+        "toucher une alerte de sécurité ouvre le Journal de sécurité sur ce changement, déplié",
+        "touching a security alert opens the Security log on that change, unfolded",
+    ),
+    (
+        "`adb shell cmd jobscheduler run -f ca.erplibre.home 4826`, appli fermée, après un changement : la notification arrive ; à la réouverture, le journal l'a",
+        "with the app closed, after a change, run the job by adb: the notification arrives; reopened, the log has it",
+    ),
+    (
+        "au premier lancement après installation, aucune alerte",
+        "on the first launch after install, no alert",
+    ),
+    (
+        "notifications refusées : Options › Sécurité et le Journal de sécurité disent « Les alertes de sécurité ont besoin des notifications. » et le bouton ouvre les réglages de l'appli",
+        "notifications refused: Options › Security and the Security log say security alerts need notifications, and the button opens the app's settings",
     ),
 )
 

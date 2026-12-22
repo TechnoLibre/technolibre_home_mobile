@@ -70,8 +70,11 @@ export function entryTime(e: SecurityLogEntry, locale: string): string {
  * phone's Wi-Fi part did not run; the accesses the audit counted; then
  * what was added and removed since the scan it was compared with, that
  * nothing changed, or why it was compared with none (notComparedKey).
+ * For a phone change: the package of the app it names; for lost changes,
+ * how many.
  */
 export function entryDetailLines(e: SecurityLogEntry, t: Translate, _locale: string): string[] {
+    if (e.kind === "device") return deviceDetailLines(e, t);
     if (e.kind !== "scan") return [];
     const lines: string[] = [];
     const status = detailText(e, "status");
@@ -98,6 +101,16 @@ export function entryDetailLines(e: SecurityLogEntry, t: Translate, _locale: str
         if (!added.length && !removed.length) lines.push(t("security.log.detail.no_change"));
     } else {
         lines.push(t(notComparedKey(e, status)));
+    }
+    return lines;
+}
+
+function deviceDetailLines(e: SecurityLogEntry, t: Translate): string[] {
+    const lines: string[] = [];
+    const pkg = detailText(e, "packageName");
+    if (pkg) lines.push(t("security.log.detail.package", { package: pkg }));
+    if (e.type === "changes_dropped" && typeof e.detail.count === "number") {
+        lines.push(t("security.log.detail.dropped", { count: e.detail.count }));
     }
     return lines;
 }

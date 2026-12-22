@@ -16,6 +16,7 @@ import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 
 import java.io.File;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -64,7 +65,8 @@ final class DeviceSecurityReader {
         return ret;
     }
 
-    private static Boolean screenLock(Context ctx) {
+    /** KeyguardManager.isDeviceSecure: a PIN, pattern or password; null when unreadable. */
+    static Boolean screenLock(Context ctx) {
         try {
             KeyguardManager km = (KeyguardManager) ctx.getSystemService(Context.KEYGUARD_SERVICE);
             return km == null ? null : km.isDeviceSecure();
@@ -83,7 +85,7 @@ final class DeviceSecurityReader {
     }
 
     /** A Settings.Global switch, 0 when unset; null when the read throws. */
-    private static Boolean globalFlag(ContentResolver cr, String key) {
+    static Boolean globalFlag(ContentResolver cr, String key) {
         try {
             return Settings.Global.getInt(cr, key, 0) != 0;
         } catch (RuntimeException e) {
@@ -91,7 +93,43 @@ final class DeviceSecurityReader {
         }
     }
 
+    /**
+     * The global « Unknown sources » switch of Android 7 and below
+     * (Settings.Secure INSTALL_NON_MARKET_APPS); null when the read throws.
+     */
     @SuppressWarnings("deprecation")
+    static Boolean globalUnknownSources(Context ctx) {
+        try {
+            return Settings.Secure.getInt(ctx.getContentResolver(), Settings.Secure.INSTALL_NON_MARKET_APPS, 0) != 0;
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    /**
+     * From Android 8, the packages {@link PackageVisibility} shows that
+     * request REQUEST_INSTALL_PACKAGES and whose AppOps mode allows it, in
+     * the order they are listed; null when AppOps is unavailable or the
+     * read throws.
+     */
+    static List<String> installerPackages(Context ctx) {
+        try {
+            AppOpsManager ops = (AppOpsManager) ctx.getSystemService(Context.APP_OPS_SERVICE);
+            if (ops == null) return null;
+            List<String> out = new ArrayList<>();
+            for (PackageInfo info : PackageVisibility.installed(ctx, PackageManager.GET_PERMISSIONS)) {
+                if (!requests(info, Manifest.permission.REQUEST_INSTALL_PACKAGES)) continue;
+                ApplicationInfo ai = info.applicationInfo;
+                if (ai == null) continue;
+                int mode = ops.checkOpNoThrow(SecurityMath.OP_REQUEST_INSTALL_PACKAGES, ai.uid, info.packageName);
+                if (SecurityMath.installAllowed(mode)) out.add(info.packageName);
+            }
+            return out;
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
     private static JSObject unknownSources(Context ctx) {
         JSObject ret = new JSObject();
         JSArray apps = new JSArray();
@@ -100,13 +138,7 @@ final class DeviceSecurityReader {
         ret.put("scope", perApp ? "per_app" : "global");
         ret.put("apps", apps);
         if (!perApp) {
-            Boolean allowed;
-            try {
-                allowed = Settings.Secure.getInt(ctx.getContentResolver(),
-                    Settings.Secure.INSTALL_NON_MARKET_APPS, 0) != 0;
-            } catch (RuntimeException e) {
-                allowed = null;
-            }
+            Boolean allowed = globalUnknownSources(ctx);
             DeviceStatsPlugin.putOrNull(ret, "allowed", allowed);
             ret.put("complete", true);
             ret.put("visibility", SecurityMath.VIS_FULL);
@@ -117,29 +149,18 @@ final class DeviceSecurityReader {
         String visibility = PackageVisibility.mode(ctx);
         ret.put("visibility", visibility);
         ret.put("complete", SecurityMath.VIS_FULL.equals(visibility));
-        try {
-            AppOpsManager ops = (AppOpsManager) ctx.getSystemService(Context.APP_OPS_SERVICE);
-            if (ops == null) {
-                ret.put("readable", false);
-                return ret;
-            }
-            List<PackageInfo> packages = PackageVisibility.installed(ctx, PackageManager.GET_PERMISSIONS);
-            for (PackageInfo info : packages) {
-                if (!requests(info, Manifest.permission.REQUEST_INSTALL_PACKAGES)) continue;
-                ApplicationInfo ai = info.applicationInfo;
-                if (ai == null) continue;
-                int mode = ops.checkOpNoThrow(SecurityMath.OP_REQUEST_INSTALL_PACKAGES, ai.uid, info.packageName);
-                if (!SecurityMath.installAllowed(mode)) continue;
-                JSObject app = new JSObject();
-                app.put("packageName", info.packageName);
-                DeviceStatsPlugin.putOrNull(app, "label", PackageVisibility.label(ctx, info.packageName));
-                apps.put(app);
-            }
-            ret.put("readable", true);
-        } catch (RuntimeException e) {
-            ret.put("apps", new JSArray());
+        List<String> installers = installerPackages(ctx);
+        if (installers == null) {
             ret.put("readable", false);
+            return ret;
         }
+        for (String pkg : installers) {
+            JSObject app = new JSObject();
+            app.put("packageName", pkg);
+            DeviceStatsPlugin.putOrNull(app, "label", PackageVisibility.label(ctx, pkg));
+            apps.put(app);
+        }
+        ret.put("readable", true);
         return ret;
     }
 

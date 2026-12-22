@@ -167,7 +167,7 @@ final class AppAuditReader {
     }
 
     /** The packages of a Settings.Secure list of components; null when Android refuses the read. */
-    private static List<String> secureComponents(ContentResolver cr, String key) {
+    static List<String> secureComponents(ContentResolver cr, String key) {
         try {
             return AppAuditMath.componentPackages(Settings.Secure.getString(cr, key));
         } catch (RuntimeException e) {
@@ -176,7 +176,7 @@ final class AppAuditReader {
     }
 
     /** The packages of the active device admins; null when unreadable. */
-    private static List<String> deviceAdmins(Context ctx) {
+    static List<String> deviceAdmins(Context ctx) {
         try {
             DevicePolicyManager dpm = (DevicePolicyManager) ctx.getSystemService(Context.DEVICE_POLICY_SERVICE);
             if (dpm == null) return null;

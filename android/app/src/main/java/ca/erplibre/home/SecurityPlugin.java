@@ -7,9 +7,13 @@ import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
 import android.content.pm.ResolveInfo;
 import android.net.Uri;
 import android.os.Build;
+
+import androidx.core.app.NotificationManagerCompat;
 
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -17,7 +21,13 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
@@ -54,7 +64,8 @@ import java.util.concurrent.RejectedExecutionException;
  * resolves once it is started, without
  * waiting for the user to come back. With a valid {@code packageName}, the
  * unknown sources screen and the app's settings page
- * ({@code app_details}) open on that app's page first. It rejects
+ * ({@code app_details}) open on that app's page first; {@code app_details}
+ * without a package opens this app's own page. It rejects
  * {@code bad_screen} for a screen it does not know and {@code no_settings}
  * when no action resolves, or when Android refuses each of them.
  *
@@ -95,6 +106,19 @@ import java.util.concurrent.RejectedExecutionException;
  * {@link AppAuditReader}, on a thread of {@code probes}, as the package
  * list it walks takes a while; it rejects {@code read_failed} when the
  * reader throws.
+ *
+ * checkDeviceChanges compares the phone's security settings with the last
+ * check through {@link DeviceWatch#check}, on a thread of {@code probes},
+ * and resolves {@code {baseline, pending, dropped}}; it rejects
+ * {@code read_failed}. ackDeviceChanges({ids, dropped}) removes from the
+ * queue the changes the app wrote in its log; it rejects {@code bad_value}
+ * for ids that are not strings or a negative count. setAlertTexts({
+ * channelName, channelDescription, summary, titles}) stores the alerts'
+ * texts in the app's language and names the alert channel with them; it
+ * rejects {@code bad_value} when a text is missing. getAlertState resolves
+ * {@code {notificationsEnabled, channelBlocked}}: whether the app's
+ * notifications are on, and whether the user turned the alert channel off.
+ * load() schedules {@link SecurityWatchJob}, the daily check.
  *
  * getScan({kind}) resolves {@code {scan, running}}: the last state of
  * that kind, read from its file when this process ran none (null when none
@@ -171,6 +195,7 @@ public class SecurityPlugin extends Plugin {
     public void load() {
         SecurityScans.init(getContext().getNoBackupFilesDir());
         SecurityScans.setListener(scanListener);
+        SecurityWatchJob.schedule(getContext());
     }
 
     /**
@@ -305,6 +330,90 @@ public class SecurityPlugin extends Plugin {
         }
     }
 
+    @PluginMethod
+    public void checkDeviceChanges(PluginCall call) {
+        Context ctx = getContext();
+        try {
+            probes.execute(() -> {
+                try {
+                    call.resolve(DeviceWatch.check(ctx, System.currentTimeMillis()));
+                } catch (RuntimeException e) {
+                    call.reject("device changes unreadable: " + e.getClass().getSimpleName(), "read_failed");
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            call.reject("device changes not read", "read_failed");
+        }
+    }
+
+    @PluginMethod
+    public void ackDeviceChanges(PluginCall call) {
+        JSONObject data = call.getData();
+        Object rawIds = data.opt("ids");
+        Object rawDropped = data.opt("dropped");
+        if (!(rawIds instanceof org.json.JSONArray) || !(rawDropped instanceof Number)
+                || ((Number) rawDropped).intValue() < 0) {
+            call.reject("ids must be strings and dropped a count", "bad_value");
+            return;
+        }
+        org.json.JSONArray ids = (org.json.JSONArray) rawIds;
+        Set<String> set = new HashSet<>();
+        for (int i = 0; i < ids.length(); i++) {
+            Object id = ids.opt(i);
+            if (!(id instanceof String)) {
+                call.reject("ids must be strings and dropped a count", "bad_value");
+                return;
+            }
+            set.add((String) id);
+        }
+        DeviceWatch.ack(getContext(), set, ((Number) rawDropped).intValue());
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void setAlertTexts(PluginCall call) {
+        JSONObject data = call.getData();
+        JSONObject titles = data.optJSONObject("titles");
+        String channelName = data.optString("channelName", "");
+        if (titles == null || channelName.isEmpty() || data.optString("summary", "").isEmpty()) {
+            call.reject("alert texts missing", "bad_value");
+            return;
+        }
+        try {
+            JSONObject texts = new JSONObject();
+            texts.put("channelName", channelName);
+            texts.put("channelDescription", data.optString("channelDescription", ""));
+            texts.put("summary", data.optString("summary", ""));
+            JSONObject kept = new JSONObject();
+            for (Iterator<String> it = titles.keys(); it.hasNext(); ) {
+                String kind = it.next();
+                Object title = titles.opt(kind);
+                if (DeviceWatchMath.RISKY.contains(kind) && title instanceof String) kept.put(kind, title);
+            }
+            texts.put("titles", kept);
+            SecurityAlerts.storeTexts(getContext(), texts);
+        } catch (JSONException e) {
+            call.reject("alert texts unreadable", "bad_value");
+            return;
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void getAlertState(PluginCall call) {
+        Context ctx = getContext();
+        boolean blocked = false;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationManager m = ctx.getSystemService(NotificationManager.class);
+            NotificationChannel channel = m == null ? null : m.getNotificationChannel(SecurityAlerts.CHANNEL_ID);
+            blocked = channel != null && channel.getImportance() == NotificationManager.IMPORTANCE_NONE;
+        }
+        JSObject ret = new JSObject();
+        ret.put("notificationsEnabled", NotificationManagerCompat.from(ctx).areNotificationsEnabled());
+        ret.put("channelBlocked", blocked);
+        call.resolve(ret);
+    }
+
     /** {@code {inBuild, option, visibility}} of getAllPackages and setAllPackages. */
     private JSObject allPackages() {
         Context ctx = getContext();
@@ -356,6 +465,7 @@ public class SecurityPlugin extends Plugin {
             return;
         }
         String pkg = call.getString("packageName");
+        if (pkg == null && SecurityMath.SCREEN_APP_DETAILS.equals(screen)) pkg = getContext().getPackageName();
         if (SecurityMath.perAppScreen(screen, sdk) && SecurityMath.validPackage(pkg)
                 && tryStart(new Intent(actions[0], Uri.parse("package:" + pkg)))) {
             call.resolve();

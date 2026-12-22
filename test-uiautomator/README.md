@@ -877,10 +877,14 @@ la localisation » non plus : il accorderait une permission ; ni le
 « Vérifier » d'un serveur, qui le contacterait ; ni « 🔍 Scan »
 d'Applications, qui chercherait les serveurs SSH du Wi-Fi. Eux, et la
 lecture des pages par TalkBack, sortent en lignes `À LA MAIN :`, comme
-l'export du Journal de sécurité, qui ouvrirait la feuille de partage, et
-« Vider le journal », qui l'effacerait. N'écrit rien d'autre que ce que
-l'appli note elle-même : le journal de sécurité garde le balayage des
-ports et l'audit que lisent les vérifications.
+l'export du Journal de sécurité, qui ouvrirait la feuille de partage,
+« Vider le journal », qui l'effacerait, et les alertes de sécurité, qui
+demandent de changer un réglage d'Android (débogage USB, tâche
+quotidienne lancée par `adb`, premier lancement silencieux, toucher d'une
+alerte, notifications refusées). N'écrit rien d'autre que ce que l'appli
+note elle-même : le journal de sécurité garde le balayage des ports et
+l'audit que lisent les vérifications, et l'appli garde les réglages du
+téléphone qu'elle compare au bilan suivant.
 
 ### Ce que les tests ne touchent jamais
 
@@ -1462,9 +1466,12 @@ Python standard library only, nothing installed on the phone.
   « Autoriser la localisation », a server's « Vérifier », which would
   contact it, and the « 🔍 Scan » of Applications, which would look for
   the Wi-Fi's SSH servers, are never touched; they and the reading by
-  TalkBack are MANUAL lines. Writes nothing but what the app logs
-  itself: the security log keeps the port scan and the audit the checks
-  read.
+  TalkBack are MANUAL lines, as are the security alerts, which need a
+  setting of Android changed (USB debugging, the daily job run by `adb`,
+  the silent first launch, the tap of an alert, notifications refused).
+  Writes nothing but what the app logs itself: the security log keeps
+  the port scan and the audit the checks read, and the app keeps the
+  phone's settings it compares at the next check.
 - `nfc_read_actions` (semi-automatic, `UIA_NFC_CARD`, nfc_card's prompts
   and waits): writes a Wi-Fi network `UIA-NFC-<stamp>` with an invented
   password on a test card (the secret warning accepted only when it names

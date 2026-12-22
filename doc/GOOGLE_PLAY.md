@@ -111,6 +111,11 @@ Play may refuse it; the build without realtime is the fallback.
   re-applies the notification level after a restart or an update, because an
   update stops the permanent service without starting it again, and
   re-schedules the periodic check.
+- **The daily security check** (`SecurityWatchJob`): a JobScheduler job, once
+  a day, without network constraint, that compares the phone's security
+  settings with the last check and posts « Security alerts » for a risky
+  change; it needs no permission beyond `RECEIVE_BOOT_COMPLETED` (persisted
+  job) and `POST_NOTIFICATIONS`, both already listed.
 - **Exact alarms**: the chat uses none. Its periodic checks are JobScheduler
   jobs, and the 10-second hold of the browser setting runs on a one-shot timer
   under its own wakelock. `SCHEDULE_EXACT_ALARM` belongs to the SMS gateway.
@@ -132,7 +137,7 @@ added to the app or to a plugin belongs in this table.
 | `ACCESS_NETWORK_STATE` | network plugin; level 2 (Wi-Fi); the SMS gateway's retry; the security scans' Wi-Fi network | kept |
 | `WAKE_LOCK` | the notification jobs and the hold; local notifications; the security scan service | kept |
 | `POST_NOTIFICATIONS` | every notification of the app | kept |
-| `RECEIVE_BOOT_COMPLETED` | `ChatPushBootReceiver`; `SmsBootReceiver` | kept (chat) |
+| `RECEIVE_BOOT_COMPLETED` | `ChatPushBootReceiver`; `SmsBootReceiver`; the persisted jobs, `SecurityWatchJob` included | kept (chat, daily security check) |
 | `FOREGROUND_SERVICE` | foreground services | kept |
 | `FOREGROUND_SERVICE_DATA_SYNC` | speech model download | kept |
 | `FOREGROUND_SERVICE_SPECIAL_USE` | `SmsGatewayService`; `SecurityScanService` (user-started security scan); `ChatPushService` in a realtime build | kept for `SecurityScanService`, with its justification; in a `-PnoScanService` build, removed unless levels 1 and 2 stay |

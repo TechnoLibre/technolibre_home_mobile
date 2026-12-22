@@ -317,6 +317,12 @@ class RegistryTest(unittest.TestCase):
             for text in item:
                 self.assertTrue(text.strip())
 
+    def test_security_alerts_are_manual_lines(self):
+        french = " ".join(item[0] for item in security.MANUAL)
+        self.assertIn(fr_value("security.log.type.usb_debugging_on"), french)
+        self.assertIn("jobscheduler run -f ca.erplibre.home 4826", french)
+        self.assertIn(fr_value("security.log.notifications_off"), french)
+
 
 if __name__ == "__main__":
     unittest.main()

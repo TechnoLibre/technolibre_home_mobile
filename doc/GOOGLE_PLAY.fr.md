@@ -126,6 +126,12 @@ repli.
   `ChatPushBootReceiver` réapplique le niveau des notifications après un
   redémarrage ou une mise à jour, car une mise à jour arrête le service
   permanent sans le relancer, et replanifie la relève périodique.
+- **Le bilan de sécurité quotidien** (`SecurityWatchJob`) : une tâche
+  JobScheduler, une fois par jour, sans contrainte réseau, qui compare les
+  réglages de sécurité du téléphone au dernier bilan et lève des « Alertes
+  de sécurité » pour un changement à risque ; elle ne demande aucune
+  permission au-delà de `RECEIVE_BOOT_COMPLETED` (tâche persistante) et de
+  `POST_NOTIFICATIONS`, toutes deux déjà listées.
 - **Les alarmes exactes** : le clavardage n'en utilise aucune. Ses relèves
   périodiques sont des tâches JobScheduler, et l'attente de 10 secondes du
   réglage du navigateur tourne sur une minuterie unique sous son propre
@@ -149,7 +155,7 @@ ajoutée à l'app ou à un plugin a sa place dans ce tableau.
 | `ACCESS_NETWORK_STATE` | plugin réseau ; niveau 2 (Wi-Fi) ; reprise de la passerelle SMS ; le réseau Wi-Fi des balayages de sécurité | gardée |
 | `WAKE_LOCK` | les tâches des notifications et l'attente ; notifications locales ; le service des balayages de sécurité | gardée |
 | `POST_NOTIFICATIONS` | toute notification de l'app | gardée |
-| `RECEIVE_BOOT_COMPLETED` | `ChatPushBootReceiver` ; `SmsBootReceiver` | gardée (clavardage) |
+| `RECEIVE_BOOT_COMPLETED` | `ChatPushBootReceiver` ; `SmsBootReceiver` ; les tâches persistantes, dont `SecurityWatchJob` | gardée (clavardage, bilan de sécurité quotidien) |
 | `FOREGROUND_SERVICE` | services de premier plan | gardée |
 | `FOREGROUND_SERVICE_DATA_SYNC` | téléchargement du modèle de parole | gardée |
 | `FOREGROUND_SERVICE_SPECIAL_USE` | `SmsGatewayService` ; `SecurityScanService` (balayage de sécurité lancé par l'utilisateur) ; `ChatPushService` dans une construction temps réel | gardée pour `SecurityScanService`, avec sa justification ; dans une construction `-PnoScanService`, retirée sauf si les niveaux 1 et 2 restent |

@@ -67,6 +67,30 @@ describe("allowedOpenUrl", () => {
     ]) expect(allowedOpenUrl(u), u).toBe(false);
   });
 
+  it("the security log, alone or on one phone change, passes", () => {
+    for (const u of [
+      "/options/security/log",
+      "/options/security/log?change=1700000000000:usb_debugging_on:",
+      "/options/security/log?change=1700000000000:accessibility_added:com.example.reader_2",
+    ]) expect(allowedOpenUrl(u), u).toBe(true);
+    for (const u of [
+      "/options/security/log/",
+      "/options/security/log?",
+      "/options/security/log?change=",
+      "/options/security/log?change=x:usb_debugging_on:",
+      "/options/security/log?change=1:USB:",
+      "/options/security/log?change=1:usb_debugging_on",
+      "/options/security/log?change=1:usb_debugging_on:a/b",
+      "/options/security/log?change=1:usb_debugging_on:a&x=1",
+      "/options/security/log?change=1:usb_debugging_on:a%2Fb",
+      "/options/security/log?change=1:usb_debugging_on:\n",
+      "/options/security/log?x=1",
+      "/options/security",
+      "/options/security/lost",
+      "//evil/options/security/log",
+    ]) expect(allowedOpenUrl(u), u).toBe(false);
+  });
+
   it("the decoded thread of a conversation url", () => {
     expect(threadOfUrl(`/chat/${ID}/42`)).toEqual({ configId: A, channelId: 42 });
     expect(threadOfUrl("/chat")).toBeNull();

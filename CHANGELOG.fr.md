@@ -1331,6 +1331,19 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   « Exporter (JSON) » partagent le journal, comptes, serveurs et adresses
   des appareils remplacés par des numéros ; « Vider le journal » demande
   d'abord. Les entrées plus anciennes s'effacent d'elles-mêmes
+- **Changements du téléphone dans le journal** — au démarrage de l'appli,
+  à chaque retour dans l'appli et une fois par jour appli fermée, les
+  réglages de sécurité du téléphone sont comparés au dernier bilan :
+  débogage USB et sans fil, verrouillage de l'écran, sources inconnues,
+  applis autorisées à installer des applis, celles qui ont l'accessibilité,
+  la lecture des notifications ou l'administration de l'appareil, et les
+  certificats utilisateur. Chaque changement est écrit dans le Journal de
+  sécurité, daté du moment où il a été constaté ; un changement à risque
+  est « À corriger » et lève une notification sur le canal « Alertes de
+  sécurité », dont le toucher ouvre le journal sur ce changement. Le
+  premier bilan après l'installation est silencieux. Options › Sécurité et
+  le journal disent quand les notifications ou ce canal sont coupés, avec
+  un bouton qui les demande ou ouvre les réglages
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

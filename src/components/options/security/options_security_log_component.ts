@@ -1,4 +1,4 @@
-import { onMounted, onWillUnmount, useState, xml } from "@odoo/owl";
+import { onMounted, onPatched, onWillUnmount, useRef, useState, xml } from "@odoo/owl";
 import { Dialog } from "@capacitor/dialog";
 
 import { EnhancedComponent } from "../../../js/enhancedComponent";
@@ -7,7 +7,9 @@ import { HeadingComponent } from "../../heading/heading_component";
 import { SECURITY_LOG_FILTERS, filterLog } from "../../../services/security/securityLog";
 import type { SecurityLogEntry, SecurityLogFilter } from "../../../services/security/securityLog";
 import { shareSecurityLog } from "../../../services/security/securityLogExport";
-import { SECURITY_ROUTE } from "./options_security_component";
+import { SECURITY_LOG_ROUTE as SECURITY_LOG_PATH, SECURITY_ROUTE } from "./options_security_component";
+import { AlertNoticeComponent } from "./alert_notice_component";
+import { Events } from "../../../constants/events";
 import { SEVERITY_ICONS, entryDetailLines, entrySummary, entryTime, entryTitle, groupByDay, severityLabel } from "./log_view";
 
 interface LogState {
@@ -17,6 +19,17 @@ interface LogState {
     /** What the live region says after an export or a clear; "" otherwise. */
     notice: string;
     busy: boolean;
+    /** The dedupe key of the entry a tapped alert opens; null for none. */
+    opened: string | null;
+}
+
+/**
+ * The phone change a tapped security alert names, `?change=<id>` of the
+ * log's address, as the dedupe key of its log entry; null without one.
+ */
+export function openedChange(search: string): string | null {
+    const id = new URLSearchParams(search).get("change");
+    return id ? `device:${id}` : null;
 }
 
 /**
@@ -31,17 +44,25 @@ interface LogState {
  * only the entry that says the log was cleared. The page reads at mount
  * and again each time the log changes while it is open.
  *
+ * A tapped security alert opens the page on `?change=<id>`: the entry of
+ * that phone change opens unfolded, whatever the filter, even when it is
+ * written after the page opened; a tap while the page is open does the
+ * same through the router's navigation event. The address then loses its
+ * query, so Back and a reload show the log alone. AlertNoticeComponent
+ * says when the alerts cannot show.
+ *
  * The log lives in the database of the phone: without
  * env.securityLog (off Android) the page says so and offers nothing.
  */
 export class OptionsSecurityLogComponent extends EnhancedComponent {
     static template = xml`
-    <div id="options-security-log-component" class="guide security">
+    <div id="options-security-log-component" class="guide security" t-ref="root">
       <HeadingComponent title="t('security.log.title')" breadcrumbs="breadcrumbs"/>
       <div class="guide__body">
         <p class="guide__lead" t-esc="t('security.log.intro')"/>
         <p t-if="!securityLog" class="guide__muted security__native-only" t-esc="t('security.log.native_only')"/>
         <t t-else="">
+          <AlertNoticeComponent/>
           <p class="guide__muted security__log-retention" t-esc="t('security.log.retention')"/>
           <fieldset class="security__log-filters">
             <legend t-esc="t('security.log.filter.label')"/>
@@ -59,7 +80,7 @@ export class OptionsSecurityLogComponent extends EnhancedComponent {
             <ul class="security__log-list">
               <li t-foreach="group.entries" t-as="e" t-key="e.id" class="security__log-entry"
                   t-att-data-entry="e.id" t-att-data-severity="e.severity">
-                <details>
+                <details t-att-open="isOpened(e)">
                   <summary>
                     <span class="security__log-time" t-esc="time(e)"/>
                     <t t-if="e.severity !== 'info'">
@@ -98,26 +119,63 @@ export class OptionsSecurityLogComponent extends EnhancedComponent {
     </div>
   `;
 
-    static components = { HeadingComponent };
+    static components = { HeadingComponent, AlertNoticeComponent };
 
     declare state: LogState;
 
     private unmounted = false;
+    private readonly root = useRef("root");
+    /** The opened entry already scrolled to, so a re-render does not scroll again. */
+    private scrolledTo: string | null = null;
     private readonly follow = (): void => void this.load();
+    private readonly onNavigate = (ev: Event): void => {
+        const url = (ev as CustomEvent<{ url?: unknown }>).detail?.url;
+        if (typeof url !== "string" || !url.startsWith(`${SECURITY_LOG_PATH}?`)) return;
+        this.open(openedChange(url.slice(SECURITY_LOG_PATH.length)));
+    };
 
     setup(): void {
-        this.state = useState<LogState>({ entries: undefined, filter: "all", notice: "", busy: false });
+        this.state = useState<LogState>({ entries: undefined, filter: "all", notice: "", busy: false, opened: null });
         onMounted(() => {
             const log = this.securityLog;
             if (!log) return;
             log.onChange = this.follow;
+            this.eventBus?.addEventListener(Events.ROUTER_NAVIGATION, this.onNavigate);
+            this.open(openedChange(window.location.search));
             void this.load();
         });
+        onPatched(() => this.reveal());
         onWillUnmount(() => {
             this.unmounted = true;
+            this.eventBus?.removeEventListener(Events.ROUTER_NAVIGATION, this.onNavigate);
             const log = this.securityLog;
             if (log && log.onChange === this.follow) log.onChange = null;
         });
+    }
+
+    /** Opens the entry of `key` once listed, shows every kind, and drops the query from the address. */
+    private open(key: string | null): void {
+        if (!key) return;
+        this.state.opened = key;
+        this.state.filter = "all";
+        if (window.location.pathname === SECURITY_LOG_PATH && window.location.search) {
+            window.history.replaceState(window.history.state, "", SECURITY_LOG_PATH);
+        }
+    }
+
+    /** Scrolls the opened entry into view once it is rendered. */
+    private reveal(): void {
+        const key = this.state.opened;
+        if (!key || key === this.scrolledTo) return;
+        const entry = this.state.entries?.find((e) => e.dedupeKey === key);
+        const el = entry ? this.root.el?.querySelector<HTMLElement>(`[data-entry="${entry.id}"]`) : null;
+        if (!el) return;
+        this.scrolledTo = key;
+        el.scrollIntoView?.({ block: "center" });
+    }
+
+    isOpened(e: SecurityLogEntry): boolean {
+        return this.state.opened !== null && e.dedupeKey === this.state.opened;
     }
 
     get breadcrumbs(): Array<{ label: string; url: string }> {

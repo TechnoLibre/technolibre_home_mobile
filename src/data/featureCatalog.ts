@@ -4700,6 +4700,70 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
             },
             {
+                id: "security.watch",
+                label: { en: "Phone changes and security alerts", fr: "Changements du téléphone et alertes de sécurité" },
+                description: {
+                    en: "The phone's security settings are compared with the last check at app start, at each return to the app and once a day with the app closed: USB and wireless debugging, the screen lock, unknown sources, the apps allowed to install apps, those with accessibility, notification access or device admin, and the user certificates. Each change is written in the Security log, dated when it was found. A risky one (debugging turned on, lock removed, a new app with a powerful access or allowed to install apps, a new or replaced certificate) is « To fix » and posts a « Security alerts » notification, which opens the log on that change; its counterpart is logged without alert. The first check after install is silent. Options › Security and the log say when notifications or the alert channel are off, with a button that asks or opens the settings.",
+                    fr: "Les réglages de sécurité du téléphone sont comparés au dernier bilan au démarrage de l'appli, à chaque retour dans l'appli et une fois par jour appli fermée : débogage USB et sans fil, verrouillage de l'écran, sources inconnues, applis autorisées à installer des applis, celles qui ont l'accessibilité, la lecture des notifications ou l'administration de l'appareil, et les certificats utilisateur. Chaque changement est écrit dans le Journal de sécurité, daté du moment où il a été constaté. Un changement à risque (débogage activé, verrouillage retiré, nouvelle appli avec un accès puissant ou autorisée à installer, certificat nouveau ou remplacé) est « À corriger » et lève une notification « Alertes de sécurité », qui ouvre le journal sur ce changement ; son inverse est noté sans alerte. Le premier bilan après l'installation est silencieux. Options › Sécurité et le journal disent quand les notifications ou le canal des alertes sont coupés, avec un bouton qui les demande ou ouvre les réglages.",
+                },
+                dependsOn: ["security.log", "security.device"],
+                permissions: ["notifications"],
+                status: "experimental",
+                howItWorks: {
+                    en: "DeviceWatch.read takes a snapshot through the device check's and the app audit's own "
+                        + "readers (DeviceSecurityReader.globalFlag, screenLock, installerPackages; "
+                        + "AppAuditReader.secureComponents, deviceAdmins) and the user: aliases of "
+                        + "AndroidCAStore (their count and a SHA-256 digest). DeviceWatchMath merges it with "
+                        + "the stored snapshot (an unread field keeps its last value), lists the changes (the "
+                        + "installers only at the same package visibility) and appends them to a queue of 100 "
+                        + "at most, the overflow counted. Snapshot and queue live in the SharedPreferences "
+                        + "security_watch; a missing or older snapshot is a silent baseline. "
+                        + "SecurityPlugin.checkDeviceChanges runs the check at boot and resume (app.ts), "
+                        + "SecurityWatchJob (JobScheduler, id 4826, daily, persisted, no network constraint) "
+                        + "runs it app closed. SecurityAlerts posts one notification per risky change on the "
+                        + "channel security_alerts, grouped under a summary, its tap a ChatPushOpen intent "
+                        + "to /options/security/log?change=<id> carrying the per-install secret. "
+                        + "deviceWatch.ts writes the queue in the log (dedupe key device:<id>), then acks it.",
+                    fr: "DeviceWatch.read prend un instantané par les lecteurs du bilan de l'appareil et de "
+                        + "l'audit des applis (DeviceSecurityReader.globalFlag, screenLock, installerPackages ; "
+                        + "AppAuditReader.secureComponents, deviceAdmins) et les alias user: "
+                        + "d'AndroidCAStore (leur nombre et une empreinte SHA-256). DeviceWatchMath le fusionne "
+                        + "avec l'instantané gardé (un champ illisible garde sa dernière valeur), liste les "
+                        + "changements (les installateurs seulement à la même visibilité des paquets) et les "
+                        + "ajoute à une file de 100 au plus, le surplus compté. Instantané et file vivent dans "
+                        + "les SharedPreferences security_watch ; un instantané absent ou d'une version "
+                        + "antérieure sert de référence silencieuse. SecurityPlugin.checkDeviceChanges lance "
+                        + "le bilan au démarrage et au retour (app.ts), SecurityWatchJob (JobScheduler, id "
+                        + "4826, quotidien, persistant, sans contrainte réseau) le lance appli fermée. "
+                        + "SecurityAlerts lève une notification par changement à risque sur le canal "
+                        + "security_alerts, regroupées sous un résumé, son toucher une intention ChatPushOpen "
+                        + "vers /options/security/log?change=<id> qui porte le secret propre à "
+                        + "l'installation. deviceWatch.ts écrit la file dans le journal (clé device:<id>), "
+                        + "puis l'acquitte.",
+                },
+                files: [
+                    "src/services/security/deviceWatch.ts",
+                    "src/components/options/security/alert_notice_component.ts",
+                    "src/plugins/securityPlugin.ts",
+                    "android/app/src/main/java/ca/erplibre/home/DeviceWatchMath.java",
+                    "android/app/src/main/java/ca/erplibre/home/DeviceWatch.java",
+                    "android/app/src/main/java/ca/erplibre/home/SecurityWatchJob.java",
+                    "android/app/src/main/java/ca/erplibre/home/SecurityAlerts.java",
+                    "android/app/src/main/java/ca/erplibre/home/SecurityPlugin.java",
+                    "android/app/src/main/java/ca/erplibre/home/chatpush/ChatPushOpen.java",
+                ],
+                tests: [
+                    "src/__tests__/deviceWatch.test.ts",
+                    "src/__tests__/securityLogPage.test.ts",
+                    "src/__tests__/securityPage.test.ts",
+                    "src/__tests__/appWiring.test.ts",
+                    "android/app/src/test/java/ca/erplibre/home/DeviceWatchMathTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/SecurityAlertsTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/SecurityMathTest.java",
+                    "test-uiautomator/scenarios/security.py",
+                ],
+            },
+            {
                 id: "security.lost",
                 label: { en: "Lost or stolen phone guide", fr: "Guide « Téléphone perdu ou volé »" },
                 description: {

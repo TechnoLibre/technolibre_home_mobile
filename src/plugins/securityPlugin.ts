@@ -26,8 +26,8 @@ import type { PluginListenerHandle } from "@capacitor/core";
  * and resolves once it is started, without waiting for the user to come
  * back; with `packageName`, the unknown sources screen and an app's
  * settings page (`app_details`) open on that app's own page when Android
- * has one. It rejects `bad_screen` for a screen it
- * does not know and `no_settings` when no screen opens.
+ * has one; `app_details` without `packageName` opens this app's own page.
+ * It rejects `bad_screen` for a screen it does not know and `no_settings` when no screen opens.
  *
  * startPhoneScan begins the scan of the phone's own TCP ports, 1 to 65535
  * on the loopback and on the phone's Wi-Fi address, and resolves its state
@@ -59,6 +59,17 @@ import type { PluginListenerHandle } from "@capacitor/core";
  * option « See every installed app » that stops its use, and the visibility
  * that results; setAllPackages stores the option and answers the same, or
  * rejects `bad_value`.
+ *
+ * checkDeviceChanges compares the phone's security settings with the last
+ * check, posts « Alertes de sécurité » for the risky changes and answers
+ * the queue of changes not yet written in the log (`baseline` true when
+ * there was no earlier check to compare with); it rejects `read_failed`.
+ * ackDeviceChanges removes the changes written from that queue, and
+ * `dropped` from the count of those it left out; it rejects `bad_value`.
+ * A daily native job runs the same check while the app is closed.
+ * setAlertTexts gives the alerts their texts in the app's language;
+ * getAlertState reads whether the app's notifications are on and whether
+ * the alert channel is turned off.
  */
 
 /** DevicePolicyManager.getStorageEncryptionStatus as a word. */
@@ -446,6 +457,70 @@ export interface AppAudit {
     apps: AuditApp[];
 }
 
+/** A phone change between two checks that raises an alert and is logged « À corriger ». */
+export type RiskyChangeKind =
+    | "usb_debugging_on"
+    | "wireless_debugging_on"
+    | "screen_lock_removed"
+    | "unknown_sources_on"
+    | "installer_added"
+    | "accessibility_added"
+    | "notification_listener_added"
+    | "device_admin_added"
+    | "user_ca_added"
+    | "user_ca_changed";
+
+/** The risky kinds, in the order native lists its changes. */
+export const RISKY_CHANGE_KINDS: readonly RiskyChangeKind[] = [
+    "usb_debugging_on", "wireless_debugging_on", "screen_lock_removed", "unknown_sources_on",
+    "installer_added", "accessibility_added", "notification_listener_added", "device_admin_added",
+    "user_ca_added", "user_ca_changed",
+];
+
+/** Every phone change: a risky one, or its counterpart, logged without alert. */
+export type DeviceChangeKind =
+    | RiskyChangeKind
+    | "usb_debugging_off"
+    | "wireless_debugging_off"
+    | "screen_lock_set"
+    | "unknown_sources_off"
+    | "installer_removed"
+    | "accessibility_removed"
+    | "notification_listener_removed"
+    | "device_admin_removed"
+    | "user_ca_removed";
+
+/** One phone change, as native queued it. */
+export interface DeviceChange {
+    /** `<at>:<kind>:<packageName or empty>`. */
+    id: string;
+    /** When the check found it, epoch ms. */
+    at: number;
+    kind: DeviceChangeKind;
+    /** The app the change is about; null for a setting of the phone. */
+    packageName: string | null;
+    /** The app's label, when native sees it. */
+    label: string | null;
+    risky: boolean;
+}
+
+export interface DeviceChanges {
+    /** True when no earlier check existed: this one is stored as the reference, without change. */
+    baseline: boolean;
+    /** The changes not yet written in the log, oldest first. */
+    pending: DeviceChange[];
+    /** The changes the queue left out once full. */
+    dropped: number;
+}
+
+/** The alerts' texts in the app's language; `{app}` in a title is replaced by the app's name. */
+export interface AlertTexts {
+    channelName: string;
+    channelDescription: string;
+    summary: string;
+    titles: Record<RiskyChangeKind, string>;
+}
+
 export interface SecurityPluginInterface {
     getDeviceCheck(): Promise<DeviceCheck>;
     getNetworkCheck(): Promise<NetworkCheck>;
@@ -462,6 +537,10 @@ export interface SecurityPluginInterface {
     getAllPackages(): Promise<AllPackages>;
     setAllPackages(o: { on: boolean }): Promise<AllPackages>;
     getAppAudit(): Promise<AppAudit>;
+    checkDeviceChanges(): Promise<DeviceChanges>;
+    ackDeviceChanges(o: { ids: string[]; dropped: number }): Promise<void>;
+    setAlertTexts(o: AlertTexts): Promise<void>;
+    getAlertState(): Promise<{ notificationsEnabled: boolean; channelBlocked: boolean }>;
     addListener(event: "scanProgress", fn: (s: ScanState) => void): Promise<PluginListenerHandle>;
 }
 

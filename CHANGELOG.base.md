@@ -1184,6 +1184,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (JSON) » share the log with accounts, servers and device addresses
   replaced by numbers; « Clear the log » asks first. Older entries are
   erased automatically
+- **Phone changes in the security log** — at app start, at each return to
+  the app and once a day with the app closed, the phone's security
+  settings are compared with the last check: USB and wireless debugging,
+  the screen lock, unknown sources, the apps allowed to install apps, those
+  with accessibility, notification access or device admin, and the user
+  certificates. Each change is written in the Security log, dated when it
+  was found; a risky one is « To fix » and posts a notification on the
+  « Security alerts » channel, whose tap opens the log on that change.
+  The first check after install is silent. Options › Security and the log
+  say when notifications or that channel are off, with a button that asks
+  or opens the settings
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
@@ -3332,6 +3343,19 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   « Exporter (JSON) » partagent le journal, comptes, serveurs et adresses
   des appareils remplacés par des numéros ; « Vider le journal » demande
   d'abord. Les entrées plus anciennes s'effacent d'elles-mêmes
+- **Changements du téléphone dans le journal** — au démarrage de l'appli,
+  à chaque retour dans l'appli et une fois par jour appli fermée, les
+  réglages de sécurité du téléphone sont comparés au dernier bilan :
+  débogage USB et sans fil, verrouillage de l'écran, sources inconnues,
+  applis autorisées à installer des applis, celles qui ont l'accessibilité,
+  la lecture des notifications ou l'administration de l'appareil, et les
+  certificats utilisateur. Chaque changement est écrit dans le Journal de
+  sécurité, daté du moment où il a été constaté ; un changement à risque
+  est « À corriger » et lève une notification sur le canal « Alertes de
+  sécurité », dont le toucher ouvre le journal sur ce changement. Le
+  premier bilan après l'installation est silencieux. Options › Sécurité et
+  le journal disent quand les notifications ou ce canal sont coupés, avec
+  un bouton qui les demande ou ouvre les réglages
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

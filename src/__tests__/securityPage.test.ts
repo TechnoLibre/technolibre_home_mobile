@@ -14,6 +14,7 @@ vi.mock("../components/heading/heading_component", async () => {
 
 import { mount } from "@odoo/owl";
 import { Capacitor } from "@capacitor/core";
+import { LocalNotifications } from "@capacitor/local-notifications";
 import { __clearPluginMocks, __setPluginMock } from "../__mocks__/@capacitor/core";
 import {
     OptionsSecurityComponent,
@@ -152,6 +153,41 @@ describe("OptionsSecurityComponent", () => {
         await mountPage(OptionsSecurityComponent, true);
         expect(sec.getScan).not.toHaveBeenCalled();
         expect(sec.startPhoneScan).not.toHaveBeenCalled();
+    });
+
+    it("the hub says when security alerts cannot show", async () => {
+        const sec = {
+            getDeviceCheck: vi.fn(async () => { throw new Error("not read here"); }),
+            getAlertState: vi.fn(async () => ({ notificationsEnabled: false, channelBlocked: false })),
+            openSettings: vi.fn(async () => undefined),
+        };
+        __setPluginMock("SecurityPlugin", sec);
+        vi.spyOn(console, "warn").mockImplementation(() => undefined);
+        try {
+            vi.mocked(LocalNotifications.checkPermissions).mockResolvedValue({ display: "denied" });
+            await mountPage(OptionsSecurityComponent, true);
+            const notice = host.querySelector(".security__alert-notice")!;
+            expect(notice.textContent).toContain(t("security.log.notifications_off"));
+            expect(notice.closest("li")!.querySelector('[data-tool="log"]')).not.toBeNull();
+            host.querySelector<HTMLButtonElement>("[data-notify]")!.click();
+            await settle();
+            expect(sec.openSettings).toHaveBeenCalledWith({ screen: "app_details" });
+            app!.destroy();
+            app = null;
+
+            vi.mocked(LocalNotifications.checkPermissions).mockResolvedValue({ display: "granted" });
+            sec.getAlertState.mockResolvedValue({ notificationsEnabled: true, channelBlocked: false });
+            await mountPage(OptionsSecurityComponent, true);
+            expect(host.querySelector(".security__alert-notice")).toBeNull();
+        } finally {
+            vi.mocked(LocalNotifications.checkPermissions).mockResolvedValue({ display: "granted" });
+        }
+    });
+
+    it("off Android the hub shows no alert notice", async () => {
+        vi.mocked(LocalNotifications.checkPermissions).mockResolvedValueOnce({ display: "denied" });
+        await mountPage(OptionsSecurityComponent, false);
+        expect(host.querySelector(".security__alert-notice")).toBeNull();
     });
 
     it("leads back to Options", () => {

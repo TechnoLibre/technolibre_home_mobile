@@ -255,3 +255,12 @@
 	flex-wrap: wrap;
 	gap: 0.5rem;
 }
+
+// The line that says the security alerts cannot show, with its button: under the log's tool, atop the log
+.security__alert-notice {
+	margin: 0.5rem 0 0.75rem;
+
+	p {
+		margin: 0 0 0.5rem;
+	}
+}

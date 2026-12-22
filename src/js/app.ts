@@ -53,6 +53,7 @@ import { getDeviceFacts } from "../services/pairing/deviceFacts";
 import { PairingService } from "../services/pairing/pairingService";
 import { SecurityLogService } from "../services/security/securityLogService";
 import { ScanJournal } from "../services/security/scanJournal";
+import { alertTexts, syncDeviceChanges } from "../services/security/deviceWatch";
 import { SecurityPlugin } from "../plugins/securityPlugin";
 import { applyGraphicPrefs, readGraphicPrefs } from "../models/graphicPrefs";
 import { loadHomePrefs } from "../models/homePrefs";
@@ -420,11 +421,19 @@ async function startApp() {
 		void syncCardAlias(getNfcSettings().tool);
 	}
 	hideBootScreen();
-	// The scans that end from now on, those that ended while the app was closed, and again at each return
-	if (scanJournal) {
+	// The scans that end from now on, those that ended while the app was closed, and again at each return;
+	// the phone changes since the last check, at start and at each return too
+	if (securityLog && scanJournal) {
+		SecurityPlugin.setAlertTexts(alertTexts(t)).catch((e) =>
+			console.warn("[boot] security alert texts not set:", e instanceof Error ? e.name : typeof e),
+		);
 		void scanJournal.watch();
 		void scanJournal.reconcile();
-		App.addListener("resume", () => void scanJournal.reconcile()).catch((e) =>
+		void syncDeviceChanges(SecurityPlugin, securityLog);
+		App.addListener("resume", () => {
+			void scanJournal.reconcile();
+			void syncDeviceChanges(SecurityPlugin, securityLog);
+		}).catch((e) =>
 			console.warn("[boot] security log resume not watched:", e instanceof Error ? e.name : typeof e),
 		);
 	}

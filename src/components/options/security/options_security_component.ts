@@ -7,6 +7,7 @@ import { OptionsIconComponent } from "../optionsIcons";
 import type { OptionsIconName } from "../optionsIcons";
 import { countFindings, readFindings } from "./device_check";
 import { rememberDeviceCounts } from "./device_check_cache";
+import { AlertNoticeComponent } from "./alert_notice_component";
 import type { CheckCounts } from "./device_check";
 
 /** Options › Sécurité & appareil › Sécurité. */
@@ -138,7 +139,8 @@ export const SECURITY_TOOLS: readonly SecurityTool[] = [
  * On a native platform the device check's card reads the phone's settings
  * at mount, through the same findings as its page, and shows how many are
  * OK, to fix and unknown; off Android, or when the read fails, it says so
- * instead. Nothing is read from the network.
+ * instead. Under the log's tool, AlertNoticeComponent says when the
+ * security alerts cannot show. Nothing is read from the network.
  */
 export class OptionsSecurityComponent extends EnhancedComponent {
     static template = xml`
@@ -189,6 +191,7 @@ export class OptionsSecurityComponent extends EnhancedComponent {
                 </span>
                 <span class="security__tool-next"><OptionsIconComponent name="'next'"/></span>
               </button>
+              <AlertNoticeComponent t-if="native and tool.id === 'log'"/>
             </li>
           </ul>
         </section>
@@ -196,7 +199,7 @@ export class OptionsSecurityComponent extends EnhancedComponent {
     </div>
   `;
 
-    static components = { HeadingComponent, OptionsIconComponent };
+    static components = { HeadingComponent, OptionsIconComponent, AlertNoticeComponent };
 
     private unmounted = false;
 

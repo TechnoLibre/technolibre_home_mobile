@@ -36,3 +36,14 @@ describe("app.ts wiring of the security log", () => {
         expect(names).toContain("scanJournal");
     });
 });
+
+describe("app.ts wiring of the phone changes", () => {
+    it("drains the phone changes at boot and at each resume", () => {
+        expect(APP.split("syncDeviceChanges(SecurityPlugin, securityLog)").length - 1).toBeGreaterThanOrEqual(2);
+        expect(resumeListenerWith("syncDeviceChanges(SecurityPlugin, securityLog)")).not.toBe("");
+    });
+
+    it("gives the alerts their texts in the app's language", () => {
+        expect(APP).toContain("SecurityPlugin.setAlertTexts(alertTexts(t))");
+    });
+});
