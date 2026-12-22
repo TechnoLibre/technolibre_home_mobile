@@ -12796,6 +12796,24 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
                 dependsOn: ["media.video"],
             },
+            {
+                id: "media.tag-format",
+                label: { en: "Media tag format", fr: "Format des tags média" },
+                description: {
+                    en: "The action a media tag or QR code carries, a canonical JSON text read with the same rules by the player and the app.",
+                    fr: "L'action que porte un tag ou un code QR média, un texte JSON canonique lu selon les mêmes règles par le lecteur et l'appli.",
+                },
+                status: "experimental",
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/media/MediaTag.java",
+                    "src/services/media/mediaTag.ts",
+                    "src/__tests__/fixtures/mediaTags.json",
+                ],
+                tests: [
+                    "android/app/src/test/java/ca/erplibre/home/media/MediaTagTest.java",
+                    "src/__tests__/mediaTag.test.ts",
+                ],
+            },
         ],
     },
 ];

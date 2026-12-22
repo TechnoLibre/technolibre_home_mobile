@@ -1283,6 +1283,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   page, reads the playing session and its notification, pauses from the
   mini-player, then stops the app and checks the mini-player comes back
   paused without playing
+- **Media tag format** — the action a media tag or QR code carries
+  (play/pause, next, previous, volume down or up, or an album with its
+  track and « continue » or « single »), a short canonical JSON text with
+  a closed list of actions and bounded lengths, no URI; the Java player
+  and the app read it with the same rules and one shared set of cases
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
@@ -3546,6 +3551,12 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   sa page, lit la session qui joue et sa notification, met en pause
   depuis le mini-lecteur, puis arrête l'appli et vérifie que le
   mini-lecteur revient en pause sans jouer
+- **Format des tags média** — l'action que porte un tag ou un code QR
+  média (lecture/pause, suivant, précédent, volume plus bas ou plus haut,
+  ou un album avec sa piste et « continuer » ou « seule »), un court texte
+  JSON canonique à liste d'actions fermée et longueurs bornées, sans URI ;
+  le lecteur Java et l'appli le lisent selon les mêmes règles et un même
+  jeu de cas
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

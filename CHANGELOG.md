@@ -1277,6 +1277,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   page, reads the playing session and its notification, pauses from the
   mini-player, then stops the app and checks the mini-player comes back
   paused without playing
+- **Media tag format** — the action a media tag or QR code carries
+  (play/pause, next, previous, volume down or up, or an album with its
+  track and « continue » or « single »), a short canonical JSON text with
+  a closed list of actions and bounded lengths, no URI; the Java player
+  and the app read it with the same rules and one shared set of cases
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
