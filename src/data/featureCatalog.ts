@@ -6775,6 +6775,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                 files: [
                     "src/components/applications/applications_component.ts",
                     "src/components/applications/add/applications_add_component.ts",
+                    "src/components/password_field/password_field_component.ts",
                     "src/components/applications/edit/applications_edit_component.ts",
                     "src/components/applications/item/applications_item_component.ts",
                     "src/services/appService.ts",
@@ -6915,8 +6916,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                         id: "deployment.pairing.screens",
                         label: { en: "Pairing screens and prompt", fr: "Écrans et invite d'appariement" },
                         description: {
-                            en: "Pair screen, pairing block of a record and the code prompt.",
-                            fr: "Écran d'appariement, bloc d'appariement d'une fiche et invite de code.",
+                            en: "Pair screen, pairing block of a record and the code prompt; each password field has an eye that shows it.",
+                            fr: "Écran d'appariement, bloc d'appariement d'une fiche et invite de code ; chaque mot de passe a un œil qui l'affiche.",
                         },
                         files: [
                             "src/services/pairing/pairingService.ts",
@@ -6924,6 +6925,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                             "src/services/pairing/promptService.ts",
                             "src/components/pairing/prompt/pairing_prompt_component.ts",
                             "src/components/applications/pair/applications_pair_component.ts",
+                            "src/components/password_field/password_field_component.ts",
                             "src/components/applications/pairing/applications_pairing_section_component.ts",
                         ],
                         tests: [
@@ -6932,6 +6934,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                             "src/__tests__/promptService.test.ts",
                             "src/__tests__/applicationsPairingSection.test.ts",
                             "src/__tests__/applicationsPair.test.ts",
+                            "src/__tests__/passwordField.test.ts",
                         ],
                     },
                     {

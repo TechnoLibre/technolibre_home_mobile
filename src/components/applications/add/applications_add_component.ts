@@ -10,6 +10,7 @@ import { ErrorMessages } from "../../../constants/errorMessages";
 import { HeadingComponent } from "../../heading/heading_component";
 import { OptionsHelpComponent } from "../../options/help/options_help_component";
 import { OptionsIconComponent } from "../../options/optionsIcons";
+import { PasswordFieldComponent } from "../../password_field/password_field_component";
 import { DEFAULT_AUTO_SYNC, DEFAULT_POLL_MINUTES, PASSWORD_MODE } from "../../../models/application";
 
 /**
@@ -21,8 +22,8 @@ import { DEFAULT_AUTO_SYNC, DEFAULT_POLL_MINUTES, PASSWORD_MODE } from "../../..
  * shows while the manual block is open (state.manualOpen, kept by
  * onManualToggle) and sits outside the scroll, so the page's shrink above
  * the soft keyboard keeps it right over the keyboard. Its Ajouter submits
- * the form through the form attribute. The eye of the password field flips
- * state.showPassword, which switches the field between password and text.
+ * the form through the form attribute. The password field and its eye are
+ * PasswordFieldComponent.
  * Odoo sync and NTFY are two sibling collapsible rows of one card.
  */
 export class ApplicationsAddComponent extends EnhancedComponent {
@@ -57,19 +58,9 @@ export class ApplicationsAddComponent extends EnhancedComponent {
             </div>
             <div class="app-add__form-group">
               <label for="app-add__password"><t t-esc="t('label.password')"/></label>
-              <div class="app-add__password-row">
-                <input t-att-type="state.showPassword ? 'text' : 'password'" name="password" id="app-add__password" autocomplete="off" autocapitalize="off" t-att-placeholder="t('placeholder.password')" required="true" t-model="state.app.password" />
-                <button type="button" class="app-add__eye"
-                        t-att-aria-pressed="state.showPassword ? 'true' : 'false'"
-                        t-att-aria-label="state.showPassword ? t('app_form.hide_password') : t('app_form.show_password')"
-                        t-on-click="togglePassword">
-                  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"
-                       stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
-                    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/>
-                    <path t-if="state.showPassword" d="M4 4l16 16"/>
-                  </svg>
-                </button>
-              </div>
+              <PasswordFieldComponent id="'app-add__password'" name="'password'" required="true"
+                                      placeholder="t('placeholder.password')" value="state.app.password"
+                                      onInput.bind="onPasswordInput"/>
               <div class="app-add__hint-row">
                 <p class="app-add__hint" t-esc="t('app_form.password_short')"/>
                 <OptionsHelpComponent id="'app-add__password-help'" title="t('label.password')" text="t('pairing.password_warning')"/>
@@ -154,7 +145,7 @@ export class ApplicationsAddComponent extends EnhancedComponent {
     </div>
   `;
 
-	static components = { HeadingComponent, OptionsIconComponent, OptionsHelpComponent };
+	static components = { HeadingComponent, OptionsIconComponent, OptionsHelpComponent, PasswordFieldComponent };
 
 	setup() {
 		this.state = useState({
@@ -173,7 +164,6 @@ export class ApplicationsAddComponent extends EnhancedComponent {
 			isLoadingDb: false,
 			detectedVersion: "",
 			manualOpen: false,
-			showPassword: false,
 		});
 	}
 
@@ -182,9 +172,9 @@ export class ApplicationsAddComponent extends EnhancedComponent {
 		this.state.manualOpen = ((ev.currentTarget ?? ev.target) as HTMLDetailsElement).open;
 	}
 
-	/** Shows the password as text, or masks it again. */
-	togglePassword(): void {
-		this.state.showPassword = !this.state.showPassword;
+	/** Keeps the typed password in the form's state. */
+	onPasswordInput(value: string): void {
+		this.state.app.password = value;
 	}
 
 	async autocompleteDatabase(): Promise<void> {
