@@ -1759,6 +1759,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   empty, a new package inside the old one is refused, and a project
   without `kotlin/` no longer ends the script in error
 
+### Removed
+- **Unused video player** — the `@chrismclarke/capacitor-video-player`
+  plugin, never called by the app, leaves the APK with the deprecated
+  ExoPlayer 2 it carried and its Google Cast setup; the media library's
+  player (Media3) replaces it
+
 ### Security
 - **Secrets masked in the history** — before a read or a QR code made
   reaches the history, NFC reads included, a Wi-Fi password is removed,

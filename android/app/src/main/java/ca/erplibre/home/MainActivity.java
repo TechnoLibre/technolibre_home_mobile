@@ -12,8 +12,6 @@ import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
-import com.google.android.gms.cast.framework.CastContext;
-
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.Plugin;
 
@@ -99,7 +97,6 @@ public class MainActivity extends BridgeActivity {
         if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
             getBridge().getWebView().setWebChromeClient(new ConsoleLogChromeClient(getBridge()));
         }
-        CastContext.getSharedInstance(this);
     }
 
     @Override

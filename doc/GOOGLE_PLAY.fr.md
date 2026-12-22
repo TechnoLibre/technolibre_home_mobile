@@ -203,8 +203,8 @@ ajoutée à l'app ou à un plugin a sa place dans ce tableau.
 | `ACCESS_FINE_LOCATION` | géolocalisation des notes | gardée |
 | `READ_MEDIA_AUDIO` | bibliothèque média « Tous les médias du téléphone », Android 13 et plus, demandée à l'activation | à revoir |
 | `READ_MEDIA_VIDEO` | bibliothèque média « Tous les médias du téléphone », Android 13 et plus, demandée à l'activation | à revoir |
-| `READ_EXTERNAL_STORAGE` | bibliothèque média « Tous les médias du téléphone » et lecteur vidéo, Android 12 et avant (`maxSdkVersion` 32) | gardée |
-| `WRITE_EXTERNAL_STORAGE` | lecteur vidéo, Android 12 et avant (`maxSdkVersion` 32) | gardée |
+| `READ_EXTERNAL_STORAGE` | bibliothèque média « Tous les médias du téléphone », Android 12 et avant (`maxSdkVersion` 32) | gardée |
+| `WRITE_EXTERNAL_STORAGE` | `@capacitor/filesystem` et `@capacitor/camera`, dossiers publics sur Android 12 et avant (`maxSdkVersion` 32) | gardée |
 | `USE_BIOMETRIC` | déverrouillage biométrique (plugin) | gardée |
 | `USE_FINGERPRINT` | déverrouillage biométrique sur un Android ancien (plugin) | gardée |
 | `QUERY_ALL_PACKAGES` | sources inconnues (Bilan de l'appareil), Audit des applis, classements des Ressources | retirée (`-PnoQueryAllPackages`) |

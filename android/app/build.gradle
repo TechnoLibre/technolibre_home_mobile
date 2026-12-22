@@ -357,7 +357,6 @@ dependencies {
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
     implementation project(':capacitor-cordova-android-plugins')
-    implementation "com.google.android.gms:play-services-cast-framework:21.2.0"
     implementation "com.github.mwiede:jsch:0.2.25"
     implementation "com.squareup.okhttp3:okhttp:4.12.0"
     implementation "com.google.mlkit:text-recognition:16.0.1"
@@ -372,7 +371,7 @@ dependencies {
     implementation "androidx.camera:camera-lifecycle:1.4.2"
     implementation "androidx.camera:camera-view:1.4.2"
     // ListenableFuture of ProcessCameraProvider.getInstance: CameraX keeps it off the
-    // compile classpath. The same Guava is already in the APK through ExoPlayer.
+    // compile classpath.
     implementation "com.google.guava:guava:31.1-android"
 }
 

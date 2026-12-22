@@ -55,7 +55,6 @@ export class RootComponent extends EnhancedComponent {
 			t-if="state.isCameraOpen"
 			entryId="state.videoEntryId"
 		/>
-		<div id="video-player__wrapper"></div>
 		<PairingPromptComponent />
 	`;
 

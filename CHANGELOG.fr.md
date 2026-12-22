@@ -1990,6 +1990,13 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   qu'elle a laissés vides, un nouveau paquet à l'intérieur de l'ancien est
   refusé, et un projet sans `kotlin/` ne termine plus le script en erreur
 
+### Retiré
+- **Lecteur vidéo inutilisé** — le greffon
+  `@chrismclarke/capacitor-video-player`, que l'appli n'appelait jamais,
+  quitte l'APK avec l'ExoPlayer 2 déprécié qu'il apportait et sa mise en
+  place de Google Cast ; le lecteur de la bibliothèque média (Media3) le
+  remplace
+
 ### Sécurité
 - **Secrets masqués dans l'historique** — avant qu'une lecture ou un QR
   code généré n'atteigne l'historique, lectures NFC comprises, un mot de

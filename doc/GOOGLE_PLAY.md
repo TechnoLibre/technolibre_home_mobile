@@ -184,8 +184,8 @@ added to the app or to a plugin belongs in this table.
 | `ACCESS_FINE_LOCATION` | geolocation of notes | kept |
 | `READ_MEDIA_AUDIO` | media library « All phone media », Android 13 and later, asked when turned on | to review |
 | `READ_MEDIA_VIDEO` | media library « All phone media », Android 13 and later, asked when turned on | to review |
-| `READ_EXTERNAL_STORAGE` | media library « All phone media » and the video player, Android 12 and earlier (`maxSdkVersion` 32) | kept |
-| `WRITE_EXTERNAL_STORAGE` | video player, Android 12 and earlier (`maxSdkVersion` 32) | kept |
+| `READ_EXTERNAL_STORAGE` | media library « All phone media », Android 12 and earlier (`maxSdkVersion` 32) | kept |
+| `WRITE_EXTERNAL_STORAGE` | `@capacitor/filesystem` and `@capacitor/camera`, public folders on Android 12 and earlier (`maxSdkVersion` 32) | kept |
 | `USE_BIOMETRIC` | biometric unlock (plugin) | kept |
 | `USE_FINGERPRINT` | biometric unlock on older Android (plugin) | kept |
 | `QUERY_ALL_PACKAGES` | unknown sources (Device check), App audit, Resources rankings | removed (`-PnoQueryAllPackages`) |
