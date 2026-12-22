@@ -15,6 +15,7 @@ import {
 } from "./pairingTypes";
 import type { PromptService } from "./promptService";
 import { serverIdentity } from "./serverIdentity";
+import type { SecurityEventSink } from "../security/appEvents";
 
 /** What one renewal attempt ended in. */
 export type RenewOutcome =
@@ -63,6 +64,8 @@ export class KeyRenewalService implements KeyGuard {
    * start, so the caller restarts them.
    */
   onSyncDefaultsChanged: (() => void) | null = null;
+  /** Told of each key renewed and of a revocation, for the security log; set by the app. */
+  events: SecurityEventSink | null = null;
 
   constructor(
     private readonly client: PairingClient,
@@ -157,7 +160,7 @@ export class KeyRenewalService implements KeyGuard {
     try {
       if (status === "valid" || status === "renew_due") {
         try {
-          return await this.store(app, await this.renewWithKey(app));
+          return await this.store(app, await this.renewWithKey(app), "key");
         } catch (e) {
           if (!(e instanceof PairingError)) throw e;
           if (e.code !== "reconfirm_required" && e.code !== "key_invalid") throw e;
@@ -202,7 +205,7 @@ export class KeyRenewalService implements KeyGuard {
           { ...account, deviceUuid: app.deviceUuid, totpCode },
           { phoneModel, appVersion }
         );
-        return this.store(app, creds);
+        return this.store(app, creds, "password");
       },
       () => this.mark(app, "needs_code")
     );
@@ -233,7 +236,8 @@ export class KeyRenewalService implements KeyGuard {
     return "unreachable";
   }
 
-  private async store(app: Application, creds: PairCredentials): Promise<RenewOutcome> {
+  /** Stores the renewed key, then tells `events` how it was renewed. */
+  private async store(app: Application, creds: PairCredentials, via: "key" | "password"): Promise<RenewOutcome> {
     await this.apps.setPairing(idOf(app), {
       ...pairingOf(app),
       apiKey: creds.key,
@@ -241,11 +245,14 @@ export class KeyRenewalService implements KeyGuard {
       reconfirmDeadline: creds.reconfirmDeadline,
       keyState: "",
     });
+    this.events?.keyRenewed(idOf(app), via);
     return "renewed";
   }
 
+  /** Stores the record's key state; a revocation the record did not hold yet is told to `events`. */
   private async mark(app: Application, state: Exclude<KeyState, "">): Promise<RenewOutcome> {
     await this.apps.setPairing(idOf(app), { ...pairingOf(app), keyState: state });
+    if (state === "revoked" && app.keyState !== "revoked") this.events?.revoked(idOf(app));
     return state;
   }
 }

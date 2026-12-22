@@ -1,4 +1,4 @@
-import { onMounted, onWillUnmount, useState, xml } from "@odoo/owl";
+import { onMounted, onWillUnmount, useRef, useState, xml } from "@odoo/owl";
 import { Capacitor } from "@capacitor/core";
 
 import { EnhancedComponent } from "../../../js/enhancedComponent";
@@ -7,6 +7,10 @@ import { OptionsIconComponent } from "../optionsIcons";
 import type { OptionsIconName } from "../optionsIcons";
 import { countFindings, readFindings } from "./device_check";
 import { rememberDeviceCounts } from "./device_check_cache";
+import { AlertNoticeComponent } from "./alert_notice_component";
+import { SecurityPlugin } from "../../../plugins/securityPlugin";
+import type { HibpState } from "../../../plugins/securityPlugin";
+import { useAnchorScroll } from "../../../utils/anchorScroll";
 import type { CheckCounts } from "./device_check";
 
 /** Options › Sécurité & appareil › Sécurité. */
@@ -35,6 +39,15 @@ export const SECURITY_LAN_ROUTE = "/options/security/lan";
 
 /** The audit of the installed apps and their powerful access, opened from the tool list. */
 export const SECURITY_AUDIT_ROUTE = "/options/security/audit";
+
+/** The security log of the scans, the phone's changes and the app's events, opened from the tool list. */
+export const SECURITY_LOG_ROUTE = "/options/security/log";
+
+/** The leaked password check, opened from the tool list. */
+export const SECURITY_HIBP_ROUTE = "/options/security/hibp";
+
+/** The id of the hub's « Réglages » section, which holds the leaked password check's option. */
+export const SECURITY_SETTINGS_ID = "security-settings";
 
 /** The lost or stolen phone guide, opened from the tool list and from the best practices. */
 export const SECURITY_LOST_ROUTE = "/options/security/lost";
@@ -110,6 +123,20 @@ export const SECURITY_TOOLS: readonly SecurityTool[] = [
         textKey: "security.tools.audit",
     },
     {
+        id: "log",
+        url: SECURITY_LOG_ROUTE,
+        icon: "history",
+        titleKey: "security.log.title",
+        textKey: "security.tools.log",
+    },
+    {
+        id: "hibp",
+        url: SECURITY_HIBP_ROUTE,
+        icon: "unlock",
+        titleKey: "security.hibp.title",
+        textKey: "security.tools.hibp",
+    },
+    {
         id: "lost",
         url: SECURITY_LOST_ROUTE,
         icon: "where",
@@ -128,11 +155,18 @@ export const SECURITY_TOOLS: readonly SecurityTool[] = [
  * On a native platform the device check's card reads the phone's settings
  * at mount, through the same findings as its page, and shows how many are
  * OK, to fix and unknown; off Android, or when the read fails, it says so
- * instead. Nothing is read from the network.
+ * instead. Under the log's tool, AlertNoticeComponent says when the
+ * security alerts cannot show. Nothing is read from the network.
+ *
+ * On a native platform the « Réglages » section (#security-settings, where
+ * the page scrolls when opened with that hash) holds the option of the
+ * leaked password check, read from getHibp at mount: greyed with « Retiré
+ * de cette version » in a -PnoHibp build. A change stores it through
+ * setHibp; a refused store puts the box back and says so.
  */
 export class OptionsSecurityComponent extends EnhancedComponent {
     static template = xml`
-    <div id="options-security-component" class="guide security">
+    <div id="options-security-component" class="guide security" t-ref="root">
       <HeadingComponent title="t('security.title')" breadcrumbs="breadcrumbs"/>
       <div class="guide__body">
         <p class="guide__lead" t-esc="t('security.intro')"/>
@@ -179,14 +213,32 @@ export class OptionsSecurityComponent extends EnhancedComponent {
                 </span>
                 <span class="security__tool-next"><OptionsIconComponent name="'next'"/></span>
               </button>
+              <AlertNoticeComponent t-if="native and tool.id === 'log'"/>
             </li>
           </ul>
+        </section>
+
+        <section t-if="native" id="security-settings" class="guide__section" aria-labelledby="security-settings-title">
+          <h2 id="security-settings-title" t-esc="t('security.settings.title')"/>
+          <p t-if="state.hibp === undefined" class="guide__muted" t-esc="t('security.hibp.reading')"/>
+          <p t-elif="state.hibp === null" class="guide__error" t-esc="t('security.hibp.read_failed')"/>
+          <t t-else="">
+            <label class="options-check">
+              <input type="checkbox" id="security-hibp-option"
+                     t-att-checked="state.hibp.option and state.hibp.inBuild"
+                     t-att-disabled="!state.hibp.inBuild or state.hibpSaving"
+                     t-on-change="(ev) => this.onHibpChange(ev)"/>
+              <t t-esc="t('security.hibp.option')"/>
+            </label>
+            <p t-if="!state.hibp.inBuild" class="options-check__hint" t-esc="t('security.hibp.removed')"/>
+            <p t-if="state.hibpFailed" class="guide__error" t-esc="t('security.hibp.save_failed')"/>
+          </t>
         </section>
       </div>
     </div>
   `;
 
-    static components = { HeadingComponent, OptionsIconComponent };
+    static components = { HeadingComponent, OptionsIconComponent, AlertNoticeComponent };
 
     private unmounted = false;
 
@@ -195,9 +247,16 @@ export class OptionsSecurityComponent extends EnhancedComponent {
         this.state = useState({
             // undefined while read, null when the read failed
             counts: (native ? undefined : null) as CheckCounts | null | undefined,
+            // undefined while read, null when the read failed
+            hibp: undefined as HibpState | null | undefined,
+            hibpSaving: false,
+            hibpFailed: false,
         });
+        const root = useRef("root");
+        useAnchorScroll([SECURITY_SETTINGS_ID], () => root.el, { flashClass: "security__anchor--flash" });
         onMounted(() => {
             if (!native) return;
+            void this.readHibp();
             void readFindings(new Date(), (key, params) => this.t(key, params)).then((findings) => {
                 const counts = findings ? countFindings(findings) : null;
                 // The home page's device card shows these counts in turn
@@ -212,6 +271,41 @@ export class OptionsSecurityComponent extends EnhancedComponent {
 
     get native(): boolean {
         return Capacitor.isNativePlatform();
+    }
+
+    /** Reads the leaked password check's option and whether the build keeps the check. */
+    async readHibp(): Promise<void> {
+        try {
+            const hibp = await SecurityPlugin.getHibp();
+            if (!this.unmounted) this.state.hibp = hibp;
+        } catch (e) {
+            console.warn("[security] leaked password option unreadable:", e instanceof Error ? e.name : typeof e);
+            if (!this.unmounted) this.state.hibp = null;
+        }
+    }
+
+    /**
+     * Stores the box's new value and shows the one native answers. A failed
+     * store puts the box back by hand, since an unchanged state renders
+     * nothing, and shows the failure line.
+     */
+    async onHibpChange(ev: Event): Promise<void> {
+        const box = ev.target as HTMLInputElement;
+        const on = box.checked;
+        this.state.hibpFailed = false;
+        this.state.hibpSaving = true;
+        try {
+            const hibp = await SecurityPlugin.setHibp({ on });
+            if (this.unmounted) return;
+            this.state.hibp = hibp;
+            box.checked = hibp.option && hibp.inBuild;
+        } catch (e) {
+            console.warn("[security] leaked password option not stored:", e instanceof Error ? e.name : typeof e);
+            box.checked = !on;
+            if (!this.unmounted) this.state.hibpFailed = true;
+        } finally {
+            if (!this.unmounted) this.state.hibpSaving = false;
+        }
     }
 
     get deviceRoute(): string {

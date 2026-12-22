@@ -137,6 +137,15 @@ public class ServerProbeMathTest {
     }
 
     @Test
+    public void sha256_of_der_is_lowercase_hex() throws IOException {
+        assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            ServerProbeMath.sha256Hex(new byte[]{0x61, 0x62, 0x63}));
+        // Each certificate of the chain carries the digest of its DER encoding
+        String probe = read("src/main/java/ca/erplibre/home/ServerProbe.java");
+        assertTrue(probe.contains("put(o, \"sha256\", ServerProbeMath.sha256Hex(c.getEncoded()))"));
+    }
+
+    @Test
     public void probe_trusts_as_the_app_does_and_sends_nothing_on_a_refused_chain() throws IOException {
         String probe = read("src/main/java/ca/erplibre/home/ServerProbe.java");
         // The chain is judged by the app's trust, with the host name, and a refusal fails the handshake

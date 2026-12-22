@@ -3,8 +3,8 @@ import type { ChatPushNative, PushHealth, PushHealthAccount } from "../../plugin
 import { t } from "../../i18n";
 
 /*
- * Opening the app from a chat notification, and reading the native health
- * snapshot as « is the phone listening ». allowedOpenUrl mirrors
+ * Opening the app from a notification (chat, and the security alerts),
+ * and reading the native health snapshot as « is the phone listening ». allowedOpenUrl mirrors
  * ChatPushOpen.allowedPath (Java) rule for rule: the two stay equal, and
  * the cases of its JUnit test are replayed in chatPushOpen.test.ts.
  */
@@ -15,6 +15,9 @@ const MODEL = "[a-z][a-z0-9_]*(?:\\.[a-z0-9_]+)*";
 const LIST = /^\/chat$/;
 const INBOX = new RegExp(`^/chat/inbox\\?s=${SEGMENT}&thread=${MODEL},[0-9]+$`);
 const CHANNEL = new RegExp(`^/chat/${SEGMENT}/([0-9]+)$`);
+/** The id of a phone change, "<at>:<kind>:<package or empty>" (DeviceWatchMath.Change). */
+const CHANGE_ID = "[0-9]{1,19}:[a-z][a-z_]{0,39}:[A-Za-z0-9_.]{0,255}";
+const SECURITY = new RegExp(`^/options/security/log(?:\\?change=${CHANGE_ID})?$`);
 /**
  * The app's configId once decoded, "<url>|<username>|<database>": an
  * http(s) URL, a login that may be empty or hold spaces, a database; no
@@ -59,12 +62,13 @@ function configIdOf(segment: string): string | null {
  * Whether url is one of the app paths a notification opens: "/chat",
  * "/chat/inbox?s=<configId>&thread=<model>,<resId>" or
  * "/chat/<configId>/<channelId>", the configId written by
- * encodeURIComponent. Anything else (another scheme, "//host", another
+ * encodeURIComponent; or the security log of a security alert,
+ * "/options/security/log", alone or with "?change=<change id>". Anything else (another scheme, "//host", another
  * route, extra segments or parameters, a malformed escape) is refused.
  */
 export function allowedOpenUrl(url: string | null | undefined): boolean {
   if (typeof url !== "string") return false;
-  if (LIST.test(url)) return true;
+  if (LIST.test(url) || SECURITY.test(url)) return true;
   const m = INBOX.exec(url) ?? CHANNEL.exec(url);
   return m !== null && configIdOf(m[1]) !== null;
 }

@@ -4,6 +4,7 @@ import { Dialog } from "@capacitor/dialog";
 
 import { BiometryUtils } from "../../../utils/biometryUtils";
 import { EnhancedComponent } from "../../../js/enhancedComponent";
+import { defaultOfferDeps, offerPwnedCheck } from "../../../services/security/pwnedOffer";
 import { ErrorMessages } from "../../../constants/errorMessages";
 
 import { HeadingComponent } from "../../heading/heading_component";
@@ -261,6 +262,11 @@ export class ApplicationsAddComponent extends EnhancedComponent {
 			return;
 		}
 
+		// Offered before the form is cleared, which empties the password
+		await offerPwnedCheck(
+			{ password: newApp.password, account: `${newApp.url}|${newApp.username}` },
+			defaultOfferDeps({ securityLog: this.securityLog }),
+		);
 		this.notificationService.reload();
 		this.clearFormFields();
 		window.history.back();

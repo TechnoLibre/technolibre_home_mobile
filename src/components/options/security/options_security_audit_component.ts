@@ -5,7 +5,7 @@ import { SecurityPlugin } from "../../../plugins/securityPlugin";
 import type { PackageVisibilityMode } from "../../../plugins/securityPlugin";
 import { AUDIT_SECTIONS, SYSTEM_SECTION, auditTitle, buildAuditFindings, sectionOf, visibilityLine } from "./audit_check";
 import type { AuditSection } from "./audit_check";
-import { countReview } from "./findings";
+import { countFindings, countReview } from "./findings";
 import type { Finding } from "./findings";
 import { SecurityFindingCard } from "./security_finding_card";
 import { SecurityFindingsPage } from "./security_findings_page";
@@ -21,7 +21,8 @@ import { SecurityFindingsPage } from "./security_findings_page";
  * the installed apps, each with its heading and its cards, then the
  * system apps in a fold whose heading gives their count, opened at once
  * when one of them is to fix. « Corriger › » opens the app's settings
- * page, or the usage access screen.
+ * page, or the usage access screen. Each audit read goes to the security
+ * log (ScanJournal.recordAudit), when the app has one.
  */
 export class OptionsSecurityAuditComponent extends SecurityFindingsPage {
     static template = xml`
@@ -124,7 +125,11 @@ export class OptionsSecurityAuditComponent extends SecurityFindingsPage {
             const audit = await SecurityPlugin.getAppAudit();
             if (!this.unmounted) this.audit.visibility = audit.visibility;
             const found = buildAuditFindings(audit, new Date(), (key, params) => this.t(key, params));
-            return [...AUDIT_SECTIONS.flatMap((s) => found[s]), ...found[SYSTEM_SECTION]];
+            const all = [...AUDIT_SECTIONS.flatMap((s) => found[s]), ...found[SYSTEM_SECTION]];
+            // The journal writes an audit unless the last one, younger than a day,
+            // saw the same accesses and fix count (auditEntry)
+            void this.scanJournal?.recordAudit(audit, countFindings(all).fix);
+            return all;
         } catch (e) {
             console.warn("[security] app audit unreadable:", e);
             return null;

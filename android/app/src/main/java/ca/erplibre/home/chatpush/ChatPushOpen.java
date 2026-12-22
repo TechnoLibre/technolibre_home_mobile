@@ -19,7 +19,8 @@ import java.util.regex.Pattern;
  * the app path to show and the per-install secret of PushSettingsStore.
  * MainActivity is exported, so any app can start it with any extras;
  * takeUrl accepts a path only when the secret matches and the path is one
- * of the three a notification builds.
+ * of those a notification builds: the three of chat, and the security log,
+ * alone or on one phone change, of a security alert.
  */
 public final class ChatPushOpen {
 
@@ -33,6 +34,9 @@ public final class ChatPushOpen {
     private static final Pattern LIST = Pattern.compile("/chat");
     private static final Pattern INBOX = Pattern.compile("/chat/inbox\\?s=" + SEGMENT + "&thread=" + MODEL + ",[0-9]+");
     private static final Pattern CHANNEL = Pattern.compile("/chat/" + SEGMENT + "/[0-9]+");
+    /** The id of a phone change, "&lt;at&gt;:&lt;kind&gt;:&lt;package or empty&gt;" (DeviceWatchMath.Change). */
+    private static final String CHANGE_ID = "[0-9]{1,19}:[a-z][a-z_]{0,39}:[A-Za-z0-9_.]{0,255}";
+    private static final Pattern SECURITY = Pattern.compile("/options/security/log(?:\\?change=" + CHANGE_ID + ")?");
     /**
      * The app's configId once decoded, "&lt;url&gt;|&lt;username&gt;|&lt;database&gt;":
      * an http(s) URL, a login that may be empty or hold spaces, a database;
@@ -84,6 +88,26 @@ public final class ChatPushOpen {
         return intent(c, "/chat/" + NotificationModel.encode(configId) + "/" + channelId);
     }
 
+    /** The security log's path, which allowedPath accepts. */
+    public static final String SECURITY_LOG = "/options/security/log";
+
+    /**
+     * The path of the security log open on the phone change {@code changeId};
+     * the log alone when the id is null or not of the shape a change id has.
+     */
+    public static String securityLogPath(String changeId) {
+        String path = SECURITY_LOG + "?change=" + changeId;
+        return changeId != null && SECURITY.matcher(path).matches() ? path : SECURITY_LOG;
+    }
+
+    /**
+     * The content intent of a security alert (SecurityAlerts): the security
+     * log, open on the phone change {@code changeId}, or alone for a null id.
+     */
+    public static PendingIntent securityLog(Context c, String changeId) {
+        return intent(c, changeId == null ? SECURITY_LOG : securityLogPath(changeId));
+    }
+
     /**
      * ACTION_PREFIX followed by the SHA-256 of url in hex. The system logs
      * an activity start with its action (logcat, dumpsys), so the action
@@ -125,14 +149,15 @@ public final class ChatPushOpen {
      * Whether url is one of the app paths a notification opens: "/chat",
      * "/chat/inbox?s=&lt;configId&gt;&amp;thread=&lt;model&gt;,&lt;resId&gt;"
      * or "/chat/&lt;configId&gt;/&lt;channelId&gt;", the configId written by
-     * encodeURIComponent and, once decoded, of the CONFIG_ID shape. Anything
-     * else (another scheme, "//host", another route, extra segments or
+     * encodeURIComponent and, once decoded, of the CONFIG_ID shape; or
+     * "/options/security/log", alone or with "?change=" and a change id of
+     * digits, a lowercase kind and a package name. Anything else (another scheme, "//host", another route, extra segments or
      * parameters, a raw "/" or ":" in the configId, a malformed escape) is
      * refused.
      */
     static boolean allowedPath(String url) {
         if (url == null) return false;
-        if (LIST.matcher(url).matches()) return true;
+        if (LIST.matcher(url).matches() || SECURITY.matcher(url).matches()) return true;
         Matcher m = INBOX.matcher(url);
         if (!m.matches()) m = CHANNEL.matcher(url);
         if (!m.matches()) return false;

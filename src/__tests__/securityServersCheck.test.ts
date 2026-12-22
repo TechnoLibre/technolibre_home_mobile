@@ -67,6 +67,7 @@ function leaf(over: Partial<ProbeCertificate> = {}): ProbeCertificate {
         notBefore: NOW.getTime() - 10 * DAY,
         notAfter: NOW.getTime() + 80 * DAY,
         selfSigned: false,
+        sha256: "ab12",
         ...over,
     };
 }
@@ -398,11 +399,11 @@ let host: HTMLElement;
 let owlApp: { destroy(): void } | null = null;
 let urls: string[];
 
-async function mountPage(native = true): Promise<void> {
+async function mountPage(native = true, extra: Record<string, unknown> = {}): Promise<void> {
     vi.spyOn(Capacitor, "isNativePlatform").mockReturnValue(native);
     const eventBus = new EventTarget();
     eventBus.addEventListener("routernav", (e) => urls.push((e as CustomEvent).detail.url));
-    const env = { eventBus, appService: { getApps: vi.fn(async () => apps) }, syncService: { rpc } };
+    const env = { eventBus, appService: { getApps: vi.fn(async () => apps) }, syncService: { rpc }, ...extra };
     const c: any = await mount(OptionsSecurityServersComponent as any, host, { props: {}, env } as any);
     owlApp = { destroy: () => c.__owl__.app.destroy() };
     await settle();
@@ -466,6 +467,28 @@ describe("OptionsSecurityServersComponent", () => {
         device.querySelector<HTMLElement>("[data-revoke]")!.click();
         await settle();
         expect(browser.open).toHaveBeenCalledWith(deviceRevokeUrl("https://odoo.example.org", 3));
+    });
+
+    it("a probed https server is passed to the event log", async () => {
+        const securityEvents = { serverProbed: vi.fn(async () => undefined) };
+        await mountPage(true, { securityEvents });
+        server("odoo.example.org").querySelector<HTMLElement>("[data-check]")!.click();
+        await settle();
+        expect(securityEvents.serverProbed).toHaveBeenCalledTimes(1);
+        const [url, given] = securityEvents.serverProbed.mock.calls[0] as unknown as [string, ServerProbe];
+        expect(url).toBe("https://odoo.example.org:443");
+        expect(given.tls!.chain[0].sha256).toBe("ab12");
+        sec.probeServer.mockResolvedValueOnce(probe({ scheme: "http", host: "192.168.1.20", port: 8069, tls: null }));
+        server("192.168.1.20:8069").querySelector<HTMLElement>("[data-check]")!.click();
+        await settle();
+        expect(securityEvents.serverProbed).toHaveBeenCalledTimes(1);
+    });
+
+    it("checks a server without the event log", async () => {
+        await mountPage();
+        server("odoo.example.org").querySelector<HTMLElement>("[data-check]")!.click();
+        await settle();
+        expect(server("odoo.example.org").querySelectorAll("[data-finding]").length).toBe(7);
     });
 
     it("sends no key to a server whose certificate the app refuses", async () => {

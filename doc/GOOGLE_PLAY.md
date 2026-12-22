@@ -81,6 +81,31 @@ only; each list says it is partial. In Options › Permissions the switch « See
 every installed app » is disabled and reads « Removed from this build ». In
 any other build the same switch, on by default, stops the permission's use.
 
+## What `-PnoHibp` removes
+
+Options › Security › Leaked password makes one call to a third party, and
+only one: Have I Been Pwned's Pwned Passwords range API
+(`api.pwnedpasswords.com`). The app computes the SHA-1 of a password on the
+phone and sends only its first 5 hexadecimal characters, over https, with
+the header `Add-Padding: true` so that the size of the answer tells nothing;
+the suffixes that come back are compared on the phone. It runs only after a
+tap (stored passwords, a typed password) or a yes to the question asked when
+a page saves a new password, never in the background. The option « Check
+passwords with Have I Been Pwned », in Options › Security › Settings, is on
+by default and is enforced by native code.
+
+`-PnoHibp` compiles `src/nohibp/java` instead of `src/hibp/java`: its
+`HibpRanges` is a stub that contacts nothing and names no host, and
+`BuildConfig.HIBP` is false, so the plugin refuses the check. The page and
+the switch then read « Removed from this build ». No permission changes:
+`INTERNET` stays for Odoo and ntfy.
+
+For the Data safety form: the check sends nothing personal. The 5
+characters of a hash do not identify the password nor the user; the
+service sees only them and, as for any https request, the phone's network
+address. Neither the password, its hash nor the answer is stored or
+shared.
+
 ## If a Play build keeps levels 1 and 2
 
 These two justifications apply only to a build that keeps levels 1 and 2.
@@ -111,6 +136,11 @@ Play may refuse it; the build without realtime is the fallback.
   re-applies the notification level after a restart or an update, because an
   update stops the permanent service without starting it again, and
   re-schedules the periodic check.
+- **The daily security check** (`SecurityWatchJob`): a JobScheduler job, once
+  a day, without network constraint, that compares the phone's security
+  settings with the last check and posts « Security alerts » for a risky
+  change; it needs no permission beyond `RECEIVE_BOOT_COMPLETED` (persisted
+  job) and `POST_NOTIFICATIONS`, both already listed.
 - **Exact alarms**: the chat uses none. Its periodic checks are JobScheduler
   jobs, and the 10-second hold of the browser setting runs on a one-shot timer
   under its own wakelock. `SCHEDULE_EXACT_ALARM` belongs to the SMS gateway.
@@ -128,11 +158,11 @@ added to the app or to a plugin belongs in this table.
 
 | Permission | What uses it | In a Play build |
 |---|---|---|
-| `INTERNET` | Odoo, ntfy, bundles | kept |
+| `INTERNET` | Odoo, ntfy, bundles; the leaked password check (5 characters of a SHA-1, see `-PnoHibp`) | kept |
 | `ACCESS_NETWORK_STATE` | network plugin; level 2 (Wi-Fi); the SMS gateway's retry; the security scans' Wi-Fi network | kept |
 | `WAKE_LOCK` | the notification jobs and the hold; local notifications; the security scan service | kept |
 | `POST_NOTIFICATIONS` | every notification of the app | kept |
-| `RECEIVE_BOOT_COMPLETED` | `ChatPushBootReceiver`; `SmsBootReceiver` | kept (chat) |
+| `RECEIVE_BOOT_COMPLETED` | `ChatPushBootReceiver`; `SmsBootReceiver`; the persisted jobs, `SecurityWatchJob` included | kept (chat, daily security check) |
 | `FOREGROUND_SERVICE` | foreground services | kept |
 | `FOREGROUND_SERVICE_DATA_SYNC` | speech model download | kept |
 | `FOREGROUND_SERVICE_SPECIAL_USE` | `SmsGatewayService`; `SecurityScanService` (user-started security scan); `ChatPushService` in a realtime build | kept for `SecurityScanService`, with its justification; in a `-PnoScanService` build, removed unless levels 1 and 2 stay |

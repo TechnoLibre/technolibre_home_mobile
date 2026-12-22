@@ -54,6 +54,8 @@ import { addSyncHistoryTable } from "../services/migrations/addSyncHistoryTable"
 import { enableApplicationAutoSync } from "../services/migrations/enableApplicationAutoSync";
 import { addApplicationServerSync } from "../services/migrations/addApplicationServerSync";
 import { addNoteDates } from "../services/migrations/addNoteDates";
+import { addSecurityLogTable } from "../services/migrations/addSecurityLogTable";
+import { addSecurityTlsSeenTable } from "../services/migrations/addSecurityTlsSeenTable";
 import { encryptExistingCredentials } from "../services/migrations/encryptExistingCredentials";
 import { runMigrations } from "../services/migrationService";
 
@@ -111,6 +113,8 @@ const cases: Array<{
     { name: "enableApplicationAutoSync",  migration: enableApplicationAutoSync,  method: "enableAutoSyncByDefault" },
     { name: "addApplicationServerSync",   migration: addApplicationServerSync,   method: "addServerSyncColumnsToApplications" },
     { name: "addNoteDates",               migration: addNoteDates,               method: "addDatesToNotes" },
+    { name: "addSecurityLogTable",        migration: addSecurityLogTable,        method: "createSecurityLogTable" },
+    { name: "addSecurityTlsSeenTable",    migration: addSecurityTlsSeenTable,    method: "createSecurityTlsSeenTable" },
 ];
 
 describe("schema migrations (one-method wrappers)", () => {
@@ -134,9 +138,8 @@ describe("schema migrations (one-method wrappers)", () => {
 });
 
 describe("2026122101 note dates", () => {
-    it("is the last migration, after 2026122002, and adds the two date columns, twice without loss", async () => {
+    it("follows 2026122002 and adds the two date columns, twice without loss", async () => {
         const versions = APP_MIGRATIONS.map((m) => m.version);
-        expect(versions[versions.length - 1]).toBe(2026122101);
         expect(versions[versions.indexOf(2026122101) - 1]).toBe(2026122002);
         expect(new Set(versions).size).toBe(versions.length);
         const migration = APP_MIGRATIONS.find((m) => m.version === 2026122101)!;
@@ -150,6 +153,48 @@ describe("2026122101 note dates", () => {
         const cols = (await db.rawQuery("PRAGMA table_info(notes)")).map((c: any) => c.name);
         expect(cols.filter((c: string) => c === "created_at" || c === "modified_at")).toEqual(["created_at", "modified_at"]);
         expect(await db.getNoteDates("old")).toEqual({ createdAt: null, modifiedAt: null });
+    });
+});
+
+describe("2026122201 security log", () => {
+    it("follows 2026122101 and creates security_log, twice without loss", async () => {
+        const versions = APP_MIGRATIONS.map((m) => m.version);
+        expect(versions[versions.indexOf(2026122201) - 1]).toBe(2026122101);
+        expect(new Set(versions).size).toBe(versions.length);
+        const migration = APP_MIGRATIONS.find((m) => m.version === 2026122201)!;
+        expect(migration.run).toBe(addSecurityLogTable);
+        expect(migration.description).toBe("Table security_log du journal de sécurité");
+        SecureStoragePlugin._store.clear();
+        const db = new DatabaseService();
+        await db.initialize();
+        await migration.run(db);
+        const written = await db.addSecurityLog({ kind: "scan", type: "scan_phone", severity: "info" }, new Date());
+        await migration.run(db);
+        expect((await db.getSecurityLog()).map((e) => e.id)).toEqual([written!.id]);
+        const cols = (await db.rawQuery("PRAGMA table_info(security_log)")).map((c: { name: string }) => c.name);
+        expect(cols).toEqual(["id", "at", "kind", "type", "severity", "dedupe_key", "account", "subnet", "fix_count", "detail"]);
+    });
+});
+
+describe("2026122202 last seen certificates", () => {
+    it("is the last migration, after 2026122201, and creates security_tls_seen, twice without loss", async () => {
+        const versions = APP_MIGRATIONS.map((m) => m.version);
+        expect(versions[versions.length - 1]).toBe(2026122202);
+        expect(versions[versions.indexOf(2026122202) - 1]).toBe(2026122201);
+        expect(new Set(versions).size).toBe(versions.length);
+        const migration = APP_MIGRATIONS.find((m) => m.version === 2026122202)!;
+        expect(migration.run).toBe(addSecurityTlsSeenTable);
+        expect(migration.description).toBe("Table security_tls_seen : dernier certificat vu par serveur");
+        SecureStoragePlugin._store.clear();
+        const db = new DatabaseService();
+        await db.initialize();
+        await migration.run(db);
+        const pin = { server: "https://erp.example.com:443", sha256: "ab12", issuer: "Example CA", notAfter: 1_800_000_000_000, seenAt: "2026-12-22T00:00:00.000Z" };
+        await db.setTlsSeen(pin);
+        await migration.run(db);
+        expect(await db.getTlsSeen("https://erp.example.com:443")).toEqual(pin);
+        const cols = (await db.rawQuery("PRAGMA table_info(security_tls_seen)")).map((c: { name: string }) => c.name);
+        expect(cols).toEqual(["server", "sha256", "issuer", "not_after", "seen_at"]);
     });
 });
 

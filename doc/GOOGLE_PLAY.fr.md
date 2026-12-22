@@ -92,6 +92,32 @@ la case « Voir toutes les applis installées » est grisée et dit « Retiré d
 cette version ». Dans toute autre construction, la même case, cochée par
 défaut, arrête l'usage de la permission.
 
+## Ce que `-PnoHibp` retire
+
+Options › Sécurité › Mot de passe divulgué fait un appel à un tiers, et un
+seul : l'API de plages Pwned Passwords de Have I Been Pwned
+(`api.pwnedpasswords.com`). L'app calcule le SHA-1 d'un mot de passe sur le
+téléphone et n'envoie que ses 5 premiers caractères hexadécimaux, en https,
+avec l'en-tête `Add-Padding: true` pour que la taille de la réponse ne dise
+rien ; les suffixes reçus sont comparés sur le téléphone. Elle ne se fait
+qu'après un toucher (mots de passe enregistrés, mot de passe saisi) ou un oui
+à la question posée quand une page enregistre un nouveau mot de passe, jamais
+en arrière-plan. L'option « Vérifier les mots de passe auprès de Have I Been
+Pwned », dans Options › Sécurité › Réglages, est active par défaut et le code
+natif la fait respecter.
+
+`-PnoHibp` compile `src/nohibp/java` au lieu de `src/hibp/java` : son
+`HibpRanges` est un bouchon qui ne contacte rien et ne nomme aucun hôte, et
+`BuildConfig.HIBP` vaut false, si bien que le plugin refuse la vérification.
+La page et la case disent alors « Retiré de cette version ». Aucune
+permission ne change : `INTERNET` reste pour Odoo et ntfy.
+
+Pour le formulaire Sécurité des données : la vérification n'envoie rien de
+personnel. Les 5 caractères d'une empreinte n'identifient ni le mot de passe
+ni l'utilisateur ; le service ne voit qu'eux et, comme pour toute requête
+https, l'adresse réseau du téléphone. Ni le mot de passe, ni son empreinte,
+ni la réponse ne sont gardés ou partagés.
+
 ## Si une construction Play garde les niveaux 1 et 2
 
 Ces deux justifications ne valent que pour une construction qui garde les
@@ -126,6 +152,12 @@ repli.
   `ChatPushBootReceiver` réapplique le niveau des notifications après un
   redémarrage ou une mise à jour, car une mise à jour arrête le service
   permanent sans le relancer, et replanifie la relève périodique.
+- **Le bilan de sécurité quotidien** (`SecurityWatchJob`) : une tâche
+  JobScheduler, une fois par jour, sans contrainte réseau, qui compare les
+  réglages de sécurité du téléphone au dernier bilan et lève des « Alertes
+  de sécurité » pour un changement à risque ; elle ne demande aucune
+  permission au-delà de `RECEIVE_BOOT_COMPLETED` (tâche persistante) et de
+  `POST_NOTIFICATIONS`, toutes deux déjà listées.
 - **Les alarmes exactes** : le clavardage n'en utilise aucune. Ses relèves
   périodiques sont des tâches JobScheduler, et l'attente de 10 secondes du
   réglage du navigateur tourne sur une minuterie unique sous son propre
@@ -145,11 +177,11 @@ ajoutée à l'app ou à un plugin a sa place dans ce tableau.
 
 | Permission | Ce qui s'en sert | Dans une construction Play |
 |---|---|---|
-| `INTERNET` | Odoo, ntfy, bundles | gardée |
+| `INTERNET` | Odoo, ntfy, bundles ; la vérification des mots de passe divulgués (5 caractères d'un SHA-1, voir `-PnoHibp`) | gardée |
 | `ACCESS_NETWORK_STATE` | plugin réseau ; niveau 2 (Wi-Fi) ; reprise de la passerelle SMS ; le réseau Wi-Fi des balayages de sécurité | gardée |
 | `WAKE_LOCK` | les tâches des notifications et l'attente ; notifications locales ; le service des balayages de sécurité | gardée |
 | `POST_NOTIFICATIONS` | toute notification de l'app | gardée |
-| `RECEIVE_BOOT_COMPLETED` | `ChatPushBootReceiver` ; `SmsBootReceiver` | gardée (clavardage) |
+| `RECEIVE_BOOT_COMPLETED` | `ChatPushBootReceiver` ; `SmsBootReceiver` ; les tâches persistantes, dont `SecurityWatchJob` | gardée (clavardage, bilan de sécurité quotidien) |
 | `FOREGROUND_SERVICE` | services de premier plan | gardée |
 | `FOREGROUND_SERVICE_DATA_SYNC` | téléchargement du modèle de parole | gardée |
 | `FOREGROUND_SERVICE_SPECIAL_USE` | `SmsGatewayService` ; `SecurityScanService` (balayage de sécurité lancé par l'utilisateur) ; `ChatPushService` dans une construction temps réel | gardée pour `SecurityScanService`, avec sa justification ; dans une construction `-PnoScanService`, retirée sauf si les niveaux 1 et 2 restent |

@@ -187,3 +187,86 @@
 	display: inline;
 	margin: 0;
 }
+
+// ─── The security log ───────────────────────────────────────────────────
+//
+// The filters as a row of radio buttons that wraps; then one section per
+// day, each entry a fold whose summary (time, severity pill, title,
+// summary) is a 48 px touch target and whose lines sit under it; then the
+// export and clear buttons, which wrap.
+
+.security__log-filters {
+	border: 0;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem 1rem;
+	margin: 0;
+	padding: 0;
+}
+
+.security__log-filters > legend {
+	font-weight: 600;
+	margin-block-end: 0.25rem;
+	padding: 0;
+}
+
+.security__log-filter {
+	align-items: center;
+	display: inline-flex;
+	gap: 0.375rem;
+	min-height: 48px;
+}
+
+.security__log-list {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.security__log-entry {
+	border: 1px solid var(--section-border-color);
+	border-radius: 0.75rem;
+	padding: 0 1rem;
+}
+
+.security__log-entry > details > summary {
+	cursor: pointer;
+	min-height: 48px;
+	overflow-wrap: anywhere;
+	padding-block: 0.75rem;
+}
+
+.security__log-time {
+	font-variant-numeric: tabular-nums;
+	font-weight: 600;
+}
+
+.security__log-detail {
+	margin: 0 0 0.75rem;
+	overflow-wrap: anywhere;
+	padding-inline-start: 1.25rem;
+}
+
+.security__log-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+}
+
+// The line that says the security alerts cannot show, with its button: under the log's tool, atop the log
+.security__alert-notice {
+	margin: 0.5rem 0 0.75rem;
+
+	p {
+		margin: 0 0 0.5rem;
+	}
+}
+
+// A section reached by its hash (#security-settings) is outlined while the page scrolls to it
+.security__anchor--flash {
+	outline: 2px solid var(--accent-color);
+	outline-offset: 2px;
+}

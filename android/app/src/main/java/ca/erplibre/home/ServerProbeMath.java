@@ -1,6 +1,8 @@
 package ca.erplibre.home;
 
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -11,8 +13,8 @@ import java.util.Map;
 /**
  * Pure rules behind {@link ServerProbe}, run without Android: the timeout
  * a probe gets for each step and for the whole, the one request it sends,
- * where the answer's head ends, the status and headers it keeps, and the
- * names a certificate covers.
+ * where the answer's head ends, the status and headers it keeps, the
+ * names a certificate covers and the digest that identifies it.
  */
 final class ServerProbeMath {
 
@@ -153,6 +155,24 @@ final class ServerProbeMath {
             if (t == SAN_DNS || t == SAN_IP) out.add((String) value);
         }
         return out;
+    }
+
+    /**
+     * The SHA-256 of {@code der}, a certificate's DER encoding, in lowercase
+     * hex: the value the security log compares to tell one certificate of
+     * a server from the next.
+     */
+    static String sha256Hex(byte[] der) {
+        byte[] digest;
+        try {
+            digest = MessageDigest.getInstance("SHA-256").digest(der);
+        } catch (NoSuchAlgorithmException e) {
+            // Every Java and Android runtime provides SHA-256
+            throw new IllegalStateException(e);
+        }
+        StringBuilder hex = new StringBuilder(digest.length * 2);
+        for (byte b : digest) hex.append(String.format(Locale.ROOT, "%02x", b & 0xff));
+        return hex.toString();
     }
 
     /**

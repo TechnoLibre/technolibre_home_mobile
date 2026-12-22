@@ -18,6 +18,7 @@ import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
+import java.security.cert.CertificateEncodingException;
 import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
 import java.util.Collections;
@@ -64,7 +65,8 @@ import javax.net.ssl.X509TrustManager;
  * {@code addresses} that answered. {@code tls} is null for http, else
  * {@code {protocol, cipher, trusted, trustError, hostnameMatch, chain,
  * san}}, the chain leaf first, each {@code {subject, issuer, notBefore,
- * notAfter, selfSigned}} (dates in epoch milliseconds); {@code trusted} is
+ * notAfter, selfSigned, sha256}} (dates in epoch milliseconds, sha256 the
+ * lowercase hex digest of its DER encoding); {@code trusted} is
  * null when the app's trust accepted the chain and the handshake failed
  * afterwards. {@code http} is {@code {status, headers}} or null when no
  * answer was read, {@code httpError} then says why: untrusted, hostname,
@@ -344,6 +346,12 @@ final class ServerProbe {
             put(o, "notBefore", c.getNotBefore().getTime());
             put(o, "notAfter", c.getNotAfter().getTime());
             put(o, "selfSigned", selfSigned(c));
+            try {
+                put(o, "sha256", ServerProbeMath.sha256Hex(c.getEncoded()));
+            } catch (CertificateEncodingException e) {
+                // A certificate that cannot be encoded has no digest: the log then compares nothing for it
+                put(o, "sha256", null);
+            }
             chain.put(o);
         }
         put(tls, "chain", chain);

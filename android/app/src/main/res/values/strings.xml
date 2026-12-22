@@ -23,4 +23,16 @@
     <string name="security_scan_channel_name">Balayages de sécurité</string>
     <string name="security_scan_running">Balayage en cours</string>
     <string name="security_scan_stop">Arrêter</string>
+    <string name="security_alerts_channel_name">Alertes de sécurité</string>
+    <string name="security_alerts_summary">Changements de sécurité du téléphone</string>
+    <string name="security_alert_usb_debugging_on">Débogage USB activé</string>
+    <string name="security_alert_wireless_debugging_on">Débogage sans fil activé</string>
+    <string name="security_alert_screen_lock_removed">Verrouillage de l\'écran retiré</string>
+    <string name="security_alert_unknown_sources_on">Sources inconnues autorisées</string>
+    <string name="security_alert_installer_added">Peut maintenant installer des applis : {app}</string>
+    <string name="security_alert_accessibility_added">Nouvel accès d\'accessibilité : {app}</string>
+    <string name="security_alert_notification_listener_added">Nouvelle lecture des notifications : {app}</string>
+    <string name="security_alert_device_admin_added">Nouvel administrateur de l\'appareil : {app}</string>
+    <string name="security_alert_user_ca_added">Nouveau certificat utilisateur installé</string>
+    <string name="security_alert_user_ca_changed">Certificat utilisateur remplacé</string>
 </resources>

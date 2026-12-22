@@ -1167,6 +1167,52 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the Android settings. Without usage access the rarely used apps read
   « Unknown », with a button to that access; a partial list (« See every
   installed app » off, or the permission removed) says so and never reads OK
+- **Security log** — Options › Security › Security log keeps, for 90 days
+  in the encrypted database, each phone port scan, local network scan and
+  app audit, dated when it ended: its « to fix » count and what is new or
+  gone since the last done one of the same type on the same network (the
+  same Wi-Fi state for the phone). A scan that ends while the app is closed
+  is logged at the next opening; a public subnet keeps no address, and no
+  network or device name is ever kept. Entries are grouped by day,
+  filtered by kind, each with its detail. « Export (text) » and « Export
+  (JSON) » share the log with accounts, servers and device addresses
+  replaced by numbers; « Clear the log » asks first. Older entries are
+  erased automatically
+- **Phone changes in the security log** — at app start, at each return to
+  the app and once a day with the app closed, the phone's security
+  settings are compared with the last check: USB and wireless debugging,
+  the screen lock, unknown sources, the apps allowed to install apps, those
+  with accessibility, notification access or device admin, and the user
+  certificates. Each change is written in the Security log, dated when it
+  was found; a risky one is « To fix » and posts a notification on the
+  « Security alerts » channel, whose tap opens the log on that change.
+  The first check after install is silent. Options › Security and the log
+  say when notifications or that channel are off, with a button that asks
+  or opens the settings
+- **App events in the security log** — the Security log also lists the
+  app's own events: a pairing, and a new pairing of the same account; a
+  revocation of this phone by the server; an API key renewal, with the key
+  or with the stored password; a refused biometric unlock, kept even when
+  it stops the app's start and logged at the next opening; a server
+  certificate that changed, seen when checking the servers in Options ›
+  Security › Odoo servers and TLS, never during sync. A changed
+  certificate is « To review », « To fix » when the phone does not trust
+  it, it does not cover the server or another authority issued it; a
+  refused certificate never becomes the reference, which « Clear the log »
+  keeps
+- **Leaked password** — Options › Security › Leaked password tells
+  whether a password is in a known leak, through Have I Been Pwned, by
+  k-anonymity: only the first 5 characters of its SHA-1 leave the phone,
+  the comparison is made on the phone, and neither the password nor its
+  hash is kept. Three ways: the passwords stored in the app (Odoo
+  accounts, SSH servers, key passphrases) on a tap; a password typed by
+  hand, erased at once; and a question when a page saves a new password,
+  which checks only on a yes. Each result goes to the Security log, with
+  the leak count as a floor only (fewer than 10, at least 10, 1,000 or
+  100,000): the exact count points to the password in the public list. The
+  option, in Options › Security › Settings, is on by default; a
+  `-PnoHibp` build removes the call to the service and says « Removed
+  from this build »
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared

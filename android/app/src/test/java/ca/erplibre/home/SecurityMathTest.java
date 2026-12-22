@@ -615,4 +615,52 @@ public class SecurityMathTest {
         assertTrue(overlay.contains("android.permission.QUERY_ALL_PACKAGES"));
         assertTrue(overlay.contains("tools:node=\"remove\""));
     }
+
+    // ── The phone changes between two checks ─────────────────────────────────
+
+    @Test
+    public void device_watch_is_wired() throws IOException {
+        String job = read("src/main/java/ca/erplibre/home/SecurityWatchJob.java");
+        assertTrue(job.contains("JOB_ID = 4826"));
+        assertTrue(job.contains("setPersisted(true)"));
+        assertTrue(job.contains("jobFinished("));
+        assertFalse(job.contains("setRequiredNetworkType("));
+        String watch = read("src/main/java/ca/erplibre/home/DeviceWatch.java");
+        assertTrue(watch.contains("fromJson("));
+        assertTrue(watch.contains("merge("));
+        assertTrue(watch.contains("\"baseline\""));
+        assertTrue(watch.contains("SecurityAlerts.post("));
+        assertTrue(watch.contains("static synchronized JSObject check("));
+        assertTrue(watch.contains("static synchronized void ack("));
+        String alerts = read("src/main/java/ca/erplibre/home/SecurityAlerts.java");
+        assertTrue(alerts.contains("ChatPushOpen.securityLog("));
+        assertTrue(alerts.contains("setGroup("));
+        assertTrue(alerts.contains("setGroupSummary(true)"));
+        String manifest = read("src/main/AndroidManifest.xml");
+        int at = manifest.indexOf("android:name=\".SecurityWatchJob\"");
+        assertTrue(".SecurityWatchJob is declared", at > 0);
+        String service = manifest.substring(manifest.lastIndexOf("<service", at), manifest.indexOf("/>", at));
+        assertTrue(service.contains("android.permission.BIND_JOB_SERVICE"));
+        assertTrue(service.contains("android:exported=\"false\""));
+        String plugin = read("src/main/java/ca/erplibre/home/SecurityPlugin.java");
+        assertTrue(plugin.contains("SecurityWatchJob.schedule("));
+        int state = plugin.indexOf("public void getAlertState(");
+        assertTrue(state > 0);
+        String body = plugin.substring(state, plugin.indexOf("\n    }\n", state));
+        assertTrue(body.contains("areNotificationsEnabled("));
+        assertTrue(body.contains("IMPORTANCE_NONE"));
+    }
+
+    @Test
+    public void device_watch_reads_through_the_shared_readers() throws IOException {
+        String watch = read("src/main/java/ca/erplibre/home/DeviceWatch.java");
+        assertTrue(watch.contains("DeviceSecurityReader.globalFlag("));
+        assertTrue(watch.contains("DeviceSecurityReader.screenLock("));
+        assertTrue(watch.contains("DeviceSecurityReader.installerPackages("));
+        assertTrue(watch.contains("AppAuditReader.secureComponents("));
+        assertTrue(watch.contains("AppAuditReader.deviceAdmins("));
+        assertTrue(watch.contains("SecurityMath.userCa("));
+        String reader = read("src/main/java/ca/erplibre/home/DeviceSecurityReader.java");
+        assertTrue(reader.contains("installerPackages(ctx)"));
+    }
 }

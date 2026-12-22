@@ -279,6 +279,48 @@ class AuditReadyTest(unittest.TestCase):
         self.assertIn("regex=AUDIT_TOOL_RE", body)
 
 
+class LogReadyTest(unittest.TestCase):
+    def test_constants_follow_the_dictionary(self):
+        title = fr_value("security.log.title")
+        self.assertRegex(title, security.LOG_TOOL_RE)
+        self.assertRegex(f"{title} {fr_value('security.tools.log')}", security.LOG_TOOL_RE)
+        self.assertEqual(security.LOG_RETENTION, fr_value("security.log.retention"))
+
+    def test_check_runs_after_the_audit_and_before_the_lost_phone_guide(self):
+        source = Path(security.__file__).read_text(encoding="utf-8")
+        at = source.index('ctx.check("journal_securite"')
+        self.assertLess(source.index('ctx.check("audit_applis"'), at)
+        self.assertLess(at, source.index('ctx.check("telephone_perdu"'))
+
+    def test_check_touches_only_the_tool(self):
+        source = Path(security.__file__).read_text(encoding="utf-8")
+        body = source[source.index("def check_log("):source.index("def audit_ready(")]
+        self.assertEqual(body.count("app.tap_in_view("), 1)
+        self.assertIn("regex=LOG_TOOL_RE", body)
+        self.assertIn("text=LOG_RETENTION", body)
+
+
+class HibpReadyTest(unittest.TestCase):
+    def test_constants_follow_the_dictionary(self):
+        title = fr_value("security.hibp.title")
+        self.assertRegex(title, security.HIBP_TOOL_RE)
+        self.assertRegex(f"{title} {fr_value('security.tools.hibp')}", security.HIBP_TOOL_RE)
+        self.assertEqual(security.HIBP_TYPED_TITLE, fr_value("security.hibp.typed.title"))
+
+    def test_check_runs_after_the_log_and_before_the_lost_phone_guide(self):
+        source = Path(security.__file__).read_text(encoding="utf-8")
+        at = source.index('ctx.check("mot_de_passe_divulgue"')
+        self.assertLess(source.index('ctx.check("journal_securite"'), at)
+        self.assertLess(at, source.index('ctx.check("telephone_perdu"'))
+
+    def test_check_touches_only_the_tool(self):
+        source = Path(security.__file__).read_text(encoding="utf-8")
+        body = source[source.index("def check_hibp("):source.index("def check_log(")]
+        self.assertEqual(body.count("app.tap_in_view("), 1)
+        self.assertIn("regex=HIBP_TOOL_RE", body)
+        self.assertIn("text=HIBP_TYPED_TITLE", body)
+
+
 class RegistryTest(unittest.TestCase):
     def test_registered_and_default(self):
         self.assertIs(SCENARIOS["security"], security)
@@ -295,6 +337,16 @@ class RegistryTest(unittest.TestCase):
             self.assertEqual(len(item), 2)
             for text in item:
                 self.assertTrue(text.strip())
+
+    def test_security_alerts_are_manual_lines(self):
+        french = " ".join(item[0] for item in security.MANUAL)
+        self.assertIn(fr_value("security.log.type.usb_debugging_on"), french)
+        self.assertIn("jobscheduler run -f ca.erplibre.home 4826", french)
+        self.assertIn(fr_value("security.log.notifications_off"), french)
+
+    def test_refused_unlock_is_a_manual_line(self):
+        french = " ".join(item[0] for item in security.MANUAL)
+        self.assertIn(fr_value("security.log.type.biometry_failed"), french)
 
 
 if __name__ == "__main__":

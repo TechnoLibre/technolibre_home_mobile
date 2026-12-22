@@ -1173,6 +1173,52 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the Android settings. Without usage access the rarely used apps read
   « Unknown », with a button to that access; a partial list (« See every
   installed app » off, or the permission removed) says so and never reads OK
+- **Security log** — Options › Security › Security log keeps, for 90 days
+  in the encrypted database, each phone port scan, local network scan and
+  app audit, dated when it ended: its « to fix » count and what is new or
+  gone since the last done one of the same type on the same network (the
+  same Wi-Fi state for the phone). A scan that ends while the app is closed
+  is logged at the next opening; a public subnet keeps no address, and no
+  network or device name is ever kept. Entries are grouped by day,
+  filtered by kind, each with its detail. « Export (text) » and « Export
+  (JSON) » share the log with accounts, servers and device addresses
+  replaced by numbers; « Clear the log » asks first. Older entries are
+  erased automatically
+- **Phone changes in the security log** — at app start, at each return to
+  the app and once a day with the app closed, the phone's security
+  settings are compared with the last check: USB and wireless debugging,
+  the screen lock, unknown sources, the apps allowed to install apps, those
+  with accessibility, notification access or device admin, and the user
+  certificates. Each change is written in the Security log, dated when it
+  was found; a risky one is « To fix » and posts a notification on the
+  « Security alerts » channel, whose tap opens the log on that change.
+  The first check after install is silent. Options › Security and the log
+  say when notifications or that channel are off, with a button that asks
+  or opens the settings
+- **App events in the security log** — the Security log also lists the
+  app's own events: a pairing, and a new pairing of the same account; a
+  revocation of this phone by the server; an API key renewal, with the key
+  or with the stored password; a refused biometric unlock, kept even when
+  it stops the app's start and logged at the next opening; a server
+  certificate that changed, seen when checking the servers in Options ›
+  Security › Odoo servers and TLS, never during sync. A changed
+  certificate is « To review », « To fix » when the phone does not trust
+  it, it does not cover the server or another authority issued it; a
+  refused certificate never becomes the reference, which « Clear the log »
+  keeps
+- **Leaked password** — Options › Security › Leaked password tells
+  whether a password is in a known leak, through Have I Been Pwned, by
+  k-anonymity: only the first 5 characters of its SHA-1 leave the phone,
+  the comparison is made on the phone, and neither the password nor its
+  hash is kept. Three ways: the passwords stored in the app (Odoo
+  accounts, SSH servers, key passphrases) on a tap; a password typed by
+  hand, erased at once; and a question when a page saves a new password,
+  which checks only on a yes. Each result goes to the Security log, with
+  the leak count as a floor only (fewer than 10, at least 10, 1,000 or
+  100,000): the exact count points to the password in the public list. The
+  option, in Options › Security › Settings, is on by default; a
+  `-PnoHibp` build removes the call to the service and says « Removed
+  from this build »
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
@@ -3309,6 +3355,57 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   aux données d'usage, les applis rarement utilisées sont « Inconnu », avec
   un bouton vers cet accès ; une liste partielle (« Voir toutes les applis
   installées » décochée, ou permission retirée) le dit et ne se lit jamais OK
+- **Journal de sécurité** — Options › Sécurité › Journal de sécurité garde
+  90 jours, dans la base chiffrée, chaque balayage des ports du téléphone,
+  balayage du réseau local et audit des applis, daté de sa fin : son nombre
+  « à corriger » et ce qui est nouveau ou disparu depuis le dernier terminé
+  du même type sur le même réseau (au même état du Wi-Fi pour le
+  téléphone). Un balayage fini appli fermée est noté à l'ouverture suivante ;
+  un sous-réseau public ne garde aucune adresse, et aucun nom de réseau ni
+  d'appareil n'est jamais gardé. Les entrées sont groupées par jour,
+  filtrées par genre, chacune avec son détail. « Exporter (texte) » et
+  « Exporter (JSON) » partagent le journal, comptes, serveurs et adresses
+  des appareils remplacés par des numéros ; « Vider le journal » demande
+  d'abord. Les entrées plus anciennes s'effacent d'elles-mêmes
+- **Changements du téléphone dans le journal** — au démarrage de l'appli,
+  à chaque retour dans l'appli et une fois par jour appli fermée, les
+  réglages de sécurité du téléphone sont comparés au dernier bilan :
+  débogage USB et sans fil, verrouillage de l'écran, sources inconnues,
+  applis autorisées à installer des applis, celles qui ont l'accessibilité,
+  la lecture des notifications ou l'administration de l'appareil, et les
+  certificats utilisateur. Chaque changement est écrit dans le Journal de
+  sécurité, daté du moment où il a été constaté ; un changement à risque
+  est « À corriger » et lève une notification sur le canal « Alertes de
+  sécurité », dont le toucher ouvre le journal sur ce changement. Le
+  premier bilan après l'installation est silencieux. Options › Sécurité et
+  le journal disent quand les notifications ou ce canal sont coupés, avec
+  un bouton qui les demande ou ouvre les réglages
+- **Événements de l'appli dans le journal** — le Journal de sécurité liste
+  aussi les événements de l'appli : un appairage, et un nouvel appairage
+  du même compte ; la révocation de ce téléphone par le serveur ; le
+  renouvellement de la clé API, avec la clé ou avec le mot de passe
+  gardé ; un déverrouillage biométrique refusé, gardé même quand il arrête
+  le démarrage et noté à l'ouverture suivante ; le certificat d'un serveur
+  qui a changé, vu en vérifiant les serveurs dans Options › Sécurité ›
+  Serveurs Odoo et TLS, jamais pendant la synchro. Un certificat changé
+  est « À examiner », « À corriger » quand le téléphone ne lui fait pas
+  confiance, qu'il ne couvre pas le serveur ou qu'une autre autorité l'a
+  émis ; un certificat refusé ne devient jamais la référence, que « Vider
+  le journal » garde
+- **Mot de passe divulgué** — Options › Sécurité › Mot de passe divulgué
+  dit si un mot de passe figure dans une fuite connue, par Have I Been
+  Pwned, en k-anonymat : seuls les 5 premiers caractères de son SHA-1
+  quittent le téléphone, la comparaison se fait sur le téléphone, et ni le
+  mot de passe ni son empreinte ne sont gardés. Trois façons : les mots de
+  passe gardés dans l'appli (comptes Odoo, serveurs SSH, phrases de passe
+  des clés) sur un toucher ; un mot de passe saisi à la main, effacé
+  aussitôt ; et une question quand une page enregistre un nouveau mot de
+  passe, qui ne vérifie que sur un oui. Chaque résultat va au Journal de
+  sécurité, le nombre de fuites réduit à un seuil (moins de 10, au moins
+  10, 1 000 ou 100 000) : le nombre exact désigne le mot de passe dans la
+  liste publique. L'option, dans Options › Sécurité › Réglages, est active par
+  défaut ; une construction `-PnoHibp` retire l'appel au service et dit
+  « Retiré de cette version »
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

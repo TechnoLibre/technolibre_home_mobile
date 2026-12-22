@@ -327,11 +327,11 @@ let host: HTMLElement;
 let urls: string[];
 let owlApp: { destroy(): void } | null = null;
 
-async function mountPage(native = true): Promise<void> {
+async function mountPage(native = true, env: Record<string, unknown> = {}): Promise<void> {
     vi.spyOn(Capacitor, "isNativePlatform").mockReturnValue(native);
     const eventBus = new EventTarget();
     eventBus.addEventListener("routernav", (e) => urls.push((e as CustomEvent<{ url: string }>).detail.url));
-    const owl = new App(OptionsSecurityAuditComponent, { env: { eventBus }, props: {} });
+    const owl = new App(OptionsSecurityAuditComponent, { env: { eventBus, ...env }, props: {} });
     await owl.mount(host);
     owlApp = owl;
     await settle();
@@ -473,6 +473,22 @@ describe("OptionsSecurityAuditComponent", () => {
         expect(ids(host.querySelector('section[data-section="access"]')!)).toEqual(["access_none"]);
     });
 
+    it("a read audit is journaled", async () => {
+        const recordAudit = vi.fn(async () => true);
+        await mountPage(true, { scanJournal: { recordAudit } });
+        expect(recordAudit).toHaveBeenCalledTimes(1);
+        expect(recordAudit).toHaveBeenCalledWith(SAMPLE, countFindings(all(build(SAMPLE))).fix);
+        expect(countFindings(all(build(SAMPLE))).fix).toBe(1);
+    });
+
+    it("a failed read journals nothing", async () => {
+        const recordAudit = vi.fn(async () => true);
+        vi.spyOn(console, "warn").mockImplementation(() => undefined);
+        sec.getAppAudit.mockRejectedValue({ code: "read_failed", message: "x" });
+        await mountPage(true, { scanJournal: { recordAudit } });
+        expect(recordAudit).not.toHaveBeenCalled();
+    });
+
     it("off Android reads nothing", async () => {
         await mountPage(false);
         expect(sec.getAppAudit).not.toHaveBeenCalled();
@@ -483,7 +499,7 @@ describe("OptionsSecurityAuditComponent", () => {
 describe("app audit wiring", () => {
     it("lists the tool after the local network, routes it before /options", () => {
         expect(SECURITY_TOOLS.map((tool) => tool.id)).toEqual(
-            ["practices", "device", "network", "servers", "app", "ports", "lan", "audit", "lost"],
+            ["practices", "device", "network", "servers", "app", "ports", "lan", "audit", "log", "hibp", "lost"],
         );
         expect(SECURITY_TOOLS.find((tool) => tool.id === "audit")).toMatchObject({
             url: SECURITY_AUDIT_ROUTE, icon: "list", titleKey: "security.audit.title", textKey: "security.tools.audit",

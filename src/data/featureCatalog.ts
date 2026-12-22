@@ -4647,6 +4647,235 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
             },
             {
+                id: "security.log",
+                label: { en: "Security log", fr: "Journal de sécurité" },
+                description: {
+                    en: "Options › Security › Security log: each phone port scan, local network scan and app audit of the last 90 days, kept in the encrypted database, with its « to fix » count and what is new or gone since the previous done one of the same type on the same network (the same Wi-Fi state for the phone). Grouped by day, filtered by kind, each entry opens on its detail. « Export (text) » and « Export (JSON) » share it with accounts, servers, certificate issuers and device addresses replaced by numbers; « Clear the log » asks first. A public subnet keeps no address; no network or device name is ever kept.",
+                    fr: "Options › Sécurité › Journal de sécurité : chaque balayage des ports du téléphone, balayage du réseau local et audit des applis des 90 derniers jours, gardé dans la base chiffrée, avec son nombre « à corriger » et ce qui est nouveau ou disparu depuis le précédent terminé du même type sur le même réseau (au même état du Wi-Fi pour le téléphone). Groupé par jour, filtré par genre, chaque entrée s'ouvre sur son détail. « Exporter (texte) » et « Exporter (JSON) » le partagent, comptes, serveurs, émetteurs de certificats et adresses des appareils remplacés par des numéros ; « Vider le journal » demande d'abord. Un sous-réseau public ne garde aucune adresse ; aucun nom de réseau ni d'appareil n'est jamais gardé.",
+                },
+                dependsOn: ["security.page", "security.ports"],
+                status: "experimental",
+                howItWorks: {
+                    en: "The table security_log (migration 2026122201) holds one row per entry, its detail as "
+                        + "JSON, with a unique index on its dedupe key. SecurityLogService writes it on one "
+                        + "promise chain and first deletes the rows past 90 days, at every write and every "
+                        + "read. ScanJournal records each scan whose scanProgress event says it ended, and "
+                        + "again from getScan at boot and at each resume; the dedupe key "
+                        + "scan:<kind>:<startedAt> writes it once, and a scan ended before the last clear "
+                        + "is skipped. scanKeys turns a scan into port and host keys, compared with the "
+                        + "newest earlier done entry of the same type and subnet; the audit page calls "
+                        + "recordAudit, which writes at most once a day when nothing changed. "
+                        + "securityLogExport.ts builds the text and the JSON from anonymize(), then shares "
+                        + "the file through the share sheet.",
+                    fr: "La table security_log (migration 2026122201) tient une ligne par entrée, son détail "
+                        + "en JSON, avec un index unique sur sa clé de dédoublonnage. SecurityLogService "
+                        + "l'écrit sur une seule chaîne de promesses et efface d'abord les lignes de plus "
+                        + "de 90 jours, à chaque écriture et à chaque lecture. ScanJournal note chaque "
+                        + "balayage dont l'événement scanProgress dit qu'il a fini, et de nouveau par "
+                        + "getScan au démarrage et à chaque retour ; la clé scan:<genre>:<startedAt> "
+                        + "l'écrit une fois, et un balayage fini avant le dernier vidage est sauté. "
+                        + "scanKeys fait d'un balayage des clés de ports et d'hôtes, comparées au précédent "
+                        + "terminé du même type et du même sous-réseau ; la page d'audit appelle "
+                        + "recordAudit, qui écrit au plus une fois par jour quand rien ne change. "
+                        + "securityLogExport.ts fait le texte et le JSON à partir d'anonymize(), puis "
+                        + "partage le fichier par la feuille de partage.",
+                },
+                demo: { kind: "route", url: "/options/security/log" },
+                files: [
+                    "src/services/security/securityLog.ts",
+                    "src/services/security/securityLogService.ts",
+                    "src/services/security/scanJournal.ts",
+                    "src/services/security/securityLogExport.ts",
+                    "src/services/migrations/addSecurityLogTable.ts",
+                    "src/components/options/security/log_view.ts",
+                    "src/components/options/security/options_security_log_component.ts",
+                ],
+                tests: [
+                    "src/__tests__/securityLogDb.test.ts",
+                    "src/__tests__/scanJournal.test.ts",
+                    "src/__tests__/securityLogExport.test.ts",
+                    "src/__tests__/securityLogPage.test.ts",
+                    "src/__tests__/appWiring.test.ts",
+                    "test-uiautomator/scenarios/security.py",
+                ],
+            },
+            {
+                id: "security.watch",
+                label: { en: "Phone changes and security alerts", fr: "Changements du téléphone et alertes de sécurité" },
+                description: {
+                    en: "The phone's security settings are compared with the last check at app start, at each return to the app and once a day with the app closed: USB and wireless debugging, the screen lock, unknown sources, the apps allowed to install apps, those with accessibility, notification access or device admin, and the user certificates. Each change is written in the Security log, dated when it was found. A risky one (debugging turned on, lock removed, a new app with a powerful access or allowed to install apps, a new or replaced certificate) is « To fix » and posts a « Security alerts » notification, which opens the log on that change; its counterpart is logged without alert. The first check after install is silent. Options › Security and the log say when notifications or the alert channel are off, with a button that asks or opens the settings.",
+                    fr: "Les réglages de sécurité du téléphone sont comparés au dernier bilan au démarrage de l'appli, à chaque retour dans l'appli et une fois par jour appli fermée : débogage USB et sans fil, verrouillage de l'écran, sources inconnues, applis autorisées à installer des applis, celles qui ont l'accessibilité, la lecture des notifications ou l'administration de l'appareil, et les certificats utilisateur. Chaque changement est écrit dans le Journal de sécurité, daté du moment où il a été constaté. Un changement à risque (débogage activé, verrouillage retiré, nouvelle appli avec un accès puissant ou autorisée à installer, certificat nouveau ou remplacé) est « À corriger » et lève une notification « Alertes de sécurité », qui ouvre le journal sur ce changement ; son inverse est noté sans alerte. Le premier bilan après l'installation est silencieux. Options › Sécurité et le journal disent quand les notifications ou le canal des alertes sont coupés, avec un bouton qui les demande ou ouvre les réglages.",
+                },
+                dependsOn: ["security.log", "security.device"],
+                permissions: ["notifications"],
+                status: "experimental",
+                howItWorks: {
+                    en: "DeviceWatch.read takes a snapshot through the device check's and the app audit's own "
+                        + "readers (DeviceSecurityReader.globalFlag, screenLock, installerPackages; "
+                        + "AppAuditReader.secureComponents, deviceAdmins) and the user: aliases of "
+                        + "AndroidCAStore (their count and a SHA-256 digest). DeviceWatchMath merges it with "
+                        + "the stored snapshot (an unread field keeps its last value), lists the changes (the "
+                        + "installers only at the same package visibility) and appends them to a queue of 100 "
+                        + "at most, the overflow counted. Snapshot and queue live in the SharedPreferences "
+                        + "security_watch; a missing or older snapshot is a silent baseline. "
+                        + "SecurityPlugin.checkDeviceChanges runs the check at boot and resume (app.ts), "
+                        + "SecurityWatchJob (JobScheduler, id 4826, daily, persisted, no network constraint) "
+                        + "runs it app closed. SecurityAlerts posts one notification per risky change on the "
+                        + "channel security_alerts, grouped under a summary, its tap a ChatPushOpen intent "
+                        + "to /options/security/log?change=<id> carrying the per-install secret. "
+                        + "deviceWatch.ts writes the queue in the log (dedupe key device:<id>), then acks it.",
+                    fr: "DeviceWatch.read prend un instantané par les lecteurs du bilan de l'appareil et de "
+                        + "l'audit des applis (DeviceSecurityReader.globalFlag, screenLock, installerPackages ; "
+                        + "AppAuditReader.secureComponents, deviceAdmins) et les alias user: "
+                        + "d'AndroidCAStore (leur nombre et une empreinte SHA-256). DeviceWatchMath le fusionne "
+                        + "avec l'instantané gardé (un champ illisible garde sa dernière valeur), liste les "
+                        + "changements (les installateurs seulement à la même visibilité des paquets) et les "
+                        + "ajoute à une file de 100 au plus, le surplus compté. Instantané et file vivent dans "
+                        + "les SharedPreferences security_watch ; un instantané absent ou d'une version "
+                        + "antérieure sert de référence silencieuse. SecurityPlugin.checkDeviceChanges lance "
+                        + "le bilan au démarrage et au retour (app.ts), SecurityWatchJob (JobScheduler, id "
+                        + "4826, quotidien, persistant, sans contrainte réseau) le lance appli fermée. "
+                        + "SecurityAlerts lève une notification par changement à risque sur le canal "
+                        + "security_alerts, regroupées sous un résumé, son toucher une intention ChatPushOpen "
+                        + "vers /options/security/log?change=<id> qui porte le secret propre à "
+                        + "l'installation. deviceWatch.ts écrit la file dans le journal (clé device:<id>), "
+                        + "puis l'acquitte.",
+                },
+                files: [
+                    "src/services/security/deviceWatch.ts",
+                    "src/components/options/security/alert_notice_component.ts",
+                    "src/plugins/securityPlugin.ts",
+                    "android/app/src/main/java/ca/erplibre/home/DeviceWatchMath.java",
+                    "android/app/src/main/java/ca/erplibre/home/DeviceWatch.java",
+                    "android/app/src/main/java/ca/erplibre/home/SecurityWatchJob.java",
+                    "android/app/src/main/java/ca/erplibre/home/SecurityAlerts.java",
+                    "android/app/src/main/java/ca/erplibre/home/SecurityPlugin.java",
+                    "android/app/src/main/java/ca/erplibre/home/chatpush/ChatPushOpen.java",
+                ],
+                tests: [
+                    "src/__tests__/deviceWatch.test.ts",
+                    "src/__tests__/securityLogPage.test.ts",
+                    "src/__tests__/securityPage.test.ts",
+                    "src/__tests__/appWiring.test.ts",
+                    "android/app/src/test/java/ca/erplibre/home/DeviceWatchMathTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/SecurityAlertsTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/SecurityMathTest.java",
+                    "test-uiautomator/scenarios/security.py",
+                ],
+            },
+            {
+                id: "security.events",
+                label: { en: "App events in the security log", fr: "Événements de l'appli dans le journal de sécurité" },
+                description: {
+                    en: "The Security log also lists the app's own events: a pairing and a new pairing of the same account, a revocation of this phone by the server, an API key renewal (with the key or with the stored password), a refused biometric unlock (kept even when it stops the app's start, and logged at the next opening) and a server certificate that changed since the last check in Options › Security › Odoo servers and TLS. A changed certificate is « To review », « To fix » when the phone does not trust it, it does not cover the server or another authority issued it; a refused one never becomes the reference.",
+                    fr: "Le Journal de sécurité liste aussi les événements de l'appli : un appairage et un nouvel appairage du même compte, la révocation de ce téléphone par le serveur, le renouvellement de la clé API (avec la clé ou avec le mot de passe gardé), un déverrouillage biométrique refusé (gardé même quand il arrête le démarrage, et noté à l'ouverture suivante) et le certificat d'un serveur qui a changé depuis la dernière vérification dans Options › Sécurité › Serveurs Odoo et TLS. Un certificat changé est « À examiner », « À corriger » quand le téléphone ne lui fait pas confiance, qu'il ne couvre pas le serveur ou qu'une autre autorité l'a émis ; un certificat refusé ne devient jamais la référence.",
+                },
+                dependsOn: ["security.log", "security.servers", "security.biometry"],
+                status: "experimental",
+                howItWorks: {
+                    en: "AppEventLog (appEvents.ts) implements SecurityEventSink: PairingService.storePairing "
+                        + "calls paired, KeyRenewalService.store keyRenewed and mark(\"revoked\") revoked, each "
+                        + "entry naming the account url|username. BiometryUtils.authenticate and "
+                        + "unlockWithDeviceCredential queue a refused prompt's code and place in localStorage "
+                        + "(erplibre.security_log.pending, newest 50), since the start's prompt runs before "
+                        + "the database opens; flushBiometry writes the queue at boot and after each new "
+                        + "failure, dated when it happened. ServerProbe puts the SHA-256 of each certificate's "
+                        + "DER; the servers page passes an https probe to serverProbed, which compares the "
+                        + "leaf with security_tls_seen (one row per server, kept by « Clear the log ») and "
+                        + "stores a new reference only for a leaf trusted for the host.",
+                    fr: "AppEventLog (appEvents.ts) implémente SecurityEventSink : PairingService.storePairing "
+                        + "appelle paired, KeyRenewalService.store keyRenewed et mark(\"revoked\") revoked, chaque "
+                        + "entrée nommant le compte url|username. BiometryUtils.authenticate et "
+                        + "unlockWithDeviceCredential mettent le code et le lieu d'une invite refusée en file "
+                        + "dans localStorage (erplibre.security_log.pending, les 50 plus récents), car l'invite "
+                        + "du démarrage passe avant l'ouverture de la base ; flushBiometry écrit la file au "
+                        + "démarrage et après chaque nouvel échec, datée du moment où il a eu lieu. ServerProbe "
+                        + "donne le SHA-256 du DER de chaque certificat ; la page des serveurs passe une sonde "
+                        + "https à serverProbed, qui compare la feuille à security_tls_seen (une ligne par "
+                        + "serveur, gardée par « Vider le journal ») et ne retient une nouvelle référence que "
+                        + "pour une feuille de confiance pour l'hôte.",
+                },
+                files: [
+                    "src/services/security/appEvents.ts",
+                    "src/services/migrations/addSecurityTlsSeenTable.ts",
+                    "src/services/pairing/pairingService.ts",
+                    "src/services/pairing/keyRenewalService.ts",
+                    "src/utils/biometryUtils.ts",
+                    "src/components/options/security/log_view.ts",
+                    "src/components/options/security/options_security_servers_component.ts",
+                    "android/app/src/main/java/ca/erplibre/home/ServerProbe.java",
+                    "android/app/src/main/java/ca/erplibre/home/ServerProbeMath.java",
+                ],
+                tests: [
+                    "src/__tests__/appEvents.test.ts",
+                    "src/__tests__/tlsWatch.test.ts",
+                    "src/__tests__/biometryUtils.test.ts",
+                    "src/__tests__/securityServersCheck.test.ts",
+                    "src/__tests__/securityLogExport.test.ts",
+                    "src/__tests__/appWiring.test.ts",
+                    "android/app/src/test/java/ca/erplibre/home/ServerProbeMathTest.java",
+                    "test-uiautomator/scenarios/security.py",
+                ],
+            },
+            {
+                id: "security.hibp",
+                label: { en: "Leaked password", fr: "Mot de passe divulgué" },
+                description: {
+                    en: "Options › Security › Leaked password tells whether a password is in a known leak, through Have I Been Pwned, by k-anonymity: only the first 5 characters of its SHA-1 leave the phone, the comparison is made on the phone, and neither the password nor its hash is kept. Three ways: the passwords stored in the app (Odoo accounts, SSH servers, key passphrases) on a tap, a password typed by hand and erased at once, and an offer when a page saves a new password, which checks only on a yes. Each result goes to the security log. The option in Options › Security › Settings is on by default; a -PnoHibp build removes the call to the service and says « Removed from this build ».",
+                    fr: "Options › Sécurité › Mot de passe divulgué dit si un mot de passe figure dans une fuite connue, par Have I Been Pwned, en k-anonymat : seuls les 5 premiers caractères de son SHA-1 quittent le téléphone, la comparaison se fait sur le téléphone, et ni le mot de passe ni son empreinte ne sont gardés. Trois façons : les mots de passe gardés dans l'appli (comptes Odoo, serveurs SSH, phrases de passe des clés) sur un toucher, un mot de passe saisi à la main et effacé aussitôt, et une proposition quand une page enregistre un nouveau mot de passe, qui ne vérifie que sur un oui. Chaque résultat va au journal de sécurité. L'option dans Options › Sécurité › Réglages est active par défaut ; une construction -PnoHibp retire l'appel au service et dit « Retiré de cette version ».",
+                },
+                dependsOn: ["security.log"],
+                permissions: ["internet"],
+                status: "experimental",
+                howItWorks: {
+                    en: "hibp.ts hashes with crypto.subtle (SHA-1 of the UTF-8 bytes), sends the 5-character "
+                        + "prefix to SecurityPlugin.pwnedRange and looks for the suffix in the returned range, a "
+                        + "count of 0 being padding. pwnedRange refuses, in this order, a -PnoHibp build "
+                        + "(BuildConfig.HIBP), the option off (SharedPreferences hibp, enabled) and a prefix "
+                        + "other than five uppercase hex characters, then calls HibpRanges.fetch: GET "
+                        + "/range/<prefix> with Add-Padding, no cookie, no redirect, 10 s, 1 MiB at most. "
+                        + "build.gradle compiles src/hibp/java or, with -PnoHibp, src/nohibp/java, whose stub "
+                        + "contacts nothing. pwnedOffer.ts asks once after a save in the account, pairing and "
+                        + "server pages, only when getHibp says the check is in the build and on.",
+                    fr: "hibp.ts calcule le SHA-1 des octets UTF-8 par crypto.subtle, envoie le préfixe de 5 "
+                        + "caractères à SecurityPlugin.pwnedRange et cherche le suffixe dans la plage reçue, un "
+                        + "compte de 0 étant du remplissage. pwnedRange refuse, dans cet ordre, une construction "
+                        + "-PnoHibp (BuildConfig.HIBP), l'option coupée (SharedPreferences hibp, enabled) et un "
+                        + "préfixe autre que cinq caractères hexadécimaux majuscules, puis appelle "
+                        + "HibpRanges.fetch : GET /range/<préfixe> avec Add-Padding, sans cookie ni redirection, "
+                        + "10 s, 1 Mio au plus. build.gradle compile src/hibp/java ou, avec -PnoHibp, "
+                        + "src/nohibp/java, dont le bouchon ne contacte rien. pwnedOffer.ts pose la question "
+                        + "après un enregistrement dans les pages des comptes, de l'appairage et des serveurs, "
+                        + "seulement quand getHibp dit la vérification présente et active.",
+                },
+                demo: { kind: "route", url: "/options/security/hibp" },
+                files: [
+                    "src/services/security/hibp.ts",
+                    "src/services/security/pwnedOffer.ts",
+                    "src/components/options/security/options_security_hibp_component.ts",
+                    "src/components/options/security/options_security_component.ts",
+                    "src/components/applications/add/applications_add_component.ts",
+                    "src/components/applications/edit/applications_edit_component.ts",
+                    "src/components/applications/pair/applications_pair_component.ts",
+                    "src/components/servers/add/servers_add_component.ts",
+                    "src/components/servers/edit/servers_edit_component.ts",
+                    "android/app/src/main/java/ca/erplibre/home/HibpMath.java",
+                    "android/app/src/hibp/java/ca/erplibre/home/HibpRanges.java",
+                    "android/app/src/nohibp/java/ca/erplibre/home/HibpRanges.java",
+                    "android/app/build.gradle",
+                ],
+                tests: [
+                    "src/__tests__/hibp.test.ts",
+                    "src/__tests__/pwnedOffer.test.ts",
+                    "src/__tests__/applicationsSaveOffer.test.ts",
+                    "src/__tests__/securityHibpPage.test.ts",
+                    "src/__tests__/securityPage.test.ts",
+                    "android/app/src/test/java/ca/erplibre/home/HibpMathTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/HibpRangesTest.java",
+                    "test-uiautomator/scenarios/security.py",
+                ],
+            },
+            {
                 id: "security.lost",
                 label: { en: "Lost or stolen phone guide", fr: "Guide « Téléphone perdu ou volé »" },
                 description: {
