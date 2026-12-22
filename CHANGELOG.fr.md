@@ -1356,6 +1356,20 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   confiance, qu'il ne couvre pas le serveur ou qu'une autre autorité l'a
   émis ; un certificat refusé ne devient jamais la référence, que « Vider
   le journal » garde
+- **Mot de passe divulgué** — Options › Sécurité › Mot de passe divulgué
+  dit si un mot de passe figure dans une fuite connue, par Have I Been
+  Pwned, en k-anonymat : seuls les 5 premiers caractères de son SHA-1
+  quittent le téléphone, la comparaison se fait sur le téléphone, et ni le
+  mot de passe ni son empreinte ne sont gardés. Trois façons : les mots de
+  passe gardés dans l'appli (comptes Odoo, serveurs SSH, phrases de passe
+  des clés) sur un toucher ; un mot de passe saisi à la main, effacé
+  aussitôt ; et une question quand une page enregistre un nouveau mot de
+  passe, qui ne vérifie que sur un oui. Chaque résultat va au Journal de
+  sécurité, le nombre de fuites réduit à un seuil (moins de 10, au moins
+  10, 1 000 ou 100 000) : le nombre exact désigne le mot de passe dans la
+  liste publique. L'option, dans Options › Sécurité › Réglages, est active par
+  défaut ; une construction `-PnoHibp` retire l'appel au service et dit
+  « Retiré de cette version »
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

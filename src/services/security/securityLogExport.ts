@@ -3,7 +3,7 @@ import { Share } from "@capacitor/share";
 import { entryDate, entryDetailLines, entrySummary, entryTitle, severityLabel } from "../../components/options/security/log_view";
 import { stageShareText } from "../share/noteShareFiles";
 import { isShareCancelled } from "../share/shareCancel";
-import { SECURITY_LOG_DAYS } from "./securityLog";
+import { SECURITY_LOG_DAYS, hibpCountFloor } from "./securityLog";
 import type { SecurityLogEntry, Translate } from "./securityLog";
 
 /**
@@ -50,7 +50,9 @@ function urlHost(url: string): string {
  * `removed` becomes `host-N`, its port kept. `detail.oldNotAfter` and
  * `detail.newNotAfter` become their UTC day, `YYYY-MM-DD`: Certificate
  * Transparency logs index a certificate's end of validity to the second,
- * so the exact pair names the server. Every dedupe key is dropped, since
+ * so the exact pair names the server. A `detail.count` becomes
+ * `detail.countAtLeast`, its floor (hibpCountFloor), for an entry written
+ * with an exact leak count. Every dedupe key is dropped, since
  * it embeds a server or a scan's time. Subnets, ports, package names, app
  * labels, counts and entry dates stay. The entries given are not changed.
  */
@@ -69,6 +71,10 @@ export function anonymize(entries: readonly SecurityLogEntry[]): SecurityLogEntr
         if (typeof detail.server === "string") detail.server = servers.of(urlHost(detail.server));
         for (const field of ["oldIssuer", "newIssuer"]) {
             if (typeof detail[field] === "string") detail[field] = issuers.of(detail[field] as string);
+        }
+        if (typeof detail.count === "number") {
+            detail.countAtLeast = hibpCountFloor(detail.count);
+            delete detail.count;
         }
         for (const field of ["oldNotAfter", "newNotAfter"]) {
             const ms = detail[field];

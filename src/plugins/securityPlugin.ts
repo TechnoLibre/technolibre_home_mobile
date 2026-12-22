@@ -70,6 +70,14 @@ import type { PluginListenerHandle } from "@capacitor/core";
  * setAlertTexts gives the alerts their texts in the app's language;
  * getAlertState reads whether the app's notifications are on and whether
  * the alert channel is turned off.
+ *
+ * getHibp reads whether the build keeps the leaked password check (false
+ * in a -PnoHibp build) and its option, on by default; setHibp stores the
+ * option and answers the same, or rejects `bad_value`. pwnedRange fetches
+ * from Have I Been Pwned the hash suffixes of a 5-character SHA-1 prefix,
+ * the only part of a hash that leaves the phone; native refuses, in this
+ * order, `removed`, `option_off` and `bad_prefix`, then rejects
+ * `rate_limited`, `unreachable` or `failed`.
  */
 
 /** DevicePolicyManager.getStorageEncryptionStatus as a word. */
@@ -523,6 +531,13 @@ export interface AlertTexts {
     titles: Record<RiskyChangeKind, string>;
 }
 
+/** The leaked password check: kept by the build, and the option that turns it off. */
+export interface HibpState {
+    /** False in a -PnoHibp build. */
+    inBuild: boolean;
+    option: boolean;
+}
+
 export interface SecurityPluginInterface {
     getDeviceCheck(): Promise<DeviceCheck>;
     getNetworkCheck(): Promise<NetworkCheck>;
@@ -543,6 +558,9 @@ export interface SecurityPluginInterface {
     ackDeviceChanges(o: { ids: string[]; dropped: number }): Promise<void>;
     setAlertTexts(o: AlertTexts): Promise<void>;
     getAlertState(): Promise<{ notificationsEnabled: boolean; channelBlocked: boolean }>;
+    getHibp(): Promise<HibpState>;
+    setHibp(o: { on: boolean }): Promise<HibpState>;
+    pwnedRange(o: { prefix: string }): Promise<{ body: string }>;
     addListener(event: "scanProgress", fn: (s: ScanState) => void): Promise<PluginListenerHandle>;
 }
 

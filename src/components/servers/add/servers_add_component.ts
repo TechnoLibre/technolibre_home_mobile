@@ -3,6 +3,7 @@ import { Dialog } from "@capacitor/dialog";
 
 import { BiometryUtils } from "../../../utils/biometryUtils";
 import { EnhancedComponent } from "../../../js/enhancedComponent";
+import { defaultOfferDeps, offerPwnedCheck } from "../../../services/security/pwnedOffer";
 import { ErrorMessages } from "../../../constants/errorMessages";
 import { HeadingComponent } from "../../heading/heading_component";
 
@@ -153,6 +154,12 @@ export class ServersAddComponent extends EnhancedComponent {
             return;
         }
 
+        if (newServer.authType === "password") {
+            await offerPwnedCheck(
+                { password: newServer.password, account: `server:${newServer.host}|${newServer.username}` },
+                defaultOfferDeps({ securityLog: this.securityLog }),
+            );
+        }
         window.history.back();
     }
 

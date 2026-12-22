@@ -499,7 +499,7 @@ describe("OptionsSecurityAuditComponent", () => {
 describe("app audit wiring", () => {
     it("lists the tool after the local network, routes it before /options", () => {
         expect(SECURITY_TOOLS.map((tool) => tool.id)).toEqual(
-            ["practices", "device", "network", "servers", "app", "ports", "lan", "audit", "log", "lost"],
+            ["practices", "device", "network", "servers", "app", "ports", "lan", "audit", "log", "hibp", "lost"],
         );
         expect(SECURITY_TOOLS.find((tool) => tool.id === "audit")).toMatchObject({
             url: SECURITY_AUDIT_ROUTE, icon: "list", titleKey: "security.audit.title", textKey: "security.tools.audit",

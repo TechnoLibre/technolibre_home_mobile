@@ -1,4 +1,4 @@
-import { detailList } from "../../../services/security/securityLog";
+import { detailList, hibpCountFloor } from "../../../services/security/securityLog";
 import type { SecurityLogEntry, SecurityLogSeverity, Translate } from "../../../services/security/securityLog";
 
 /**
@@ -144,7 +144,9 @@ const BIOMETRY_CODES = new Set(["biometryLockout", "authenticationFailed", "user
  * means; how a key was renewed; where and why a biometric unlock was
  * refused; for a changed certificate, its issuer against the previous
  * one, its end of validity, and why the phone refuses it, which keeps the
- * previous certificate as the reference.
+ * previous certificate as the reference; for a leaked password check, the
+ * leak count, where the password came from, and whether it is an SSH
+ * key's passphrase rather than the server's password.
  */
 function appDetailLines(e: SecurityLogEntry, t: Translate, locale: string): string[] {
     const lines: string[] = [];
@@ -159,6 +161,20 @@ function appDetailLines(e: SecurityLogEntry, t: Translate, locale: string): stri
         if (code) {
             lines.push(t("security.log.detail.code", { code: BIOMETRY_CODES.has(code) ? t(`security.log.code.${code}`) : code }));
         }
+    }
+    const floor = typeof e.detail.countAtLeast === "number" ? e.detail.countAtLeast
+        : typeof e.detail.count === "number" ? hibpCountFloor(e.detail.count) : null;
+    if (e.type === "hibp_found" && floor !== null) {
+        lines.push(floor >= 10
+            ? t("security.log.detail.hibp_count", { count: floor.toLocaleString(locale) })
+            : t("security.log.detail.hibp_count_few"));
+    }
+    const source = detailText(e, "source");
+    if ((e.type === "hibp_found" || e.type === "hibp_not_found") && (source === "manual" || source === "stored" || source === "saved")) {
+        lines.push(t(`security.log.detail.hibp_source.${source}`));
+    }
+    if ((e.type === "hibp_found" || e.type === "hibp_not_found") && detailText(e, "secret") === "passphrase") {
+        lines.push(t("security.log.detail.hibp_secret.passphrase"));
     }
     if (e.type === "tls_changed") {
         const oldIssuer = detailText(e, "oldIssuer") ?? "?";

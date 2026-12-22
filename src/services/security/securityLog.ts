@@ -64,6 +64,19 @@ export function filterLog(entries: readonly SecurityLogEntry[], f: SecurityLogFi
     return f === "all" ? [...entries] : entries.filter((e) => e.kind === f);
 }
 
+/**
+ * The floors a leak count is kept as, highest first. The Pwned Passwords
+ * list, with every hash and its count, is public: an exact count above a
+ * few hundred matches only a handful of hashes, each an already cracked
+ * password, so the log and its export keep only the floor.
+ */
+export const HIBP_COUNT_FLOORS: readonly number[] = [100_000, 1_000, 10, 1];
+
+/** The highest floor of HIBP_COUNT_FLOORS at most `count`; 1 below the lowest. */
+export function hibpCountFloor(count: number): number {
+    return HIBP_COUNT_FLOORS.find((floor) => count >= floor) ?? 1;
+}
+
 /** A detail field as a list of strings; [] when it is not one. */
 export function detailList(e: SecurityLogEntry, field: string): string[] {
     const v = e.detail[field];

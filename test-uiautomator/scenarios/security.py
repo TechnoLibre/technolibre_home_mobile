@@ -49,6 +49,10 @@ Each check starts from the home screen, the Options page opened:
   security log, which shows its line on the 90 days kept. Neither
   « Exporter » nor « Vider le journal » is touched: the first opens
   Android's share sheet, the second erases the log.
+- ``mot_de_passe_divulgue``: the tool « Mot de passe divulgué » opens the
+  leaked password check, which shows its section « Vérifier un mot de
+  passe ». Neither « Vérifier les mots de passe enregistrés » nor
+  « Vérifier » is touched: each contacts a third party, Have I Been Pwned.
 
 The buttons that open a screen (Options rows, Android's developer
 options, a finding's « Corriger » or « Vérifier », the lost phone guide's
@@ -145,6 +149,10 @@ LOG_TOOL_RE = re.compile(r"^\s*Journal de sécurité(\s|$)")
 LOG_RETENTION = (  # security.log.retention
     "Les entrées de plus de 90 jours sont effacées automatiquement ; exportez-les avant si vous voulez les garder."
 )
+
+#: The leaked password check's tool: its title, alone or followed by its line (security.hibp.title, security.tools.hibp).
+HIBP_TOOL_RE = re.compile(r"^\s*Mot de passe divulgué(\s|$)")
+HIBP_TYPED_TITLE = "Vérifier un mot de passe"  # security.hibp.typed.title
 
 PERMISSIONS_ROW = "Permissions"  # button.permissions: the fold's title on the Options page
 ALL_APPS_LABEL = "Voir toutes les applis installées"  # permissions.all_packages.label
@@ -297,6 +305,22 @@ MANUAL = (
     (
         "annuler l'empreinte au démarrage, rouvrir et déverrouiller : le journal liste « Déverrouillage biométrique refusé »",
         "cancel the fingerprint at start, reopen and unlock: the log lists « Biometric unlock refused »",
+    ),
+    (
+        "taper « password » dans « Vérifier un mot de passe » : « Divulgué … fois », le champ se vide, le journal le liste sans compte",
+        "type « password »: « Leaked … times », the field empties, the log lists it without account",
+    ),
+    (
+        "enregistrer un nouveau mot de passe d'application : l'appli propose de le vérifier ; « Non » ne contacte rien",
+        "save a new app password: the app offers the check; « No » contacts nothing",
+    ),
+    (
+        "décocher l'option dans Réglages : aucune proposition à l'enregistrement",
+        "untick the option: no offer at save",
+    ),
+    (
+        "un APK `-PnoHibp` dit « Retiré de cette version »",
+        "a `-PnoHibp` APK says « Removed from this build »",
     ),
 )
 
@@ -488,6 +512,18 @@ def check_lan(ctx) -> None:
         raise UiError(tr("Réseau local n'affiche pas ses deux modes", "Local network lacks its two modes"))
 
 
+def check_hibp(ctx) -> None:
+    """Opens Mot de passe divulgué from its tool; waits for its section « Vérifier un mot de passe ».
+
+    Neither button is touched: each check contacts a third party, Have I
+    Been Pwned, with 5 characters of a password's hash.
+    """
+    d = ctx.device
+    nodes = open_security(d)
+    app.tap_in_view(d, nodes=nodes, regex=HIBP_TOOL_RE)
+    d.wait_dump(timeout=WAIT, text=HIBP_TYPED_TITLE)
+
+
 def check_log(ctx) -> None:
     """Opens Journal de sécurité from its tool; waits for its retention line.
 
@@ -539,6 +575,7 @@ def run(ctx) -> None:
     ctx.check("option_applis", lambda: check_all_apps_option(ctx))
     ctx.check("audit_applis", lambda: check_audit(ctx))
     ctx.check("journal_securite", lambda: check_log(ctx))
+    ctx.check("mot_de_passe_divulgue", lambda: check_hibp(ctx))
     ctx.check("telephone_perdu", lambda: check_lost(ctx))
     for item in MANUAL:
         ctx.manual(tr(*item))

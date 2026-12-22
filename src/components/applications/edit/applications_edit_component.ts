@@ -4,6 +4,7 @@ import { Dialog } from "@capacitor/dialog";
 
 import { BiometryUtils } from "../../../utils/biometryUtils";
 import { EnhancedComponent } from "../../../js/enhancedComponent";
+import { defaultOfferDeps, offerPwnedCheck } from "../../../services/security/pwnedOffer";
 import { ErrorMessages } from "../../../constants/errorMessages";
 
 import { SyncService } from "../../../services/syncService";
@@ -349,6 +350,13 @@ export class ApplicationsEditComponent extends EnhancedComponent {
             return;
         }
 
+        // A password left as stored (ignore_password) is not a new one: nothing to offer
+        if (!ignore) {
+            await offerPwnedCheck(
+                { password: this.state.app.password, account: `${this.state.app.url}|${this.state.app.username}` },
+                defaultOfferDeps({ securityLog: this.securityLog }),
+            );
+        }
         this.notificationService.reload();
         this.clearFormFields();
         window.history.back();

@@ -300,6 +300,27 @@ class LogReadyTest(unittest.TestCase):
         self.assertIn("text=LOG_RETENTION", body)
 
 
+class HibpReadyTest(unittest.TestCase):
+    def test_constants_follow_the_dictionary(self):
+        title = fr_value("security.hibp.title")
+        self.assertRegex(title, security.HIBP_TOOL_RE)
+        self.assertRegex(f"{title} {fr_value('security.tools.hibp')}", security.HIBP_TOOL_RE)
+        self.assertEqual(security.HIBP_TYPED_TITLE, fr_value("security.hibp.typed.title"))
+
+    def test_check_runs_after_the_log_and_before_the_lost_phone_guide(self):
+        source = Path(security.__file__).read_text(encoding="utf-8")
+        at = source.index('ctx.check("mot_de_passe_divulgue"')
+        self.assertLess(source.index('ctx.check("journal_securite"'), at)
+        self.assertLess(at, source.index('ctx.check("telephone_perdu"'))
+
+    def test_check_touches_only_the_tool(self):
+        source = Path(security.__file__).read_text(encoding="utf-8")
+        body = source[source.index("def check_hibp("):source.index("def check_log(")]
+        self.assertEqual(body.count("app.tap_in_view("), 1)
+        self.assertIn("regex=HIBP_TOOL_RE", body)
+        self.assertIn("text=HIBP_TYPED_TITLE", body)
+
+
 class RegistryTest(unittest.TestCase):
     def test_registered_and_default(self):
         self.assertIs(SCENARIOS["security"], security)

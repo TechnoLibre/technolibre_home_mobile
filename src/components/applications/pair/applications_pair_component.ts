@@ -17,6 +17,7 @@ import {
 	serverIdentity,
 } from "../../../services/pairing/serverIdentity";
 import { isHttpAllowed } from "../../../services/odoo/httpPolicy";
+import { defaultOfferDeps, offerPwnedCheck } from "../../../services/security/pwnedOffer";
 
 import { HeadingComponent } from "../../heading/heading_component";
 
@@ -281,13 +282,19 @@ export class ApplicationsPairComponent extends EnhancedComponent {
 		if (!this.claimed || !this.state.password || this.state.busy || !this.sendAllowed()) return;
 		this.state.busy = true;
 		this.state.error = "";
+		const app = this.claimed;
+		const password = this.state.password;
 		try {
 			const outcome = await this.pairingService.checkAndStoreChatPassword(
-				this.claimed,
-				this.state.password,
+				app,
+				password,
 				{ cleartextConfirmed: this.sendAllowed() }
 			);
 			if (outcome === "stored") {
+				await offerPwnedCheck(
+					{ password, account: `${app.url}|${app.username}` },
+					defaultOfferDeps({ securityLog: this.securityLog }),
+				);
 				this.leave();
 				return;
 			}
@@ -314,15 +321,20 @@ export class ApplicationsPairComponent extends EnhancedComponent {
 		if (!this.sendAllowed()) return;
 		this.state.busy = true;
 		this.state.error = "";
+		const password = f.password;
 		try {
-			await this.pairingService.loginPair({
+			const app = await this.pairingService.loginPair({
 				url: f.url.trim(),
 				db: f.database.trim(),
 				login: f.username.trim(),
-				password: f.password,
+				password,
 				deviceName: f.deviceName.trim() || undefined,
 				cleartextConfirmed: this.sendAllowed(),
 			});
+			await offerPwnedCheck(
+				{ password, account: `${app.url}|${app.username}` },
+				defaultOfferDeps({ securityLog: this.securityLog }),
+			);
 			this.leave();
 		} catch (e: unknown) {
 			this.state.error = pairingErrorText(e);

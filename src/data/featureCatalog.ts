@@ -4818,6 +4818,64 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
             },
             {
+                id: "security.hibp",
+                label: { en: "Leaked password", fr: "Mot de passe divulgué" },
+                description: {
+                    en: "Options › Security › Leaked password tells whether a password is in a known leak, through Have I Been Pwned, by k-anonymity: only the first 5 characters of its SHA-1 leave the phone, the comparison is made on the phone, and neither the password nor its hash is kept. Three ways: the passwords stored in the app (Odoo accounts, SSH servers, key passphrases) on a tap, a password typed by hand and erased at once, and an offer when a page saves a new password, which checks only on a yes. Each result goes to the security log. The option in Options › Security › Settings is on by default; a -PnoHibp build removes the call to the service and says « Removed from this build ».",
+                    fr: "Options › Sécurité › Mot de passe divulgué dit si un mot de passe figure dans une fuite connue, par Have I Been Pwned, en k-anonymat : seuls les 5 premiers caractères de son SHA-1 quittent le téléphone, la comparaison se fait sur le téléphone, et ni le mot de passe ni son empreinte ne sont gardés. Trois façons : les mots de passe gardés dans l'appli (comptes Odoo, serveurs SSH, phrases de passe des clés) sur un toucher, un mot de passe saisi à la main et effacé aussitôt, et une proposition quand une page enregistre un nouveau mot de passe, qui ne vérifie que sur un oui. Chaque résultat va au journal de sécurité. L'option dans Options › Sécurité › Réglages est active par défaut ; une construction -PnoHibp retire l'appel au service et dit « Retiré de cette version ».",
+                },
+                dependsOn: ["security.log"],
+                permissions: ["internet"],
+                status: "experimental",
+                howItWorks: {
+                    en: "hibp.ts hashes with crypto.subtle (SHA-1 of the UTF-8 bytes), sends the 5-character "
+                        + "prefix to SecurityPlugin.pwnedRange and looks for the suffix in the returned range, a "
+                        + "count of 0 being padding. pwnedRange refuses, in this order, a -PnoHibp build "
+                        + "(BuildConfig.HIBP), the option off (SharedPreferences hibp, enabled) and a prefix "
+                        + "other than five uppercase hex characters, then calls HibpRanges.fetch: GET "
+                        + "/range/<prefix> with Add-Padding, no cookie, no redirect, 10 s, 1 MiB at most. "
+                        + "build.gradle compiles src/hibp/java or, with -PnoHibp, src/nohibp/java, whose stub "
+                        + "contacts nothing. pwnedOffer.ts asks once after a save in the account, pairing and "
+                        + "server pages, only when getHibp says the check is in the build and on.",
+                    fr: "hibp.ts calcule le SHA-1 des octets UTF-8 par crypto.subtle, envoie le préfixe de 5 "
+                        + "caractères à SecurityPlugin.pwnedRange et cherche le suffixe dans la plage reçue, un "
+                        + "compte de 0 étant du remplissage. pwnedRange refuse, dans cet ordre, une construction "
+                        + "-PnoHibp (BuildConfig.HIBP), l'option coupée (SharedPreferences hibp, enabled) et un "
+                        + "préfixe autre que cinq caractères hexadécimaux majuscules, puis appelle "
+                        + "HibpRanges.fetch : GET /range/<préfixe> avec Add-Padding, sans cookie ni redirection, "
+                        + "10 s, 1 Mio au plus. build.gradle compile src/hibp/java ou, avec -PnoHibp, "
+                        + "src/nohibp/java, dont le bouchon ne contacte rien. pwnedOffer.ts pose la question "
+                        + "après un enregistrement dans les pages des comptes, de l'appairage et des serveurs, "
+                        + "seulement quand getHibp dit la vérification présente et active.",
+                },
+                demo: { kind: "route", url: "/options/security/hibp" },
+                files: [
+                    "src/services/security/hibp.ts",
+                    "src/services/security/pwnedOffer.ts",
+                    "src/components/options/security/options_security_hibp_component.ts",
+                    "src/components/options/security/options_security_component.ts",
+                    "src/components/applications/add/applications_add_component.ts",
+                    "src/components/applications/edit/applications_edit_component.ts",
+                    "src/components/applications/pair/applications_pair_component.ts",
+                    "src/components/servers/add/servers_add_component.ts",
+                    "src/components/servers/edit/servers_edit_component.ts",
+                    "android/app/src/main/java/ca/erplibre/home/HibpMath.java",
+                    "android/app/src/hibp/java/ca/erplibre/home/HibpRanges.java",
+                    "android/app/src/nohibp/java/ca/erplibre/home/HibpRanges.java",
+                    "android/app/build.gradle",
+                ],
+                tests: [
+                    "src/__tests__/hibp.test.ts",
+                    "src/__tests__/pwnedOffer.test.ts",
+                    "src/__tests__/applicationsSaveOffer.test.ts",
+                    "src/__tests__/securityHibpPage.test.ts",
+                    "src/__tests__/securityPage.test.ts",
+                    "android/app/src/test/java/ca/erplibre/home/HibpMathTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/HibpRangesTest.java",
+                    "test-uiautomator/scenarios/security.py",
+                ],
+            },
+            {
                 id: "security.lost",
                 label: { en: "Lost or stolen phone guide", fr: "Guide « Téléphone perdu ou volé »" },
                 description: {

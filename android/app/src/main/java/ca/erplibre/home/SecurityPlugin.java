@@ -120,6 +120,19 @@ import java.util.concurrent.RejectedExecutionException;
  * notifications are on, and whether the user turned the alert channel off.
  * load() schedules {@link SecurityWatchJob}, the daily check.
  *
+ * getHibp resolves {@code {inBuild, option}}: whether the build keeps the
+ * leaked password check (BuildConfig.HIBP, false in a {@code -PnoHibp}
+ * build) and the option that turns it off ({@link HibpMath#optionOn}).
+ * setHibp({on}) stores the option and resolves the same object; it
+ * rejects {@code bad_value} when {@code on} is not a boolean.
+ * pwnedRange({prefix}) fetches the range of a SHA-1 prefix
+ * ({@link HibpRanges#fetch}), on a thread of {@code probes}, and resolves
+ * {@code {body}}. It refuses, in this order, {@code removed} (the build),
+ * {@code option_off} (the option, enforced here whatever the page asks)
+ * and {@code bad_prefix} (anything but five uppercase hexadecimal
+ * characters), then rejects with the fetch's failure code. Neither the
+ * prefix nor the body is logged.
+ *
  * getScan({kind}) resolves {@code {scan, running}}: the last state of
  * that kind, read from its file when this process ran none (null when none
  * is known), and the kind of the scan running now (null when none); it
@@ -412,6 +425,62 @@ public class SecurityPlugin extends Plugin {
         ret.put("notificationsEnabled", NotificationManagerCompat.from(ctx).areNotificationsEnabled());
         ret.put("channelBlocked", blocked);
         call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void getHibp(PluginCall call) {
+        call.resolve(hibp());
+    }
+
+    @PluginMethod
+    public void setHibp(PluginCall call) {
+        Object on = call.getData().opt("on");
+        if (!(on instanceof Boolean)) {
+            call.reject("on must be a boolean", "bad_value");
+            return;
+        }
+        HibpMath.setOption(getContext(), (Boolean) on);
+        call.resolve(hibp());
+    }
+
+    @PluginMethod
+    public void pwnedRange(PluginCall call) {
+        if (!BuildConfig.HIBP) {
+            call.reject("leaked password check removed from this build", "removed");
+            return;
+        }
+        if (!HibpMath.optionOn(getContext())) {
+            call.reject("leaked password check turned off", "option_off");
+            return;
+        }
+        String prefix = call.getString("prefix");
+        if (!HibpMath.validPrefix(prefix)) {
+            call.reject("prefix refused", "bad_prefix");
+            return;
+        }
+        try {
+            probes.execute(() -> {
+                try {
+                    JSObject ret = new JSObject();
+                    ret.put("body", HibpRanges.fetch(prefix));
+                    call.resolve(ret);
+                } catch (HibpMath.Failure f) {
+                    call.reject("range not read", f.code);
+                } catch (RuntimeException e) {
+                    call.reject("range not read", "failed");
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            call.reject("range not read", "failed");
+        }
+    }
+
+    /** {@code {inBuild, option}} of getHibp and setHibp. */
+    private JSObject hibp() {
+        JSObject ret = new JSObject();
+        ret.put("inBuild", BuildConfig.HIBP);
+        ret.put("option", HibpMath.optionOn(getContext()));
+        return ret;
     }
 
     /** {@code {inBuild, option, visibility}} of getAllPackages and setAllPackages. */

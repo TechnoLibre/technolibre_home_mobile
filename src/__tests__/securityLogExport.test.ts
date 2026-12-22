@@ -39,7 +39,10 @@ const ENTRIES: SecurityLogEntry[] = [
             oldNotAfter: OLD_NOT_AFTER, newNotAfter: NEW_NOT_AFTER,
         },
     }),
-    entry("odoo", { at: at(2), kind: "app", type: "hibp_found", severity: "risk", account: "https://erp.example.com|alice" }),
+    entry("odoo", {
+        at: at(2), kind: "app", type: "hibp_found", severity: "risk", account: "https://erp.example.com|alice",
+        detail: { count: 3861493, source: "stored" },
+    }),
     entry("ssh", { at: at(3), kind: "app", type: "hibp_found", severity: "risk", account: "server:192.0.2.9|deploy" }),
     entry("lan", {
         at: at(4), subnet: "192.0.2.0/24", fixCount: 0, dedupeKey: "scan:lan_all:1",
@@ -84,6 +87,10 @@ describe("security log export", () => {
             }
         }
         expect(text).toContain("192.0.2.0/24");
+        // An exact leak count points back to the password in the public Pwned Passwords list
+        expect(byId.get("odoo")!.detail).toEqual({ countAtLeast: 100_000, source: "stored" });
+        for (const out of [json, text]) expect(out).not.toMatch(/3\s?861\s?493/u);
+        expect(text).toContain(tr("security.log.detail.hibp_count", { count: (100_000).toLocaleString("fr") }));
     });
 
     it("keeps only the UTC day of a certificate's end of validity", () => {

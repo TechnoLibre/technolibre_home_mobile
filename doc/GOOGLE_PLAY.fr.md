@@ -92,6 +92,32 @@ la case « Voir toutes les applis installées » est grisée et dit « Retiré d
 cette version ». Dans toute autre construction, la même case, cochée par
 défaut, arrête l'usage de la permission.
 
+## Ce que `-PnoHibp` retire
+
+Options › Sécurité › Mot de passe divulgué fait un appel à un tiers, et un
+seul : l'API de plages Pwned Passwords de Have I Been Pwned
+(`api.pwnedpasswords.com`). L'app calcule le SHA-1 d'un mot de passe sur le
+téléphone et n'envoie que ses 5 premiers caractères hexadécimaux, en https,
+avec l'en-tête `Add-Padding: true` pour que la taille de la réponse ne dise
+rien ; les suffixes reçus sont comparés sur le téléphone. Elle ne se fait
+qu'après un toucher (mots de passe enregistrés, mot de passe saisi) ou un oui
+à la question posée quand une page enregistre un nouveau mot de passe, jamais
+en arrière-plan. L'option « Vérifier les mots de passe auprès de Have I Been
+Pwned », dans Options › Sécurité › Réglages, est active par défaut et le code
+natif la fait respecter.
+
+`-PnoHibp` compile `src/nohibp/java` au lieu de `src/hibp/java` : son
+`HibpRanges` est un bouchon qui ne contacte rien et ne nomme aucun hôte, et
+`BuildConfig.HIBP` vaut false, si bien que le plugin refuse la vérification.
+La page et la case disent alors « Retiré de cette version ». Aucune
+permission ne change : `INTERNET` reste pour Odoo et ntfy.
+
+Pour le formulaire Sécurité des données : la vérification n'envoie rien de
+personnel. Les 5 caractères d'une empreinte n'identifient ni le mot de passe
+ni l'utilisateur ; le service ne voit qu'eux et, comme pour toute requête
+https, l'adresse réseau du téléphone. Ni le mot de passe, ni son empreinte,
+ni la réponse ne sont gardés ou partagés.
+
 ## Si une construction Play garde les niveaux 1 et 2
 
 Ces deux justifications ne valent que pour une construction qui garde les
@@ -151,7 +177,7 @@ ajoutée à l'app ou à un plugin a sa place dans ce tableau.
 
 | Permission | Ce qui s'en sert | Dans une construction Play |
 |---|---|---|
-| `INTERNET` | Odoo, ntfy, bundles | gardée |
+| `INTERNET` | Odoo, ntfy, bundles ; la vérification des mots de passe divulgués (5 caractères d'un SHA-1, voir `-PnoHibp`) | gardée |
 | `ACCESS_NETWORK_STATE` | plugin réseau ; niveau 2 (Wi-Fi) ; reprise de la passerelle SMS ; le réseau Wi-Fi des balayages de sécurité | gardée |
 | `WAKE_LOCK` | les tâches des notifications et l'attente ; notifications locales ; le service des balayages de sécurité | gardée |
 | `POST_NOTIFICATIONS` | toute notification de l'app | gardée |

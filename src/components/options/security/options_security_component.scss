@@ -264,3 +264,9 @@
 		margin: 0 0 0.5rem;
 	}
 }
+
+// A section reached by its hash (#security-settings) is outlined while the page scrolls to it
+.security__anchor--flash {
+	outline: 2px solid var(--accent-color);
+	outline-offset: 2px;
+}

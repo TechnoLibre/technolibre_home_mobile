@@ -3,6 +3,7 @@ import { Dialog } from "@capacitor/dialog";
 
 import { BiometryUtils } from "../../../utils/biometryUtils";
 import { EnhancedComponent } from "../../../js/enhancedComponent";
+import { defaultOfferDeps, offerPwnedCheck } from "../../../services/security/pwnedOffer";
 import { ErrorMessages } from "../../../constants/errorMessages";
 import { HeadingComponent } from "../../heading/heading_component";
 
@@ -164,6 +165,13 @@ export class ServersEditComponent extends EnhancedComponent {
             return;
         }
 
+        // A credential left as stored (ignoreCredential) is not a new one: nothing to offer
+        if (!this.state.ignoreCredential && updatedServer.authType === "password") {
+            await offerPwnedCheck(
+                { password: updatedServer.password, account: `server:${updatedServer.host}|${updatedServer.username}` },
+                defaultOfferDeps({ securityLog: this.securityLog }),
+            );
+        }
         window.history.back();
     }
 

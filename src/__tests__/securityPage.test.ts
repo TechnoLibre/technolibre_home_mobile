@@ -147,12 +147,60 @@ describe("OptionsSecurityComponent", () => {
             getDeviceCheck: vi.fn(async () => { throw new Error("not read here"); }),
             getScan: vi.fn(async () => ({ scan: null, running: null })),
             startPhoneScan: vi.fn(async () => ({ scan: null })),
+            getHibp: vi.fn(async () => ({ inBuild: true, option: true })),
+            pwnedRange: vi.fn(async () => ({ body: "" })),
         };
         __setPluginMock("SecurityPlugin", sec);
         vi.spyOn(console, "warn").mockImplementation(() => undefined);
         await mountPage(OptionsSecurityComponent, true);
         expect(sec.getScan).not.toHaveBeenCalled();
         expect(sec.startPhoneScan).not.toHaveBeenCalled();
+        expect(sec.pwnedRange).not.toHaveBeenCalled();
+    });
+
+    it("the settings switch reflects and stores the HIBP option", async () => {
+        const sec = {
+            getDeviceCheck: vi.fn(async () => { throw new Error("not read here"); }),
+            getHibp: vi.fn(async () => ({ inBuild: true, option: true })),
+            setHibp: vi.fn(async ({ on }: { on: boolean }) => ({ inBuild: true, option: on })),
+        };
+        __setPluginMock("SecurityPlugin", sec);
+        vi.spyOn(console, "warn").mockImplementation(() => undefined);
+        await mountPage(OptionsSecurityComponent, true);
+        const section = host.querySelector("#security-settings")!;
+        expect(text(section.querySelector("h2"))).toBe(t("security.settings.title"));
+        const box = host.querySelector<HTMLInputElement>("#security-hibp-option")!;
+        expect(box.closest("label.options-check")!.textContent).toContain(t("security.hibp.option"));
+        expect(box.checked).toBe(true);
+        expect(box.disabled).toBe(false);
+        box.click();
+        await settle();
+        expect(sec.setHibp).toHaveBeenCalledWith({ on: false });
+        expect(box.checked).toBe(false);
+
+        sec.setHibp.mockRejectedValueOnce(new Error("not stored"));
+        box.click();
+        await settle();
+        expect(box.checked).toBe(false);
+        expect(section.textContent).toContain(t("security.hibp.save_failed"));
+    });
+
+    it("removed from this build greys the switch", async () => {
+        const sec = {
+            getDeviceCheck: vi.fn(async () => { throw new Error("not read here"); }),
+            getHibp: vi.fn(async () => ({ inBuild: false, option: true })),
+        };
+        __setPluginMock("SecurityPlugin", sec);
+        vi.spyOn(console, "warn").mockImplementation(() => undefined);
+        await mountPage(OptionsSecurityComponent, true);
+        const box = host.querySelector<HTMLInputElement>("#security-hibp-option")!;
+        expect(box.disabled).toBe(true);
+        expect(host.querySelector("#security-settings")!.textContent).toContain(t("security.hibp.removed"));
+    });
+
+    it("off Android the hub has no settings section", async () => {
+        await mountPage(OptionsSecurityComponent, false);
+        expect(host.querySelector("#security-settings")).toBeNull();
     });
 
     it("the hub says when security alerts cannot show", async () => {
