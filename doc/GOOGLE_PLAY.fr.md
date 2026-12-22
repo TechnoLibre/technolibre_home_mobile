@@ -185,6 +185,8 @@ ajoutée à l'app ou à un plugin a sa place dans ce tableau.
 | `FOREGROUND_SERVICE` | services de premier plan | gardée |
 | `FOREGROUND_SERVICE_DATA_SYNC` | téléchargement du modèle de parole | gardée |
 | `FOREGROUND_SERVICE_SPECIAL_USE` | `SmsGatewayService` ; `SecurityScanService` (balayage de sécurité lancé par l'utilisateur) ; `ChatPushService` dans une construction temps réel | gardée pour `SecurityScanService`, avec sa justification ; dans une construction `-PnoScanService`, retirée sauf si les niveaux 1 et 2 restent |
+| `FOREGROUND_SERVICE_SPECIAL_USE` | `SmsGatewayService` ; `ChatPushService` dans une construction temps réel | retirée sauf si les niveaux 1 et 2 restent |
+| `FOREGROUND_SERVICE_MEDIA_PLAYBACK` | le lecteur de la bibliothèque média (`MediaPlaybackService`) | gardée |
 | `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | niveaux 1 et 2 (la boîte de dialogue directe) | retirée sans temps réel |
 | `SCHEDULE_EXACT_ALARM` | cadence de la passerelle SMS | retirée |
 | `SEND_SMS` | la passerelle SMS | retirée |

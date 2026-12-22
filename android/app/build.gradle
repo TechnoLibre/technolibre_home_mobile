@@ -371,8 +371,13 @@ dependencies {
     implementation "androidx.camera:camera-lifecycle:1.4.2"
     implementation "androidx.camera:camera-view:1.4.2"
     // ListenableFuture of ProcessCameraProvider.getInstance: CameraX keeps it off the
-    // compile classpath.
-    implementation "com.google.guava:guava:31.1-android"
+    // compile classpath. Media3's session answers its commands with the same type;
+    // 33.3.1-android is the version Media3 declares.
+    implementation "com.google.guava:guava:33.3.1-android"
+    // Media library player: ExoPlayer in a MediaSessionService, its media
+    // notification and its session for the lock screen and media buttons.
+    implementation "androidx.media3:media3-exoplayer:$media3Version"
+    implementation "androidx.media3:media3-session:$media3Version"
 }
 
 apply from: 'capacitor.build.gradle'

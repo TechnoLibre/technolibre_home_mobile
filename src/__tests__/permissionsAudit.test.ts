@@ -102,6 +102,10 @@ const LOGICAL_TO_ANDROID: Record<string, string[]> = {
         "android.permission.READ_MEDIA_VIDEO",
         "android.permission.READ_EXTERNAL_STORAGE",
     ],
+    // Jouer de la musique ou une vidéo écran éteint, avec sa notification :
+    // un service de premier plan de type mediaPlayback, réclamé par le
+    // lecteur.
+    media_playback: ["android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"],
 };
 
 // Android perms not expected to map to any catalog logical name —

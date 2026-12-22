@@ -35,4 +35,5 @@
     <string name="security_alert_device_admin_added">Nouvel administrateur de l\'appareil : {app}</string>
     <string name="security_alert_user_ca_added">Nouveau certificat utilisateur installé</string>
     <string name="security_alert_user_ca_changed">Certificat utilisateur remplacé</string>
+    <string name="media_channel_name">Lecture de médias</string>
 </resources>

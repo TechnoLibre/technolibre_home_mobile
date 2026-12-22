@@ -27,7 +27,6 @@ import android.media.ExifInterface;
 import android.media.MediaMetadataRetriever;
 import android.net.Uri;
 import android.os.Build;
-import android.os.Environment;
 import android.os.SystemClock;
 import android.provider.DocumentsContract;
 import android.provider.MediaStore;
@@ -437,8 +436,7 @@ public class MediaLibraryPlugin extends Plugin {
         try {
             List<MediaStoreFolders.Row> rows = MediaStoreQuery.rows(resolver(), Build.VERSION.SDK_INT, audio, video,
                 cancelled);
-            List<TreeWalk.Folder> folders = MediaStoreFolders.group(rows,
-                Environment.getExternalStorageDirectory().getAbsolutePath());
+            List<TreeWalk.Folder> folders = MediaStoreFolders.group(rows, MediaStoreFolders.primaryRoot());
             progressOf(scanId).at(folders.size(), rows.size());
             if (cancelled.get()) throw new CancellationException();
             answer = scanAnswer(new TreeWalk.Result(folders, 0));

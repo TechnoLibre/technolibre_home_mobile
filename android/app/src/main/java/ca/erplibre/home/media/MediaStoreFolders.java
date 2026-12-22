@@ -1,5 +1,7 @@
 package ca.erplibre.home.media;
 
+import android.os.Environment;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -11,8 +13,10 @@ import java.util.Set;
 
 /**
  * The rows of Android's media index (MediaStore) grouped into the folders
- * of a scan, with the rules of TreeWalk. No Android type: MediaStoreQuery
- * reads the rows on a device, the tests build them.
+ * of a scan, with the rules of TreeWalk. No Android type but in
+ * primaryRoot(): MediaStoreQuery reads the rows on a device, the tests
+ * build them. The scan and the player's queue both group with
+ * primaryRoot(), so they derive the same relPath below Android 10.
  *
  * A row's folder is its relPath: RELATIVE_PATH (Android 10 and later)
  * without its outer slashes, prefixed by VOLUME_NAME on a volume other
@@ -72,6 +76,11 @@ final class MediaStoreFolders {
     }
 
     private MediaStoreFolders() {}
+
+    /** The absolute path of the primary storage, the primaryRoot every grouping of the app passes. */
+    static String primaryRoot() {
+        return Environment.getExternalStorageDirectory().getAbsolutePath();
+    }
 
     /**
      * The relPath of a row's folder; "" for the top of the primary storage,

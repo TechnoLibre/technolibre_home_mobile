@@ -3,8 +3,10 @@ import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// Build files that the removed video player plugin and its Cast setup used
-// to touch. Each test reads them from the app root as text.
+// Build files of the media player: what the removed video player plugin
+// and its Cast setup used to touch, and the Media3 dependencies, service
+// and permission that replace them. Each test reads them from the app root
+// as text.
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (path: string): string => readFileSync(resolve(ROOT, path), "utf8");
 
@@ -21,6 +23,17 @@ function lineAbove(text: string, needle: string): string {
 	const at = lines.findIndex((line) => line.includes(needle));
 	expect(at).toBeGreaterThan(0);
 	return lines[at - 1].trim();
+}
+
+/** The `<service>` element whose android:name is `name`, up to its closing tag. */
+function serviceBlock(text: string, name: string): string {
+	const at = text.indexOf(`android:name="${name}"`);
+	expect(at).toBeGreaterThan(0);
+	const start = text.lastIndexOf("<service", at);
+	const end = text.indexOf("</service>", at);
+	expect(start).toBeGreaterThanOrEqual(0);
+	expect(end).toBeGreaterThan(at);
+	return text.slice(start, end);
 }
 
 /** The first line that contains `needle`. */
@@ -67,5 +80,24 @@ describe("media player build", () => {
 		expect(lineWith(xml, writePerm)).toContain('android:maxSdkVersion="32"');
 		expect(xml).not.toContain("CapacitorVideoPlayer");
 		expect(xml).not.toContain("video player");
+	});
+
+	it("Media3 is pinned once", () => {
+		expect(read("android/variables.gradle")).toContain("media3Version = '1.11.2'");
+		const gradle = read("android/app/build.gradle");
+		expect(gradle).toContain("androidx.media3:media3-exoplayer:$media3Version");
+		expect(gradle).toContain("androidx.media3:media3-session:$media3Version");
+		expect(gradle).not.toContain("androidx.media3:media3-cast");
+		expect(gradle).toContain("com.google.guava:guava:33.3.1-android");
+		expect(gradle.match(/androidx\.media3:/g)?.length).toBe(2);
+	});
+
+	it("the playback service is a mediaPlayback foreground service", () => {
+		const xml = read(MANIFEST);
+		const service = serviceBlock(xml, ".media.MediaPlaybackService");
+		expect(service).toContain('android:foregroundServiceType="mediaPlayback"');
+		expect(service).toContain('android:exported="true"');
+		expect(service).toContain("androidx.media3.session.MediaSessionService");
+		expect(xml).toContain('<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />');
 	});
 });

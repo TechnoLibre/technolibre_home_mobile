@@ -139,6 +139,19 @@
             android:foregroundServiceType="location"
             android:exported="false" />
 
+        <!-- Media library player: Media3 starts and stops its foreground
+             itself. Exported because the system's controllers (media
+             notification, lock screen, Bluetooth, media card) bind it;
+             onConnect rejects every controller Media3 does not trust. -->
+        <service
+            android:name=".media.MediaPlaybackService"
+            android:foregroundServiceType="mediaPlayback"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+            </intent-filter>
+        </service>
+
         <!-- Passerelle SMS.
 
              Le type est "specialUse" et non "dataSync" : Android 15 plafonne
@@ -464,6 +477,8 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <!-- API 34+: foreground service of type location (track recorder). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <!-- API 34+: foreground service of type mediaPlayback (media library player). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
     <uses-feature android:name="android.hardware.sensor.compass" android:required="false" />
     <!-- Stream Deck USB Host -->
