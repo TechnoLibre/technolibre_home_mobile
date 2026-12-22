@@ -16,6 +16,8 @@ import type {
     AlbumRef,
     LastSession,
     MediaPlayerPluginApi,
+    MirrorAlbum,
+    MirrorRoot,
     PlayAlbumRequest,
     PlayerState,
     PlayerStringsMap,
@@ -139,6 +141,7 @@ function fakePlayer() {
         forgetRoot: vi.fn(async (_o: { rootId: string }): Promise<void> => undefined),
         dismiss: vi.fn(async (): Promise<void> => undefined),
         setVideoMode: vi.fn(async (_o: VideoModeRequest): Promise<void> => undefined),
+        mirrorLibrary: vi.fn(async (_o: { roots: MirrorRoot[]; albums: MirrorAlbum[]; strings: PlayerStringsMap }): Promise<void> => undefined),
         addListener: vi.fn(async (
             event: "state" | "trackSkipped" | "positionSaved" | "videoMode",
             fn:
@@ -233,8 +236,24 @@ describe("MediaPlayerService.playAlbum", () => {
                 full_screen: t("media.player.full_screen"),
                 move_left: t("media.native.move_left"),
                 move_right: t("media.native.move_right"),
+                tag_not_found: t("media.native.tag_not_found", { name: "{name}" }),
+                tag_ambiguous: t("media.native.tag_ambiguous", { name: "{name}" }),
+                tag_unreadable: t("media.native.tag_unreadable"),
+                tag_denied: t("media.native.tag_denied"),
+                tag_failed: t("media.native.tag_failed"),
+                tag_nothing: t("media.native.tag_nothing"),
             },
         });
+    });
+
+    it("playerStrings carries the tag texts with their {name} placeholder", () => {
+        const s = playerStrings();
+        expect(s.tag_not_found).toBe("Album introuvable : {name}");
+        expect(s.tag_ambiguous).toBe("Plusieurs albums « {name} » : ouvrez l'appli pour choisir.");
+        expect(s.tag_unreadable).toBe("Ce tag média n'est pas lisible.");
+        expect(s.tag_denied).toBe("L'accès au dossier de l'album a été retiré : ouvrez l'appli.");
+        expect(s.tag_failed).toBe("Le tag média n'a pas pu lancer la lecture.");
+        expect(s.tag_nothing).toBe("Rien ne joue.");
     });
 
     it("a track asked starts there; a stored position resumes; from the start ignores it", async () => {
@@ -285,6 +304,23 @@ describe("MediaPlayerService snapshot", () => {
         unsubscribe();
         fake.emitState(live());
         expect(seen).toHaveLength(2);
+    });
+
+    it("start mirrors the library once and plays nothing", async () => {
+        const { fake, service, id } = await setup();
+        await service.start();
+        expect(fake.api.mirrorLibrary).toHaveBeenCalledTimes(1);
+        expect(fake.api.mirrorLibrary.mock.calls[0][0]).toEqual({
+            roots: [{ id: ROOT_ID, kind: "saf", uri: ROOT_URI, name: "Music" }],
+            albums: [{ id, rootId: ROOT_ID, relPath: "Disc 2", name: "Disc 2" }],
+            strings: playerStrings(),
+        });
+        expect(fake.api.playAlbum).not.toHaveBeenCalled();
+        expect(fake.api.play).not.toHaveBeenCalled();
+        expect(fake.api.resumeLast).not.toHaveBeenCalled();
+        await service.mirrorLibrary();
+        expect(fake.api.mirrorLibrary).toHaveBeenCalledTimes(2);
+        expect(fake.api.playAlbum).not.toHaveBeenCalled();
     });
 
     it("start reads the state once and plays nothing", async () => {

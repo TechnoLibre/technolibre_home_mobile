@@ -40,6 +40,10 @@ import ca.erplibre.home.PipAspect;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+
 /**
  * The app's side of MediaPlaybackService: a Media3 MediaController bound
  * to the service, which this plugin drives for the WebView.
@@ -70,7 +74,9 @@ import org.json.JSONObject;
  * controller as they are; seekTo, setShuffle and setRepeat reject
  * invalid_arguments for a missing or bad value. volume and adjustVolume
  * read and step Android's music stream, with its volume panel shown, and
- * need no service.
+ * need no service. mirrorLibrary writes the library's roots and albums
+ * (LibraryMirror) and the player's texts on a background executor, for
+ * the media tags read with the app closed, and binds nothing.
  *
  * Video: setVideoMode places the current video in a VideoOverlay above
  * the WebView, made with the connected controller at the first mode that
@@ -106,6 +112,9 @@ public class MediaPlayerPlugin extends Plugin {
     private static final String INVALID = "invalid_arguments";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
+
+    /** Writes the library's mirror off the main looper, one at a time and in the order sent. */
+    private final ExecutorService mirrors = Executors.newSingleThreadExecutor();
 
     /** The connection under way or made; null when none. Main looper only. */
     private ListenableFuture<MediaController> controllerFuture;
@@ -155,6 +164,7 @@ public class MediaPlayerPlugin extends Plugin {
     @Override
     protected void handleOnDestroy() {
         destroyed = true;
+        mirrors.shutdown();
         releaseOverlay();
         ListenableFuture<MediaController> future = controllerFuture;
         connected = null;
@@ -527,6 +537,41 @@ public class MediaPlayerPlugin extends Plugin {
             onMain(call, controller -> settle(call, controller.sendCustomCommand(
                 new SessionCommand(PlayerCommands.DISMISS, Bundle.EMPTY), Bundle.EMPTY)));
         });
+    }
+
+    /**
+     * Copies the library for the media tags read with the app closed:
+     * roots [{id, kind, uri, name}] and albums [{id, rootId, relPath,
+     * name}] into LibraryMirror, the texts of strings into PlayerStrings.
+     * Writes on the mirrors executor, one write after the other, and
+     * resolves once both are stored; never binds the service. Rejects
+     * invalid_arguments for a missing array or more than
+     * LibraryMirror.MAX_ALBUMS albums, failed once the plugin is destroyed.
+     */
+    @PluginMethod
+    public void mirrorLibrary(PluginCall call) {
+        JSArray roots = call.getArray("roots");
+        JSArray albums = call.getArray("albums");
+        JSObject strings = call.getObject("strings");
+        if (roots == null || albums == null || albums.length() > LibraryMirror.MAX_ALBUMS) {
+            call.reject(INVALID, INVALID);
+            return;
+        }
+        Context context = getContext().getApplicationContext();
+        try {
+            mirrors.execute(() -> {
+                try {
+                    LibraryMirror.of(context).write(roots, albums, System.currentTimeMillis());
+                    PlayerStrings.write(PlayerPrefs.of(context), PlayRequest.strings(strings));
+                } catch (IllegalArgumentException e) {
+                    call.reject(INVALID, INVALID);
+                    return;
+                }
+                call.resolve();
+            });
+        } catch (RejectedExecutionException e) {
+            call.reject("failed", "failed");
+        }
     }
 
     /**

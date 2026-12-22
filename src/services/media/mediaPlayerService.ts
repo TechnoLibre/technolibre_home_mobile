@@ -23,8 +23,12 @@
  * called only when the mode or the inline box differs from the last one
  * sent, and the native window's own changes (videoMode) count as sent.
  *
+ * mirrorLibrary copies the library's roots and albums natively
+ * (libraryMirror.ts), where a media tag read with the app closed finds its
+ * album; start() sends a first copy, and each change of the index another.
+ *
  * Nothing here starts playback except playAlbum and toggle, each called by
- * a person's tap: start() and refresh() read the state and play nothing.
+ * a person's tap: start(), refresh() and mirrorLibrary() play nothing.
  */
 
 import { t } from "../../i18n";
@@ -46,6 +50,7 @@ import type {
     VolumeLevel,
 } from "../../plugins/mediaPlayerPlugin";
 import type { MediaAlbum, MediaLibraryStore, MediaRoot } from "./mediaLibraryStore";
+import { LibraryMirrorSync } from "./libraryMirror";
 import { mirrorPositions } from "./positionSync";
 import { itemKeyOf, placementFor } from "./videoPlacement";
 
@@ -97,7 +102,11 @@ export function nextRepeat(m: RepeatMode): RepeatMode {
     return REPEAT_CYCLE[m];
 }
 
-/** The texts the native service shows without the WebView, in the app's language. */
+/**
+ * The texts the native service shows without the WebView, in the app's
+ * language. The tag notices keep "{name}" as it is, for the native side
+ * to replace with the album name a tag carries.
+ */
 export function playerStrings(): PlayerStringsMap {
     return {
         channel: t("media.native.channel"),
@@ -110,6 +119,12 @@ export function playerStrings(): PlayerStringsMap {
         full_screen: t("media.player.full_screen"),
         move_left: t("media.native.move_left"),
         move_right: t("media.native.move_right"),
+        tag_not_found: t("media.native.tag_not_found", { name: "{name}" }),
+        tag_ambiguous: t("media.native.tag_ambiguous", { name: "{name}" }),
+        tag_unreadable: t("media.native.tag_unreadable"),
+        tag_denied: t("media.native.tag_denied"),
+        tag_failed: t("media.native.tag_failed"),
+        tag_nothing: t("media.native.tag_nothing"),
     };
 }
 
@@ -214,6 +229,8 @@ export class MediaPlayerService {
     private inlineRect: CssRect | null = null;
     /** The item whose window the person closed: it stays sound only. */
     private dismissedKey: string | null = null;
+    /** Sends the library's native copy, one write at a time. */
+    private readonly librarySync: LibraryMirrorSync;
 
     constructor(
         private readonly plugin: MediaPlayerPluginApi,
@@ -221,9 +238,13 @@ export class MediaPlayerService {
         private readonly now: () => number = () => Date.now(),
     ) {
         this.current = emptySnapshot(now());
+        this.librarySync = new LibraryMirrorSync(store, plugin, playerStrings);
     }
 
-    /** Listens to the plugin's events once, then reads the state. Plays nothing. */
+    /**
+     * Listens to the plugin's events once, then reads the state while the
+     * library's native copy is written. Plays nothing.
+     */
     async start(): Promise<void> {
         if (!this.listening) {
             this.listening = true;
@@ -236,7 +257,20 @@ export class MediaPlayerService {
             });
             await this.plugin.addListener("videoMode", (e) => this.nativeVideoMode(e));
         }
-        await this.refresh();
+        const mirrored = this.mirrorLibrary();
+        try {
+            await this.refresh();
+        } finally {
+            await mirrored;
+        }
+    }
+
+    /**
+     * Writes the library's roots and albums natively, after the write under
+     * way; never rejects (a failure is logged) and plays nothing.
+     */
+    mirrorLibrary(): Promise<void> {
+        return this.librarySync.schedule();
     }
 
     /**

@@ -286,6 +286,9 @@ async function startApp() {
 		// A removed root (or the phone source turned off) stops its album and
 		// takes its native positions and last queue.
 		mediaLibrary.onRootRemoved = (id) => mediaPlayer.forgetRoot(id);
+		// Each run and each removal copies the library natively, for the
+		// media tags read with the app closed.
+		mediaLibrary.onIndexChanged = () => mediaPlayer.mirrorLibrary();
 		void mediaPlayer.start().catch((e) => console.warn("[boot] media player not started:", e));
 	}
 

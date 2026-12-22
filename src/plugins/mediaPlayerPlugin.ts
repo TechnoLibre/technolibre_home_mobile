@@ -10,7 +10,8 @@ import type { MediaKind, MediaRootKind } from "../services/media/mediaLibrarySto
  * (started by a headset or Android's media card); state() with no service
  * answers an inactive state without binding it, and nothing here plays
  * without a call to playAlbum(), play() or resumeLast(). positions() and
- * lastSession() read the phone's storage, never the service.
+ * lastSession() read the phone's storage, never the service, and
+ * mirrorLibrary() writes there.
  *
  * Video: setVideoMode() places the current video in a native view above
  * the WebView, which reads files of any size in place: "inline" over the
@@ -47,8 +48,9 @@ export interface AlbumRef {
 /**
  * Texts the native side shows without the WebView: the notification
  * channel's name, the Stop button, the notice of a resume Android refused,
- * and the labels of the video window, of its buttons and of its TalkBack
- * actions.
+ * the labels of the video window, of its buttons and of its TalkBack
+ * actions, and the notices of a media tag (tag_*), where "{name}" stands
+ * for the album name the tag carries and is replaced natively.
  */
 export interface PlayerStringsMap {
     channel: string;
@@ -61,6 +63,28 @@ export interface PlayerStringsMap {
     full_screen: string;
     move_left: string;
     move_right: string;
+    tag_not_found: string;
+    tag_ambiguous: string;
+    tag_unreadable: string;
+    tag_denied: string;
+    tag_failed: string;
+    tag_nothing: string;
+}
+
+/** A root of the library as mirrored natively: its id, kind, URI (tree or "mediastore:external") and name. */
+export interface MirrorRoot {
+    id: string;
+    kind: MediaRootKind;
+    uri: string;
+    name: string;
+}
+
+/** An album of the library as mirrored natively: its id, root, folder path under the root and name. */
+export interface MirrorAlbum {
+    id: string;
+    rootId: string;
+    relPath: string;
+    name: string;
 }
 
 /**
@@ -217,6 +241,13 @@ export interface MediaPlayerPluginApi {
      * the window and binds nothing.
      */
     setVideoMode(o: VideoModeRequest): Promise<void>;
+    /**
+     * Copies the library's roots and albums (at most 20 000) and the
+     * player's texts into the phone's storage, where a media tag read with
+     * the app closed finds its album; binds nothing and plays nothing.
+     * Rejects "invalid_arguments" for a missing list or more albums.
+     */
+    mirrorLibrary(o: { roots: MirrorRoot[]; albums: MirrorAlbum[]; strings: PlayerStringsMap }): Promise<void>;
     addListener(event: "state", fn: (s: PlayerState) => void): Promise<PluginListenerHandle>;
     addListener(event: "trackSkipped", fn: (s: TrackSkipped) => void): Promise<PluginListenerHandle>;
     /**

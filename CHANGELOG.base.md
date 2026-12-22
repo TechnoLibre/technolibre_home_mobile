@@ -1293,6 +1293,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   types the « card received » screen takes, or as the text of a QR code;
   the read views, the history and the QR reader show its action, album,
   track and mode
+- **Media library mirrored for tags** — the app keeps a native copy of its
+  folders and albums (folder names and tree addresses, no file), refreshed
+  after each scan and removal, so a media tag finds its album with the app
+  closed: by folder and path, or by its name when the folder was added
+  again from elsewhere
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
@@ -3567,6 +3572,11 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   carte que prend l'écran « carte reçue », ou par le texte d'un code QR ;
   les vues de lecture, l'historique et le lecteur QR montrent son action,
   son album, sa piste et son mode
+- **Bibliothèque reflétée pour les tags** — l'appli garde une copie native
+  de ses dossiers et albums (noms de dossiers et adresses d'arborescence,
+  aucun fichier), rafraîchie après chaque balayage et chaque retrait, pour
+  qu'un tag média trouve son album appli fermée : par dossier et chemin, ou
+  par son nom quand le dossier a été ajouté de nouveau depuis ailleurs
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

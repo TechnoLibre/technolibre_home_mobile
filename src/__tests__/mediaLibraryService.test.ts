@@ -880,10 +880,43 @@ describe("the phone source", () => {
     });
 });
 
+describe("MediaLibraryService.onIndexChanged", () => {
+    it("onIndexChanged runs after a run and after a removal", async () => {
+        const { fake, service } = await setup();
+        fake.scans.set(URI_A, [{ result: twoAlbums() }]);
+        const changed = vi.fn(async (): Promise<void> => undefined);
+        service.onIndexChanged = changed;
+        await service.rescanAll();
+        expect(changed).toHaveBeenCalledTimes(1);
+        await service.removeRoot(root().id);
+        expect(changed).toHaveBeenCalledTimes(2);
+    });
+
+    it("a rejected onIndexChanged is logged and the run and the removal still resolve", async () => {
+        const { fake, service } = await setup();
+        fake.scans.set(URI_A, [{ result: twoAlbums() }]);
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+        service.onIndexChanged = vi.fn(async (): Promise<void> => {
+            throw new Error("content://com.example.docs/tree/secret");
+        });
+        await expect(service.rescanAll()).resolves.toMatchObject({ roots: 1 });
+        await expect(service.removeRoot(root().id)).resolves.toBeUndefined();
+        await vi.waitFor(() => expect(warn).toHaveBeenCalledWith("[media] onIndexChanged failed:", "Error"));
+        expect(warn.mock.calls.flat().join(" ")).not.toContain("content://");
+        warn.mockRestore();
+    });
+});
+
 describe("the library in the app", () => {
     it("app.ts hands every removed root to the player", () => {
         const here = dirname(fileURLToPath(import.meta.url));
         const app = readFileSync(resolve(here, "..", "js", "app.ts"), "utf8");
         expect(app).toContain("mediaLibrary.onRootRemoved = (id) => mediaPlayer.forgetRoot(id);");
+    });
+
+    it("app.ts mirrors the library natively after each change of the index", () => {
+        const here = dirname(fileURLToPath(import.meta.url));
+        const app = readFileSync(resolve(here, "..", "js", "app.ts"), "utf8");
+        expect(app).toContain("mediaLibrary.onIndexChanged = () => mediaPlayer.mirrorLibrary();");
     });
 });

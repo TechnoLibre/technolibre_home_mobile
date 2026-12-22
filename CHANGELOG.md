@@ -1287,6 +1287,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   types the « card received » screen takes, or as the text of a QR code;
   the read views, the history and the QR reader show its action, album,
   track and mode
+- **Media library mirrored for tags** — the app keeps a native copy of its
+  folders and albums (folder names and tree addresses, no file), refreshed
+  after each scan and removal, so a media tag finds its album with the app
+  closed: by folder and path, or by its name when the folder was added
+  again from elsewhere
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared

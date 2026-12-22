@@ -24,7 +24,8 @@ import java.util.regex.Pattern;
  * one JSON custom command. The saved positions and the last session are
  * read from the player's prefs without binding the service; forgetting a
  * root or putting the last queue away writes the prefs directly when no
- * service runs. The video overlay plays a closed video as sound only,
+ * service runs, and the library's mirror is written to prefs without
+ * binding it. The video overlay plays a closed video as sound only,
  * leaves full screen with Back, snaps and taps its floating window, names
  * and sizes its buttons, offers TalkBack its moves and stays over the
  * WebView's own rect. Every plugin method has its bridge function, and the
@@ -82,7 +83,7 @@ public class MediaPlayerPluginSourceTest {
             methods++;
             assertTrue(m.group(1) + " is in the bridge", bridge.contains(m.group(1) + "("));
         }
-        assertEquals("the plugin declares its eighteen methods", 18, methods);
+        assertEquals("the plugin declares its nineteen methods", 19, methods);
     }
 
     @Test
@@ -174,6 +175,17 @@ public class MediaPlayerPluginSourceTest {
         assertTrue(dismiss.contains("MediaPlaybackService.running()"));
         assertTrue(dismiss.contains(".clearLast()"));
         assertTrue(dismiss.contains("PlayerCommands.DISMISS"));
+    }
+
+    @Test
+    public void mirror_library_writes_prefs_without_binding_the_service() throws IOException {
+        String mirror = body(PLUGIN, "public void mirrorLibrary(PluginCall call)");
+        assertTrue(mirror.contains("LibraryMirror"));
+        assertTrue(mirror.contains("PlayerStrings.write"));
+        assertTrue(mirror.contains("mirrors.execute("));
+        assertFalse(mirror.contains("connect()"));
+        assertFalse(mirror.contains("onMain("));
+        assertFalse(mirror.contains("sendCustomCommand("));
     }
 
     @Test

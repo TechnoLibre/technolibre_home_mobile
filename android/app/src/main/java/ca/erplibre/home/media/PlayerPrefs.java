@@ -32,7 +32,12 @@ final class PlayerPrefs {
     private PlayerPrefs() {}
 
     static Backing of(Context c) {
-        final SharedPreferences prefs = c.getSharedPreferences(FILE, Context.MODE_PRIVATE);
+        return of(c, FILE);
+    }
+
+    /** The private SharedPreferences file named file, as a Backing; LibraryMirror reads its own file this way. */
+    static Backing of(Context c, String file) {
+        final SharedPreferences prefs = c.getSharedPreferences(file, Context.MODE_PRIVATE);
         return new Backing() {
             @Override
             public String get(String key) {

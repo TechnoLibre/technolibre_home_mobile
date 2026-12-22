@@ -10,14 +10,16 @@ import java.util.Map;
 /**
  * The texts the player shows outside the WebView (notification channel,
  * Stop button, the notice of a resume Android refused, the labels of the
- * video window and of its buttons and TalkBack actions), in the app's
- * language. JavaScript sends them with each
- * play request; write keeps them under the key "strings" of the player's
- * prefs, so a service started with the app closed reads them too. A
- * mirrored non-empty value wins, else the French FALLBACK, else the key
- * itself. A stored value that does not parse as a JSON object reads as no
- * mirror; an empty or null request keeps the mirror there is. No Android
- * type.
+ * video window and of its buttons and TalkBack actions, the notices of a
+ * media tag, whose "{name}" stands for the album name the tag carries),
+ * in the app's language. JavaScript sends them with each play request and
+ * with each mirror of the library (MediaPlayerPlugin.mirrorLibrary); write
+ * keeps them under the key "strings" of the player's prefs, so a service
+ * started with the app closed, or a tag touched before any playback, reads
+ * them too. A mirrored non-empty value wins, else the French FALLBACK,
+ * else the key itself. A stored value that does not parse as a JSON object
+ * reads as no mirror; an empty or null request keeps the mirror there is.
+ * No Android type.
  */
 final class PlayerStrings {
 
@@ -37,6 +39,12 @@ final class PlayerStrings {
         f.put("full_screen", "Plein écran");
         f.put("move_left", "Déplacer à gauche");
         f.put("move_right", "Déplacer à droite");
+        f.put("tag_not_found", "Album introuvable : {name}");
+        f.put("tag_ambiguous", "Plusieurs albums « {name} » : ouvrez l'appli pour choisir.");
+        f.put("tag_unreadable", "Ce tag média n'est pas lisible.");
+        f.put("tag_denied", "L'accès au dossier de l'album a été retiré : ouvrez l'appli.");
+        f.put("tag_failed", "Le tag média n'a pas pu lancer la lecture.");
+        f.put("tag_nothing", "Rien ne joue.");
         FALLBACK = Collections.unmodifiableMap(f);
     }
 
