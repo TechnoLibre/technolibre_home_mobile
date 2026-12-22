@@ -17,6 +17,7 @@ import { MediaPlayerService } from "../services/media/mediaPlayerService";
 import { NoteFile, noteFileAvailable } from "../plugins/noteFilePlugin";
 import { DatabaseService } from "../services/databaseService";
 import { runMigrations } from "../services/migrationService";
+import { migrationBootProgress } from "./bootMigrationProgress";
 import { APP_MIGRATIONS } from "../services/migrations";
 import { TrackStore } from "../services/map/trackStore";
 import { MapStore } from "../services/map/mapStore";
@@ -180,7 +181,9 @@ async function startApp() {
 	await db.initialize(setBootStep);
 
 	setBootStep(t("boot.checking_migrations"));
-	await runMigrations(db, APP_MIGRATIONS, setBootNote);
+	const migrationProgress = migrationBootProgress(document, setBootStep);
+	await runMigrations(db, APP_MIGRATIONS, setBootNote, migrationProgress.onProgress);
+	migrationProgress.done();
 	// The search index is made by several statements, which a stop can split. A migration stopped midway runs again,
 	// except the two versionFirst ones, but a database migrated while every version was written before its run may hold
 	// an index a stop left incomplete: whatever part is missing is made here, before any chat write

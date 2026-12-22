@@ -1493,6 +1493,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   4.5:1 in the eight themes with each accent
 
 ### Fixed
+- **Boot after an install or an update** — the migration history is a
+  table of the database, one row inserted per migration, instead of a
+  secure-storage value read and rewritten whole at each migration: that
+  store decrypts every few hundred bytes in the phone's security
+  hardware, so on a slow phone a fresh install stayed minutes on
+  « Checking migrations… ». A history kept by an earlier version is
+  imported once. The start screen shows « Migration i/N » and announces
+  to a screen reader only the start and the end of the run; Options ›
+  Migration history is translated
 - **Text on an accent fill** — the active chips and buttons of the
   options (code setup, camera stream, Stream Deck, synced data) and the
   count of a calendar day write their text in the black or white each

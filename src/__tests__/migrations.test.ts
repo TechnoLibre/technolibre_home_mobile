@@ -501,6 +501,8 @@ describe("encryptExistingCredentials counts", () => {
 
     it("prints numbers in the migration summary", async () => {
         const db = new DatabaseService();
+        // runMigrations writes its history rows in the database
+        await db.initialize();
         stubRows(db);
         const info = vi.spyOn(console, "info").mockImplementation(() => {});
         const summaries: string[] = [];

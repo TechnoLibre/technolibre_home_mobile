@@ -1499,6 +1499,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   4.5:1 in the eight themes with each accent
 
 ### Fixed
+- **Boot after an install or an update** — the migration history is a
+  table of the database, one row inserted per migration, instead of a
+  secure-storage value read and rewritten whole at each migration: that
+  store decrypts every few hundred bytes in the phone's security
+  hardware, so on a slow phone a fresh install stayed minutes on
+  « Checking migrations… ». A history kept by an earlier version is
+  imported once. The start screen shows « Migration i/N » and announces
+  to a screen reader only the start and the end of the run; Options ›
+  Migration history is translated
 - **Text on an accent fill** — the active chips and buttons of the
   options (code setup, camera stream, Stream Deck, synced data) and the
   count of a calendar day write their text in the black or white each
@@ -3843,6 +3852,16 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   4,5:1 dans les huit thèmes avec chaque accent
 
 ### Corrigé
+- **Démarrage après une installation ou une mise à jour** — l'historique
+  des migrations est une table de la base, une ligne insérée par
+  migration, au lieu d'une valeur du stockage sécurisé relue et réécrite
+  en entier à chaque migration : ce stockage déchiffre chaque bloc de
+  quelques centaines d'octets dans le matériel de sécurité du téléphone,
+  et sur un téléphone lent une installation neuve restait des minutes sur
+  « Vérification migrations… ». Un historique gardé par une version
+  antérieure est importé une fois. L'écran de démarrage affiche
+  « Migration i/N » et n'annonce à un lecteur d'écran que le début et la
+  fin de la série ; Options › Historique des migrations est traduit
 - **Texte sur un fond d'accent** — les puces et boutons actifs des
   options (configuration du code, flux caméra, Stream Deck, données
   synchronisées) et le compteur d'un jour du calendrier écrivent leur
