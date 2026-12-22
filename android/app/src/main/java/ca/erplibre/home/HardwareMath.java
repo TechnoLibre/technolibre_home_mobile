@@ -1299,20 +1299,30 @@ final class HardwareMath {
     static final int MILLIAMP_BOUND = 10_000;
 
     /**
-     * {@code BATTERY_PROPERTY_CURRENT_NOW} in µA, or null for
-     * {@link Integer#MIN_VALUE}, the value of a phone that does not
-     * measure it. Android documents µA, and some phones report mA: under
-     * {@link #MILLIAMP_BOUND} (10 mA in µA, too little to charge a phone or
-     * to run one with its screen on) while {@code status} is charging or
-     * discharging, the value is taken as mA and multiplied by 1000. The
-     * sign is the maker's: Android documents positive as entering the
-     * battery, and some phones report the opposite.
+     * {@code BATTERY_PROPERTY_CURRENT_NOW} or {@code CURRENT_AVERAGE} in
+     * µA, or null for {@link Integer#MIN_VALUE}, the value of a phone that
+     * does not measure it. Android documents µA, and some phones report
+     * mA: when {@link #currentScaled} holds, the value is taken as mA and
+     * multiplied by 1000. The sign is the maker's: Android documents
+     * positive as entering the battery, and some phones report the
+     * opposite.
      */
     static Integer currentUa(int raw, String status) {
         if (raw == Integer.MIN_VALUE) return null;
+        return currentScaled(raw, status) ? raw * 1000 : raw;
+    }
+
+    /**
+     * Whether {@link #currentUa} reads {@code raw} as mA: a measured,
+     * non-zero value under {@link #MILLIAMP_BOUND} (10 mA in µA, too
+     * little to charge a phone or to run one with its screen on) while
+     * {@code status} is charging or discharging. Such a value is either mA
+     * or a very small µA current; the value alone cannot tell which.
+     */
+    static boolean currentScaled(int raw, String status) {
+        if (raw == Integer.MIN_VALUE || raw == 0) return false;
         boolean flowing = "charging".equals(status) || "discharging".equals(status);
-        if (flowing && raw != 0 && Math.abs(raw) < MILLIAMP_BOUND) return raw * 1000;
-        return raw;
+        return flowing && Math.abs(raw) < MILLIAMP_BOUND;
     }
 
     /**

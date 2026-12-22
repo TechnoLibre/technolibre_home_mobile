@@ -266,6 +266,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   a finger that lists the cells never touched, a uniform grey for OLED
   burn-in, and every finger on the screen numbered up to ten. Each test is
   immersive at full brightness, and back leaves it at any step
+- **Charger and cable tester** — Options › System resources › USB port
+  measures for 30 s the current entering the battery, with the voltage
+  and the source (USB, wall, wireless), then says slow, fine or fast with
+  advice. A phone that gives no current or a current of uncertain unit, a
+  battery nearly full, a charge the phone paused or a cable pulled out
+  reads « Unknown », never a verdict. Results named by the user (« blue
+  cable ») are kept on the phone, the last ten, to compare
 - **uiautomator checks of the Resources families and tests** — the
   `resources` scenario checks the four families, that neither guide is
   listed there any more, « Open all », « On this page », which brings a

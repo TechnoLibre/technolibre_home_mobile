@@ -804,6 +804,27 @@ public class HardwareMathTest {
     }
 
     @Test
+    public void current_scaled_follows_the_milliamp_rule() {
+        assertTrue(HardwareMath.currentScaled(1200, "charging"));
+        assertTrue(HardwareMath.currentScaled(-400, "discharging"));
+        assertFalse(HardwareMath.currentScaled(1_200_000, "charging"));
+        assertFalse(HardwareMath.currentScaled(0, "charging"));
+        assertFalse(HardwareMath.currentScaled(1200, "full"));
+        assertFalse(HardwareMath.currentScaled(1200, "not_charging"));
+        assertFalse(HardwareMath.currentScaled(Integer.MIN_VALUE, "charging"));
+        // The flag says exactly when currentUa changed the raw value
+        int[] raws = {1200, -400, 1_200_000, 0, Integer.MIN_VALUE, 9_999, 10_000, -10_000};
+        String[] statuses = {"charging", "discharging", "full", "not_charging", "unknown"};
+        for (int raw : raws) {
+            for (String st : statuses) {
+                Integer ua = HardwareMath.currentUa(raw, st);
+                boolean changed = ua != null && ua != raw;
+                assertEquals(raw + " " + st, changed, HardwareMath.currentScaled(raw, st));
+            }
+        }
+    }
+
+    @Test
     public void usb_functions_keep_the_catalog_order() {
         List<String> on = Arrays.asList("adb", "mtp", "midi");
         assertEquals(Arrays.asList("mtp", "midi", "adb"), HardwareMath.usbFunctions(on::contains));

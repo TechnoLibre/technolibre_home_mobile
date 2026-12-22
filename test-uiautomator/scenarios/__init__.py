@@ -7,6 +7,7 @@ named (DEFAULT leaves it out).
 
 from . import (
     bench_setup,
+    charger_test,
     chat_push,
     create_and_sync,
     data_map,
@@ -51,6 +52,7 @@ SCENARIOS = {
         hardware,
         speaker_test,
         screen_test,
+        charger_test,
         keep_awake,
         home_custom,
         security,

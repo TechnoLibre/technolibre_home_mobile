@@ -637,9 +637,9 @@ public class HardwarePluginSourceTest {
         assertTrue(get.contains("resolveRead("));
         assertTrue(get.contains("UsbPort.read("));
         String power = body(USB_PORT, "private static void power(Context ctx, JSObject ret)");
-        assertTrue(power.contains("BatteryManager.BATTERY_PROPERTY_CURRENT_NOW"));
+        assertTrue(power.contains("int now = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW);"));
         // The status, read first, tells a current in mA from one in µA
-        assertTrue(power.contains("HardwareMath.currentUa(bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW), status)"));
+        assertTrue(power.contains("HardwareMath.currentUa(now, status)"));
         assertTrue(power.indexOf("status = HardwareMath.batteryStatus(") < power.indexOf("HardwareMath.currentUa("));
         assertTrue(power.contains("catch (RuntimeException e)"));
         assertTrue(body(USB_PORT, "private static void debugging(").contains("Settings.Global.ADB_ENABLED"));
@@ -649,6 +649,20 @@ public class HardwarePluginSourceTest {
         assertTrue(data.contains("if (s == null) return null;"));
         assertTrue(read(USB_PORT).contains("\"android.hardware.usb.action.USB_STATE\""));
         assertTrue(body(USB_PORT, "private static JSArray devices(UsbManager usb)").contains("catch (RuntimeException e)"));
+    }
+
+    @Test
+    public void usb_port_reads_the_average_current_through_currentUa() throws IOException {
+        String power = body(USB_PORT, "private static void power(Context ctx, JSObject ret)");
+        // The average current takes the same mA rule as the instant one, and
+        // each flag is computed from the very raw value its current came from
+        assertTrue(power.contains("int average = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE);"));
+        assertTrue(power.contains("HardwareMath.currentUa(average, status)"));
+        assertTrue(power.contains("HardwareMath.currentScaled(average, status)"));
+        assertTrue(power.contains("HardwareMath.currentScaled(now, status)"));
+        assertTrue(power.contains("\"currentAverageUa\""));
+        assertTrue(power.contains("\"currentScaled\""));
+        assertTrue(power.contains("\"currentAverageScaled\""));
     }
 
     @Test

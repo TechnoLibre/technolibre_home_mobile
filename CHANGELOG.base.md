@@ -272,6 +272,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   a finger that lists the cells never touched, a uniform grey for OLED
   burn-in, and every finger on the screen numbered up to ten. Each test is
   immersive at full brightness, and back leaves it at any step
+- **Charger and cable tester** — Options › System resources › USB port
+  measures for 30 s the current entering the battery, with the voltage
+  and the source (USB, wall, wireless), then says slow, fine or fast with
+  advice. A phone that gives no current or a current of uncertain unit, a
+  battery nearly full, a charge the phone paused or a cable pulled out
+  reads « Unknown », never a verdict. Results named by the user (« blue
+  cable ») are kept on the phone, the last ten, to compare
 - **uiautomator checks of the Resources families and tests** — the
   `resources` scenario checks the four families, that neither guide is
   listed there any more, « Open all », « On this page », which brings a
@@ -2209,6 +2216,14 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   uniforme pour le marquage OLED, et chaque doigt posé numéroté jusqu'à
   dix. Chaque test est immersif à pleine luminosité, et retour en sort à
   toute étape
+- **Testeur de chargeur et de câble** — Options › Ressources système ›
+  Port USB mesure pendant 30 s le courant qui entre dans la batterie, avec
+  la tension et la source (USB, secteur, sans fil), puis dit lent, correct
+  ou rapide avec un conseil. Un téléphone qui ne donne pas le courant ou un
+  courant d'unité incertaine, une batterie presque pleine, une charge que
+  le téléphone a suspendue ou un câble débranché donnent « Inconnue »,
+  jamais un verdict. Les résultats nommés par la personne (« câble bleu »)
+  restent sur le téléphone, les dix derniers, pour comparer
 - **Vérifications uiautomator des familles et des tests de Ressources** —
   le scénario `resources` vérifie les quatre familles, qu'aucun des deux
   guides n'y figure plus, « Tout ouvrir », « Sur cette page », qui amène

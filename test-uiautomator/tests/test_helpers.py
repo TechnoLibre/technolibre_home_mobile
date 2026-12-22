@@ -356,6 +356,7 @@ class ScenarioRegistryTest(unittest.TestCase):
                 "hardware",
                 "speaker_test",
                 "screen_test",
+                "charger_test",
                 "keep_awake",
                 "home_custom",
                 "security",

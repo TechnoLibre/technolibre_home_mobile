@@ -71,8 +71,9 @@ import type { BatteryPlugged } from "./deviceStatsPlugin";
  * number like the meter's.
  *
  * getUsbPort reads, like the device sheet, the power source and charge
- * with the current and voltage, USB debugging, the USB data link with its
- * functions, and the USB devices and accessories plugged in. It has no
+ * with the instant and average currents and the voltage, USB debugging,
+ * the USB data link with its functions, and the USB devices and
+ * accessories plugged in. It has no
  * watch: the page reads it again at its refresh rate. No serial number
  * is read.
  *
@@ -646,6 +647,16 @@ export interface UsbPortInfo {
     status: BatteryStatus;
     /** The instantaneous current in µA, its sign the maker's; null when the phone does not measure it. */
     currentUa: number | null;
+    /** The current averaged by the phone over its own window, in µA, its sign the maker's; null like currentUa. */
+    currentAverageUa: number | null;
+    /**
+     * Native read a value under 10 000 as mA and multiplied it by 1 000.
+     * Such a value is either mA or a very small µA current, and the unit
+     * cannot be told from it alone; null when its current's read failed.
+     */
+    currentScaled: boolean | null;
+    /** The same for currentAverageUa. */
+    currentAverageScaled: boolean | null;
     voltageMv: number | null;
     /** USB debugging and the developer options are on; null when unreadable. */
     adb: boolean | null;

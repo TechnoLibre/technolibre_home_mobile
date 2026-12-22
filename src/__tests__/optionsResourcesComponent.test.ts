@@ -614,6 +614,15 @@ describe("Options › Ressources page", () => {
         expect(host.querySelector(".devres__screen-test")).toBeNull();
     });
 
+    it("Port USB mounts the charger tester while open", async () => {
+        await mountPage();
+        expect(host.querySelector(".devres__charger")).toBeNull();
+        await toggle("resources.section.usb");
+        expect(section("resources.section.usb").querySelectorAll(".devres__charger")).toHaveLength(1);
+        await toggle("resources.section.usb");
+        expect(host.querySelector(".devres__charger")).toBeNull();
+    });
+
     it("Son et micros mounts the speaker test while open", async () => {
         await mountPage();
         expect(host.querySelector(".devres__speaker")).toBeNull();

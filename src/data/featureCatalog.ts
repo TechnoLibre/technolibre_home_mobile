@@ -5458,8 +5458,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "section is open. It reads getUsbPort at mount, then at the page's refresh "
                         + "rate while the page is visible and the app running, and at once on the "
                         + "return. UsbPort reads the sticky ACTION_BATTERY_CHANGED (source, status, "
-                        + "voltage), BATTERY_PROPERTY_CURRENT_NOW (µA, null when unmeasured; "
-                        + "under 10 000 while charging or discharging, a phone's mA brought to µA), "
+                        + "voltage), BATTERY_PROPERTY_CURRENT_NOW and BATTERY_PROPERTY_CURRENT_AVERAGE "
+                        + "(µA, null when unmeasured; under 10 000 while charging or discharging, a "
+                        + "phone's mA brought to µA, with a flag saying so), "
                         + "Settings.Global ADB_ENABLED and DEVELOPMENT_SETTINGS_ENABLED, the sticky "
                         + "android.hardware.usb.action.USB_STATE (connected, configured and the "
                         + "functions; null when the phone keeps none), and UsbManager's device and "
@@ -5472,9 +5473,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "que la section est ouverte. Il lit getUsbPort au montage, puis au rythme "
                         + "d'actualisation de la page tant qu'elle est visible et l'application "
                         + "active, et aussitôt au retour. UsbPort lit l'ACTION_BATTERY_CHANGED "
-                        + "collant (source, état, tension), BATTERY_PROPERTY_CURRENT_NOW (µA, null "
-                        + "sans mesure ; sous 10 000 en charge ou en décharge, les mA d'un téléphone "
-                        + "ramenés en µA), ADB_ENABLED et DEVELOPMENT_SETTINGS_ENABLED de "
+                        + "collant (source, état, tension), BATTERY_PROPERTY_CURRENT_NOW et "
+                        + "BATTERY_PROPERTY_CURRENT_AVERAGE (µA, null sans mesure ; sous 10 000 en "
+                        + "charge ou en décharge, les mA d'un téléphone ramenés en µA, avec un "
+                        + "indicateur qui le dit), ADB_ENABLED et DEVELOPMENT_SETTINGS_ENABLED de "
                         + "Settings.Global, l'android.hardware.usb.action.USB_STATE collant "
                         + "(connected, configured et les fonctions ; null quand le téléphone n'en "
                         + "garde pas) et les listes d'appareils et d'accessoires d'UsbManager, "
@@ -5588,6 +5590,52 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
                 tests: [
                     "src/__tests__/screenTest.test.ts",
+                ],
+            },
+            {
+                id: "system.device-charger-test",
+                label: { en: "Charger and cable tester", fr: "Testeur de chargeur et de câble" },
+                description: {
+                    en: "Options › Resources › USB port: a 30 s measure of the current entering the battery, with the voltage and the source, then slow, fine or fast with advice, or « Unknown » with its reason when the phone cannot tell. Results named by the user are kept on the phone, the last ten, to compare cables and chargers.",
+                    fr: "Options › Ressources › Port USB : une mesure de 30 s du courant qui entre dans la batterie, avec la tension et la source, puis lent, correct ou rapide avec un conseil, ou « Inconnue » avec sa raison quand le téléphone ne permet pas de conclure. Les résultats nommés par la personne restent sur le téléphone, les dix derniers, pour comparer câbles et chargeurs.",
+                },
+                dependsOn: ["system.hardware-measures", "system.device-resources"],
+                status: "experimental",
+                howItWorks: {
+                    en: "Port USB mounts a ChargerTestComponent only while the section is open. A measure "
+                        + "reads DeviceStatsPlugin.getBattery once for the level, then getUsbPort 30 times, "
+                        + "one second apart, the screen kept on without touching its brightness. Each "
+                        + "reading's current is the instant one, else the average one, a raw 0 counting "
+                        + "as unmeasured, signed by the charge status and never by the maker's sign. The "
+                        + "measure stops at a reading that already decides an unknown. The verdict is on "
+                        + "the mean: under 500 mA slow, from 1 500 mA fast, fine between. Unknown instead "
+                        + "for a source not plugged or changed, a level from 90 % or a full battery, a "
+                        + "charge paused, no current, fewer than 20 currents, or a unit native could not "
+                        + "tell (mA and µA readings mixed, or only mA ones on USB). The page going "
+                        + "inactive interrupts it. Named verdicts live in localStorage "
+                        + "(resources.charger.history), ten at most, damaged entries skipped.",
+                    fr: "Port USB monte un ChargerTestComponent seulement tant que la section est ouverte. "
+                        + "Une mesure lit une fois DeviceStatsPlugin.getBattery pour le niveau, puis "
+                        + "getUsbPort 30 fois, à une seconde d'écart, l'écran gardé allumé sans toucher à "
+                        + "sa luminosité. Le courant de chaque lecture est l'instantané, sinon le moyen, un "
+                        + "0 brut comptant comme non mesuré, signé par l'état de la charge et jamais par le "
+                        + "signe du fabricant. La mesure s'arrête à une lecture qui décide déjà d'une "
+                        + "inconnue. Le verdict porte sur la moyenne : sous 500 mA lent, dès 1 500 mA "
+                        + "rapide, correct entre les deux. Inconnue à la place pour une source non branchée "
+                        + "ou changée, un niveau dès 90 % ou une batterie pleine, une charge suspendue, "
+                        + "aucun courant, moins de 20 courants, ou une unité que le natif ne pouvait pas "
+                        + "trancher (lectures en mA et en µA mêlées, ou seulement en mA sur USB). La page "
+                        + "devenue inactive l'interrompt. Les verdicts nommés vivent dans localStorage "
+                        + "(resources.charger.history), dix au plus, les entrées abîmées ignorées.",
+                },
+                demo: { kind: "route", url: "/options/resources" },
+                files: [
+                    "src/components/options/resources/charger_test_component.ts",
+                    "src/components/options/resources/charger_view.ts",
+                    "src/components/options/resources/charger_test_component.scss",
+                ],
+                tests: [
+                    "src/__tests__/chargerTest.test.ts",
                 ],
             },
             {

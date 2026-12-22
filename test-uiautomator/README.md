@@ -760,6 +760,21 @@ les barres qui reviennent après retour, TalkBack qui lit chaque étape,
 les bords en navigation par gestes et la rangée du haut sous une encoche
 sortent en lignes `À LA MAIN :`. N'écrit rien.
 
+### `charger_test` — le testeur de chargeur, une mesure sans enregistrer
+
+| Vérification | Ce qui est prouvé |
+|--------------|-------------------|
+| `mesure` | Options › 📊 Ressources système, section Port USB ouverte si elle est repliée, la page défilée jusqu'à la carte « Testeur de chargeur et de câble » : « Mesurer 30 s » lance une mesure, et la carte, lue sans défiler 45 s au plus, finit sur un verdict (« Lent », « Correct » ou « Rapide ») avec son courant moyen « N mA », ou sur la ligne d'une inconnue |
+
+« Branchez un chargeur, puis mesurez. », ce que lit un téléphone en adb
+sans fil, et toute autre inconnue sont journalisés et passent : le
+scénario prouve que la mesure finit sur un résultat, pas ce que vaut le
+chargeur. « Enregistrer » n'est jamais touché, l'historique reste tel
+quel. Deux câbles comparés par leur nom dans l'historique, un chargeur
+secteur plus rapide que le port d'un ordinateur et un téléphone sans
+mesure du courant qui dit « Inconnue » sortent en lignes `À LA MAIN :`.
+N'écrit rien.
+
 ### `keep_awake` — « Empêcher la mise en veille » : case et drapeau d'écran
 
 Options, la recherche « ecran », la ligne « Mise en veille » ouverte. La
@@ -1337,6 +1352,16 @@ Python standard library only, nothing installed on the phone.
   coloured with a finger, ten fingers counted, OLED ghosts, the bars back
   after back, TalkBack, the edges in gesture navigation and the top row
   under a notch are MANUAL lines. Writes nothing.
+- `charger_test`: the « Testeur de chargeur et de câble » card of Options
+  › System resources › USB port, the section opened when folded.
+  « Mesurer 30 s » runs one measure, and the card, read without swiping
+  for 45 s at most, ends on a verdict (« Lent », « Correct » or
+  « Rapide ») with its mean « N mA », or on an unknown's line; « Branchez
+  un chargeur, puis mesurez. » (a phone on wireless adb) and every other
+  unknown are logged and pass. « Enregistrer » is never tapped. Two
+  cables compared by name, a wall charger faster than a computer port and
+  a phone without a current reading saying « Inconnue » are MANUAL lines.
+  Writes nothing.
 - `keep_awake`: Options, the search « ecran », the row « Mise en
   veille » opened. The box and `KEEP_SCREEN_ON` on the app's window
   (`dumpsys window windows`) agree on opening and after each of six

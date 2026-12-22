@@ -300,6 +300,14 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   uniforme pour le marquage OLED, et chaque doigt posé numéroté jusqu'à
   dix. Chaque test est immersif à pleine luminosité, et retour en sort à
   toute étape
+- **Testeur de chargeur et de câble** — Options › Ressources système ›
+  Port USB mesure pendant 30 s le courant qui entre dans la batterie, avec
+  la tension et la source (USB, secteur, sans fil), puis dit lent, correct
+  ou rapide avec un conseil. Un téléphone qui ne donne pas le courant ou un
+  courant d'unité incertaine, une batterie presque pleine, une charge que
+  le téléphone a suspendue ou un câble débranché donnent « Inconnue »,
+  jamais un verdict. Les résultats nommés par la personne (« câble bleu »)
+  restent sur le téléphone, les dix derniers, pour comparer
 - **Vérifications uiautomator des familles et des tests de Ressources** —
   le scénario `resources` vérifie les quatre familles, qu'aucun des deux
   guides n'y figure plus, « Tout ouvrir », « Sur cette page », qui amène

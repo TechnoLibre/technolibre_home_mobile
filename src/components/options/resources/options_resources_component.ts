@@ -27,6 +27,7 @@ import { MicrophonesComponent } from "./microphones_component";
 import { SpeakerTestComponent } from "./speaker_test_component";
 import { ButtonsComponent } from "./buttons_component";
 import { UsbPortComponent } from "./usb_port_component";
+import { ChargerTestComponent } from "./charger_test_component";
 import { hardwarePart } from "./hardware_view";
 import type { HardwarePart } from "./hardware_view";
 import { ResourceIconComponent } from "./resource_icons";
@@ -94,8 +95,10 @@ const ROW_SECTIONS: SectionId[] = ["battery", "networks", "storage", "sensors", 
  * micros a SoundSettingsComponent, a SpeakerTestComponent and a
  * MicrophonesComponent, Boutons et vibreur a ButtonsComponent, and Port
  * USB a UsbPortComponent, which reads the port again at the page's
- * refresh rate while `state.active`. The speaker test stops its sound when
- * `state.active` turns false, but for the microphone dialog it asked for.
+ * refresh rate while `state.active`, and a ChargerTestComponent. The
+ * speaker test stops its sound when `state.active` turns false, but for
+ * the microphone dialog it asked for; the charger tester ends its measure
+ * as interrupted.
  * Polling, sensors, GNSS and the hardware watches all stop while the page
  * is hidden or the app paused, and when the page is left; the button test
  * alone goes on through the pause, which its power key causes. A measure
@@ -317,6 +320,7 @@ export class OptionsResourcesComponent extends EnhancedComponent {
                                 <MicrophonesComponent t-if="id === 'audio'" active="state.active"/>
                                 <ButtonsComponent t-if="id === 'buttons'" active="state.active"/>
                                 <UsbPortComponent t-if="id === 'usb'" active="state.active" refreshSec="state.refreshSec"/>
+                                <ChargerTestComponent t-if="id === 'usb'" active="state.active"/>
                                 <HardwareSectionComponent t-if="hardwarePart(id)" part="hardwarePart(id)" active="state.active"/>
                             </div>
                         </section>
@@ -339,6 +343,7 @@ export class OptionsResourcesComponent extends EnhancedComponent {
         MicrophonesComponent,
         ButtonsComponent,
         UsbPortComponent,
+        ChargerTestComponent,
     };
 
     get breadcrumbs() { return BREADCRUMBS; }
