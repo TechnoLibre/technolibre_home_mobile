@@ -41,6 +41,37 @@ The Play build decided for now drops levels 1 and 2: it is a
 `-PnoChatRealtime` build, so it needs neither the `specialUse` service of the
 chat nor the battery exemption. Levels 3 to 5 run on JobScheduler.
 
+`SecurityScanService` is not on this list: a Play build keeps it with the
+justification below, or leaves it out with `-PnoScanService`.
+
+## The security scan service (`specialUse`)
+
+`SecurityScanService` runs the scans of Options › Security: the phone's own
+TCP ports, and the devices of the phone's own Wi-Fi network. The user starts
+each scan, confirms the network for a local network scan, follows its
+progress in the notification « Balayage en cours » and stops it from its
+« Arrêter » action; the scan goes on when the app leaves the screen, which a
+scan of every port of every device needs. No other foreground-service type
+covers a scan the user starts on the phone or on its own network: it is no
+data sync, no media, no location, no connected device. The manifest's
+`PROPERTY_SPECIAL_USE_FGS_SUBTYPE` states the same use. A Play build keeps
+the service with this justification.
+
+`-PnoScanService` removes it, for a build that must do without: the
+manifest of `src/noscanservice` drops the service entry, and
+`BuildConfig.SCAN_SERVICE` turns false. A scan then runs only while its page
+is open; leaving the page stops it, and leaving the screen interrupts it
+(« interrompu »), never reading « nothing exposed ». `FOREGROUND_SERVICE` and
+`FOREGROUND_SERVICE_SPECIAL_USE` stay in that build, since the SMS gateway's
+`specialUse` service and the other foreground services of the main manifest
+need them; a Play variant drops `FOREGROUND_SERVICE_SPECIAL_USE` only once
+no `specialUse` service is left.
+
+Android 17 (API 37) adds the runtime permission `ACCESS_LOCAL_NETWORK`. It
+is needed only once the app targets API 37; the app targets 36, so nothing
+is asked today. It would then cover the local network scan, the SSH
+discovery of Applications, an Odoo server on the local network, and Cast.
+
 ## If a Play build keeps levels 1 and 2
 
 These two justifications apply only to a build that keeps levels 1 and 2.
@@ -89,13 +120,13 @@ added to the app or to a plugin belongs in this table.
 | Permission | What uses it | In a Play build |
 |---|---|---|
 | `INTERNET` | Odoo, ntfy, bundles | kept |
-| `ACCESS_NETWORK_STATE` | network plugin; level 2 (Wi-Fi); the SMS gateway's retry | kept |
-| `WAKE_LOCK` | the notification jobs and the hold; local notifications | kept |
+| `ACCESS_NETWORK_STATE` | network plugin; level 2 (Wi-Fi); the SMS gateway's retry; the security scans' Wi-Fi network | kept |
+| `WAKE_LOCK` | the notification jobs and the hold; local notifications; the security scan service | kept |
 | `POST_NOTIFICATIONS` | every notification of the app | kept |
 | `RECEIVE_BOOT_COMPLETED` | `ChatPushBootReceiver`; `SmsBootReceiver` | kept (chat) |
 | `FOREGROUND_SERVICE` | foreground services | kept |
 | `FOREGROUND_SERVICE_DATA_SYNC` | speech model download | kept |
-| `FOREGROUND_SERVICE_SPECIAL_USE` | `SmsGatewayService`; `ChatPushService` in a realtime build | removed unless levels 1 and 2 stay |
+| `FOREGROUND_SERVICE_SPECIAL_USE` | `SmsGatewayService`; `SecurityScanService` (user-started security scan); `ChatPushService` in a realtime build | kept for `SecurityScanService`, with its justification; in a `-PnoScanService` build, removed unless levels 1 and 2 stay |
 | `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | levels 1 and 2 (the direct dialog) | removed without realtime |
 | `SCHEDULE_EXACT_ALARM` | the SMS gateway's polling | removed |
 | `SEND_SMS` | the SMS gateway | removed |
@@ -163,6 +194,42 @@ c'est une construction `-PnoChatRealtime`, qui n'a donc besoin ni du service
 `specialUse` du clavardage ni de la dispense de batterie. Les niveaux 3 à 5
 tournent sur JobScheduler.
 
+`SecurityScanService` n'est pas dans cette liste : une construction Play le
+garde avec la justification ci-dessous, ou le laisse de côté avec
+`-PnoScanService`.
+
+## Le service des balayages de sécurité (`specialUse`)
+
+`SecurityScanService` fait tourner les balayages d'Options › Sécurité : les
+ports TCP du téléphone lui-même, et les appareils de son propre réseau Wi-Fi.
+L'utilisateur lance chaque balayage, confirme le réseau pour un balayage du
+réseau local, suit la progression dans la notification « Balayage en cours »
+et l'arrête par son action « Arrêter » ; le balayage continue quand l'app
+quitte l'écran, ce qu'exige un balayage de tous les ports de chaque appareil.
+Aucun autre type de service de premier plan ne couvre un balayage que
+l'utilisateur lance sur le téléphone ou sur son propre réseau : ce n'est ni
+une synchronisation de données, ni un média, ni une localisation, ni un
+appareil connecté. La propriété `PROPERTY_SPECIAL_USE_FGS_SUBTYPE` du
+manifeste énonce le même usage. Une construction Play garde le service avec
+cette justification.
+
+`-PnoScanService` le retire, pour une construction qui doit s'en passer : le
+manifeste de `src/noscanservice` enlève l'entrée du service, et
+`BuildConfig.SCAN_SERVICE` devient faux. Un balayage ne tourne alors que tant
+que sa page est ouverte ; quitter la page l'arrête, et quitter l'écran
+l'interrompt (« interrompu »), sans jamais dire « rien d'exposé ».
+`FOREGROUND_SERVICE` et `FOREGROUND_SERVICE_SPECIAL_USE` restent dans cette
+construction, puisque le service `specialUse` de la passerelle SMS et les
+autres services de premier plan du manifeste principal en ont besoin ; une
+variante Play ne retire `FOREGROUND_SERVICE_SPECIAL_USE` qu'une fois qu'il ne
+reste aucun service `specialUse`.
+
+Android 17 (API 37) ajoute la permission d'exécution `ACCESS_LOCAL_NETWORK`.
+Elle n'est requise qu'une fois l'app ciblant l'API 37 ; l'app cible 36, donc
+rien n'est demandé aujourd'hui. Elle couvrirait alors le balayage du réseau
+local, la découverte SSH d'Applications, un serveur Odoo du réseau local et
+Cast.
+
 ## Si une construction Play garde les niveaux 1 et 2
 
 Ces deux justifications ne valent que pour une construction qui garde les
@@ -217,13 +284,13 @@ ajoutée à l'app ou à un plugin a sa place dans ce tableau.
 | Permission | Ce qui s'en sert | Dans une construction Play |
 |---|---|---|
 | `INTERNET` | Odoo, ntfy, bundles | gardée |
-| `ACCESS_NETWORK_STATE` | plugin réseau ; niveau 2 (Wi-Fi) ; reprise de la passerelle SMS | gardée |
-| `WAKE_LOCK` | les tâches des notifications et l'attente ; notifications locales | gardée |
+| `ACCESS_NETWORK_STATE` | plugin réseau ; niveau 2 (Wi-Fi) ; reprise de la passerelle SMS ; le réseau Wi-Fi des balayages de sécurité | gardée |
+| `WAKE_LOCK` | les tâches des notifications et l'attente ; notifications locales ; le service des balayages de sécurité | gardée |
 | `POST_NOTIFICATIONS` | toute notification de l'app | gardée |
 | `RECEIVE_BOOT_COMPLETED` | `ChatPushBootReceiver` ; `SmsBootReceiver` | gardée (clavardage) |
 | `FOREGROUND_SERVICE` | services de premier plan | gardée |
 | `FOREGROUND_SERVICE_DATA_SYNC` | téléchargement du modèle de parole | gardée |
-| `FOREGROUND_SERVICE_SPECIAL_USE` | `SmsGatewayService` ; `ChatPushService` dans une construction temps réel | retirée sauf si les niveaux 1 et 2 restent |
+| `FOREGROUND_SERVICE_SPECIAL_USE` | `SmsGatewayService` ; `SecurityScanService` (balayage de sécurité lancé par l'utilisateur) ; `ChatPushService` dans une construction temps réel | gardée pour `SecurityScanService`, avec sa justification ; dans une construction `-PnoScanService`, retirée sauf si les niveaux 1 et 2 restent |
 | `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | niveaux 1 et 2 (la boîte de dialogue directe) | retirée sans temps réel |
 | `SCHEDULE_EXACT_ALARM` | cadence de la passerelle SMS | retirée |
 | `SEND_SMS` | la passerelle SMS | retirée |

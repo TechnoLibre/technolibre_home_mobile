@@ -862,7 +862,8 @@ regardent à l'œil : le scénario ne lit pas les couleurs.
 | `reseau` | l'outil « Réseau Wi-Fi courant » ouvre le bilan du réseau, qui montre sa ligne « OK : n · À corriger : n · Inconnu : n », sa première ligne « Wi-Fi courant » et un état en mots |
 | `serveurs` | l'outil « Serveurs Odoo et TLS » ouvre la vérification des serveurs, qui montre un bouton « Vérifier › » par serveur, ou dit qu'aucun serveur n'est configuré |
 | `appli` | l'outil « Sécurité de l'appli ERPLibre » ouvre le bilan de l'appli, qui montre sa ligne « OK : n · À corriger : n · Inconnu : n », sa première ligne « Base de données locale » et un état en mots |
-| `ports_telephone` | l'outil « Ports du téléphone » ouvre le balayage des ports ; « Balayer les ports » balaie les ports TCP du téléphone lui-même jusqu'à « Balayage terminé », puis la page montre la ligne qui dit qu'ERPLibre n'ouvre aucun port et un état en mots ; rien ne sort du téléphone |
+| `ports_telephone` | l'outil « Ports du téléphone » ouvre le balayage des ports ; « Balayer les ports » balaie les ports TCP du téléphone lui-même jusqu'à « Balayage terminé », puis la page montre la ligne qui dit qu'ERPLibre n'ouvre aucun port et un état en mots ; rien ne sort du téléphone. Sur Android 13 et plus, la demande d'autorisation des notifications du premier balayage est écartée par retour, ce qui ne refuse rien |
+| `reseau_local` | l'outil « Réseau local » ouvre le balayage du réseau local, qui montre ses deux modes « Appareils et services à risque » et « Appareils et tous les ports » ; aucun n'est touché, rien ne contacte le réseau |
 | `telephone_perdu` | l'outil « Téléphone perdu ou volé » ouvre son guide sur sa première partie, « Avant : préparer le téléphone », et sa première étape, « Un code de verrouillage » ; « Sur cette page » liste la dernière partie, « Après » |
 
 Les boutons qui ouvrent un écran (lignes d'Options, options pour les
@@ -1438,7 +1439,11 @@ Python standard library only, nothing installed on the phone.
   tool opens the phone port scan, whose « Balayer les ports » scans the
   phone's own TCP ports, contacting nothing outside the phone, until the
   page says « Balayage terminé » and shows the line that ERPLibre opens no
-  port and a status word; the « Téléphone perdu ou volé » tool opens its
+  port and a status word (on Android 13 and later, the notification
+  permission request of the first scan is dismissed with back, which
+  refuses nothing); the « Réseau local » tool opens the local network
+  scan, which shows its two modes, neither touched, so nothing contacts
+  the network; the « Téléphone perdu ou volé » tool opens its
   guide on its first phase and step, and its « Sur cette page » lists the
   last phase. The buttons that open a screen or
   the browser (the guides', a finding's « Corriger » or « Vérifier »),

@@ -1136,6 +1136,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   points to TODO › Mobile [19] with adb on a computer. One scan runs at a
   time, with its progress and a Stop button, and goes on when the page
   closes
+- **Local network scan** — Options › Security › Local network shows the
+  devices of the phone's own Wi-Fi network and what they expose. « Devices
+  and risky services » tries 25 telling ports on each address and listens
+  for the names devices announce (mDNS); « Devices and every port » then
+  tries every port of each device found, with its estimate shown first.
+  Each scan starts only after a confirmation naming the network, its
+  subnet, its gateway and its address count. Wi-Fi only, never mobile data
+  or a VPN, at most a /22, one scan at a time; a network that changed since
+  the confirmation is not scanned, even one on the same subnet. Scans, the
+  phone ports included, run in
+  a foreground service with a « Balayage en cours » notification, its
+  progress and « Arrêter », and go on when the app leaves the screen; the
+  result is read again when the page reopens, with its date. A scan cut
+  short by a lost network or a stopped app reads « interrupted », never
+  « nothing exposed ». Nothing leaves the local network. `-PnoScanService`
+  builds without the service: a scan then runs only while its page is
+  open, and reads « interrupted » once the page or the screen is left
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
@@ -3213,6 +3230,25 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   port : la page renvoie à TODO › Mobile [19] avec adb sur un ordinateur.
   Un seul balayage tourne à la fois, avec sa progression et un bouton
   Arrêter, et il continue quand la page se ferme
+- **Balayage du réseau local** — Options › Sécurité › Réseau local montre
+  les appareils du propre réseau Wi-Fi du téléphone et ce qu'ils exposent.
+  « Appareils et services à risque » essaie 25 ports révélateurs sur
+  chaque adresse et écoute les noms que les appareils annoncent (mDNS) ;
+  « Appareils et tous les ports » essaie ensuite chaque port de chaque
+  appareil trouvé, son estimation affichée d'abord. Chaque balayage ne
+  démarre qu'après une confirmation qui nomme le réseau, son sous-réseau,
+  sa passerelle et son nombre d'adresses. Wi-Fi seulement, jamais les
+  données mobiles ni un VPN, au plus un /22, un balayage à la fois ; un
+  réseau qui a changé depuis la confirmation n'est pas balayé, même sur le
+  même sous-réseau. Les
+  balayages, ports du téléphone compris, tournent dans un service de
+  premier plan avec une notification « Balayage en cours », sa progression
+  et « Arrêter », et continuent quand l'appli quitte l'écran ; le résultat
+  se relit en rouvrant la page, avec sa date. Un balayage écourté par un
+  réseau perdu ou une appli arrêtée se lit « interrompu », jamais « rien
+  d'exposé ». Rien ne sort du réseau local. `-PnoScanService` construit
+  sans le service : un balayage ne tourne alors que tant que sa page est
+  ouverte, et se lit « interrompu » dès qu'on quitte la page ou l'écran
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

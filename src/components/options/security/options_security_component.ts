@@ -30,6 +30,9 @@ export const SECURITY_APP_ROUTE = "/options/security/app";
 /** The scan of the phone's own TCP ports, opened from the tool list. */
 export const SECURITY_PORTS_ROUTE = "/options/security/ports";
 
+/** The scan of the phone's own Wi-Fi network, opened from the tool list. */
+export const SECURITY_LAN_ROUTE = "/options/security/lan";
+
 /** The lost or stolen phone guide, opened from the tool list and from the best practices. */
 export const SECURITY_LOST_ROUTE = "/options/security/lost";
 
@@ -88,6 +91,13 @@ export const SECURITY_TOOLS: readonly SecurityTool[] = [
         icon: "probe",
         titleKey: "security.ports.title",
         textKey: "security.tools.ports",
+    },
+    {
+        id: "lan",
+        url: SECURITY_LAN_ROUTE,
+        icon: "search",
+        titleKey: "security.lan.title",
+        textKey: "security.tools.lan",
     },
     {
         id: "lost",

@@ -31,10 +31,24 @@ import type { PluginListenerHandle } from "@capacitor/core";
  * startPhoneScan begins the scan of the phone's own TCP ports, 1 to 65535
  * on the loopback and on the phone's Wi-Fi address, and resolves its state
  * at once; it rejects `busy` while another scan, or the SSH discovery,
- * runs. The scan goes on when the page closes. getScan reads the last
- * state of a kind and the kind running now; it rejects `bad_kind`.
- * cancelScan asks the running scan to stop. Each change of state comes as
- * the event `scanProgress`, the progress at most four times a second.
+ * runs. getWifiTarget reads the Wi-Fi network a local network scan would
+ * cover; startLanScan begins that scan on the network the user confirmed,
+ * given back as the target's `cidr`, `gateway` and `network`, and rejects
+ * `bad_mode`, `no_wifi`, `subnet_too_large`, `no_hosts`, `network_changed`
+ * (the phone is on another network now, even one with the same subnet) or
+ * `busy`.
+ * Both reject `not_started` when Android refuses the scan service.
+ *
+ * A scan runs in a foreground service and goes on when the page closes or
+ * the app leaves the screen; getScanCapabilities says `scanService: false`
+ * for a build without that service, where a scan runs only while the app
+ * is on screen. getScan reads the last state of a kind, kept across
+ * restarts of the app, and the kind running now; it rejects `bad_kind`.
+ * cancelScan asks the running scan to stop. leaveScan tells that the page
+ * showing the scan closes: without the scan service the scan then ends
+ * interrupted (`left_page`); with it, nothing changes. Each change of
+ * state comes as the event `scanProgress`, the progress at most four times
+ * a second.
  */
 
 /** DevicePolicyManager.getStorageEncryptionStatus as a word. */
@@ -251,6 +265,79 @@ export interface PhoneScanResult {
     ports: PhonePort[];
 }
 
+/** One open port of a host of the local network, with the risk rule it meets. */
+export interface LanPort {
+    port: number;
+    service: string | null;
+    rule: ScanRule | null;
+}
+
+/** A host of the local network that answered, or announced a name over mDNS. */
+export interface LanHost {
+    /** Dotted IPv4. */
+    address: string;
+    /** The names it announced over mDNS. */
+    names: string[];
+    /** It is the network's gateway. */
+    gateway: boolean;
+    /** Its open ports, ascending. */
+    ports: LanPort[];
+}
+
+/** The result of a local network scan. */
+export interface LanResult {
+    cidr: string;
+    gateway: string | null;
+    ssid: string | null;
+    /** The hosts found, ascending by address. */
+    hosts: LanHost[];
+    /** Names announced over mDNS without an address in the subnet. */
+    otherNames: string[];
+}
+
+/** Why a local network scan cannot run on the current network. */
+export type LanRefusal = "no_wifi" | "subnet_too_large" | "no_hosts";
+
+/** The two local network scans: the risky services of each address, or every port of each host found. */
+export type LanMode = "risky" | "all";
+
+/** What a local network scan would cover, read before the user confirms it. */
+export interface WifiTarget {
+    /** A Wi-Fi network without VPN or cellular is up, with an IPv4 address. */
+    wifi: boolean;
+    /** The subnet, "192.0.2.0/24". */
+    cidr: string | null;
+    /** The phone's address on it. */
+    address: string | null;
+    prefix: number | null;
+    gateway: string | null;
+    /**
+     * The handle of the Android network, which each connection gets anew:
+     * a start gives it back so that another network on the same subnet is
+     * refused. Null without Wi-Fi.
+     */
+    network: string | null;
+    /** The network's name; null without the location permission. */
+    ssid: string | null;
+    /** The location permission the name needs is not granted. */
+    needsPermission: boolean;
+    locationOff: boolean | null;
+    /** The addresses of the subnet, network and broadcast included. */
+    addressCount: number | null;
+    /** The addresses the scan probes: all but the network, the broadcast and the phone. */
+    hostCount: number | null;
+    refusal: LanRefusal | null;
+    /** The longest times, in milliseconds: the risky scan, and the every-port phase per host found. */
+    estimates: { riskyMs: number; perHostAllMs: number } | null;
+}
+
+/** The network the user confirmed, as getWifiTarget named it: what a scan start gives back. */
+export interface ConfirmedNetwork {
+    cidr: string;
+    gateway: string | null;
+    network: string;
+}
+
 /** The phase of a local network scan: finding the hosts, then their ports. */
 export type ScanPhase = "discovery" | "ports";
 
@@ -272,7 +359,8 @@ export interface ScanState {
     total: number;
     /** The result of a phone scan, partial when the scan did not end done. */
     phone: PhoneScanResult | null;
-    lan: null;
+    /** The result of a local network scan: the hosts found so far while it runs. */
+    lan: LanResult | null;
 }
 
 export interface SecurityPluginInterface {
@@ -282,8 +370,12 @@ export interface SecurityPluginInterface {
     getAppCheck(): Promise<AppCheck>;
     openSettings(o: { screen: SettingsScreen; packageName?: string }): Promise<void>;
     startPhoneScan(): Promise<{ scan: ScanState }>;
+    getWifiTarget(): Promise<WifiTarget>;
+    startLanScan(o: { mode: LanMode } & ConfirmedNetwork): Promise<{ scan: ScanState }>;
+    getScanCapabilities(): Promise<{ scanService: boolean }>;
     getScan(o: { kind: ScanKind }): Promise<{ scan: ScanState | null; running: ScanKind | null }>;
     cancelScan(): Promise<void>;
+    leaveScan(): Promise<void>;
     addListener(event: "scanProgress", fn: (s: ScanState) => void): Promise<PluginListenerHandle>;
 }
 

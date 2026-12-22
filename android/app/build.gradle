@@ -44,6 +44,11 @@ def syncTestBuild = project.hasProperty('syncTest')
 // (CallProbeHook). Les autres constructions n'en portent rien. Le banc
 // construit aussi le web avec CALL_SPIKE=1 (vite.config.ts).
 def callSpikeBuild = project.hasProperty('callSpike')
+// `-PnoScanService` removes SecurityScanService, the specialUse foreground
+// service the security scans run in (src/noscanservice/AndroidManifest.xml
+// drops its manifest entry), and sets BuildConfig.SCAN_SERVICE false:
+// SecurityPlugin then runs a scan while the app is on screen only.
+def scanService = !project.hasProperty('noScanService')
 
 android {
     namespace = "ca.erplibre.home"
@@ -66,6 +71,7 @@ android {
         // service que par son nom de classe.
         buildConfigField "boolean", "CHAT_REALTIME", "${chatRealtime}"
         buildConfigField "boolean", "CALL_SPIKE", "${callSpikeBuild}"
+        buildConfigField "boolean", "SCAN_SERVICE", "${scanService}"
 
         // `-PlanCleartext` produit un APK de DEMONSTRATION qui tolere le HTTP
         // en clair, pour joindre un Odoo du reseau local en Wi-Fi.
@@ -284,6 +290,17 @@ if (callSpikeBuild) {
         }
     }
     logger.lifecycle("callSpike : sonde d'appel de la phase 0 incluse")
+}
+
+// The service's removal stacks one more manifest on every variant, as the
+// test door does: the source sets' own manifest is already taken.
+if (!scanService) {
+    androidComponents {
+        onVariants(selector().all()) { variant ->
+            variant.sources.manifests.addStaticManifestFile('src/noscanservice/AndroidManifest.xml')
+        }
+    }
+    logger.lifecycle("noScanService : security scan service left out of the APK")
 }
 
 repositories {

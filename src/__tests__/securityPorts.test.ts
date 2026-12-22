@@ -19,6 +19,8 @@ import { App } from "@odoo/owl";
 import { Capacitor } from "@capacitor/core";
 import { __clearPluginMocks, __setPluginMock } from "../__mocks__/@capacitor/core";
 import { buildPortFindings, portTitle, progressPercent } from "../components/options/security/ports_check";
+import { endedLine } from "../components/options/security/lan_check";
+import { LocalNotifications } from "@capacitor/local-notifications";
 import { countFindings, countReview } from "../components/options/security/findings";
 import type { CheckStatus, Finding } from "../components/options/security/findings";
 import { OptionsSecurityPortsComponent } from "../components/options/security/options_security_ports_component";
@@ -28,7 +30,7 @@ import type { PhonePort, PortExposure, ScanKind, ScanRule, ScanState, ScanStatus
 import { FEATURE_TREE, type FeatureNode } from "../data/featureCatalog";
 import { translations as fr } from "../i18n/fr";
 import { translations as en } from "../i18n/en";
-import { t } from "../i18n";
+import { getCurrentLocale, t } from "../i18n";
 
 const flush = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
 const settle = async () => { for (let i = 0; i < 4; i++) await flush(); };
@@ -193,7 +195,9 @@ let remove: ReturnType<typeof vi.fn>;
 let sec: {
     getScan: ReturnType<typeof vi.fn>;
     startPhoneScan: ReturnType<typeof vi.fn>;
+    getScanCapabilities: ReturnType<typeof vi.fn>;
     cancelScan: ReturnType<typeof vi.fn>;
+    leaveScan: ReturnType<typeof vi.fn>;
     addListener: ReturnType<typeof vi.fn>;
     openSettings: ReturnType<typeof vi.fn>;
 };
@@ -221,12 +225,16 @@ const other = (kind: ScanKind, over: Partial<ScanState> = {}) =>
     scan({ kind, cidr: "192.0.2.0/24", phone: null, status: "running", endedAt: null, ...over });
 
 beforeEach(() => {
+    localStorage.clear();
+    vi.mocked(LocalNotifications.checkPermissions).mockClear();
     listeners = new Map();
     remove = vi.fn(async () => undefined);
     sec = {
         getScan: vi.fn(async () => ({ scan: DONE, running: null })),
         startPhoneScan: vi.fn(async () => ({ scan: scan({ status: "running", endedAt: null, done: 0, phone: null }) })),
+        getScanCapabilities: vi.fn(async () => ({ scanService: true })),
         cancelScan: vi.fn(async () => undefined),
+        leaveScan: vi.fn(async () => undefined),
         addListener: vi.fn(async (event: string, fn: ProgressListener) => {
             listeners.set(event, fn);
             return { remove };
@@ -342,6 +350,40 @@ describe("OptionsSecurityPortsComponent", () => {
         owlApp = null;
         await settle();
         expect(remove).toHaveBeenCalledTimes(1);
+        expect(sec.cancelScan).not.toHaveBeenCalled();
+        expect(sec.leaveScan).not.toHaveBeenCalled();
+    });
+
+    it("shows when the scan ended", async () => {
+        await mountPage();
+        const locale = getCurrentLocale() === "en" ? "en-CA" : "fr-CA";
+        expect(text(host.querySelector(".security__ended"))).toBe(endedLine(DONE, (k, p) => t(k, p), locale));
+        await emit(scan({ status: "running", startedAt: 3_000, endedAt: null, done: 10, phone: null }));
+        expect(host.querySelector(".security__ended")).toBeNull();
+    });
+
+    it("asks the notification right before the first scan", async () => {
+        sec.getScan.mockResolvedValue({ scan: null, running: null });
+        await mountPage();
+        startButton().click();
+        await settle();
+        expect(LocalNotifications.checkPermissions).toHaveBeenCalledTimes(1);
+        expect(sec.startPhoneScan).toHaveBeenCalledTimes(1);
+    });
+
+    it("without the scan service, says so and interrupts the scan on leaving", async () => {
+        sec.getScanCapabilities.mockResolvedValue({ scanService: false });
+        sec.getScan.mockResolvedValue({ scan: null, running: null });
+        await mountPage();
+        expect(text(host.querySelector(".security__page-open"))).toBe(t("security.scan.page_open"));
+        startButton().click();
+        await settle();
+        expect(LocalNotifications.checkPermissions).not.toHaveBeenCalled();
+        expect(sec.startPhoneScan).toHaveBeenCalledTimes(1);
+        owlApp!.destroy();
+        owlApp = null;
+        await settle();
+        expect(sec.leaveScan).toHaveBeenCalledTimes(1);
         expect(sec.cancelScan).not.toHaveBeenCalled();
     });
 

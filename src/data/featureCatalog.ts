@@ -4516,6 +4516,80 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
             },
             {
+                id: "security.lan",
+                label: { en: "Local network scan", fr: "Balayage du réseau local" },
+                description: {
+                    en: "Options › Security › Local network: the devices of the phone's own Wi-Fi network and what they expose, scanned on demand after a confirmation that names the network, its subnet, its gateway and its address count. Mode « Devices and risky services » tries 25 telling ports on each address and listens for mDNS names; mode « Devices and every port » then tries every port of each device found. A device is to fix when one of its open ports meets a risk rule (telnet, SMB, RDP, VNC, databases, Odoo over http…), to review otherwise. Wi-Fi only, at most a /22, one scan at a time; the scan goes on in a foreground service with its notification, and a scan cut short reads « interrupted », never « nothing exposed ».",
+                    fr: "Options › Sécurité › Réseau local : les appareils du propre réseau Wi-Fi du téléphone et ce qu'ils exposent, balayés sur demande après une confirmation qui nomme le réseau, son sous-réseau, sa passerelle et son nombre d'adresses. Le mode « Appareils et services à risque » essaie 25 ports révélateurs sur chaque adresse et écoute les noms mDNS ; le mode « Appareils et tous les ports » essaie ensuite chaque port de chaque appareil trouvé. Un appareil est à corriger quand l'un de ses ports ouverts répond à une règle de risque (telnet, SMB, RDP, VNC, bases de données, Odoo en http…), à examiner sinon. Wi-Fi seulement, au plus un /22, un balayage à la fois ; le balayage continue dans un service de premier plan avec sa notification, et un balayage écourté se lit « interrompu », jamais « rien d'exposé ».",
+                },
+                dependsOn: ["security.ports"],
+                status: "experimental",
+                howItWorks: {
+                    en: "SecurityPlugin.getWifiTarget reads the Wi-Fi network through WifiLink (Wi-Fi without VPN "
+                        + "or cellular): its subnet from its LinkProperties, its gateway, and its name when "
+                        + "location is granted. ScanMath refuses a prefix below /22 (subnet_too_large) or above "
+                        + "/30 (no_hosts) and lists the addresses, the network, the broadcast and the phone left "
+                        + "out. After Dialog.confirm, startLanScan sends the confirmed cidr; the plugin refuses "
+                        + "network_changed when the subnet is no longer that one, then begins the scan through "
+                        + "SecurityScans (one at a time, ScanLock) and starts SecurityScanService, a specialUse "
+                        + "foreground service with a notification, a partial wake lock and a Wi-Fi lock. "
+                        + "LanScan probes the 25 ports of each address with sockets bound to the Wi-Fi network "
+                        + "(PortScanner, 300 ms, 32 threads; a failed bind ends bind_failed), while MdnsBrowser "
+                        + "discovers 12 mDNS types through NsdManager; a host is present when it accepts or "
+                        + "refuses a connection, or when a name resolves to it. Mode all then probes every "
+                        + "other port of each present host. A network callback interrupts the scan "
+                        + "(network_changed) when the Wi-Fi network is lost or its subnet changes. The state of "
+                        + "each kind is kept in a file of the no-backup folder: a scan the system killed reads "
+                        + "interrupted / process_killed. -PnoScanService removes the service: the plugin then "
+                        + "runs the scan while the app is on screen and interrupts it when the app leaves the "
+                        + "screen (left_screen) or the page closes (leaveScan, left_page). lan_check.ts turns the state into findings, a partial scan or a "
+                        + "network where nothing answered never reading as safe.",
+                    fr: "SecurityPlugin.getWifiTarget lit le réseau Wi-Fi par WifiLink (Wi-Fi sans VPN ni "
+                        + "données mobiles) : son sous-réseau tiré de ses LinkProperties, sa passerelle, et son "
+                        + "nom quand la localisation est accordée. ScanMath refuse un préfixe sous /22 "
+                        + "(subnet_too_large) ou au-delà de /30 (no_hosts) et liste les adresses, sans le "
+                        + "réseau, la diffusion ni le téléphone. Après Dialog.confirm, startLanScan envoie le "
+                        + "cidr confirmé ; le plugin refuse network_changed quand le sous-réseau n'est plus "
+                        + "celui-là, puis commence le balayage par SecurityScans (un à la fois, ScanLock) et "
+                        + "démarre SecurityScanService, un service de premier plan specialUse avec une "
+                        + "notification, un verrou de veille partiel et un verrou Wi-Fi. LanScan sonde les 25 "
+                        + "ports de chaque adresse par des sockets liées au réseau Wi-Fi (PortScanner, 300 ms, "
+                        + "32 fils ; une liaison ratée finit bind_failed), pendant que MdnsBrowser découvre 12 "
+                        + "types mDNS par NsdManager ; un hôte est présent quand il accepte ou refuse une "
+                        + "connexion, ou quand un nom se résout vers lui. Le mode tous les ports sonde ensuite "
+                        + "chaque autre port de chaque hôte présent. Un rappel réseau interrompt le balayage "
+                        + "(network_changed) quand le réseau Wi-Fi est perdu ou que son sous-réseau change. "
+                        + "L'état de chaque sorte est gardé dans un fichier du dossier sans sauvegarde : un "
+                        + "balayage que le système a tué se lit interrompu / process_killed. -PnoScanService "
+                        + "retire le service : le plugin balaie alors tant que l'appli est à l'écran et "
+                        + "interrompt le balayage quand elle le quitte (left_screen) ou que la page se ferme "
+                        + "(leaveScan, left_page). lan_check.ts fait de "
+                        + "l'état des constats, un balayage partiel ou un réseau où rien n'a répondu ne se "
+                        + "lisant jamais comme sûr.",
+                },
+                demo: { kind: "route", url: "/options/security/lan" },
+                files: [
+                    "src/components/options/security/options_security_lan_component.ts",
+                    "src/components/options/security/lan_check.ts",
+                    "src/plugins/securityPlugin.ts",
+                    "android/app/src/main/java/ca/erplibre/home/LanScan.java",
+                    "android/app/src/main/java/ca/erplibre/home/MdnsBrowser.java",
+                    "android/app/src/main/java/ca/erplibre/home/SecurityScanService.java",
+                    "android/app/src/main/java/ca/erplibre/home/WifiLink.java",
+                    "android/app/src/main/java/ca/erplibre/home/ScanMath.java",
+                    "android/app/src/main/java/ca/erplibre/home/SecurityScans.java",
+                    "android/app/src/main/java/ca/erplibre/home/SecurityPlugin.java",
+                    "android/app/src/noscanservice/AndroidManifest.xml",
+                ],
+                tests: [
+                    "src/__tests__/securityLan.test.ts",
+                    "android/app/src/test/java/ca/erplibre/home/ScanMathTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/SecurityScansTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/SecurityMathTest.java",
+                    "test-uiautomator/scenarios/security.py",
+                ],
+            },
+            {
                 id: "security.lost",
                 label: { en: "Lost or stolen phone guide", fr: "Guide « Téléphone perdu ou volé »" },
                 description: {

@@ -61,9 +61,31 @@ import java.util.concurrent.RejectedExecutionException;
  * ({@link PhoneScan}, kind {@code phone}) through {@link SecurityScans},
  * which runs one scan at a time, and resolves {@code {scan}}, its state,
  * at once; it rejects {@code busy} while another scan, or the SSH
- * discovery, holds {@link ScanLock}. getScan({kind}) resolves {@code {scan,
- * running}}: the last state of that kind (null when none ran in this
- * process) and the kind of the scan running now (null when none); it
+ * discovery, holds {@link ScanLock}.
+ *
+ * getWifiTarget resolves what a local network scan would cover
+ * ({@link WifiLink#target}, or {@link WifiLink#noWifi}).
+ * startLanScan({mode, cidr, gateway, network}) begins a local network scan
+ * ({@link LanScan}, kind {@code lan_risky} or {@code lan_all}) of the
+ * network the user confirmed, as getWifiTarget named it; it rejects, in
+ * this order, {@code bad_mode}, {@code no_wifi}, {@code subnet_too_large}
+ * or {@code no_hosts}, {@code network_changed} when the Wi-Fi network now
+ * is not that one ({@link ScanMath#sameTarget}: subnet, gateway and
+ * Network handle), and {@code busy}.
+ *
+ * Both starts run the scan in {@link SecurityScanService}, a foreground
+ * service, so that it goes on when the app leaves the screen; when Android
+ * refuses to start it, the scan finishes {@code failed} /
+ * {@code not_started} and the call rejects {@code not_started}. A build
+ * without the service ({@code -PnoScanService}, BuildConfig.SCAN_SERVICE
+ * false) runs the same work on a thread of its own, and interrupts it
+ * when the app leaves the screen ({@code left_screen}) or when the page
+ * calls leaveScan as it closes ({@code left_page}).
+ * getScanCapabilities resolves {@code {scanService}}.
+ *
+ * getScan({kind}) resolves {@code {scan, running}}: the last state of
+ * that kind, read from its file when this process ran none (null when none
+ * is known), and the kind of the scan running now (null when none); it
  * rejects {@code bad_kind}. cancelScan asks the running scan to stop and
  * resolves at once; the state turns {@code cancelled}, then gets its
  * {@code endedAt} once the probes have ended. Each state change reaches
@@ -134,18 +156,32 @@ public class SecurityPlugin extends Plugin {
 
     @Override
     public void load() {
+        SecurityScans.init(getContext().getNoBackupFilesDir());
         SecurityScans.setListener(scanListener);
     }
 
     /**
+     * Without the scan service, a scan runs only while the app is on
+     * screen: leaving it interrupts the scan ({@code left_screen}), which
+     * never reads as a finished one. With the service the scan goes on.
+     */
+    @Override
+    protected void handleOnStop() {
+        if (!BuildConfig.SCAN_SERVICE) SecurityScans.interrupt("left_screen");
+        super.handleOnStop();
+    }
+
+    /**
      * A plugin destroyed with its bridge clears its own listener, never one
-     * a newer bridge already set, and stops the running scan.
+     * a newer bridge already set. The scan service keeps its scan running;
+     * without the service the scan is interrupted, as when the app leaves
+     * the screen.
      */
     @Override
     protected void handleOnDestroy() {
         probes.shutdownNow();
         SecurityScans.clearListener(scanListener);
-        SecurityScans.cancel();
+        if (!BuildConfig.SCAN_SERVICE) SecurityScans.interrupt("left_screen");
         super.handleOnDestroy();
     }
 
@@ -155,10 +191,72 @@ public class SecurityPlugin extends Plugin {
             call.reject("a scan is running", "busy");
             return;
         }
+        launch(call, "phone");
+    }
+
+    @PluginMethod
+    public void getWifiTarget(PluginCall call) {
+        WifiLink link = WifiLink.read(getContext());
+        call.resolve(link == null ? WifiLink.noWifi() : link.target());
+    }
+
+    @PluginMethod
+    public void startLanScan(PluginCall call) {
+        String kind = ScanMath.lanKind(call.getString("mode"));
+        if (kind == null) {
+            call.reject("unknown mode", "bad_mode");
+            return;
+        }
+        WifiLink link = WifiLink.read(getContext());
+        if (link == null) {
+            call.reject("no Wi-Fi network", "no_wifi");
+            return;
+        }
+        String refusal = ScanMath.refusal(link.prefix);
+        if (refusal != null) {
+            call.reject("subnet refused", refusal);
+            return;
+        }
+        ScanMath.Target confirmed = new ScanMath.Target(call.getString("cidr"), call.getString("gateway"),
+            call.getString("network"));
+        if (!ScanMath.sameTarget(confirmed, link.scanTarget())) {
+            call.reject("the Wi-Fi network is not the one confirmed", "network_changed");
+            return;
+        }
+        long probes = (long) ScanMath.hosts(link.addressInt(), link.prefix).length * ScanMath.LAN_PORTS.length;
+        if (!SecurityScans.begin(kind, probes, confirmed)) {
+            call.reject("a scan is running", "busy");
+            return;
+        }
+        launch(call, kind);
+    }
+
+    /**
+     * Runs the scan of {@code kind} just begun: in the scan service, or on
+     * a thread of its own in a build without it. When the service does not
+     * start, the scan finishes {@code failed} / {@code not_started} and the
+     * call rejects {@code not_started}; otherwise it resolves {@code {scan}}.
+     */
+    private void launch(PluginCall call, String kind) {
         Context ctx = getContext();
-        SecurityScans.runAsync(run -> new PhoneScan(WifiLink.read(ctx), ctx).run(run));
+        if (BuildConfig.SCAN_SERVICE) {
+            if (!SecurityScanService.start(ctx, kind)) {
+                SecurityScans.finish("failed", "not_started", null);
+                call.reject("scan service not started", "not_started");
+                return;
+            }
+        } else {
+            SecurityScans.runAsync(SecurityScanService.job(ctx, kind));
+        }
         JSObject ret = new JSObject();
-        DeviceStatsPlugin.putOrNull(ret, "scan", SecurityScans.state("phone"));
+        DeviceStatsPlugin.putOrNull(ret, "scan", SecurityScans.state(kind));
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void getScanCapabilities(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("scanService", BuildConfig.SCAN_SERVICE);
         call.resolve(ret);
     }
 
@@ -178,6 +276,18 @@ public class SecurityPlugin extends Plugin {
     @PluginMethod
     public void cancelScan(PluginCall call) {
         SecurityScans.cancel();
+        call.resolve();
+    }
+
+    /**
+     * The page that shows the running scan closes. Without the scan
+     * service the scan lives only while that page is open, so it is
+     * interrupted ({@code left_page}), never read as stopped by the user;
+     * with the service it goes on and nothing changes.
+     */
+    @PluginMethod
+    public void leaveScan(PluginCall call) {
+        if (!BuildConfig.SCAN_SERVICE) SecurityScans.interrupt("left_page");
         call.resolve();
     }
 

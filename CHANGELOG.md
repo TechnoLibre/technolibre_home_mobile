@@ -1130,6 +1130,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   points to TODO › Mobile [19] with adb on a computer. One scan runs at a
   time, with its progress and a Stop button, and goes on when the page
   closes
+- **Local network scan** — Options › Security › Local network shows the
+  devices of the phone's own Wi-Fi network and what they expose. « Devices
+  and risky services » tries 25 telling ports on each address and listens
+  for the names devices announce (mDNS); « Devices and every port » then
+  tries every port of each device found, with its estimate shown first.
+  Each scan starts only after a confirmation naming the network, its
+  subnet, its gateway and its address count. Wi-Fi only, never mobile data
+  or a VPN, at most a /22, one scan at a time; a network that changed since
+  the confirmation is not scanned, even one on the same subnet. Scans, the
+  phone ports included, run in
+  a foreground service with a « Balayage en cours » notification, its
+  progress and « Arrêter », and go on when the app leaves the screen; the
+  result is read again when the page reopens, with its date. A scan cut
+  short by a lost network or a stopped app reads « interrupted », never
+  « nothing exposed ». Nothing leaves the local network. `-PnoScanService`
+  builds without the service: a scan then runs only while its page is
+  open, and reads « interrupted » once the page or the screen is left
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared

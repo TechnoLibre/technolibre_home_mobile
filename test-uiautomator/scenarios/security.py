@@ -30,7 +30,14 @@ Each check starts from the home screen, the Options page opened:
   port scan; « Balayer les ports » scans the phone's own TCP ports until
   the page says « Balayage terminé », then shows the line that ERPLibre
   opens no port and a status word. The scan contacts nothing outside the
-  phone: the loopback and the phone's own Wi-Fi address.
+  phone: the loopback and the phone's own Wi-Fi address. On Android 13
+  and later the first scan asks for the notification permission; the
+  check dismisses the request with back, which refuses nothing, and the
+  scan runs without its notification;
+- ``reseau_local``: the tool « Réseau local » opens the local network
+  scan, which shows its two modes « Appareils et services à risque » and
+  « Appareils et tous les ports ». Neither is touched: nothing contacts
+  the network.
 
 The buttons that open a screen (Options rows, Android's developer
 options, a finding's « Corriger » or « Vérifier », the lost phone guide's
@@ -45,8 +52,9 @@ sent to a server.
 from __future__ import annotations
 
 import re
+import time
 
-from uia import app, options
+from uia import android, app, options
 from uia.errors import UiError
 from uia.lang import tr
 from uia.nodes import Node, find_all
@@ -104,6 +112,11 @@ PORTS_DONE_RE = re.compile(r"^\s*Balayage terminé\b")
 PORTS_APP_NONE = "ERPLibre n'ouvre lui-même aucun port d'écoute."  # security.ports.app_none
 #: Seconds a full phone scan may take: 65535 ports, each on the loopback and the Wi-Fi address.
 PORT_SCAN_WAIT = 180
+#: The local network's tool: its title, alone or followed by its line (security.lan.title, security.tools.lan).
+LAN_TOOL_RE = re.compile(r"^\s*Réseau local(\s|$)")
+#: The two mode buttons (security.lan.mode.risky, security.lan.mode.all); the « › » after each is aria-hidden.
+LAN_RISKY_RE = re.compile(r"^\s*Appareils et services à risque(\s|$)")
+LAN_ALL_RE = re.compile(r"^\s*Appareils et tous les ports(\s|$)")
 #: A status pill: its aria-hidden glyph may or may not reach the dump (security.status.*).
 STATUS_RE = re.compile(r"^\s*[✓⚠?•]?\s*(OK|À corriger|Inconnu|À examiner)\s*$")
 WAIT = 15
@@ -160,6 +173,38 @@ MANUAL = (
     (
         "avec le débogage adb sans fil ou adb tcpip actif, le port 5555 sort « À corriger »",
         "with wireless adb or adb tcpip on, port 5555 shows « To fix »",
+    ),
+    (
+        "« Appareils et services à risque » demande confirmation en nommant le sous-réseau, la passerelle et le nombre d'adresses ; « Annuler » ne balaie rien",
+        "« Devices and risky services » asks for a confirmation naming the subnet, the gateway and the address count; « Cancel » scans nothing",
+    ),
+    (
+        "en mode tous les ports, l'estimation s'affiche avant ; la notification « Balayage en cours · Arrêter » montre la progression et « Arrêter » l'arrête",
+        "in every-port mode, the estimate shows first; the notification « Balayage en cours · Arrêter » shows the progress and « Arrêter » stops it",
+    ),
+    (
+        "quitter l'appli pendant un balayage le laisse continuer ; rouvrir la page montre le résultat",
+        "leaving the app during a scan lets it go on; reopening the page shows the result",
+    ),
+    (
+        "couper le Wi-Fi pendant un balayage le marque « interrompu », jamais « rien d'exposé »",
+        "turning Wi-Fi off during a scan marks it « interrupted », never « nothing exposed »",
+    ),
+    (
+        "sur Android 13+, le premier balayage demande l'autorisation des notifications ; la refuser n'empêche pas le balayage, et « Arrêter » de la page l'arrête",
+        "on Android 13+, the first scan asks for the notification permission; refusing it does not prevent the scan, and the page's « Stop » stops it",
+    ),
+    (
+        "toucher la notification « Balayage en cours » ramène à l'appli",
+        "touching the « Balayage en cours » notification brings back the app",
+    ),
+    (
+        "forcer l'arrêt de l'appli pendant un balayage, puis rouvrir la page : le balayage se lit « interrompu », avec sa date",
+        "force-stopping the app during a scan, then reopening the page: the scan reads « interrupted », with its date",
+    ),
+    (
+        "avec un VPN actif, le balayage vise le Wi-Fi, ou s'arrête « bind_failed »",
+        "with a VPN on, the scan targets the Wi-Fi, or stops « bind_failed »",
     ),
 )
 
@@ -304,6 +349,26 @@ def ports_ready(nodes: list[Node]) -> bool:
     return bool(find_all(nodes, text=PORTS_APP_NONE)) and bool(find_all(nodes, regex=STATUS_RE))
 
 
+def wait_past_notice(d, timeout: float, regex: re.Pattern[str]) -> list[Node]:
+    """Dumps until a node matches regex and returns that dump; raises UiError after timeout seconds.
+
+    The notification permission request the first scan asks for is
+    dismissed with back, which Android does not count as a refusal: the
+    page then starts the scan without its notification.
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        nodes = d.dump()
+        if android.is_permission_request(nodes):
+            d.back()
+            continue
+        if find_all(nodes, regex=regex):
+            return nodes
+        if time.monotonic() >= deadline:
+            raise UiError(tr("le balayage n'a pas fini à temps", "the scan did not finish in time"))
+        time.sleep(1)
+
+
 def check_ports(ctx) -> None:
     """Opens Ports du téléphone, scans, waits for « Balayage terminé »; asserts the no-port line and a status word."""
     d = ctx.device
@@ -311,9 +376,24 @@ def check_ports(ctx) -> None:
     app.tap_in_view(d, nodes=nodes, regex=PORTS_TOOL_RE)
     nodes = d.wait_dump(timeout=WAIT, regex=PORTS_START_RE)
     app.tap_in_view(d, nodes=nodes, regex=PORTS_START_RE)
-    nodes = d.wait_dump(timeout=PORT_SCAN_WAIT, regex=PORTS_DONE_RE)
+    nodes = wait_past_notice(d, PORT_SCAN_WAIT, PORTS_DONE_RE)
     if not ports_ready(nodes):
         raise UiError(tr("Ports du téléphone n'affiche pas sa ligne et ses états", "Phone ports lacks its line and statuses"))
+
+
+def lan_ready(nodes: list[Node]) -> bool:
+    """Whether the dump is the local network page: both mode buttons."""
+    return bool(find_all(nodes, regex=LAN_RISKY_RE)) and bool(find_all(nodes, regex=LAN_ALL_RE))
+
+
+def check_lan(ctx) -> None:
+    """Opens Réseau local; asserts both mode buttons show. Neither is touched: nothing contacts the network."""
+    d = ctx.device
+    nodes = open_security(d)
+    app.tap_in_view(d, nodes=nodes, regex=LAN_TOOL_RE)
+    nodes = d.wait_dump(timeout=WAIT, regex=LAN_RISKY_RE)
+    if not lan_ready(nodes):
+        raise UiError(tr("Réseau local n'affiche pas ses deux modes", "Local network lacks its two modes"))
 
 
 def run(ctx) -> None:
@@ -325,6 +405,7 @@ def run(ctx) -> None:
     ctx.check("serveurs", lambda: check_servers(ctx))
     ctx.check("appli", lambda: check_app(ctx))
     ctx.check("ports_telephone", lambda: check_ports(ctx))
+    ctx.check("reseau_local", lambda: check_lan(ctx))
     ctx.check("telephone_perdu", lambda: check_lost(ctx))
     for item in MANUAL:
         ctx.manual(tr(*item))

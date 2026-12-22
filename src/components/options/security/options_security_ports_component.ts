@@ -3,11 +3,13 @@ import { Capacitor } from "@capacitor/core";
 import type { PluginListenerHandle } from "@capacitor/core";
 
 import { EnhancedComponent } from "../../../js/enhancedComponent";
+import { getCurrentLocale } from "../../../i18n";
 import { HeadingComponent } from "../../heading/heading_component";
 import { SecurityPlugin } from "../../../plugins/securityPlugin";
 import type { ScanState } from "../../../plugins/securityPlugin";
 import { countFindings, countReview } from "./findings";
 import type { Finding } from "./findings";
+import { askScanNoticePermission, endedLine } from "./lan_check";
 import { SECURITY_ROUTE } from "./options_security_component";
 import { buildPortFindings, portTitle, progressPercent } from "./ports_check";
 import { SecurityFindingCard } from "./security_finding_card";
@@ -30,6 +32,8 @@ interface PortsState {
     starting: boolean;
     /** The line under the start button when the start was refused. */
     error: string | null;
+    /** The build runs scans in a foreground service; false: only while the page is open. */
+    scanService: boolean;
 }
 
 /** The code of a plugin rejection, or null. */
@@ -41,16 +45,19 @@ function errorCode(e: unknown): string | null {
  * Options › Sécurité › Ports du téléphone: the TCP ports open on the phone
  * itself, scanned on demand, 1 to 65535 on the loopback and on the phone's
  * Wi-Fi address (SecurityPlugin.startPhoneScan). The scan contacts nothing
- * outside the phone, and goes on in the plugin when the page closes: the
- * page reads the last phone scan at mount (getScan) and follows the
- * `scanProgress` events while mounted, ignoring the scans of another kind,
- * whose run only disables the start and says the scanner is busy.
+ * outside the phone, and goes on in its foreground service when the page
+ * closes: the page reads the last phone scan at mount (getScan) and
+ * follows the `scanProgress` events while mounted, ignoring the scans of
+ * another kind, whose run only disables the start and says the scanner is
+ * busy. Before the first scan it asks once for the notification right.
  *
  * While a scan runs the page shows its progress and « Arrêter »; once it
- * ended, its status line, the score, the count « To review », and one card
- * per finding (ports_check.ts). The start stays disabled while a stopped
- * scan has not ended. Leaving the page never stops a scan. A live region
- * says the progress by steps of LIVE_STEP percent, then the status line.
+ * ended, its status line, when it ended, the score, the count « To
+ * review », and one card per finding (ports_check.ts). The start stays
+ * disabled while a stopped scan has not ended. With the scan service,
+ * leaving the page never stops a scan; a build without it says so, and
+ * leaving the page stops the scan. A live region says the progress by
+ * steps of LIVE_STEP percent, then the status line.
  *
  * Off Android the page says that the scan runs on the phone and reads
  * nothing.
@@ -71,6 +78,7 @@ export class OptionsSecurityPortsComponent extends EnhancedComponent {
             <t t-esc="startLabel"/>
             <span t-if="!scanning" aria-hidden="true"> ›</span>
           </button>
+          <p t-if="!state.scanService" class="guide__muted security__page-open" t-esc="t('security.scan.page_open')"/>
           <p t-if="state.otherRunning" class="guide__muted security__busy" t-esc="t('security.ports.busy')"/>
           <p t-if="state.error" class="guide__error" t-esc="state.error"/>
           <t t-if="running">
@@ -82,6 +90,7 @@ export class OptionsSecurityPortsComponent extends EnhancedComponent {
           </t>
           <t t-elif="state.scan">
             <p class="security__scan-status" t-esc="statusLine"/>
+            <p t-if="ended" class="guide__muted security__ended" t-esc="ended"/>
             <p class="security__score" t-esc="t('security.score', counts)"/>
             <p t-if="review" class="security__review-count" t-esc="t('security.review_count', { review })"/>
             <ul class="guide__checks security__findings">
@@ -102,18 +111,25 @@ export class OptionsSecurityPortsComponent extends EnhancedComponent {
     private listener: Promise<PluginListenerHandle | null> | null = null;
 
     setup(): void {
-        this.state = useState<PortsState>({ scan: null, loaded: false, otherRunning: false, starting: false, error: null });
+        this.state = useState<PortsState>({
+            scan: null, loaded: false, otherRunning: false, starting: false, error: null, scanService: true,
+        });
         onMounted(() => {
             if (!this.native) return;
             this.listener = SecurityPlugin.addListener("scanProgress", (s) => this.onProgress(s)).catch((e: unknown) => {
                 console.warn("[security] scan progress not followed:", e);
                 return null;
             });
+            void this.readCapabilities();
             void this.load();
         });
         onWillUnmount(() => {
             this.unmounted = true;
             void this.listener?.then((handle) => handle?.remove());
+            // Without the scan service a scan lives only while its page is open: it ends interrupted
+            if (!this.state.scanService && this.scanning) {
+                SecurityPlugin.leaveScan().catch((e: unknown) => console.warn("[security] scan not stopped:", e));
+            }
         });
     }
 
@@ -161,6 +177,11 @@ export class OptionsSecurityPortsComponent extends EnhancedComponent {
         return this.t(`security.ports.status.${scan.status}`, { open: scan.phone?.ports.length ?? 0 });
     }
 
+    get ended(): string | null {
+        if (!this.state.scan) return null;
+        return endedLine(this.state.scan, (key, params) => this.t(key, params), getCurrentLocale() === "en" ? "en-CA" : "fr-CA");
+    }
+
     get findings(): Finding[] {
         return this.state.scan ? buildPortFindings(this.state.scan, (key, params) => this.t(key, params)) : [];
     }
@@ -187,6 +208,16 @@ export class OptionsSecurityPortsComponent extends EnhancedComponent {
 
     title(f: Finding): string {
         return portTitle(f, (key, params) => this.t(key, params));
+    }
+
+    /** Whether the build has the scan service; an unreadable answer keeps the default, with the service. */
+    async readCapabilities(): Promise<void> {
+        try {
+            const { scanService } = await SecurityPlugin.getScanCapabilities();
+            if (!this.unmounted) this.state.scanService = scanService;
+        } catch (e) {
+            console.warn("[security] scan capabilities unreadable:", e);
+        }
     }
 
     /** Reads the last phone scan and whether a scan of another kind runs. */
@@ -229,6 +260,8 @@ export class OptionsSecurityPortsComponent extends EnhancedComponent {
         this.state.starting = true;
         this.state.error = null;
         try {
+            if (this.state.scanService) await askScanNoticePermission();
+            if (this.unmounted) return;
             const { scan } = await SecurityPlugin.startPhoneScan();
             if (!this.unmounted) this.adopt(scan);
         } catch (e) {

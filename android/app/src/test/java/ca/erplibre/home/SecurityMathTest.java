@@ -414,4 +414,110 @@ public class SecurityMathTest {
         assertTrue(scan.contains("shutdownNow()"));
         assertTrue(scan.contains("WifiLink.read(ctx)"));
     }
+
+    // ── The local network scan and its foreground service ────────────────────
+
+    /** The {@code <service>} element of the main manifest that names {@code name}, whole. */
+    private static String serviceBlock(String manifest, String name) {
+        int at = manifest.indexOf("android:name=\"" + name + "\"");
+        assertTrue(name + " is declared", at > 0);
+        int start = manifest.lastIndexOf("<service", at);
+        int end = manifest.indexOf("</service>", at);
+        assertTrue(name + " has a closing tag", start >= 0 && end > at);
+        return manifest.substring(start, end);
+    }
+
+    @Test
+    public void lan_scan_binds_to_wifi_and_never_registers() throws IOException {
+        String lan = read("src/main/java/ca/erplibre/home/LanScan.java");
+        assertTrue(lan.contains("link.network"));
+        assertTrue(lan.contains("awaitTermination("));
+        assertTrue(lan.contains("shutdownNow()"));
+        assertTrue(lan.contains("ACCESS_LOCAL_NETWORK"));
+        assertTrue(lan.contains("new SecurityScans.ScanFailure(\"bind_failed\")"));
+        assertTrue(read("src/main/java/ca/erplibre/home/PortScanner.java").contains("bindSocket("));
+        String mdns = read("src/main/java/ca/erplibre/home/MdnsBrowser.java");
+        assertTrue(mdns.contains("discoverServices("));
+        assertFalse(mdns.contains(".registerService("));
+        assertTrue(read("../variables.gradle").contains("targetSdkVersion = 36"));
+    }
+
+    @Test
+    public void scan_service_is_special_use_and_stoppable() throws IOException {
+        String block = serviceBlock(read("src/main/AndroidManifest.xml"), ".SecurityScanService");
+        assertTrue(block.contains("android:foregroundServiceType=\"specialUse\""));
+        assertTrue(block.contains("android:exported=\"false\""));
+        assertTrue(block.contains("PROPERTY_SPECIAL_USE_FGS_SUBTYPE"));
+        String service = read("src/main/java/ca/erplibre/home/SecurityScanService.java");
+        for (String form : new String[] {
+            "NOTIF_ID = 9401", "CHANNEL_ID = \"security_scan\"", "ACTION_STOP", "START_NOT_STICKY",
+            "\"not_started\"", "FLAG_IMMUTABLE", "setContentIntent(", "WIFI_MODE_FULL_LOW_LATENCY",
+            "WIFI_MODE_FULL_HIGH_PERF", "PARTIAL_WAKE_LOCK", "\"erplibre:securityscan\"", "onLost",
+            "SecurityScans.interrupt(\"network_changed\")", "SecurityScans.cancel()",
+            "R.string.security_scan_running", "R.string.security_scan_stop", "R.string.security_scan_channel_name",
+        }) {
+            assertTrue(form, service.contains(form));
+        }
+        assertFalse(service.contains("START_STICKY;"));
+        // A start that comes while the previous scan ends is kept, and the service stops by start id only
+        assertTrue(service.contains("stopSelf(lastStartId)"));
+        assertFalse(service.contains("stopSelf()"));
+        assertTrue(service.contains("next = kind"));
+        int command = service.indexOf("public int onStartCommand(");
+        int foreground = service.indexOf("notice.start(", command);
+        assertTrue(foreground > 0 && foreground < service.indexOf("if (running != null) {", command));
+        String strings = read("src/main/res/values/strings.xml");
+        assertTrue(strings.contains("name=\"security_scan_running\">Balayage en cours<"));
+        assertTrue(strings.contains("name=\"security_scan_stop\">Arrêter<"));
+        assertTrue(strings.contains("name=\"security_scan_channel_name\">Balayages de sécurité<"));
+    }
+
+    @Test
+    public void plugin_refuses_an_unconfirmed_network() throws IOException {
+        String plugin = read("src/main/java/ca/erplibre/home/SecurityPlugin.java");
+        assertTrue(plugin.contains("\"network_changed\""));
+        assertTrue(plugin.contains("ScanMath.sameTarget("));
+        assertTrue(plugin.contains("link.scanTarget()"));
+        assertTrue(plugin.contains("call.getString(\"gateway\")"));
+        assertTrue(plugin.contains("call.getString(\"network\")"));
+        String service = read("src/main/java/ca/erplibre/home/SecurityScanService.java");
+        assertTrue(service.contains("SecurityScans.target(kind)"));
+        assertTrue(service.contains("WifiLink.gatewayOf(lp)"));
+        assertTrue(plugin.contains("\"not_started\""));
+        assertTrue(plugin.contains("\"bad_mode\""));
+        assertTrue(plugin.contains("SecurityScans.init("));
+        int destroy = plugin.indexOf("protected void handleOnDestroy()");
+        assertTrue(destroy > 0);
+        String body = plugin.substring(destroy, plugin.indexOf("\n    }\n", destroy));
+        assertFalse(body.contains("SecurityScans.cancel()"));
+    }
+
+    /**
+     * -PnoScanService removes the service from the merged manifest and
+     * sets BuildConfig.SCAN_SERVICE false; the plugin then runs the scan
+     * itself while the app is on screen. The permissions stay, as the SMS
+     * gateway's specialUse service and the other foreground services still
+     * need them.
+     */
+    @Test
+    public void scan_service_flag_removes_the_service_only() throws IOException {
+        String gradle = read("build.gradle");
+        assertTrue(gradle.contains("def scanService = !project.hasProperty('noScanService')"));
+        assertTrue(gradle.contains("buildConfigField \"boolean\", \"SCAN_SERVICE\", \"${scanService}\""));
+        assertTrue(gradle.contains("addStaticManifestFile('src/noscanservice/AndroidManifest.xml')"));
+        String overlay = read("src/noscanservice/AndroidManifest.xml");
+        assertTrue(overlay.contains("android:name=\"ca.erplibre.home.SecurityScanService\""));
+        assertTrue(overlay.contains("tools:node=\"remove\""));
+        assertFalse(overlay.contains("<uses-permission"));
+        String main = read("src/main/AndroidManifest.xml");
+        assertTrue(serviceBlock(main, ".SmsGatewayService").contains("specialUse"));
+        assertTrue(main.contains("android.permission.FOREGROUND_SERVICE_SPECIAL_USE"));
+        String plugin = read("src/main/java/ca/erplibre/home/SecurityPlugin.java");
+        assertTrue(plugin.contains("BuildConfig.SCAN_SERVICE"));
+        assertTrue(plugin.contains("\"left_screen\""));
+        assertTrue(plugin.contains("public void leaveScan("));
+        assertTrue(plugin.contains("SecurityScans.interrupt(\"left_page\")"));
+        assertTrue(plugin.contains("public void getScanCapabilities("));
+        assertTrue(plugin.contains("protected void handleOnStop()"));
+    }
 }

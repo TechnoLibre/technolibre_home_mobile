@@ -181,6 +181,22 @@
             android:name=".call.CallActionReceiver"
             android:exported="false" />
 
+        <!-- Security scans of Options › Security: the phone's own ports, or
+             the devices of its own Wi-Fi network. Started by the user, who
+             follows the progress and stops it from the notification; it
+             goes on when the app leaves the screen. The type is specialUse:
+             no other foreground-service type covers a scan the user starts
+             on the phone or its own network. -PnoScanService removes it
+             (src/noscanservice/AndroidManifest.xml). -->
+        <service
+            android:name=".SecurityScanService"
+            android:foregroundServiceType="specialUse"
+            android:exported="false">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Balayage de sécurité lancé par l'utilisateur : ports du téléphone ou de son propre réseau Wi-Fi, avec progression et arrêt." />
+        </service>
+
         <!-- Capte les SMS entrants pour honorer automatiquement les STOP. -->
         <!-- ===== Sonde composeur (role DIALER) =====
              Ces composants ne s'activent QUE si l'utilisatrice confie le role
