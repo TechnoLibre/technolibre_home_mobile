@@ -9,9 +9,11 @@ import java.io.FileNotFoundException;
  * STOP comes from the app or from any trusted controller of the system
  * (the media notification, the lock screen, a headset through the
  * system): a sound can always be stopped. PLAY_ALBUM, RESUME_LAST,
- * FORGET_ROOT, DISMISS and TAG come only from the app's own uid. TAG
- * carries a media tag's text as {"text": …} under KEY_JSON, read by the
- * service with MediaTag.parse whoever wrote it. TRACK_SKIPPED
+ * FORGET_ROOT, DISMISS, TAG and TAG_CANCEL come only from the app's own
+ * uid. TAG carries a media tag's text as {"text": …} under KEY_JSON, read
+ * by the service with MediaTag.parse whoever wrote it. TAG_CANCEL, without
+ * argument, supersedes a TAG whose answer is still pending, so its album
+ * never starts later; it never pauses or stops what plays. TRACK_SKIPPED
  * and POSITION_SAVED go the other way, from the service to the app's
  * controllers, and carry their payload as JSON under KEY_JSON; a failed
  * command carries its code under KEY_CODE.
@@ -24,6 +26,7 @@ final class PlayerCommands {
     static final String FORGET_ROOT = "ca.erplibre.home.media.FORGET_ROOT";
     static final String DISMISS = "ca.erplibre.home.media.DISMISS";
     static final String TAG = "ca.erplibre.home.media.TAG";
+    static final String TAG_CANCEL = "ca.erplibre.home.media.TAG_CANCEL";
 
     static final String TRACK_SKIPPED = "ca.erplibre.home.media.TRACK_SKIPPED";
     static final String POSITION_SAVED = "ca.erplibre.home.media.POSITION_SAVED";
@@ -48,7 +51,7 @@ final class PlayerCommands {
     static boolean allowed(String action, boolean ownApp, boolean trusted) {
         if (STOP.equals(action)) return ownApp || trusted;
         if (PLAY_ALBUM.equals(action) || RESUME_LAST.equals(action) || FORGET_ROOT.equals(action)
-            || DISMISS.equals(action) || TAG.equals(action)) {
+            || DISMISS.equals(action) || TAG.equals(action) || TAG_CANCEL.equals(action)) {
             return ownApp;
         }
         return false;

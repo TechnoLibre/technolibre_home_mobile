@@ -23,7 +23,8 @@ import java.util.regex.Pattern;
  * player is inactive; the volume is the music stream's; an album is sent as
  * one JSON custom command. A media tag's volume steps the stream without
  * the service, and only its other actions reach the session. The saved positions and the last session are
- * read from the player's prefs without binding the service; forgetting a
+ * read from the player's prefs without binding the service, the last
+ * session with whether it is one song alone; forgetting a
  * root or putting the last queue away writes the prefs directly when no
  * service runs, and the library's mirror is written to prefs without
  * binding it. The video overlay plays a closed video as sound only,
@@ -182,6 +183,13 @@ public class MediaPlayerPluginSourceTest {
             assertFalse(name, method.contains("SessionToken"));
             assertFalse(name, method.contains("onMain("));
         }
+    }
+
+    @Test
+    public void last_session_says_whether_it_is_single() throws IOException {
+        String last = body(PLUGIN, "public void lastSession(PluginCall call)");
+        assertTrue(last.contains(".put(\"single\", last.single)"));
+        assertTrue(read(BRIDGE).contains("single: boolean;"));
     }
 
     @Test

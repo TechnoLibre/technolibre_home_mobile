@@ -1296,6 +1296,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   on what plays (play/pause with nothing queued resumes the last queue),
   and volume down or up steps Android's music volume with its panel,
   without starting the player
+- **Albums from a media tag** — a tag plays its album from its track and
+  goes on to the end, or that one song alone; it replaces what plays at
+  once, the interrupted album keeps its place, the same tag touched again
+  resumes instead of starting over, and a song played alone leaves the
+  album's own resume untouched
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared

@@ -470,7 +470,7 @@ public class MediaPlayerPlugin extends Plugin {
         call.resolve(new JSObject().put("positions", positions));
     }
 
-    /** The last session kept in the service's prefs, or null; starts nothing. */
+    /** The last session kept in the service's prefs, single when it is one song alone, or null; starts nothing. */
     @PluginMethod
     public void lastSession(PluginCall call) {
         LastSession last = new ResumeStore(PlayerPrefs.of(getContext())).last();
@@ -484,6 +484,7 @@ public class MediaPlayerPlugin extends Plugin {
             .put("positionMs", last.positionMs)
             .put("shuffle", last.shuffle)
             .put("repeat", last.repeat)
+            .put("single", last.single)
             .put("title", last.title())));
     }
 

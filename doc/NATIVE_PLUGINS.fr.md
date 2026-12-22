@@ -1055,7 +1055,7 @@ notification média), par un `MediaController` de Media3.
 | `volume()` | Résout `{ level, max }` du flux musique d'Android. Sans besoin du service. |
 | `adjustVolume({ direction })` | Un pas `up` ou `down` sur le flux musique, le panneau de volume d'Android affiché, et résout le nouveau `{ level, max }`. Rejette `invalid_arguments` pour une autre direction. |
 | `positions()` | Résout `{ positions: [{ albumId, rootId, fileName, positionMs, updatedAt }] }`, les positions que le service a gardées, par identifiant d'album ; `fileName` `null` pour un album joué jusqu'au bout. Lit le stockage du lecteur et ne lie jamais le service. |
-| `lastSession()` | Résout `{ session }` : `{ album, fileName, positionMs, shuffle, repeat, title }` de la dernière file (`title` le tag du fichier, sinon son nom sans extension), ou `null`. Lit le stockage du lecteur, ne lie rien et ne démarre rien. |
+| `lastSession()` | Résout `{ session }` : `{ album, fileName, positionMs, shuffle, repeat, title, single }` de la dernière file (`title` le tag du fichier, sinon son nom sans extension ; `single` vrai quand ce fichier seul était en file, une chanson qu'un tag média a jouée seule), ou `null`. Lit le stockage du lecteur, ne lie rien et ne démarre rien. |
 | `resumeLast({ strings })` | Joue la dernière file depuis son fichier et sa position, avec son mélange et sa répétition, par le `RESUME_LAST` du service ; l'album est listé de nouveau comme pour `playAlbum`. Rejette `no_session` tout de suite sans dernière file, sinon avec les codes de `playAlbum`. |
 | `forgetRoot({ rootId })` | Pour une racine retirée : le `FORGET_ROOT` du service arrête son album s'il est en file ; ses positions et la dernière file quand elle est de cette racine sont oubliées, directement dans le stockage du lecteur quand aucun service ne tourne. Rejette `invalid_arguments` sans `rootId`. |
 | `dismiss()` | Range la dernière file : le `DISMISS` du service garde où elle en était, arrête et vide la file ; la dernière file est oubliée (directement dans le stockage quand aucun service ne tourne) ; les positions restent. |
@@ -1063,7 +1063,7 @@ notification média), par un `MediaController` de Media3.
 | Événement `trackSkipped` | `{ fileName, code }` : un fichier que le service n'a pas pu lire et a sauté (`denied`, `not_found`, `uri_not_allowed`, `failed`) ; `fileName` `null` et `code` `all_unreadable` quand aucun fichier de l'album ne se lit. |
 | `setVideoMode({ mode, rect })` | Place la vidéo en cours : `none` (le son seul), `inline` (sur `rect`, `{ x, y, width, height }` en px CSS depuis le coin de la vue web), `full` ou `floating`. Rejette `invalid_arguments` pour un autre mode, ou `inline` sans `rect` de taille positive. Sans service en marche ni contrôleur, cache la vidéo et ne lie rien. |
 | `mirrorLibrary({ roots, albums, strings })` | Copie la bibliothèque pour les tags média lus appli fermée, dont l'index vit dans la base SQLCipher qu'ouvre la vue web : `roots` `[{ id, kind, uri, name }]` et `albums` `[{ id, rootId, relPath, name }]` vont dans les SharedPreferences `erplibre_media_library` (privées ; adresses d'arborescence et noms de dossiers, aucun fichier), `strings` dans les textes du lecteur. Au plus 20 000 albums (l'appli envoie les 20 000 premiers dans l'ordre de la liste des albums). Écrit sur un fil d'arrière-plan, une écriture après l'autre ; ne lie rien et ne joue rien. Rejette `invalid_arguments` pour une liste absente ou plus d'albums. L'appli l'envoie au démarrage et après chaque balayage et chaque retrait d'une racine. |
-| `tagAction({ text })` | Exécute l'action du texte d'un tag média, comme le fait un tag touché appli fermée. Volume plus bas ou plus haut fait un pas du flux musique, le panneau de volume d'Android affiché, sans le service, et résout `{ done: "volume", level, max }`. Suivant et précédent sans service en marche rejettent `nothing_playing`. Les autres actions vont à la commande `TAG` du service avec le texte tel quel, lu de nouveau là-bas, et résolvent `{ done: "session" }` : lecture/pause met en pause ce qui joue ou joue ce qui est en pause (un album terminé reprend à son premier fichier) et, sans file, reprend la dernière file comme `resumeLast` ; suivant passe au fichier suivant (rien au dernier) ; précédent revient au début du fichier après ses premières secondes, sinon au fichier précédent ; sans file, ils rejettent `nothing_playing`. Rejette `invalid_arguments` pour un texte qui n'est pas un tag média, avant toute liaison, sinon avec le code du service (`nothing_playing`, ou ceux de `resumeLast`). |
+| `tagAction({ text })` | Exécute l'action du texte d'un tag média, comme le fait un tag touché appli fermée. Volume plus bas ou plus haut fait un pas du flux musique, le panneau de volume d'Android affiché, sans le service, et résout `{ done: "volume", level, max }`. Suivant et précédent sans service en marche rejettent `nothing_playing`. Les autres actions vont à la commande `TAG` du service avec le texte tel quel, lu de nouveau là-bas, et résolvent `{ done: "session" }` : lecture/pause met en pause ce qui joue ou joue ce qui est en pause (un album terminé reprend à son premier fichier) et, sans file, reprend la dernière file comme `resumeLast` ; suivant passe au fichier suivant (rien au dernier) ; précédent revient au début du fichier après ses premières secondes, sinon au fichier précédent ; sans file, ils rejettent `nothing_playing`. Un album est trouvé dans le reflet de la bibliothèque et joue comme le décrit Reprise (rejette `not_found`, `ambiguous`, ou les codes de `playAlbum`). Rejette `invalid_arguments` pour un texte qui n'est pas un tag média, avant toute liaison, sinon avec le code du service (`nothing_playing`, ou ceux de `resumeLast`). |
 | Événement `positionSaved` | Une entrée de `positions()`, chaque fois que le service la garde pendant que l'appli y est connectée ; `positions()` lit celles gardées appli fermée. |
 | Événement `videoMode` | `{ mode, by }` : un mode que la fenêtre vidéo a pris sur un geste de la personne : `full` par `tap` (un toucher sur la fenêtre flottante, ou l'action plein écran de TalkBack), `none` par `close` (son bouton fermer), le mode d'avant le plein écran par `exit_full` (Retour ou le bouton plein écran des commandes). |
 
@@ -1083,7 +1083,10 @@ Les méthodes qui passent par le service (toutes sauf `volume`, `adjustVolume`, 
   Media3 fait confiance (la notification, l'écran verrouillé) ; il refuse
   les autres. Aucun contrôleur ne fixe la file lui-même. `tagAction`
   envoie `TAG` (`{ "text": … }`), offerte à l'uid de l'appli seulement,
-  comme `PLAY_ALBUM`.
+  comme `PLAY_ALBUM`, de même que `TAG_CANCEL`, sans argument, qui
+  supplante un `TAG` dont la réponse est encore attendue pour que son
+  album ne démarre jamais plus tard ; elle ne met jamais en pause ni
+  n'arrête ce qui joue.
 - Le contrôleur est construit pour le fil principal
   (`setApplicationLooper`) et chaque appel sur lui s'y exécute. Une
   commande attend la connexion sans bloquer ce fil (un rappel sur le futur
@@ -1129,6 +1132,20 @@ Les méthodes qui passent par le service (toutes sauf `volume`, `adjustVolume`, 
   Une reprise qui échoue une fois démarrée (dossier déplacé ou vidé) le
   dit par le même avis ; quand un casque a démarré le service, l'avis est
   un instant sa notification de premier plan, puis le service s'arrête.
+- Un tag d'album joue son album dans l'ordre, une fois (sans mélange ni
+  répétition), et remplace tout de suite ce qui joue ; l'album interrompu
+  garde sa place. « Continuer » ne commence jamais avant la piste du tag :
+  la place gardée de l'album (ou la place de la file quand c'est l'album
+  en file) quand elle est à cette piste ou après, sinon cette piste depuis
+  son début ; une place dont le fichier a quitté le dossier commence elle
+  aussi à cette piste. L'album en file que le tag nomme continue tel quel,
+  si bien qu'un second toucher reprend. « Juste cette chanson » met ce
+  fichier seul en file, le premier de l'album quand le tag n'en nomme
+  aucun (le service liste l'album pour savoir lequel, si bien que ce tag
+  reprend lui aussi) : elle ne garde que la dernière file (marquée
+  `single`, pour qu'une reprise rejoue cette chanson seule, et que le même
+  tag la reprenne après la fermeture de l'appli), jamais la position de
+  l'album, que « Lire » sur la page de l'album reprend toujours.
 - Quand Android 12 ou plus récent refuse le démarrage au premier plan
   d'une reprise (l'appli longtemps en arrière-plan), un avis sous l'id
   9402, sur le canal du lecteur et dans la langue de l'appli, le dit ; un

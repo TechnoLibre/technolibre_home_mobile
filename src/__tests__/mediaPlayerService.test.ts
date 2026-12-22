@@ -448,6 +448,7 @@ describe("MediaPlayerService resume", () => {
         shuffle: false,
         repeat: "all",
         title: "Dix",
+        single: false,
     });
 
     const refOf = (id: string, rootId = ROOT_ID): AlbumRef => ({
@@ -569,6 +570,21 @@ describe("MediaPlayerService resume", () => {
         expect(service.snapshot().phase).toBe("restored");
         fake.emitState(live({ album: refOf(id) }));
         expect(service.snapshot().lastError).toBeNull();
+    });
+
+    it("a restored single session shows and resumes like any other", async () => {
+        const { fake, service, id } = await setup();
+        const alone: LastSession = { ...session(refOf(id)), single: true };
+        fake.api.lastSession.mockResolvedValue({ session: alone });
+        await service.start();
+        const s = service.snapshot();
+        expect(s.phase).toBe("restored");
+        expect(s.item?.fileName).toBe("10 a.flac");
+        expect(s.positionMs).toBe(61_000);
+        expect(s.lastError).toBeNull();
+        await service.toggle();
+        expect(fake.api.resumeLast).toHaveBeenCalledTimes(1);
+        expect(fake.api.playAlbum).not.toHaveBeenCalled();
     });
 
     it("dismiss empties the bar", async () => {

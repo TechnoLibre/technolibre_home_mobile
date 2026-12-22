@@ -1,6 +1,7 @@
 package ca.erplibre.home.media;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
@@ -9,7 +10,10 @@ import org.json.JSONException;
 import org.json.JSONObject;
 import org.junit.Test;
 
-/** PlayRequest reads the album, the start, the tags and the strings JavaScript sends. */
+/**
+ * PlayRequest reads the album, the start, the tags and the strings
+ * JavaScript sends, and whether one song plays alone with which modes.
+ */
 public class PlayRequestTest {
 
     private static JSONObject album() throws JSONException {
@@ -57,6 +61,34 @@ public class PlayRequestTest {
         assertEquals(0L, r.positionMs);
         assertTrue(r.tags.isEmpty());
         assertTrue(r.strings.isEmpty());
+    }
+
+    @Test
+    public void single_and_modes_parse_and_default() throws JSONException {
+        PlayRequest plain = PlayRequest.parse(new JSONObject().put("album", album()).toString());
+        assertFalse(plain.single);
+        assertNull(plain.modes);
+        PlayRequest r = PlayRequest.parse(new JSONObject()
+            .put("album", album())
+            .put("single", true)
+            .put("modes", new JSONObject().put("shuffle", true).put("repeat", "one"))
+            .toString());
+        assertTrue(r.single);
+        assertTrue(r.modes.shuffle);
+        assertEquals("one", r.modes.repeat);
+        assertFalse(PlayRequest.Modes.OFF.shuffle);
+        assertEquals("off", PlayRequest.Modes.OFF.repeat);
+        invalid(new JSONObject().put("album", album())
+            .put("modes", new JSONObject().put("shuffle", false).put("repeat", "x")).toString());
+        invalid(new JSONObject().put("album", album()).put("modes", new JSONObject()).toString());
+    }
+
+    @Test
+    public void the_old_constructor_plays_the_album_with_its_modes() throws JSONException {
+        PlayRequest r = new PlayRequest(AlbumRef.parse(album()), null, 0L,
+            java.util.Collections.<String, String[]>emptyMap(), java.util.Collections.<String, String>emptyMap());
+        assertFalse(r.single);
+        assertNull(r.modes);
     }
 
     @Test

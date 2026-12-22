@@ -1460,6 +1460,11 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   tag média agissent sur ce qui joue (lecture/pause sans file reprend la
   dernière file), et volume plus bas ou plus haut fait un pas du volume
   musique d'Android avec son panneau, sans démarrer le lecteur
+- **Albums par tag média** — un tag joue son album depuis sa piste jusqu'à
+  la fin, ou cette seule chanson ; il remplace tout de suite ce qui joue,
+  l'album interrompu garde sa place, le même tag touché de nouveau reprend
+  au lieu de recommencer, et une chanson jouée seule ne touche pas à la
+  reprise de l'album
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

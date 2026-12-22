@@ -185,8 +185,9 @@ export interface SavedPosition {
 
 /**
  * The last queue the service kept: its album, the file and position to
- * resume at, its modes, and the title of that file (tag, else file name
- * without extension).
+ * resume at, its modes, the title of that file (tag, else file name
+ * without extension), and whether that file alone was queued (single: a
+ * song a media tag played alone, which resumes alone).
  */
 export interface LastSession {
     album: AlbumRef;
@@ -195,6 +196,7 @@ export interface LastSession {
     shuffle: boolean;
     repeat: RepeatMode;
     title: string;
+    single: boolean;
 }
 
 /** The music stream's volume, 0 to max steps. */
