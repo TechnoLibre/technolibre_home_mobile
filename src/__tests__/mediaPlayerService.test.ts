@@ -21,6 +21,8 @@ import type {
     PlayerStringsMap,
     SavedPosition,
     TrackSkipped,
+    VideoModeChange,
+    VideoModeRequest,
     VolumeLevel,
 } from "../plugins/mediaPlayerPlugin";
 import { t } from "../i18n";
@@ -113,6 +115,7 @@ function fakePlayer() {
     const stateListeners: ((s: PlayerState) => void)[] = [];
     const skipListeners: ((s: TrackSkipped) => void)[] = [];
     const savedListeners: ((p: SavedPosition) => void)[] = [];
+    const videoListeners: ((e: VideoModeChange) => void)[] = [];
     const current = { state: state(), playError: null as unknown };
     const level: VolumeLevel = { level: 7, max: 15 };
     const api = {
@@ -135,12 +138,18 @@ function fakePlayer() {
         resumeLast: vi.fn(async (_o: { strings: PlayerStringsMap }): Promise<void> => undefined),
         forgetRoot: vi.fn(async (_o: { rootId: string }): Promise<void> => undefined),
         dismiss: vi.fn(async (): Promise<void> => undefined),
+        setVideoMode: vi.fn(async (_o: VideoModeRequest): Promise<void> => undefined),
         addListener: vi.fn(async (
-            event: "state" | "trackSkipped" | "positionSaved",
-            fn: ((s: PlayerState) => void) | ((s: TrackSkipped) => void) | ((p: SavedPosition) => void),
+            event: "state" | "trackSkipped" | "positionSaved" | "videoMode",
+            fn:
+                | ((s: PlayerState) => void)
+                | ((s: TrackSkipped) => void)
+                | ((p: SavedPosition) => void)
+                | ((e: VideoModeChange) => void),
         ): Promise<PluginListenerHandle> => {
             if (event === "state") stateListeners.push(fn as (s: PlayerState) => void);
             else if (event === "trackSkipped") skipListeners.push(fn as (s: TrackSkipped) => void);
+            else if (event === "videoMode") videoListeners.push(fn as (e: VideoModeChange) => void);
             else savedListeners.push(fn as (p: SavedPosition) => void);
             return { remove: async () => undefined };
         }),
@@ -149,7 +158,8 @@ function fakePlayer() {
     const emitState = (s: PlayerState) => stateListeners.forEach((fn) => fn(s));
     const emitSkipped = (s: TrackSkipped) => skipListeners.forEach((fn) => fn(s));
     const emitSaved = (p: SavedPosition) => savedListeners.forEach((fn) => fn(p));
-    return { api, plugin, current, level, emitState, emitSkipped, emitSaved };
+    const emitVideoMode = (e: VideoModeChange) => videoListeners.forEach((fn) => fn(e));
+    return { api, plugin, current, level, emitState, emitSkipped, emitSaved, emitVideoMode };
 }
 
 async function setup() {
@@ -216,6 +226,13 @@ describe("MediaPlayerService.playAlbum", () => {
                 channel: t("media.native.channel"),
                 stop: t("media.native.stop"),
                 resume_failed: t("media.native.resume_failed"),
+                close_video: t("media.native.close_video"),
+                video_window: t("media.native.video_window"),
+                reduce_video: t("media.native.reduce_video"),
+                enlarge_video: t("media.native.enlarge_video"),
+                full_screen: t("media.player.full_screen"),
+                move_left: t("media.native.move_left"),
+                move_right: t("media.native.move_right"),
             },
         });
     });
@@ -476,7 +493,7 @@ describe("MediaPlayerService resume", () => {
     });
 
     it("the strings carry the resume notice", () => {
-        expect(playerStrings()).toEqual({
+        expect(playerStrings()).toMatchObject({
             channel: t("media.native.channel"),
             stop: t("media.native.stop"),
             resume_failed: t("media.native.resume_failed"),
@@ -555,5 +572,142 @@ describe("MediaPlayerService position mirror", () => {
         await expect(service.start()).resolves.toBeUndefined();
         expect(service.snapshot().phase).toBe("empty");
         expect(await store.getPosition(id)).toBeNull();
+    });
+});
+
+describe("MediaPlayerService video placement", () => {
+    const RECT = { x: 0, y: 56, width: 360, height: 202.5 };
+
+    const refOf = (id: string): AlbumRef => ({
+        albumId: id,
+        albumName: "Disc 2",
+        rootId: ROOT_ID,
+        rootKind: "saf",
+        rootUri: ROOT_URI,
+        relPath: "Disc 2",
+    });
+
+    const video = (id: string, fileName = "v.mp4", index = 1): PlayerState => live({
+        album: refOf(id),
+        index,
+        item: { fileName, title: fileName, artist: null, kind: "video", durationMs: 60_000 },
+    });
+
+    const modes = (fake: ReturnType<typeof fakePlayer>): VideoModeRequest[] =>
+        fake.api.setVideoMode.mock.calls.map((call) => call[0]);
+
+    it("a video item elsewhere asks the floating window once", async () => {
+        const { fake, service, id } = await setup();
+        await service.start();
+        fake.emitState(video(id));
+        fake.emitState(video(id));
+        expect(modes(fake)).toEqual([{ mode: "floating" }]);
+    });
+
+    it("an audio item asks nothing", async () => {
+        const { fake, service, id } = await setup();
+        await service.start();
+        fake.emitState(live({ album: refOf(id) }));
+        fake.emitState(state({ active: false }));
+        await settle();
+        expect(fake.api.setVideoMode).not.toHaveBeenCalled();
+    });
+
+    it("the player screen asks inline with its rect, and floating again when left", async () => {
+        const { fake, service, id } = await setup();
+        await service.start();
+        fake.emitState(video(id));
+        service.enterPlayerScreen();
+        service.showInline(RECT);
+        expect(fake.api.setVideoMode).toHaveBeenLastCalledWith({ mode: "inline", rect: RECT });
+        service.showInline({ ...RECT });
+        expect(fake.api.setVideoMode).toHaveBeenCalledTimes(2);
+        service.showInline({ ...RECT, y: 20 });
+        expect(fake.api.setVideoMode).toHaveBeenLastCalledWith({ mode: "inline", rect: { ...RECT, y: 20 } });
+        service.leaveInline();
+        expect(fake.api.setVideoMode).toHaveBeenLastCalledWith({ mode: "floating" });
+    });
+
+    it("a video starting on the player screen waits for its box, never floating", async () => {
+        const { fake, service, id } = await setup();
+        await service.start();
+        service.enterPlayerScreen();
+        fake.emitState(video(id));
+        expect(fake.api.setVideoMode).not.toHaveBeenCalled();
+        service.showInline(RECT);
+        expect(modes(fake)).toEqual([{ mode: "inline", rect: RECT }]);
+    });
+
+    it("a native tap on the floating window is the only way to full screen besides the button", async () => {
+        const { fake, service, id } = await setup();
+        await service.start();
+        fake.emitState(video(id));
+        service.enterPlayerScreen();
+        service.showInline(RECT);
+        service.leaveInline();
+        fake.emitState(video(id, "w.mp4", 0));
+        fake.emitState(live({ album: refOf(id) }));
+        fake.emitState(video(id));
+        expect(modes(fake).some((m) => m.mode === "full")).toBe(false);
+        const before = fake.api.setVideoMode.mock.calls.length;
+        fake.emitVideoMode({ mode: "full", by: "tap" });
+        fake.emitState(video(id));
+        expect(fake.api.setVideoMode).toHaveBeenCalledTimes(before);
+        fake.emitState(live({ album: refOf(id) }));
+        expect(fake.api.setVideoMode).toHaveBeenLastCalledWith({ mode: "none" });
+        fake.emitState(video(id, "w.mp4", 0));
+        expect(fake.api.setVideoMode).toHaveBeenLastCalledWith({ mode: "floating" });
+        await service.enterFull();
+        expect(fake.api.setVideoMode).toHaveBeenLastCalledWith({ mode: "full" });
+        const full = fake.api.setVideoMode.mock.calls.length;
+        fake.emitVideoMode({ mode: "floating", by: "exit_full" });
+        fake.emitState(video(id, "w.mp4", 0));
+        expect(fake.api.setVideoMode).toHaveBeenCalledTimes(full);
+    });
+
+    it("full screen is asked only for a video", async () => {
+        const { fake, service, id } = await setup();
+        await service.start();
+        fake.emitState(live({ album: refOf(id) }));
+        await service.enterFull();
+        expect(fake.api.setVideoMode).not.toHaveBeenCalled();
+    });
+
+    it("closing the window keeps that item as sound", async () => {
+        const { fake, service, id } = await setup();
+        await service.start();
+        fake.emitState(video(id));
+        expect(fake.api.setVideoMode).toHaveBeenLastCalledWith({ mode: "floating" });
+        fake.emitVideoMode({ mode: "none", by: "close" });
+        fake.emitState(video(id));
+        expect(fake.api.setVideoMode).toHaveBeenCalledTimes(1);
+        fake.emitState(video(id, "w.mp4", 2));
+        expect(fake.api.setVideoMode).toHaveBeenLastCalledWith({ mode: "floating" });
+        expect(fake.api.setVideoMode).toHaveBeenCalledTimes(2);
+    });
+
+    it("a refused mode is asked again at the next change", async () => {
+        const { fake, service, id } = await setup();
+        vi.spyOn(console, "warn").mockImplementation(() => {});
+        await service.start();
+        fake.api.setVideoMode.mockRejectedValueOnce({ code: "unavailable" });
+        fake.emitState(video(id));
+        await settle();
+        fake.emitState(video(id));
+        expect(modes(fake)).toEqual([{ mode: "floating" }, { mode: "floating" }]);
+    });
+
+    it("the strings carry the video window labels", async () => {
+        const { fake, service, id } = await setup();
+        await service.playAlbum(id);
+        expect(sent(fake).strings).toMatchObject({
+            close_video: t("media.native.close_video"),
+            video_window: t("media.native.video_window"),
+            reduce_video: t("media.native.reduce_video"),
+            enlarge_video: t("media.native.enlarge_video"),
+            full_screen: t("media.player.full_screen"),
+            move_left: t("media.native.move_left"),
+            move_right: t("media.native.move_right"),
+        });
     });
 });

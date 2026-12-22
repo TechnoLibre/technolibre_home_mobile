@@ -74,7 +74,11 @@ import java.util.concurrent.RejectedExecutionException;
  * onAddMediaItems / onSetMediaItems refuse with uri_not_allowed whatever
  * arrives, so a URI the library's guard has not accepted is never opened
  * under the app's identity. Only PLAY_ALBUM builds a queue, through
- * AlbumLoader, from a request or from the last session.
+ * AlbumLoader, from a request or from the last session. The video stays
+ * the app's: COMMAND_SET_VIDEO_SURFACE and
+ * COMMAND_SET_TRACK_SELECTION_PARAMETERS are offered to the app's own uid
+ * only, so another app's controller can neither take the frames on a
+ * surface of its own nor turn on a video track the app disabled.
  *
  * PLAY_ALBUM parses a PlayRequest (bad → ERROR_BAD_VALUE with
  * invalid_arguments), keeps its texts, lists the album and finds its cover
@@ -648,6 +652,8 @@ public class MediaPlaybackService extends MediaSessionService {
                     .setAvailableSessionCommands(commands.build())
                     .setAvailablePlayerCommands(MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS.buildUpon()
                         .removeAll(Player.COMMAND_SET_MEDIA_ITEM, Player.COMMAND_CHANGE_MEDIA_ITEMS)
+                        .removeIf(Player.COMMAND_SET_VIDEO_SURFACE, !ownApp)
+                        .removeIf(Player.COMMAND_SET_TRACK_SELECTION_PARAMETERS, !ownApp)
                         .build());
             if (isAppController(session, controller)) accepted.setSessionExtras(appExtras);
             return accepted.build();

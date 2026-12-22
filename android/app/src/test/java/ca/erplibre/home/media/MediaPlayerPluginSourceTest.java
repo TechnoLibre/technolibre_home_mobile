@@ -24,7 +24,10 @@ import java.util.regex.Pattern;
  * one JSON custom command. The saved positions and the last session are
  * read from the player's prefs without binding the service; forgetting a
  * root or putting the last queue away writes the prefs directly when no
- * service runs. Every plugin method has its bridge function, and the
+ * service runs. The video overlay plays a closed video as sound only,
+ * leaves full screen with Back, snaps and taps its floating window, names
+ * and sizes its buttons, offers TalkBack its moves and stays over the
+ * WebView's own rect. Every plugin method has its bridge function, and the
  * plugin is registered.
  */
 public class MediaPlayerPluginSourceTest {
@@ -32,6 +35,9 @@ public class MediaPlayerPluginSourceTest {
     /** Gradle runs unit tests from the module directory. */
     private static final Path PLUGIN =
         Paths.get("src/main/java/ca/erplibre/home/media/MediaPlayerPlugin.java");
+
+    private static final Path OVERLAY =
+        Paths.get("src/main/java/ca/erplibre/home/media/VideoOverlay.java");
 
     private static final Path ACTIVITY =
         Paths.get("src/main/java/ca/erplibre/home/MainActivity.java");
@@ -76,7 +82,7 @@ public class MediaPlayerPluginSourceTest {
             methods++;
             assertTrue(m.group(1) + " is in the bridge", bridge.contains(m.group(1) + "("));
         }
-        assertEquals("the plugin declares its seventeen methods", 17, methods);
+        assertEquals("the plugin declares its eighteen methods", 18, methods);
     }
 
     @Test
@@ -183,5 +189,99 @@ public class MediaPlayerPluginSourceTest {
         String events = body(PLUGIN, "public ListenableFuture<SessionResult> onCustomCommand(");
         assertTrue(events.contains("PlayerCommands.POSITION_SAVED"));
         assertTrue(events.contains("notifyListeners(\"positionSaved\""));
+    }
+
+    @Test
+    public void a_closed_video_plays_as_sound_only() throws IOException {
+        assertTrue(read(OVERLAY).contains("setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)"));
+    }
+
+    @Test
+    public void full_screen_leaves_with_back() throws IOException {
+        assertTrue(read(OVERLAY).contains("getOnBackPressedDispatcher().addCallback("));
+    }
+
+    @Test
+    public void the_floating_window_snaps_and_taps() throws IOException {
+        String overlay = read(OVERLAY);
+        assertTrue(overlay.contains("FloatSnap.snap("));
+        assertTrue(overlay.contains("FloatSnap.isTap("));
+        assertTrue(overlay.contains("getScaledTouchSlop()"));
+    }
+
+    @Test
+    public void the_close_button_is_named_and_48dp() throws IOException {
+        String overlay = read(OVERLAY);
+        assertTrue(overlay.contains("strings.get(\"close_video\")"));
+        assertTrue(overlay.contains("48"));
+    }
+
+    @Test
+    public void the_window_can_be_made_smaller() throws IOException {
+        String overlay = read(OVERLAY);
+        assertTrue(overlay.contains("strings.get(\"reduce_video\")"));
+        assertTrue(overlay.contains("strings.get(\"enlarge_video\")"));
+        assertTrue(overlay.contains("private boolean reduced;"));
+        assertTrue(Pattern.compile("FloatSnap\\.size\\([^;]*\\breduced\\)").matcher(overlay).find());
+    }
+
+    @Test
+    public void talkback_can_open_and_move_the_window() throws IOException {
+        String overlay = read(OVERLAY);
+        assertTrue(overlay.contains("setContentDescription(strings.get(\"video_window\"))"));
+        assertTrue(overlay.contains("ViewCompat.addAccessibilityAction("));
+        for (String key : new String[] {"full_screen", "move_left", "move_right"}) {
+            assertTrue(key, Pattern.compile("ViewCompat\\.addAccessibilityAction\\([^;]*strings\\.get\\(\"" + key + "\"\\)")
+                .matcher(overlay).find());
+        }
+        assertTrue(overlay.contains("FloatSnap.toEdge("));
+    }
+
+    @Test
+    public void the_overlay_stays_over_the_webview() throws IOException {
+        String overlay = read(OVERLAY);
+        assertTrue(overlay.contains("addOnLayoutChangeListener("));
+        assertTrue(overlay.contains("setClipChildren(true)"));
+        String setVideoMode = body(PLUGIN, "public void setVideoMode(PluginCall call)");
+        assertTrue(setVideoMode.contains("OverlayRect.offset("));
+        assertEquals(2, count(setVideoMode, "getLocationInWindow("));
+    }
+
+    @Test
+    public void the_buttons_sit_in_a_bar_above_the_video() throws IOException {
+        String layout = body(OVERLAY, "private void layout()");
+        assertTrue(layout.contains("video.topMargin = floating ? bar : 0;"));
+        assertTrue(layout.contains("FloatSnap.size(boundsW(), boundsH(), videoWidth(), videoHeight(), bar, reduced)"));
+        assertTrue(read(OVERLAY).contains("frame.setOnTouchListener(this::onTouch);"));
+    }
+
+    @Test
+    public void the_floating_window_starts_clear_of_the_mini_player() throws IOException {
+        String layout = body(OVERLAY, "private void layout()");
+        assertTrue(layout.contains("floatY = margin;"));
+        assertFalse(layout.contains("floatY = boundsH()"));
+    }
+
+    @Test
+    public void the_shrink_button_is_not_the_full_screen_glyph() throws IOException {
+        String overlay = read(OVERLAY);
+        assertTrue(overlay.contains("R.drawable.ic_video_reduce"));
+        assertTrue(overlay.contains("R.drawable.ic_video_enlarge"));
+        assertFalse(overlay.contains("exo_icon_fullscreen"));
+        for (String name : new String[] {"ic_video_reduce", "ic_video_enlarge"}) {
+            assertTrue(name, Files.exists(Paths.get("src/main/res/drawable/" + name + ".xml")));
+        }
+    }
+
+    @Test
+    public void talkback_meets_the_video_once_and_not_the_page_under_full_screen() throws IOException {
+        String overlay = read(OVERLAY);
+        assertTrue(body(OVERLAY, "private void layout()").contains("hidePage(shown && FULL.equals(mode));"));
+        assertTrue(body(OVERLAY, "void release()").contains("hidePage(false);"));
+        String hide = body(OVERLAY, "private void hidePage(boolean hide)");
+        assertTrue(hide.contains("webView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS)"));
+        assertTrue(hide.contains("webView.setImportantForAccessibility(pageImportance)"));
+        assertTrue(Pattern.compile("view\\.setImportantForAccessibility\\(INLINE\\.equals\\(mode\\)\\s*\\?\\s*"
+            + "View\\.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS").matcher(overlay).find());
     }
 }

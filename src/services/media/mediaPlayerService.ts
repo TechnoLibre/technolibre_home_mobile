@@ -15,6 +15,14 @@
  * refresh() and each positionSaved event mirror the newer ones into the
  * index (positionSync).
  *
+ * The video's place follows each snapshot (videoPlacement): the floating
+ * window when a video plays elsewhere in the app, the player screen's box
+ * while that screen shows it (enterPlayerScreen, showInline, leaveInline),
+ * full screen only from enterFull or a person's tap on the native window,
+ * sound only for an item whose window the person closed. setVideoMode is
+ * called only when the mode or the inline box differs from the last one
+ * sent, and the native window's own changes (videoMode) count as sent.
+ *
  * Nothing here starts playback except playAlbum and toggle, each called by
  * a person's tap: start() and refresh() read the state and play nothing.
  */
@@ -22,6 +30,7 @@
 import { t } from "../../i18n";
 import type {
     AlbumRef,
+    CssRect,
     LastSession,
     MediaPlayerPluginApi,
     NowPlaying,
@@ -31,10 +40,14 @@ import type {
     RepeatMode,
     SavedPosition,
     TrackSkipped,
+    VideoMode,
+    VideoModeChange,
+    VideoModeRequest,
     VolumeLevel,
 } from "../../plugins/mediaPlayerPlugin";
 import type { MediaAlbum, MediaLibraryStore, MediaRoot } from "./mediaLibraryStore";
 import { mirrorPositions } from "./positionSync";
+import { itemKeyOf, placementFor } from "./videoPlacement";
 
 /** How often a screen re-reads positionAt while a file plays. */
 export const POSITION_TICK_MS = 500;
@@ -90,7 +103,20 @@ export function playerStrings(): PlayerStringsMap {
         channel: t("media.native.channel"),
         stop: t("media.native.stop"),
         resume_failed: t("media.native.resume_failed"),
+        close_video: t("media.native.close_video"),
+        video_window: t("media.native.video_window"),
+        reduce_video: t("media.native.reduce_video"),
+        enlarge_video: t("media.native.enlarge_video"),
+        full_screen: t("media.player.full_screen"),
+        move_left: t("media.native.move_left"),
+        move_right: t("media.native.move_right"),
     };
+}
+
+/** Whether two boxes are the same, both absent included. */
+function sameRect(a: CssRect | null, b: CssRect | null): boolean {
+    if (a === null || b === null) return a === b;
+    return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 }
 
 /** The album as the native service names it: by root and relative path. */
@@ -176,6 +202,18 @@ export class MediaPlayerService {
     private generation = 0;
     /** The mirror under way; the next one waits for it, so an older write never lands after a newer one. */
     private mirroring: Promise<void> = Promise.resolve();
+    /** The video's mode in effect, as last sent or as the native window changed it. */
+    private videoMode: VideoMode = "none";
+    /** The last placement the native side has: its mode and inline box; null mode once a send failed. */
+    private sentVideo: { mode: VideoMode | null; rect: CssRect | null } = { mode: "none", rect: null };
+    /** The last inline box sent, which the native side keeps for a return from full screen. */
+    private lastSentRect: CssRect | null = null;
+    /** Set between the player screen's mount and its unmount. */
+    private onPlayerScreen = false;
+    /** The player screen's video box, null while it has none. */
+    private inlineRect: CssRect | null = null;
+    /** The item whose window the person closed: it stays sound only. */
+    private dismissedKey: string | null = null;
 
     constructor(
         private readonly plugin: MediaPlayerPluginApi,
@@ -196,6 +234,7 @@ export class MediaPlayerService {
             await this.plugin.addListener("positionSaved", (p) => {
                 void this.mirror([p]);
             });
+            await this.plugin.addListener("videoMode", (e) => this.nativeVideoMode(e));
         }
         await this.refresh();
     }
@@ -319,6 +358,33 @@ export class MediaPlayerService {
         return this.plugin.adjustVolume({ direction });
     }
 
+    /** The player screen is shown: a video plays in its box once showInline gives it. */
+    enterPlayerScreen(): void {
+        this.onPlayerScreen = true;
+        void this.placeVideo();
+    }
+
+    /** The player screen's video box, in CSS px from the WebView's corner; the screen is shown. */
+    showInline(rect: CssRect): void {
+        this.onPlayerScreen = true;
+        this.inlineRect = { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+        void this.placeVideo();
+    }
+
+    /** The player screen is left: a video goes on in the floating window. */
+    leaveInline(): void {
+        this.onPlayerScreen = false;
+        this.inlineRect = null;
+        void this.placeVideo();
+    }
+
+    /** Full screen for the video that plays, at the person's request; nothing for an audio file. */
+    async enterFull(): Promise<void> {
+        if (!this.isVideo()) return;
+        this.videoMode = "full";
+        await this.placeVideo();
+    }
+
     /**
      * Stops the album of a removed root and forgets the root's positions
      * and last queue natively; the bar empties when its album was of that
@@ -402,5 +468,51 @@ export class MediaPlayerService {
     private publish(s: PlayerSnapshot): void {
         this.current = s;
         for (const fn of [...this.subscribers]) fn(s);
+        void this.placeVideo();
+    }
+
+    private isVideo(): boolean {
+        return this.current.phase === "live" && this.current.item?.kind === "video";
+    }
+
+    /**
+     * Sends the placement of the current snapshot when it differs from
+     * the last one sent. On the player screen before its box is known,
+     * nothing is sent: the box arrives with the screen's next render. A
+     * refused send is logged and forgotten, so the next change sends again.
+     */
+    private placeVideo(): Promise<void> {
+        const mode = placementFor({
+            isVideo: this.isVideo(),
+            onPlayerScreen: this.onPlayerScreen,
+            current: this.videoMode,
+            itemKey: itemKeyOf(this.current),
+            dismissedKey: this.dismissedKey,
+        });
+        if (mode === "inline" && this.inlineRect === null) return Promise.resolve();
+        const rect = mode === "inline" ? this.inlineRect : null;
+        this.videoMode = mode;
+        if (mode === this.sentVideo.mode && sameRect(rect, this.sentVideo.rect)) return Promise.resolve();
+        this.sentVideo = { mode, rect };
+        if (rect) this.lastSentRect = rect;
+        const request: VideoModeRequest = rect ? { mode, rect } : { mode };
+        return this.plugin.setVideoMode(request).catch((e: unknown) => {
+            warn("place video", e);
+            if (this.sentVideo.mode === mode && this.sentVideo.rect === rect) this.sentVideo = { mode: null, rect: null };
+        });
+    }
+
+    /**
+     * A mode the native window entered on a person's gesture: it is in
+     * effect and needs no send. A closed window keeps its item as sound;
+     * leaving full screen for the inline box keeps the box the native side
+     * had, so a newer one is sent.
+     */
+    private nativeVideoMode(e: VideoModeChange): void {
+        if (e.by === "close") this.dismissedKey = itemKeyOf(this.current);
+        this.videoMode = e.mode;
+        const rect = e.mode === "inline" ? this.lastSentRect : null;
+        this.sentVideo = { mode: e.mode, rect };
+        void this.placeVideo();
     }
 }

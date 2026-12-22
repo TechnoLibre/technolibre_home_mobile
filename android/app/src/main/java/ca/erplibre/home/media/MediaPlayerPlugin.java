@@ -6,6 +6,7 @@ import android.media.AudioManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.View;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.OptIn;
@@ -68,10 +69,20 @@ import org.json.JSONObject;
  * read and step Android's music stream, with its volume panel shown, and
  * need no service.
  *
+ * Video: setVideoMode places the current video in a VideoOverlay above
+ * the WebView, made with the connected controller at the first mode that
+ * shows something; "inline" converts the page's box from CSS px to host
+ * pixels (OverlayRect). With no service and no controller there is no
+ * video: the mode hides the overlay and binds nothing. The overlay goes
+ * with the controller on a disconnection, and with the plugin; the
+ * activity's stop and start reach it (onHostStop, onHostStart).
+ *
  * Events: state, the PlayerState of the controller after each change of
  * the player or of the session extras (the album); trackSkipped, the
  * service's TRACK_SKIPPED {fileName, code}; positionSaved, its
- * POSITION_SAVED {albumId, rootId, fileName, positionMs, updatedAt}.
+ * POSITION_SAVED {albumId, rootId, fileName, positionMs, updatedAt};
+ * videoMode {mode, by}, a mode the overlay entered by itself (by tap,
+ * close or exit_full).
  */
 @OptIn(markerClass = UnstableApi.class)
 @CapacitorPlugin(name = "MediaPlayer")
@@ -91,6 +102,8 @@ public class MediaPlayerPlugin extends Plugin {
     private MediaController connected;
     /** Set by handleOnDestroy; no connection is made after it. Main looper only. */
     private boolean destroyed;
+    /** The video above the WebView, made for the connected controller; null before and after. Main looper only. */
+    private VideoOverlay overlay;
 
     /** A command for a connected controller; runs on the main looper and settles its call itself. */
     private interface ControllerTask {
@@ -112,14 +125,40 @@ public class MediaPlayerPlugin extends Plugin {
         }
     }
 
+    /** Outside picture-in-picture, a stopped activity leaves the sound alone. */
+    @Override
+    protected void handleOnStop() {
+        super.handleOnStop();
+        if (overlay != null) overlay.onHostStop(getActivity().isInPictureInPictureMode());
+    }
+
+    @Override
+    protected void handleOnStart() {
+        super.handleOnStart();
+        if (overlay != null) overlay.onHostStart();
+    }
+
     @Override
     protected void handleOnDestroy() {
         destroyed = true;
+        releaseOverlay();
         ListenableFuture<MediaController> future = controllerFuture;
         connected = null;
         controllerFuture = null;
         if (future != null) MediaController.releaseFuture(future);
         super.handleOnDestroy();
+    }
+
+    /** Takes the video overlay out of the window, if there is one. Main looper. */
+    private void releaseOverlay() {
+        if (overlay == null) return;
+        overlay.release();
+        overlay = null;
+    }
+
+    /** A mode the overlay entered by itself, sent to the page. Main looper. */
+    private void overlayChanged(String mode, String by) {
+        notifyListeners("videoMode", new JSObject().put("mode", mode).put("by", by));
     }
 
     /** Connects to the service already running when no controller exists. Main looper. */
@@ -435,6 +474,69 @@ public class MediaPlayerPlugin extends Plugin {
         });
     }
 
+    /**
+     * Places the video: mode none, inline (with rect {x, y, width,
+     * height}, CSS px from the WebView's corner), full or floating.
+     * Rejects invalid_arguments for another mode, or inline without a
+     * rect of four finite numbers, its size positive. Binds nothing when
+     * no service runs and no controller exists.
+     */
+    @PluginMethod
+    public void setVideoMode(PluginCall call) {
+        String mode = call.getString("mode");
+        double[] css = cssRect(call.getObject("rect"));
+        if (!VideoOverlay.isMode(mode) || (VideoOverlay.INLINE.equals(mode) && css == null)) {
+            call.reject(INVALID, INVALID);
+            return;
+        }
+        handler.post(() -> {
+            if (overlay == null && VideoOverlay.NONE.equals(mode)) {
+                call.resolve();
+                return;
+            }
+            if (controllerFuture == null && !MediaPlaybackService.running()) {
+                if (overlay != null) overlay.apply(VideoOverlay.NONE, null);
+                call.resolve();
+                return;
+            }
+            onMain(call, controller -> {
+                View webView = getBridge().getWebView();
+                PlayerStrings strings = PlayerStrings.read(PlayerPrefs.of(getContext()));
+                if (overlay == null) {
+                    overlay = new VideoOverlay(getActivity(), webView, controller, strings, this::overlayChanged);
+                } else {
+                    overlay.setStrings(strings);
+                }
+                int[] rectPx = null;
+                if (VideoOverlay.INLINE.equals(mode)) {
+                    int[] webAt = new int[2];
+                    webView.getLocationInWindow(webAt);
+                    int[] hostAt = new int[2];
+                    overlay.host().getLocationInWindow(hostAt);
+                    // A host not over the WebView yet is placed there at its next layout.
+                    int[] offset = overlay.overWebView() ? OverlayRect.offset(webAt, hostAt) : new int[] {0, 0};
+                    rectPx = OverlayRect.toPixels(css[0], css[1], css[2], css[3],
+                        getContext().getResources().getDisplayMetrics().density, offset[0], offset[1]);
+                }
+                overlay.apply(mode, rectPx);
+                call.resolve();
+            });
+        });
+    }
+
+    /** {x, y, width, height} of a rect object of four finite numbers with a positive size; null otherwise. */
+    private static double[] cssRect(JSObject rect) {
+        if (rect == null) return null;
+        double[] out = new double[4];
+        String[] keys = {"x", "y", "width", "height"};
+        for (int i = 0; i < keys.length; i++) {
+            double v = rect.optDouble(keys[i], Double.NaN);
+            if (Double.isNaN(v) || Double.isInfinite(v)) return null;
+            out[i] = v;
+        }
+        return out[2] > 0 && out[3] > 0 ? out : null;
+    }
+
     @PluginMethod
     public void volume(PluginCall call) {
         AudioManager audio = audio();
@@ -589,6 +691,7 @@ public class MediaPlayerPlugin extends Plugin {
             ListenableFuture<MediaController> future = controllerFuture;
             connected = null;
             controllerFuture = null;
+            releaseOverlay();
             if (future != null) MediaController.releaseFuture(future);
             notifyListeners("state", inactive());
         }

@@ -984,6 +984,7 @@ The library reads a root refused this way as `denied`.
 - Pure, testable volume step: `android/app/src/main/java/ca/erplibre/home/media/VolumeStep.java`
 - The service it drives: `MediaPlaybackService.java`, in the same folder
 - Resume, pure and testable: `ResumePolicy.java`, `ResumeStore.java`, `LastSession.java`, `IsoTime.java`; the media button receiver `PlayerButtonReceiver.java`, same folder
+- Video: `VideoOverlay.java`, with `FloatSnap.java` and `OverlayRect.java` pure and testable, same folder; the window's aspect `android/app/src/main/java/ca/erplibre/home/PipAspect.java`; the placement `src/services/media/videoPlacement.ts`
 - Caller: `src/services/media/mediaPlayerService.ts` (`env.mediaPlayer`)
 
 **Registration name:** `MediaPlayer`.
@@ -997,7 +998,7 @@ through a Media3 `MediaController`.
 | Method | Description |
 |--------|-------------|
 | `state()` | Resolves `{ active, playing, buffering, album, index, count, item, positionMs, at, shuffle, repeat }`. `active` is true while a queue plays or is about to (items, buffering or ready): false after Stop, at the end of an album and with no service. `album` is `{ albumId, albumName, rootId, rootKind, rootUri, relPath }` or `null`; `item` is `{ fileName, title, artist, kind, durationMs }` (`title` the tag, else the file name without extension; `durationMs` `null` while unknown) or `null`; `positionMs` was read at `at` (Unix ms); `repeat` is `off`, `all` or `one`. With no service running and no controller, resolves an inactive state without binding the service. |
-| `playAlbum({ album, startFile, positionMs, tags, strings })` | Sends the request as one JSON string to the service, which lists the album's folder again (root + `relPath`), queues it in file order and plays from `startFile` at `positionMs` (the first file at 0 when `startFile` is `null` or gone). `tags` maps a file name to `{ title, artist }`; `strings` holds the notification's texts (`channel`, `stop`). Resolves once queued; rejects with the service's code: `invalid_arguments`, `not_found`, `denied`, `uri_not_allowed`, `empty`, `superseded` (a Stop, a pause or another album came while it loaded), `failed`. |
+| `playAlbum({ album, startFile, positionMs, tags, strings })` | Sends the request as one JSON string to the service, which lists the album's folder again (root + `relPath`), queues it in file order and plays from `startFile` at `positionMs` (the first file at 0 when `startFile` is `null` or gone). `tags` maps a file name to `{ title, artist }`; `strings` holds the texts shown outside the web view (the notification's `channel` and `stop`, the resume notice, the video window's labels). Resolves once queued; rejects with the service's code: `invalid_arguments`, `not_found`, `denied`, `uri_not_allowed`, `empty`, `superseded` (a Stop, a pause or another album came while it loaded), `failed`. |
 | `play()`, `pause()` | Plays or pauses the queue. |
 | `next()`, `previous()` | The next file (the first again with repeat `all`); the start of the file after its first seconds, else the previous file. |
 | `seekTo({ positionMs })` | Moves in the current file. Rejects `invalid_arguments` for a missing or negative position. |
@@ -1013,7 +1014,9 @@ through a Media3 `MediaController`.
 | `dismiss()` | Puts the last queue away: the service's `DISMISS` saves where it was, stops and clears the queue; the last queue is forgotten (directly in the storage when no service runs); the positions stay. |
 | Event `state` | The `state()` object after each change of the player or of the album. `{ active: false, … }` when the service goes away. |
 | Event `trackSkipped` | `{ fileName, code }`: a file the service could not play and skipped (`denied`, `not_found`, `uri_not_allowed`, `failed`); `fileName` `null` and `code` `all_unreadable` when no file of the album plays. |
+| `setVideoMode({ mode, rect })` | Places the current video: `none` (sound only), `inline` (over `rect`, `{ x, y, width, height }` in CSS px from the web view's corner), `full` or `floating`. Rejects `invalid_arguments` for another mode, or `inline` without a `rect` of positive size. With no service running and no controller, hides the video and binds nothing. |
 | Event `positionSaved` | One entry of `positions()`, each time the service saves it while the app is connected to it; `positions()` reads the ones saved with the app closed. |
+| Event `videoMode` | `{ mode, by }`: a mode the video window entered on a person's gesture: `full` by `tap` (a touch on the floating window, or TalkBack's full-screen action), `none` by `close` (its close button), the mode before full screen by `exit_full` (Back or the controls' full-screen button). |
 
 The methods that reach the service (all but `volume`, `adjustVolume`, `positions` and `lastSession`) reject `unavailable` when it cannot be reached within 5 s.
 
@@ -1073,3 +1076,34 @@ The methods that reach the service (all but `volume`, `adjustVolume`, `positions
 - When Android 12 or later refuses the foreground start of a resume (the
   app long in the background), a notice under id 9402, on the player's
   channel and in the app's language, says so; a tap opens the app.
+
+### Video
+
+- A video file shows in a Media3 `PlayerView` above the web view, which
+  reads `content://` files of any size in place. Its host is kept at the
+  web view's position and size, so it never covers the system bars or
+  the cutout.
+- Modes: `inline` over the player screen's 16:9 box, which the page sends
+  at mount, after each render and on a scroll or a resize, so the video
+  follows the box; `full` over the whole web view, with the player's
+  controls, left by Back or the full-screen button; `floating`, a window
+  45% of the short edge wide (25% once shrunk by its button, never under
+  its two buttons' width), at the video's aspect, its close and shrink
+  buttons in a bar above the video so the whole picture takes the finger,
+  that starts at the top right (the bottom holds the mini-player), that
+  the finger moves and that sticks to the nearer side on release; `none`,
+  sound only.
+- The app asks `floating` when a video plays away from the player screen,
+  and never `full` by itself: only « Full screen » or a touch on the
+  floating window opens it. The window's close button leaves only the
+  sound for that item; the next video opens the window again.
+- The video track is disabled while the mode is `none`, and while the app
+  is stopped outside picture-in-picture, so a closed or hidden video plays
+  as sound only. TalkBack reads the window as « Video window », with the
+  actions full screen, move left, move right and shrink or enlarge; the
+  labels follow the app's language, mirrored like the notification's.
+  Over the player screen TalkBack reads the page's box and its button,
+  not the native view; full screen hides the page beneath from it.
+- Only the app's own controllers may set the video surface or the track
+  selection: another app's controller, even a trusted one, cannot take
+  the picture or turn a closed video's track back on.

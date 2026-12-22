@@ -1263,6 +1263,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   does not announce to players, pauses the music too; it resumes at the
   end of the call unless it was paused or changed meanwhile, and a play
   during the call keeps playing until the call ends
+- **Media library: video** — a video track shows in the player screen and
+  full screen; elsewhere in the app it opens a small window that the
+  finger moves, which sticks to the nearer edge, shrinks with its button,
+  opens full screen when touched and leaves only the sound when closed;
+  TalkBack can open, move and shrink it. It never goes full screen by
+  itself
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared

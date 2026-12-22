@@ -89,7 +89,11 @@ describe("media player build", () => {
 		expect(gradle).toContain("androidx.media3:media3-session:$media3Version");
 		expect(gradle).not.toContain("androidx.media3:media3-cast");
 		expect(gradle).toContain("com.google.guava:guava:33.3.1-android");
-		expect(gradle.match(/androidx\.media3:/g)?.length).toBe(2);
+		expect(gradle.match(/androidx\.media3:/g)?.length).toBe(3);
+	});
+
+	it("the video view comes from Media3 UI at the same version", () => {
+		expect(read("android/app/build.gradle")).toContain("androidx.media3:media3-ui:$media3Version");
 	});
 
 	it("the playback service is a mediaPlayback foreground service", () => {

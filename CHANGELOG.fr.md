@@ -1426,6 +1426,12 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   elle reprend à la fin de l'appel, sauf si elle a été mise en pause ou
   changée entre-temps, et une lecture lancée pendant l'appel continue
   jusqu'à sa fin
+- **Bibliothèque média : vidéo** — une piste vidéo s'affiche dans l'écran
+  du lecteur et en plein écran ; ailleurs dans l'appli elle ouvre une
+  petite fenêtre que le doigt déplace, qui se colle au bord le plus
+  proche, se réduit avec son bouton, s'ouvre en plein écran au toucher et
+  ne laisse que le son une fois fermée ; TalkBack peut l'ouvrir, la
+  déplacer et la réduire. Elle ne passe jamais en plein écran d'elle-même
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

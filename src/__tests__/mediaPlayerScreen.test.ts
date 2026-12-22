@@ -19,7 +19,7 @@ import { Capacitor } from "@capacitor/core";
 import { MediaPlayerComponent, errorText, repeatLabel } from "../components/media/player/media_player_component";
 import { Events } from "../constants/events";
 import { t } from "../i18n";
-import type { AlbumRef, VolumeLevel } from "../plugins/mediaPlayerPlugin";
+import type { AlbumRef, CssRect, NowPlaying, VolumeLevel } from "../plugins/mediaPlayerPlugin";
 import { POSITION_TICK_MS, type PlayOutcome, type PlayerSnapshot } from "../services/media/mediaPlayerService";
 import type { MediaAlbum, MediaTrack } from "../services/media/mediaLibraryStore";
 
@@ -144,6 +144,10 @@ function fakePlayer(initial: PlayerSnapshot) {
         cycleRepeat: vi.fn(async (): Promise<void> => {}),
         stop: vi.fn(async (): Promise<void> => {}),
         volume: vi.fn(async (_d: "up" | "down"): Promise<VolumeLevel> => ({ level: 7, max: 15 })),
+        enterPlayerScreen: vi.fn((): void => {}),
+        showInline: vi.fn((_rect: CssRect): void => {}),
+        leaveInline: vi.fn((): void => {}),
+        enterFull: vi.fn(async (): Promise<void> => {}),
     };
     const push = (s: PlayerSnapshot): void => {
         current = s;
@@ -493,6 +497,90 @@ describe("media player screen", () => {
         fake.push(live({ playing: true, positionMs: 7_000, at: now }));
         await settle();
         expect(clock.running()).toBe(1);
+    });
+});
+
+describe("media player screen's video", () => {
+    const VIDEO: NowPlaying = { fileName: "v.mp4", title: "v", artist: null, kind: "video", durationMs: 60_000 };
+
+    /** requestAnimationFrame held in a queue, run by frame(). */
+    function frames() {
+        const queue: FrameRequestCallback[] = [];
+        vi.stubGlobal("requestAnimationFrame", (fn: FrameRequestCallback): number => queue.push(fn));
+        vi.stubGlobal("cancelAnimationFrame", (id: number): void => {
+            queue[id - 1] = () => {};
+        });
+        return {
+            frame: (): void => {
+                for (const fn of queue.splice(0)) fn(0);
+            },
+        };
+    }
+
+    it("a video track shows its box and the full-screen button", async () => {
+        vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 56, 360, 202.5));
+        const fake = fakePlayer(live({ item: VIDEO }));
+        await mountPlayer(fake);
+        const box = el("media-player-video")!;
+        expect(box.getAttribute("role")).toBe("img");
+        expect(box.getAttribute("aria-label")).toBe(t("media.player.video"));
+        expect(fake.player.enterPlayerScreen).toHaveBeenCalledTimes(1);
+        expect(fake.player.showInline).toHaveBeenCalledWith({ x: 0, y: 56, width: 360, height: 202.5 });
+        const full = button("media-player-full");
+        expect(full.textContent).toBe(t("media.player.full_screen"));
+        full.click();
+        expect(fake.player.enterFull).toHaveBeenCalledTimes(1);
+        expect(fake.player.leaveInline).not.toHaveBeenCalled();
+        app?.destroy();
+        app = null;
+        expect(fake.player.leaveInline).toHaveBeenCalledTimes(1);
+    });
+
+    it("an audio track has no video box", async () => {
+        const fake = fakePlayer(live());
+        await mountPlayer(fake);
+        expect(el("media-player-video")).toBeNull();
+        expect(el("media-player-full")).toBeNull();
+        expect(fake.player.showInline).not.toHaveBeenCalled();
+        fake.push(live({ item: VIDEO }));
+        await settle();
+        expect(el("media-player-video")).not.toBeNull();
+        expect(fake.player.showInline).toHaveBeenCalled();
+    });
+
+    it("the native video follows the box when the page scrolls", async () => {
+        const fake = fakePlayer(live({ item: VIDEO }));
+        await mountPlayer(fake);
+        const raf = frames();
+        fake.player.showInline.mockClear();
+        const page = document.scrollingElement ?? document.documentElement;
+        page.dispatchEvent(new Event("scroll"));
+        raf.frame();
+        expect(fake.player.showInline).toHaveBeenCalledTimes(1);
+        page.dispatchEvent(new Event("scroll"));
+        host.dispatchEvent(new Event("scroll"));
+        raf.frame();
+        expect(fake.player.showInline).toHaveBeenCalledTimes(2);
+        window.dispatchEvent(new Event("resize"));
+        raf.frame();
+        expect(fake.player.showInline).toHaveBeenCalledTimes(3);
+        app?.destroy();
+        app = null;
+        page.dispatchEvent(new Event("scroll"));
+        window.dispatchEvent(new Event("resize"));
+        raf.frame();
+        expect(fake.player.showInline).toHaveBeenCalledTimes(3);
+    });
+
+    it("off Android the player screen asks no video", async () => {
+        vi.spyOn(Capacitor, "getPlatform").mockReturnValue("web");
+        const fake = fakePlayer(live({ item: VIDEO }));
+        await mountPlayer(fake);
+        app?.destroy();
+        app = null;
+        expect(fake.player.enterPlayerScreen).not.toHaveBeenCalled();
+        expect(fake.player.showInline).not.toHaveBeenCalled();
+        expect(fake.player.leaveInline).not.toHaveBeenCalled();
     });
 });
 

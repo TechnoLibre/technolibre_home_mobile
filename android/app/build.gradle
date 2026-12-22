@@ -375,9 +375,11 @@ dependencies {
     // 33.3.1-android is the version Media3 declares.
     implementation "com.google.guava:guava:33.3.1-android"
     // Media library player: ExoPlayer in a MediaSessionService, its media
-    // notification and its session for the lock screen and media buttons.
+    // notification and its session for the lock screen and media buttons;
+    // media3-ui's PlayerView shows a video track above the WebView.
     implementation "androidx.media3:media3-exoplayer:$media3Version"
     implementation "androidx.media3:media3-session:$media3Version"
+    implementation "androidx.media3:media3-ui:$media3Version"
 }
 
 apply from: 'capacitor.build.gradle'

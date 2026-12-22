@@ -1,4 +1,4 @@
-package ca.erplibre.home.spike;
+package ca.erplibre.home;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;

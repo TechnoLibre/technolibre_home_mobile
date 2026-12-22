@@ -1269,6 +1269,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   does not announce to players, pauses the music too; it resumes at the
   end of the call unless it was paused or changed meanwhile, and a play
   during the call keeps playing until the call ends
+- **Media library: video** — a video track shows in the player screen and
+  full screen; elsewhere in the app it opens a small window that the
+  finger moves, which sticks to the nearer edge, shrinks with its button,
+  opens full screen when touched and leaves only the sound when closed;
+  TalkBack can open, move and shrink it. It never goes full screen by
+  itself
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
@@ -3518,6 +3524,12 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   elle reprend à la fin de l'appel, sauf si elle a été mise en pause ou
   changée entre-temps, et une lecture lancée pendant l'appel continue
   jusqu'à sa fin
+- **Bibliothèque média : vidéo** — une piste vidéo s'affiche dans l'écran
+  du lecteur et en plein écran ; ailleurs dans l'appli elle ouvre une
+  petite fenêtre que le doigt déplace, qui se colle au bord le plus
+  proche, se réduit avec son bouton, s'ouvre en plein écran au toucher et
+  ne laisse que le son une fois fermée ; TalkBack peut l'ouvrir, la
+  déplacer et la réduire. Elle ne passe jamais en plein écran d'elle-même
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

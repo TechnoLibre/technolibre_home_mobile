@@ -47,6 +47,18 @@ public class PlayerStringsTest {
     }
 
     @Test
+    public void the_video_window_labels_fall_back_to_french() {
+        PlayerStrings s = new PlayerStrings(null);
+        assertEquals("Fermer la vidéo", s.get("close_video"));
+        assertEquals("Fenêtre vidéo", s.get("video_window"));
+        assertEquals("Réduire la vidéo", s.get("reduce_video"));
+        assertEquals("Agrandir la vidéo", s.get("enlarge_video"));
+        assertEquals("Plein écran", s.get("full_screen"));
+        assertEquals("Déplacer à gauche", s.get("move_left"));
+        assertEquals("Déplacer à droite", s.get("move_right"));
+    }
+
+    @Test
     public void a_mirrored_value_wins_unless_empty() {
         Map<String, String> mirrored = new HashMap<>();
         mirrored.put("stop", "Stop");

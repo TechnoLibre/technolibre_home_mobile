@@ -1028,6 +1028,7 @@ tenu, une requête ou un fragment, et toute autorité du paquet de l'appli
 - Pas du volume, pur et testable : `android/app/src/main/java/ca/erplibre/home/media/VolumeStep.java`
 - Le service qu'il pilote : `MediaPlaybackService.java`, dans le même dossier
 - Reprise, pure et testable : `ResumePolicy.java`, `ResumeStore.java`, `LastSession.java`, `IsoTime.java` ; le récepteur des boutons média `PlayerButtonReceiver.java`, même dossier
+- Vidéo : `VideoOverlay.java`, avec `FloatSnap.java` et `OverlayRect.java` purs et testables, même dossier ; les proportions de la fenêtre `android/app/src/main/java/ca/erplibre/home/PipAspect.java` ; la place `src/services/media/videoPlacement.ts`
 - Appelant : `src/services/media/mediaPlayerService.ts` (`env.mediaPlayer`)
 
 **Nom d'enregistrement :** `MediaPlayer`.
@@ -1041,7 +1042,7 @@ notification média), par un `MediaController` de Media3.
 | Méthode | Description |
 |---------|-------------|
 | `state()` | Résout `{ active, playing, buffering, album, index, count, item, positionMs, at, shuffle, repeat }`. `active` est vrai tant qu'une file joue ou va jouer (des éléments, en chargement ou prête) : faux après Arrêter, à la fin d'un album et sans service. `album` vaut `{ albumId, albumName, rootId, rootKind, rootUri, relPath }` ou `null` ; `item` vaut `{ fileName, title, artist, kind, durationMs }` (`title` le tag, sinon le nom du fichier sans extension ; `durationMs` `null` tant qu'elle est inconnue) ou `null` ; `positionMs` a été lue à `at` (ms Unix) ; `repeat` vaut `off`, `all` ou `one`. Sans service en marche ni contrôleur, résout un état inactif sans lier le service. |
-| `playAlbum({ album, startFile, positionMs, tags, strings })` | Envoie la demande en une chaîne JSON au service, qui liste de nouveau le dossier de l'album (racine + `relPath`), le met en file dans l'ordre des fichiers et joue depuis `startFile` à `positionMs` (le premier fichier à 0 quand `startFile` est `null` ou absent). `tags` associe un nom de fichier à `{ title, artist }` ; `strings` porte les textes de la notification (`channel`, `stop`). Résout une fois la file posée ; rejette avec le code du service : `invalid_arguments`, `not_found`, `denied`, `uri_not_allowed`, `empty`, `superseded` (un Arrêter, une pause ou un autre album est venu pendant le chargement), `failed`. |
+| `playAlbum({ album, startFile, positionMs, tags, strings })` | Envoie la demande en une chaîne JSON au service, qui liste de nouveau le dossier de l'album (racine + `relPath`), le met en file dans l'ordre des fichiers et joue depuis `startFile` à `positionMs` (le premier fichier à 0 quand `startFile` est `null` ou absent). `tags` associe un nom de fichier à `{ title, artist }` ; `strings` porte les textes montrés hors de la vue web (`channel` et `stop` de la notification, l'avis de reprise, les libellés de la fenêtre vidéo). Résout une fois la file posée ; rejette avec le code du service : `invalid_arguments`, `not_found`, `denied`, `uri_not_allowed`, `empty`, `superseded` (un Arrêter, une pause ou un autre album est venu pendant le chargement), `failed`. |
 | `play()`, `pause()` | Joue ou met en pause la file. |
 | `next()`, `previous()` | Le fichier suivant (le premier de nouveau avec la répétition `all`) ; le début du fichier après ses premières secondes, sinon le fichier précédent. |
 | `seekTo({ positionMs })` | Se déplace dans le fichier en cours. Rejette `invalid_arguments` pour une position absente ou négative. |
@@ -1057,7 +1058,9 @@ notification média), par un `MediaController` de Media3.
 | `dismiss()` | Range la dernière file : le `DISMISS` du service garde où elle en était, arrête et vide la file ; la dernière file est oubliée (directement dans le stockage quand aucun service ne tourne) ; les positions restent. |
 | Événement `state` | L'objet de `state()` après chaque changement du lecteur ou de l'album. `{ active: false, … }` quand le service disparaît. |
 | Événement `trackSkipped` | `{ fileName, code }` : un fichier que le service n'a pas pu lire et a sauté (`denied`, `not_found`, `uri_not_allowed`, `failed`) ; `fileName` `null` et `code` `all_unreadable` quand aucun fichier de l'album ne se lit. |
+| `setVideoMode({ mode, rect })` | Place la vidéo en cours : `none` (le son seul), `inline` (sur `rect`, `{ x, y, width, height }` en px CSS depuis le coin de la vue web), `full` ou `floating`. Rejette `invalid_arguments` pour un autre mode, ou `inline` sans `rect` de taille positive. Sans service en marche ni contrôleur, cache la vidéo et ne lie rien. |
 | Événement `positionSaved` | Une entrée de `positions()`, chaque fois que le service la garde pendant que l'appli y est connectée ; `positions()` lit celles gardées appli fermée. |
+| Événement `videoMode` | `{ mode, by }` : un mode que la fenêtre vidéo a pris sur un geste de la personne : `full` par `tap` (un toucher sur la fenêtre flottante, ou l'action plein écran de TalkBack), `none` par `close` (son bouton fermer), le mode d'avant le plein écran par `exit_full` (Retour ou le bouton plein écran des commandes). |
 
 Les méthodes qui passent par le service (toutes sauf `volume`, `adjustVolume`, `positions` et `lastSession`) rejettent `unavailable` quand il ne répond pas en 5 s.
 
@@ -1123,3 +1126,38 @@ Les méthodes qui passent par le service (toutes sauf `volume`, `adjustVolume`, 
   d'une reprise (l'appli longtemps en arrière-plan), un avis sous l'id
   9402, sur le canal du lecteur et dans la langue de l'appli, le dit ; un
   toucher ouvre l'appli.
+
+### Vidéo
+
+- Un fichier vidéo s'affiche dans un `PlayerView` de Media3 au-dessus de
+  la vue web, qui lit en place des fichiers `content://` de toute taille.
+  Son hôte est gardé à la position et à la taille de la vue web, si bien
+  qu'il ne couvre jamais les barres du système ni l'encoche.
+- Modes : `inline` sur la boîte 16:9 de l'écran du lecteur, que la page
+  envoie au montage, après chaque rendu et à un défilement ou un
+  redimensionnement, si bien que la vidéo suit la boîte ; `full` sur toute
+  la vue web, avec les commandes du lecteur, quitté par Retour ou le
+  bouton plein écran ; `floating`, une fenêtre large de 45 % du petit côté
+  (25 % une fois réduite par son bouton, jamais moins que la largeur de
+  ses deux boutons), aux proportions de la vidéo, ses boutons fermer et
+  réduire dans une barre au-dessus de la vidéo pour que toute l'image
+  reste au doigt, qui apparaît en haut à droite (le bas porte le
+  mini-lecteur), que le doigt déplace et qui se colle au bord le plus
+  proche quand il la lâche ; `none`, le son seul.
+- L'appli demande `floating` quand une vidéo joue hors de l'écran du
+  lecteur, et jamais `full` d'elle-même : seuls « Plein écran » ou un
+  toucher sur la fenêtre flottante l'ouvrent. Le bouton fermer de la
+  fenêtre ne laisse que le son pour cet élément ; la vidéo suivante ouvre
+  de nouveau la fenêtre.
+- La piste vidéo est désactivée tant que le mode est `none`, et tant que
+  l'appli est arrêtée hors de l'image dans l'image, si bien qu'une vidéo
+  fermée ou cachée se joue en son seul. TalkBack lit la fenêtre comme
+  « Fenêtre vidéo », avec les actions plein écran, déplacer à gauche,
+  déplacer à droite et réduire ou agrandir ; les libellés suivent la
+  langue de l'appli, reflétés comme ceux de la notification. Sur l'écran
+  du lecteur, TalkBack lit la boîte de la page et son bouton, pas la vue
+  native ; le plein écran lui cache la page en dessous.
+- Seuls les contrôleurs de l'appli elle-même peuvent poser la surface
+  vidéo ou choisir les pistes : le contrôleur d'une autre appli, même de
+  confiance, ne peut ni prendre l'image ni rallumer la piste d'une vidéo
+  fermée.

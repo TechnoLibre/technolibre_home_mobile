@@ -111,6 +111,15 @@ public class MediaPlaybackServiceSourceTest {
     }
 
     @Test
+    public void only_the_app_sets_the_video_surface_and_tracks() throws IOException {
+        String connect = body(SERVICE, "public MediaSession.ConnectionResult onConnect(");
+        int offered = connect.indexOf("setAvailablePlayerCommands(");
+        assertTrue(offered > connect.indexOf("boolean ownApp = controller.getUid() == Process.myUid();"));
+        assertTrue(connect.indexOf(".removeIf(Player.COMMAND_SET_VIDEO_SURFACE, !ownApp)") > offered);
+        assertTrue(connect.indexOf(".removeIf(Player.COMMAND_SET_TRACK_SELECTION_PARAMETERS, !ownApp)") > offered);
+    }
+
+    @Test
     public void no_controller_sets_the_queue() throws IOException {
         String connect = body(SERVICE, "public MediaSession.ConnectionResult onConnect(");
         int offered = connect.indexOf("setAvailablePlayerCommands(");

@@ -1,4 +1,4 @@
-import { onMounted, onWillUnmount, useState, xml } from "@odoo/owl";
+import { onMounted, onPatched, onWillUnmount, useRef, useState, xml } from "@odoo/owl";
 import { Capacitor } from "@capacitor/core";
 
 import { EnhancedComponent } from "../../../js/enhancedComponent";
@@ -110,6 +110,16 @@ function warn(what: string, e: unknown): void {
  * next, seek, shuffle, repeat and Stop are disabled. Play resumes it, the
  * volume buttons act on the music stream, and a touch on a file plays
  * the album from there. Unmounting unsubscribes and clears the interval.
+ *
+ * A video file shows in a 16:9 box: the native player view lies over it
+ * (env.mediaPlayer.showInline with the box's rect in CSS px), sent at
+ * mount, after each render, and at most once per animation frame on a
+ * scroll anywhere in the page, a resize of the window or of the visual
+ * viewport (the keyboard), so the video follows the box. « Full screen »
+ * asks enterFull. The screen says it is shown at mount
+ * (enterPlayerScreen) and left at unmount (leaveInline), when every
+ * listener goes.
+ *
  * Off Android the screen says the library exists only in the Android app
  * and reads nothing.
  */
@@ -128,6 +138,12 @@ export class MediaPlayerComponent extends EnhancedComponent {
                     t-on-click="openAlbums" t-esc="t('media.player.open_albums')"/>
           </div>
           <t t-else="">
+            <div t-if="isVideo" class="media-player__video-area">
+              <div id="media-player-video" t-ref="video" class="media-player__video" role="img"
+                   t-att-aria-label="t('media.player.video')"/>
+              <button type="button" id="media-player-full" class="media-player__btn"
+                      t-on-click="onFull" t-esc="t('media.player.full_screen')"/>
+            </div>
             <div class="media-player__now">
               <img t-if="state.coverSrc" id="media-player-cover" class="media-player__cover"
                    t-att-src="state.coverSrc" alt=""/>
@@ -208,6 +224,11 @@ export class MediaPlayerComponent extends EnhancedComponent {
     private ticker: ReturnType<typeof setInterval> | null = null;
     /** The album whose files state.rows lists, so a new snapshot of the same album reads nothing. */
     private rowsOf: string | null = null;
+    private readonly videoBox = useRef("video");
+    /** The animation frame that sends the box's rect, null when none is pending. */
+    private rectFrame: number | null = null;
+    /** A scroll or a resize: the box's rect is sent at the next animation frame. */
+    private readonly onViewportChange = (): void => this.scheduleRect();
 
     get breadcrumbs(): Array<{ label: string; url: string }> {
         return [
@@ -268,6 +289,11 @@ export class MediaPlayerComponent extends EnhancedComponent {
         return t("media.player.skipped", { name: skipped.fileName });
     }
 
+    /** A video file plays or is paused in the live queue. */
+    get isVideo(): boolean {
+        return this.state.snap.phase === "live" && this.state.snap.item?.kind === "video";
+    }
+
     isCurrent(row: QueueRow): boolean {
         return this.state.snap.item?.fileName === row.fileName;
     }
@@ -286,11 +312,43 @@ export class MediaPlayerComponent extends EnhancedComponent {
             if (!this.available) return;
             this.unsubscribe = this.mediaPlayer.subscribe((s) => this.onSnapshot(s));
             this.onSnapshot(this.mediaPlayer.snapshot());
+            this.mediaPlayer.enterPlayerScreen();
+            document.addEventListener("scroll", this.onViewportChange, { capture: true, passive: true });
+            window.addEventListener("resize", this.onViewportChange);
+            window.visualViewport?.addEventListener("resize", this.onViewportChange);
+            this.sendRect();
+        });
+        onPatched(() => {
+            if (this.available) this.sendRect();
         });
         onWillUnmount(() => {
             this.unsubscribe?.();
             this.unsubscribe = null;
             this.stopTicker();
+            if (!this.available) return;
+            document.removeEventListener("scroll", this.onViewportChange, { capture: true });
+            window.removeEventListener("resize", this.onViewportChange);
+            window.visualViewport?.removeEventListener("resize", this.onViewportChange);
+            if (this.rectFrame !== null) cancelAnimationFrame(this.rectFrame);
+            this.rectFrame = null;
+            this.mediaPlayer.leaveInline();
+        });
+    }
+
+    /** Sends the video box's rect, when the screen shows one. */
+    private sendRect(): void {
+        const box = this.videoBox.el;
+        if (!box) return;
+        const r = box.getBoundingClientRect();
+        this.mediaPlayer.showInline({ x: r.left, y: r.top, width: r.width, height: r.height });
+    }
+
+    /** Sends the rect at the next animation frame, once however many changes come before it. */
+    private scheduleRect(): void {
+        if (this.rectFrame !== null) return;
+        this.rectFrame = requestAnimationFrame(() => {
+            this.rectFrame = null;
+            this.sendRect();
         });
     }
 
@@ -384,6 +442,10 @@ export class MediaPlayerComponent extends EnhancedComponent {
 
     onStop(): void {
         void this.run(() => this.mediaPlayer.stop());
+    }
+
+    onFull(): void {
+        void this.run(() => this.mediaPlayer.enterFull());
     }
 
     onVolumeDown(): void {

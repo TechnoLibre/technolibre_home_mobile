@@ -12,6 +12,13 @@ import type { MediaKind, MediaRootKind } from "../services/media/mediaLibrarySto
  * without a call to playAlbum(), play() or resumeLast(). positions() and
  * lastSession() read the phone's storage, never the service.
  *
+ * Video: setVideoMode() places the current video in a native view above
+ * the WebView, which reads files of any size in place: "inline" over the
+ * player screen's box, "full" over the whole app, "floating" as a small
+ * window the finger moves, "none" as sound only. The native window
+ * changes the mode by itself only on a person's gesture, said by the
+ * videoMode event.
+ *
  * Rejection codes: "invalid_arguments" (a request or value that does not
  * parse), "not_found" (the album's folder or root is gone), "denied" (the
  * root's grant or the media permission is withdrawn), "uri_not_allowed" (a
@@ -38,14 +45,53 @@ export interface AlbumRef {
 }
 
 /**
- * Texts the service shows without the WebView: the notification channel's
- * name, the Stop button and the notice of a resume Android refused.
+ * Texts the native side shows without the WebView: the notification
+ * channel's name, the Stop button, the notice of a resume Android refused,
+ * and the labels of the video window, of its buttons and of its TalkBack
+ * actions.
  */
 export interface PlayerStringsMap {
     channel: string;
     stop: string;
     resume_failed: string;
-    close_video?: string;
+    close_video: string;
+    video_window: string;
+    reduce_video: string;
+    enlarge_video: string;
+    full_screen: string;
+    move_left: string;
+    move_right: string;
+}
+
+/**
+ * Where the video shows: nowhere (sound only), over the player screen's
+ * box, over the whole app, or in the floating window.
+ */
+export type VideoMode = "none" | "inline" | "full" | "floating";
+
+/** A box in CSS px from the WebView's top-left corner. */
+export interface CssRect {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+}
+
+/** A video placement; rect is the player screen's box, required with "inline". */
+export interface VideoModeRequest {
+    mode: VideoMode;
+    rect?: CssRect;
+}
+
+/**
+ * A mode the native window entered by itself: "tap" (a touch on the
+ * floating window, or TalkBack's full-screen action), "close" (its close
+ * button: sound only) or "exit_full" (Back or the full-screen button: the
+ * mode before full screen).
+ */
+export interface VideoModeChange {
+    mode: VideoMode;
+    by: "tap" | "close" | "exit_full";
 }
 
 /**
@@ -165,6 +211,12 @@ export interface MediaPlayerPluginApi {
     forgetRoot(o: { rootId: string }): Promise<void>;
     /** Stops and clears the queue and forgets the last queue; the positions stay. */
     dismiss(): Promise<void>;
+    /**
+     * Places the video; rejects "invalid_arguments" for another mode, or
+     * "inline" without a rect of positive size. With no service it hides
+     * the window and binds nothing.
+     */
+    setVideoMode(o: VideoModeRequest): Promise<void>;
     addListener(event: "state", fn: (s: PlayerState) => void): Promise<PluginListenerHandle>;
     addListener(event: "trackSkipped", fn: (s: TrackSkipped) => void): Promise<PluginListenerHandle>;
     /**
@@ -172,6 +224,7 @@ export interface MediaPlayerPluginApi {
      * positions() reads every saved one, those made with the app closed included.
      */
     addListener(event: "positionSaved", fn: (p: SavedPosition) => void): Promise<PluginListenerHandle>;
+    addListener(event: "videoMode", fn: (e: VideoModeChange) => void): Promise<PluginListenerHandle>;
 }
 
 export const MediaPlayer = registerPlugin<MediaPlayerPluginApi>("MediaPlayer");

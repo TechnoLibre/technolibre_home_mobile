@@ -9,7 +9,8 @@ import java.util.Map;
 
 /**
  * The texts the player shows outside the WebView (notification channel,
- * Stop button, the notice of a resume Android refused), in the app's
+ * Stop button, the notice of a resume Android refused, the labels of the
+ * video window and of its buttons and TalkBack actions), in the app's
  * language. JavaScript sends them with each
  * play request; write keeps them under the key "strings" of the player's
  * prefs, so a service started with the app closed reads them too. A
@@ -29,6 +30,13 @@ final class PlayerStrings {
         f.put("channel", "Lecture de médias");
         f.put("stop", "Arrêter");
         f.put("resume_failed", "La lecture n'a pas pu reprendre : touchez pour ouvrir l'appli.");
+        f.put("close_video", "Fermer la vidéo");
+        f.put("video_window", "Fenêtre vidéo");
+        f.put("reduce_video", "Réduire la vidéo");
+        f.put("enlarge_video", "Agrandir la vidéo");
+        f.put("full_screen", "Plein écran");
+        f.put("move_left", "Déplacer à gauche");
+        f.put("move_right", "Déplacer à droite");
         FALLBACK = Collections.unmodifiableMap(f);
     }
 
