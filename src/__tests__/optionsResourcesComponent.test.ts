@@ -529,6 +529,17 @@ describe("Options › Ressources page", () => {
         expect(urls).toEqual(["/options/resources/top"]);
     });
 
+    it("Rapport matériel opens the report page", async () => {
+        const eventBus = new EventTarget();
+        const urls: string[] = [];
+        eventBus.addEventListener("routernav", (e) => urls.push((e as CustomEvent).detail.url));
+        await mountPage({ eventBus });
+        const button = host.querySelector<HTMLButtonElement>(".devres__contents button#res-report");
+        expect(button?.textContent?.trim()).toBe(t("resources.report.open"));
+        button!.click();
+        expect(urls).toEqual(["/options/resources/report"]);
+    });
+
     it("puts each section under its family heading, with an icon and a heading of its own", async () => {
         await mountPage();
         const families = [...host.querySelectorAll<HTMLElement>("section.devres__family")];
@@ -605,6 +616,33 @@ describe("Options › Ressources page", () => {
         expect(hardware.hw.listCameras).toHaveBeenCalledTimes(1);
     });
 
+    it("Écran mounts the screen test while open", async () => {
+        await mountPage();
+        expect(host.querySelector(".devres__screen-test")).toBeNull();
+        await toggle("resources.section.display");
+        expect(section("resources.section.display").querySelectorAll(".devres__screen-test")).toHaveLength(1);
+        await toggle("resources.section.display");
+        expect(host.querySelector(".devres__screen-test")).toBeNull();
+    });
+
+    it("Port USB mounts the charger tester while open", async () => {
+        await mountPage();
+        expect(host.querySelector(".devres__charger")).toBeNull();
+        await toggle("resources.section.usb");
+        expect(section("resources.section.usb").querySelectorAll(".devres__charger")).toHaveLength(1);
+        await toggle("resources.section.usb");
+        expect(host.querySelector(".devres__charger")).toBeNull();
+    });
+
+    it("Son et micros mounts the speaker test while open", async () => {
+        await mountPage();
+        expect(host.querySelector(".devres__speaker")).toBeNull();
+        await toggle("resources.section.audio");
+        expect(section("resources.section.audio").querySelectorAll(".devres__speaker")).toHaveLength(1);
+        await toggle("resources.section.audio");
+        expect(host.querySelector(".devres__speaker")).toBeNull();
+    });
+
     it("a state stored with Matériel open opens its heirs; leaving the page stops their watches", async () => {
         localStorage.setItem(OPEN_SECTIONS_KEY, JSON.stringify({ hardware: true }));
         await mountPage();
@@ -650,9 +688,11 @@ describe("Options › Ressources page", () => {
     it("sections stored open mount active: each reads its plugin once at the page's opening", async () => {
         localStorage.setItem(OPEN_SECTIONS_KEY, JSON.stringify({ display: true, audio: true, buttons: true, usb: true }));
         await mountPage();
-        for (const read of ["getScreenSettings", "getSoundSettings", "listMicrophones", "getButtons", "getUsbPort"] as const) {
+        for (const read of ["getScreenSettings", "listMicrophones", "getButtons", "getUsbPort"] as const) {
             expect(hardware.hw[read], read).toHaveBeenCalledTimes(1);
         }
+        // Once by Réglages du son, once by the speaker test for its volume warning
+        expect(hardware.hw.getSoundSettings).toHaveBeenCalledTimes(2);
         expect(hardware.hw.startScreenWatch).toHaveBeenCalledTimes(1);
         expect(hardware.hw.startSoundWatch).toHaveBeenCalledTimes(1);
     });

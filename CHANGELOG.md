@@ -255,6 +255,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   latter; and the USB devices plugged in through an OTG adapter, with
   their kind and id, and the USB accessories. It reads again at the
   page's refresh rate while open; no serial number is shown
+- **Speaker test** — Options › System resources › Sound and microphones
+  tests the left, right and both speakers, the call earpiece and a
+  100 Hz → 10 kHz sweep, each at a capped volume, and asks whether each
+  was heard; a microphone loop records 3 s at the touch and plays them
+  back, kept nowhere. A reminder to turn the volume down shows always, a
+  warning above half volume
+- **Screen test** — Options › System resources › Display shows solid
+  colours over the whole screen to find dead pixels, a grid to colour with
+  a finger that lists the cells never touched, a uniform grey for OLED
+  burn-in, and every finger on the screen numbered up to ten. Each test is
+  immersive at full brightness, and back leaves it at any step
+- **Charger and cable tester** — Options › System resources › USB port
+  measures for 30 s the current entering the battery, with the voltage
+  and the source (USB, wall, wireless), then says slow, fine or fast with
+  advice. A phone that gives no current or a current of uncertain unit, a
+  battery nearly full, a charge the phone paused or a cable pulled out
+  reads « Unknown », never a verdict. Results named by the user (« blue
+  cable ») are kept on the phone, the last ten, to compare
+- **Hardware report** — « Hardware report › » at the top of Options ›
+  System resources opens a page that reads everything Resources shows
+  (device, chip and memory, storage, battery, USB, display, sound,
+  buttons, cameras, sensors, other parts, networks) and previews it as
+  text or JSON; « Share » hands both files to Android's share sheet. Each
+  section keeps only listed fields: no serial number, IMEI, MAC address,
+  Bluetooth or Wi-Fi name, or account
 - **uiautomator checks of the Resources families and tests** — the
   `resources` scenario checks the four families, that neither guide is
   listed there any more, « Open all », « On this page », which brings a

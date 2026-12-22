@@ -1,0 +1,58 @@
+// Options › Ressources › Rapport matériel: the intro, the Texte / JSON
+// toggle, the preview and « Partager ». Colours come from the theme: the
+// preview sits on the button surface with the page's text colour, the
+// toggle's pressed chip on the accent fill with its on-accent text.
+
+#options-resources-report-component.devres {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+}
+
+.devres__report-intro {
+    margin: 0;
+    color: var(--text);
+    font-size: 0.9rem;
+    line-height: 1.4;
+}
+
+.devres__report-views {
+    display: flex;
+    gap: 0.5rem;
+}
+
+.devres__report-view {
+    flex: 1 1 6rem;
+    border-radius: 0.6rem;
+
+    &[aria-pressed="true"] {
+        background: var(--accent-color);
+        border-color: var(--accent-color);
+        color: var(--on-accent);
+    }
+}
+
+// The preview scrolls on its own in both directions: long lines stay whole
+.devres__report-preview {
+    margin: 0;
+    max-height: 60vh;
+    overflow: auto;
+    padding: 0.75rem;
+    background: var(--surface-btn);
+    border: 1px solid var(--section-border-color);
+    border-radius: 0.5rem;
+    color: var(--text);
+    font-family: monospace;
+    font-size: 0.78rem;
+    line-height: 1.35;
+    white-space: pre;
+
+    &:focus-visible {
+        outline: 2px solid var(--accent-color);
+        outline-offset: 2px;
+    }
+}
+
+.devres__report-share {
+    align-self: flex-start;
+}

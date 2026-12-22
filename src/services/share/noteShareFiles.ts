@@ -150,6 +150,23 @@ export async function stageShareText(name: string, text: string): Promise<string
   return (await Filesystem.getUri({ path: `${SHARE_CACHE_DIR}/${segment(name)}`, directory: Directory.Cache })).uri;
 }
 
+/**
+ * Writes several texts as UTF-8 side by side in cache/share/, after
+ * clearing what an earlier share left there once, and returns their
+ * file:// URIs in the files' order. Each name is cleaned as one path
+ * segment; two files of the same cleaned name overwrite each other.
+ */
+export async function stageShareTexts(files: readonly { name: string; text: string }[]): Promise<string[]> {
+  await clearShareCache();
+  await Filesystem.mkdir({ path: SHARE_CACHE_DIR, directory: Directory.Cache, recursive: true });
+  const uris: string[] = [];
+  for (const f of files) {
+    await writeShareText(f.name, f.text);
+    uris.push((await Filesystem.getUri({ path: `${SHARE_CACHE_DIR}/${segment(f.name)}`, directory: Directory.Cache })).uri);
+  }
+  return uris;
+}
+
 /** The absolute path of a file:// URI, percent-escapes decoded; any other text as is. */
 export function uriPath(uri: string): string {
   if (!uri.startsWith("file://")) return uri;

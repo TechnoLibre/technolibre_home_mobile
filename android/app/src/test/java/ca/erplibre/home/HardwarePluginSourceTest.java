@@ -637,9 +637,9 @@ public class HardwarePluginSourceTest {
         assertTrue(get.contains("resolveRead("));
         assertTrue(get.contains("UsbPort.read("));
         String power = body(USB_PORT, "private static void power(Context ctx, JSObject ret)");
-        assertTrue(power.contains("BatteryManager.BATTERY_PROPERTY_CURRENT_NOW"));
+        assertTrue(power.contains("int now = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW);"));
         // The status, read first, tells a current in mA from one in µA
-        assertTrue(power.contains("HardwareMath.currentUa(bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW), status)"));
+        assertTrue(power.contains("HardwareMath.currentUa(now, status)"));
         assertTrue(power.indexOf("status = HardwareMath.batteryStatus(") < power.indexOf("HardwareMath.currentUa("));
         assertTrue(power.contains("catch (RuntimeException e)"));
         assertTrue(body(USB_PORT, "private static void debugging(").contains("Settings.Global.ADB_ENABLED"));
@@ -649,6 +649,20 @@ public class HardwarePluginSourceTest {
         assertTrue(data.contains("if (s == null) return null;"));
         assertTrue(read(USB_PORT).contains("\"android.hardware.usb.action.USB_STATE\""));
         assertTrue(body(USB_PORT, "private static JSArray devices(UsbManager usb)").contains("catch (RuntimeException e)"));
+    }
+
+    @Test
+    public void usb_port_reads_the_average_current_through_currentUa() throws IOException {
+        String power = body(USB_PORT, "private static void power(Context ctx, JSObject ret)");
+        // The average current takes the same mA rule as the instant one, and
+        // each flag is computed from the very raw value its current came from
+        assertTrue(power.contains("int average = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE);"));
+        assertTrue(power.contains("HardwareMath.currentUa(average, status)"));
+        assertTrue(power.contains("HardwareMath.currentScaled(average, status)"));
+        assertTrue(power.contains("HardwareMath.currentScaled(now, status)"));
+        assertTrue(power.contains("\"currentAverageUa\""));
+        assertTrue(power.contains("\"currentScaled\""));
+        assertTrue(power.contains("\"currentAverageScaled\""));
     }
 
     @Test
@@ -677,5 +691,75 @@ public class HardwarePluginSourceTest {
             classes.append('"').append(c[1]).append('"');
         }
         assertTrue(flat.contains("USB_CLASSES = [ " + classes + ", \"other\", ] as const"));
+    }
+
+    // ── Speaker test ─────────────────────────────────────────────────────────
+
+    private static final Path SPEAKER_TEST =
+        Paths.get("src/main/java/ca/erplibre/home/SpeakerTest.java");
+
+    private static final Path SPEAKER_ROUTE =
+        Paths.get("src/main/java/ca/erplibre/home/SpeakerRoute.java");
+
+    @Test
+    public void pause_and_destroy_stop_the_speaker_test() throws IOException {
+        assertTrue(body(PLUGIN, "protected void handleOnPause()").contains("stopSpeaker("));
+        assertTrue(body(PLUGIN, "protected void handleOnDestroy()").contains("stopSpeaker("));
+    }
+
+    @Test
+    public void loopback_needs_the_microphone_and_a_free_meter() throws IOException {
+        String loop = body(PLUGIN, "public void startLoopback(PluginCall call)");
+        assertTrue(loop.contains("\"mic_denied\""));
+        assertTrue(loop.contains("\"mic_busy\""));
+    }
+
+    @Test
+    public void mic_meter_refuses_while_a_loopback_records() throws IOException {
+        assertTrue(body(PLUGIN, "public void startMicMeter(PluginCall call)").contains("recording()"));
+    }
+
+    @Test
+    public void speaker_test_keeps_nothing() throws IOException {
+        String src = read(SPEAKER_TEST);
+        assertTrue(src.contains("Arrays.fill("));
+        for (String s : new String[] {"FileOutputStream", "new File(", "openFileOutput"}) {
+            assertFalse(s, src.contains(s));
+        }
+    }
+
+    @Test
+    public void speaker_test_waits_on_the_head_before_any_stop() throws IOException {
+        // stop() resets the playback head to 0, so a wait on the head after it never ends early
+        String play = body(SPEAKER_TEST, "private String play(Listener listener)");
+        assertTrue(play.contains("getPlaybackHeadPosition() < frames"));
+        assertTrue(play.contains("new short[chunk]"));
+        assertFalse(play.contains(".stop()"));
+    }
+
+    @Test
+    public void earpiece_route_guards_api_31() throws IOException {
+        String route = read(SPEAKER_ROUTE);
+        assertTrue(route.contains("@RequiresApi(31)"));
+        assertTrue(route.contains("Build.VERSION.SDK_INT >= 31"));
+        assertFalse(read(PLUGIN).contains("setCommunicationDevice"));
+    }
+
+    // ── Immersive ────────────────────────────────────────────────────────────
+
+    private static final Path IMMERSIVE =
+        Paths.get("src/main/java/ca/erplibre/home/ImmersiveMode.java");
+
+    @Test
+    public void set_immersive_runs_on_the_ui_thread_through_the_compat_controller() throws IOException {
+        String set = body(PLUGIN, "public void setImmersive(PluginCall call)");
+        assertTrue(set.contains("runOnUiThread"));
+        assertTrue(set.contains("ImmersiveMode.apply"));
+        assertTrue(set.contains("\"missing_value\""));
+        String mode = read(IMMERSIVE);
+        assertTrue(mode.contains("WindowCompat.getInsetsController"));
+        assertTrue(mode.contains("BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE"));
+        assertTrue(mode.contains("hide(WindowInsetsCompat.Type.systemBars())"));
+        assertTrue(mode.contains("show(WindowInsetsCompat.Type.systemBars())"));
     }
 }

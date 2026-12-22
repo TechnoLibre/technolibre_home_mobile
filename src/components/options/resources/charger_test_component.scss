@@ -1,0 +1,118 @@
+// The « Testeur de chargeur et de câble » card of Options › Ressources ›
+// Port USB. Its buttons are .devres__test-action (the speaker test's
+// sheet): the theme's button blue, 48 × 48 px at least. The texts take
+// .devres__row-label and .devres__row-value, the fixed palette of
+// .devres__card, as does the name field; the progress bar fills with the
+// theme's button blue.
+
+.devres__charger {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.devres__charger-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.devres__charger-progress {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.devres__charger-track {
+    height: 0.4rem;
+    border-radius: 0.2rem;
+    background: var(--devres-card-line);
+    overflow: hidden;
+}
+
+.devres__charger-bar {
+    height: 100%;
+    background: var(--btn-blue-color);
+    transition: width 0.3s linear;
+}
+
+// Always in the card, empty until the first result, so a screen reader
+// announces each result as it appears
+.devres__charger-result {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+
+    &:empty {
+        display: none;
+    }
+}
+
+.devres__charger-word {
+    color: #ddd;
+    font-size: 1.1rem;
+}
+
+.devres__charger-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+
+.devres__charger-save {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+}
+
+.devres__charger-name {
+    min-height: 48px;
+    padding: 0 0.75rem;
+    border: 1px solid var(--devres-card-line);
+    border-radius: 0.4rem;
+    background: #0d0d0d;
+    color: #ddd;
+    font: inherit;
+
+    &:focus-visible {
+        outline: 2px solid var(--btn-blue-color);
+        outline-offset: 1px;
+    }
+}
+
+.devres__charger-save .devres__test-action {
+    align-self: flex-start;
+}
+
+.devres__charger-past {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+}
+
+.devres__charger-history {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+
+    > li {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+    }
+}
+
+.devres__charger-entry {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.devres__charger-delete {
+    flex: none;
+    font-size: 1.25rem;
+}

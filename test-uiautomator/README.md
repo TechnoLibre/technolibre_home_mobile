@@ -732,6 +732,61 @@ bouton, des écouteurs branchés, ouvre un lien ou les réglages, et la
 comparaison de la fiche avec celle du fabricant sortent en lignes
 `À LA MAIN :`.
 
+### `speaker_test` — le test des haut-parleurs, sans son
+
+| Vérification | Ce qui est prouvé |
+|--------------|-------------------|
+| `carte_haut_parleurs` | Options › 📊 Ressources système, section Son et micros ouverte si elle est repliée, la page défilée jusqu'à la carte : son titre « Test des haut-parleurs », le rappel de baisser le volume et les boutons « Gauche », « Droite », « Les deux », « Balayage 100 Hz → 10 kHz » et « Boucle micro » s'affichent ; les boutons vus et la présence d'« Écouteur d'appel », qui dépend du téléphone, sont consignés, jamais exigés |
+
+Aucun bouton de la carte n'est touché : un test jouerait un son, et
+« Boucle micro » demanderait le micro puis enregistrerait. Chaque son
+entendu du côté nommé, l'écouteur d'appel entendu à l'oreille seulement,
+la boucle qui demande le micro une fois et rejoue 3 s, et TalkBack qui
+lit chaque étape sortent en lignes `À LA MAIN :`. N'écrit rien.
+
+### `screen_test` — le test de l'écran, quitté par retour
+
+| Vérification | Ce qui est prouvé |
+|--------------|-------------------|
+| `pixels_morts` | Options › 📊 Ressources système, section Écran ouverte si elle est repliée, la page défilée jusqu'à la carte « Test de l'écran » : « Pixels morts » ouvre le plein écran sur « Couleur 1 sur 5 : noir… », un toucher au milieu de l'écran passe à « Couleur 2 sur 5 : blanc… », et la touche retour rend la carte, qui lit « Arrêté à la couleur 2 sur 5. » |
+| `grille` | « Grille tactile » montre sa consigne ; après retour, la carte lit « N cases jamais touchées sur N : … », toutes les cases restées blanches |
+| `multitouch` | « Multi-touch » montre sa consigne ; après retour, la carte lit « Jusqu'à 0 doigts à la fois. » |
+
+Chaque vérification appuie sur retour dans son propre `finally` tant
+qu'une consigne du plein écran se lit encore : aucune ne laisse l'écran
+couvert. Les pixels morts cherchés sur chaque couleur, la grille
+coloriée d'un doigt, dix doigts comptés, les images fantômes sur le gris,
+les barres qui reviennent après retour, TalkBack qui lit chaque étape,
+les bords en navigation par gestes et la rangée du haut sous une encoche
+sortent en lignes `À LA MAIN :`. N'écrit rien.
+
+### `charger_test` — le testeur de chargeur, une mesure sans enregistrer
+
+| Vérification | Ce qui est prouvé |
+|--------------|-------------------|
+| `mesure` | Options › 📊 Ressources système, section Port USB ouverte si elle est repliée, la page défilée jusqu'à la carte « Testeur de chargeur et de câble » : « Mesurer 30 s » lance une mesure, et la carte, lue sans défiler 45 s au plus, finit sur un verdict (« Lent », « Correct » ou « Rapide ») avec son courant moyen « N mA », ou sur la ligne d'une inconnue |
+
+« Branchez un chargeur, puis mesurez. », ce que lit un téléphone en adb
+sans fil, et toute autre inconnue sont journalisés et passent : le
+scénario prouve que la mesure finit sur un résultat, pas ce que vaut le
+chargeur. « Enregistrer » n'est jamais touché, l'historique reste tel
+quel. Deux câbles comparés par leur nom dans l'historique, un chargeur
+secteur plus rapide que le port d'un ordinateur et un téléphone sans
+mesure du courant qui dit « Inconnue » sortent en lignes `À LA MAIN :`.
+N'écrit rien.
+
+### `hardware_report` — le rapport matériel, aperçu seul
+
+| Vérification | Ce qui est prouvé |
+|--------------|-------------------|
+| `apercu` | Options › 📊 Ressources système, « Rapport matériel › » en tête de page : la page « Rapport matériel » montre un aperçu texte qui porte « == Système == » et « == Réseaux == », aucun texte de la page ne se lit comme une adresse MAC, et « Partager » est affiché |
+| `json` | « JSON » change l'aperçu en JSON, qui porte `"format": "erplibre-hardware-report"`, toujours sans adresse MAC |
+
+« Partager » n'est jamais touché : la feuille de partage quitterait
+l'app. La feuille qui offre les deux fichiers, une appli de courriel qui
+les joint tous deux sans nom de Wi-Fi ni de Bluetooth, et TalkBack qui lit
+l'aperçu sortent en lignes `À LA MAIN :`. N'écrit rien.
+
 ### `keep_awake` — « Empêcher la mise en veille » : case et drapeau d'écran
 
 Options, la recherche « ecran », la ligne « Mise en veille » ouverte. La
@@ -1287,6 +1342,46 @@ Python standard library only, nothing installed on the phone.
   the ringer mode, the microphone mute, what needs a voice, a finger or
   a hand on a button, plugged earphones, links, the settings and the
   comparison with the maker's sheets are MANUAL lines.
+- `speaker_test`: the « Test des haut-parleurs » card of Options › System
+  resources › Sound and microphones, the section opened when folded: its
+  title, the reminder to turn the volume down and the « Gauche »,
+  « Droite », « Les deux », « Balayage 100 Hz → 10 kHz » and « Boucle
+  micro » buttons show; the buttons seen and whether « Écouteur d'appel »
+  shows (it depends on the phone) are logged, never required. No button
+  is touched: a test would play a sound, the loop would ask for the
+  microphone and record. Each sound heard on its side, the earpiece heard
+  only at the ear, the loop asking once and replaying 3 s, and TalkBack
+  reading each step are MANUAL lines. Writes nothing.
+- `screen_test`: the « Test de l'écran » card of Options › System
+  resources › Display, the section opened when folded. « Pixels morts »
+  opens the full screen on colour 1 of 5 (black), a touch in the middle
+  goes to colour 2 (white), and back gives the card back, reading
+  « Arrêté à la couleur 2 sur 5. »; « Grille tactile » shows its step and
+  back leaves every cell untouched in the card's result; « Multi-touch »
+  shows its step and back leaves « Jusqu'à 0 doigts à la fois. ». Each
+  check presses back in its own `finally` while a step is still read, so
+  none leaves the screen covered. Dead pixels on each colour, the grid
+  coloured with a finger, ten fingers counted, OLED ghosts, the bars back
+  after back, TalkBack, the edges in gesture navigation and the top row
+  under a notch are MANUAL lines. Writes nothing.
+- `charger_test`: the « Testeur de chargeur et de câble » card of Options
+  › System resources › USB port, the section opened when folded.
+  « Mesurer 30 s » runs one measure, and the card, read without swiping
+  for 45 s at most, ends on a verdict (« Lent », « Correct » or
+  « Rapide ») with its mean « N mA », or on an unknown's line; « Branchez
+  un chargeur, puis mesurez. » (a phone on wireless adb) and every other
+  unknown are logged and pass. « Enregistrer » is never tapped. Two
+  cables compared by name, a wall charger faster than a computer port and
+  a phone without a current reading saying « Inconnue » are MANUAL lines.
+  Writes nothing.
+- `hardware_report`: « Rapport matériel › » at the top of Options ›
+  System resources opens the report page, whose text preview holds
+  « == Système == » and « == Réseaux == », with no text read as a MAC
+  address and « Partager » shown; « JSON » turns the preview into the
+  JSON, holding `"format": "erplibre-hardware-report"`. « Partager » is
+  never tapped: the share sheet would leave the app. The sheet offering
+  both files, a mail app attaching them without a Wi-Fi or Bluetooth
+  name, and TalkBack reading the preview are MANUAL lines. Writes nothing.
 - `keep_awake`: Options, the search « ecran », the row « Mise en
   veille » opened. The box and `KEEP_SCREEN_ON` on the app's window
   (`dumpsys window windows`) agree on opening and after each of six

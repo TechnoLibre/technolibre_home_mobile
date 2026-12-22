@@ -288,6 +288,34 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   adaptateur OTG, avec leur type et leur identifiant, et les accessoires
   USB. Il se relit au rythme d'actualisation de la page tant qu'il est
   ouvert ; aucun numéro de série n'est montré
+- **Test des haut-parleurs** — Options › Ressources système › Son et
+  micros teste le haut-parleur gauche, le droit et les deux, l'écouteur
+  d'appel et un balayage 100 Hz → 10 kHz, chacun à volume plafonné, et
+  demande si chacun a été entendu ; une boucle micro enregistre 3 s au
+  toucher et les rejoue, sans rien garder. Un rappel de baisser le volume
+  s'affiche toujours, un avertissement au-dessus de la moitié du volume
+- **Test de l'écran** — Options › Ressources système › Écran montre des
+  couleurs unies sur tout l'écran pour trouver les pixels morts, une
+  grille à colorier du doigt qui liste les cases jamais touchées, un gris
+  uniforme pour le marquage OLED, et chaque doigt posé numéroté jusqu'à
+  dix. Chaque test est immersif à pleine luminosité, et retour en sort à
+  toute étape
+- **Testeur de chargeur et de câble** — Options › Ressources système ›
+  Port USB mesure pendant 30 s le courant qui entre dans la batterie, avec
+  la tension et la source (USB, secteur, sans fil), puis dit lent, correct
+  ou rapide avec un conseil. Un téléphone qui ne donne pas le courant ou un
+  courant d'unité incertaine, une batterie presque pleine, une charge que
+  le téléphone a suspendue ou un câble débranché donnent « Inconnue »,
+  jamais un verdict. Les résultats nommés par la personne (« câble bleu »)
+  restent sur le téléphone, les dix derniers, pour comparer
+- **Rapport matériel** — « Rapport matériel › » en tête d'Options ›
+  Ressources système ouvre une page qui lit tout ce que Ressources montre
+  (appareil, puce et mémoire, stockage, batterie, USB, écran, son,
+  boutons, caméras, capteurs, autres composants, réseaux) et l'affiche en
+  texte ou en JSON ; « Partager » remet les deux fichiers à la feuille de
+  partage d'Android. Chaque section ne garde que les champs listés : ni
+  numéro de série, ni IMEI, ni adresse MAC, ni nom Bluetooth ou Wi-Fi, ni
+  compte
 - **Vérifications uiautomator des familles et des tests de Ressources** —
   le scénario `resources` vérifie les quatre familles, qu'aucun des deux
   guides n'y figure plus, « Tout ouvrir », « Sur cette page », qui amène

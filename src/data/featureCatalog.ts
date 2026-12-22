@@ -5458,8 +5458,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "section is open. It reads getUsbPort at mount, then at the page's refresh "
                         + "rate while the page is visible and the app running, and at once on the "
                         + "return. UsbPort reads the sticky ACTION_BATTERY_CHANGED (source, status, "
-                        + "voltage), BATTERY_PROPERTY_CURRENT_NOW (µA, null when unmeasured; "
-                        + "under 10 000 while charging or discharging, a phone's mA brought to µA), "
+                        + "voltage), BATTERY_PROPERTY_CURRENT_NOW and BATTERY_PROPERTY_CURRENT_AVERAGE "
+                        + "(µA, null when unmeasured; under 10 000 while charging or discharging, a "
+                        + "phone's mA brought to µA, with a flag saying so), "
                         + "Settings.Global ADB_ENABLED and DEVELOPMENT_SETTINGS_ENABLED, the sticky "
                         + "android.hardware.usb.action.USB_STATE (connected, configured and the "
                         + "functions; null when the phone keeps none), and UsbManager's device and "
@@ -5472,9 +5473,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "que la section est ouverte. Il lit getUsbPort au montage, puis au rythme "
                         + "d'actualisation de la page tant qu'elle est visible et l'application "
                         + "active, et aussitôt au retour. UsbPort lit l'ACTION_BATTERY_CHANGED "
-                        + "collant (source, état, tension), BATTERY_PROPERTY_CURRENT_NOW (µA, null "
-                        + "sans mesure ; sous 10 000 en charge ou en décharge, les mA d'un téléphone "
-                        + "ramenés en µA), ADB_ENABLED et DEVELOPMENT_SETTINGS_ENABLED de "
+                        + "collant (source, état, tension), BATTERY_PROPERTY_CURRENT_NOW et "
+                        + "BATTERY_PROPERTY_CURRENT_AVERAGE (µA, null sans mesure ; sous 10 000 en "
+                        + "charge ou en décharge, les mA d'un téléphone ramenés en µA, avec un "
+                        + "indicateur qui le dit), ADB_ENABLED et DEVELOPMENT_SETTINGS_ENABLED de "
                         + "Settings.Global, l'android.hardware.usb.action.USB_STATE collant "
                         + "(connected, configured et les fonctions ; null quand le téléphone n'en "
                         + "garde pas) et les listes d'appareils et d'accessoires d'UsbManager, "
@@ -5492,6 +5494,194 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
                 tests: [
                     "src/__tests__/usbPort.test.ts",
+                ],
+            },
+            {
+                id: "system.device-speaker-test",
+                label: { en: "Speaker test", fr: "Test des haut-parleurs" },
+                description: {
+                    en: "Options › Resources › Sound and microphones: plays a sound on the left, right and both speakers, through the call earpiece and as a 100 Hz → 10 kHz sweep, each at a capped volume, and asks whether it was heard; a microphone loop records 3 s at the touch and plays them back, kept nowhere. A reminder to turn the volume down shows always, a warning above half volume.",
+                    fr: "Options › Ressources › Son et micros : joue un son sur le haut-parleur gauche, le droit et les deux, par l'écouteur d'appel et en balayage 100 Hz → 10 kHz, chacun à volume plafonné, et demande s'il a été entendu ; une boucle micro enregistre 3 s au toucher et les rejoue, sans rien garder. Un rappel de baisser le volume s'affiche toujours, un avertissement au-dessus de la moitié.",
+                },
+                dependsOn: ["system.hardware-measures", "system.device-resources"],
+                status: "experimental",
+                permissions: ["microphone", "audio_routing"],
+                howItWorks: {
+                    en: "Son et micros mounts a SpeakerTestComponent only while the section is open. "
+                        + "HardwarePlugin.playTestSound runs a SpeakerTest on its own thread: SpeakerMath "
+                        + "builds a 1 kHz tone of 1.5 s or an exponential 100 Hz → 10 kHz sweep of 6 s, "
+                        + "16-bit PCM at 44.1 kHz, peaking at a quarter of full scale with a 20 ms fade at "
+                        + "each end, laid out in stereo on one side or both. The earpiece sound plays mono "
+                        + "as voice communication, routed by SpeakerRoute (setCommunicationDevice on "
+                        + "Android 12+, MODE_IN_COMMUNICATION with the speakerphone off below) and given "
+                        + "back after; a call or another communication app rejects it busy. startLoopback "
+                        + "records 3 s from the microphone into one in-memory buffer, scales it down to "
+                        + "the cap, plays it back and zero-fills it. RECORD_AUDIO is asked at the loop's "
+                        + "touch only, and the loop waits through the pause the dialog causes. One run at "
+                        + "a time; speakerTest events carry its number; the page's pause stops it.",
+                    fr: "Son et micros monte un SpeakerTestComponent seulement tant que la section est "
+                        + "ouverte. HardwarePlugin.playTestSound fait tourner un SpeakerTest sur son propre "
+                        + "fil : SpeakerMath construit un son de 1 kHz de 1,5 s ou un balayage exponentiel "
+                        + "100 Hz → 10 kHz de 6 s, en PCM 16 bits à 44,1 kHz, plafonné au quart de la pleine "
+                        + "échelle avec un fondu de 20 ms à chaque bout, placé en stéréo d'un côté ou des "
+                        + "deux. Le son de l'écouteur joue en mono comme communication vocale, routé par "
+                        + "SpeakerRoute (setCommunicationDevice sur Android 12+, MODE_IN_COMMUNICATION "
+                        + "haut-parleur coupé en dessous) puis rendu ; un appel ou une autre appli de "
+                        + "communication le refuse (busy). startLoopback enregistre 3 s du micro dans un "
+                        + "seul tampon en mémoire, le ramène au plafond, le rejoue puis le remplit de zéros. "
+                        + "RECORD_AUDIO est demandé au toucher de la boucle seulement, et la boucle attend "
+                        + "pendant la pause que cause la boîte de dialogue. Un test à la fois ; les "
+                        + "événements speakerTest portent son numéro ; la pause de la page l'arrête.",
+                },
+                demo: { kind: "route", url: "/options/resources" },
+                files: [
+                    "src/components/options/resources/speaker_test_component.ts",
+                    "src/components/options/resources/speaker_test_component.scss",
+                    "src/components/options/resources/speaker_view.ts",
+                    "android/app/src/main/java/ca/erplibre/home/SpeakerMath.java",
+                    "android/app/src/main/java/ca/erplibre/home/SpeakerTest.java",
+                    "android/app/src/main/java/ca/erplibre/home/SpeakerRoute.java",
+                ],
+                tests: [
+                    "src/__tests__/speakerTest.test.ts",
+                ],
+            },
+            {
+                id: "system.device-screen-test",
+                label: { en: "Screen test", fr: "Test de l'écran" },
+                description: {
+                    en: "Options › Resources › Display: solid colours over the whole screen to find dead pixels, a grid to colour with a finger that lists the cells never touched, a uniform grey for OLED burn-in, and every finger on the screen numbered up to ten. Each test is immersive at full brightness, and back leaves it at any step.",
+                    fr: "Options › Ressources › Écran : des couleurs unies sur tout l'écran pour trouver les pixels morts, une grille à colorier du doigt qui liste les cases jamais touchées, un gris uniforme pour le marquage OLED, et chaque doigt posé numéroté jusqu'à dix. Chaque test est immersif à pleine luminosité, et retour en sort à toute étape.",
+                },
+                dependsOn: ["system.hardware-measures", "system.device-resources"],
+                status: "experimental",
+                howItWorks: {
+                    en: "Écran mounts a ScreenTestComponent only while the section is open. Each test opens a "
+                        + "ScreenTestLayerComponent fixed over the whole page, above the header and the "
+                        + "navigation: HardwarePlugin.setImmersive hides the system bars through ImmersiveMode "
+                        + "(WindowInsetsControllerCompat, bars shown for a moment by an edge swipe), a "
+                        + "ScreenHold keeps the screen on at full brightness, and a BackEntry gives the layer "
+                        + "its own history entry, so Android's back ends the test with its result so far. "
+                        + "The grid has cells of 60 px, at least 3 × 3, rebuilt at each resize until the "
+                        + "first touch; each pointer colours every cell its path crosses since its previous "
+                        + "position. Multi-touch numbers up to ten fingers, a new one taking the smallest "
+                        + "free number. Every way out shows the bars and gives the brightness back; the "
+                        + "app's pause releases the screen and the resume takes it again.",
+                    fr: "Écran monte un ScreenTestComponent seulement tant que la section est ouverte. Chaque "
+                        + "test ouvre un ScreenTestLayerComponent fixé sur toute la page, au-dessus de "
+                        + "l'en-tête et de la navigation : HardwarePlugin.setImmersive cache les barres "
+                        + "système par ImmersiveMode (WindowInsetsControllerCompat, barres montrées un moment "
+                        + "par un glissement depuis un bord), un ScreenHold garde l'écran allumé à pleine "
+                        + "luminosité, et un BackEntry donne au calque sa propre entrée d'historique, si bien "
+                        + "que le retour d'Android termine le test avec son résultat jusque-là. La grille a "
+                        + "des cases de 60 px, au moins 3 × 3, reconstruite à chaque redimensionnement "
+                        + "jusqu'au premier toucher ; chaque pointeur colorie toutes les cases que son trajet "
+                        + "traverse depuis sa position précédente. Le multi-touch numérote jusqu'à dix doigts, "
+                        + "un nouveau prenant le plus petit numéro libre. Chaque sortie rend les barres et la "
+                        + "luminosité ; la pause de l'appli libère l'écran et la reprise le reprend.",
+                },
+                demo: { kind: "route", url: "/options/resources" },
+                files: [
+                    "src/components/options/resources/screen_test_component.ts",
+                    "src/components/options/resources/screen_test_layer_component.ts",
+                    "src/components/options/resources/screen_test_view.ts",
+                    "src/components/options/resources/screen_test_component.scss",
+                    "android/app/src/main/java/ca/erplibre/home/ImmersiveMode.java",
+                ],
+                tests: [
+                    "src/__tests__/screenTest.test.ts",
+                ],
+            },
+            {
+                id: "system.device-charger-test",
+                label: { en: "Charger and cable tester", fr: "Testeur de chargeur et de câble" },
+                description: {
+                    en: "Options › Resources › USB port: a 30 s measure of the current entering the battery, with the voltage and the source, then slow, fine or fast with advice, or « Unknown » with its reason when the phone cannot tell. Results named by the user are kept on the phone, the last ten, to compare cables and chargers.",
+                    fr: "Options › Ressources › Port USB : une mesure de 30 s du courant qui entre dans la batterie, avec la tension et la source, puis lent, correct ou rapide avec un conseil, ou « Inconnue » avec sa raison quand le téléphone ne permet pas de conclure. Les résultats nommés par la personne restent sur le téléphone, les dix derniers, pour comparer câbles et chargeurs.",
+                },
+                dependsOn: ["system.hardware-measures", "system.device-resources"],
+                status: "experimental",
+                howItWorks: {
+                    en: "Port USB mounts a ChargerTestComponent only while the section is open. A measure "
+                        + "reads DeviceStatsPlugin.getBattery once for the level, then getUsbPort 30 times, "
+                        + "one second apart, the screen kept on without touching its brightness. Each "
+                        + "reading's current is the instant one, else the average one, a raw 0 counting "
+                        + "as unmeasured, signed by the charge status and never by the maker's sign. The "
+                        + "measure stops at a reading that already decides an unknown. The verdict is on "
+                        + "the mean: under 500 mA slow, from 1 500 mA fast, fine between. Unknown instead "
+                        + "for a source not plugged or changed, a level from 90 % or a full battery, a "
+                        + "charge paused, no current, fewer than 20 currents, or a unit native could not "
+                        + "tell (mA and µA readings mixed, or only mA ones on USB). The page going "
+                        + "inactive interrupts it. Named verdicts live in localStorage "
+                        + "(resources.charger.history), ten at most, damaged entries skipped.",
+                    fr: "Port USB monte un ChargerTestComponent seulement tant que la section est ouverte. "
+                        + "Une mesure lit une fois DeviceStatsPlugin.getBattery pour le niveau, puis "
+                        + "getUsbPort 30 fois, à une seconde d'écart, l'écran gardé allumé sans toucher à "
+                        + "sa luminosité. Le courant de chaque lecture est l'instantané, sinon le moyen, un "
+                        + "0 brut comptant comme non mesuré, signé par l'état de la charge et jamais par le "
+                        + "signe du fabricant. La mesure s'arrête à une lecture qui décide déjà d'une "
+                        + "inconnue. Le verdict porte sur la moyenne : sous 500 mA lent, dès 1 500 mA "
+                        + "rapide, correct entre les deux. Inconnue à la place pour une source non branchée "
+                        + "ou changée, un niveau dès 90 % ou une batterie pleine, une charge suspendue, "
+                        + "aucun courant, moins de 20 courants, ou une unité que le natif ne pouvait pas "
+                        + "trancher (lectures en mA et en µA mêlées, ou seulement en mA sur USB). La page "
+                        + "devenue inactive l'interrompt. Les verdicts nommés vivent dans localStorage "
+                        + "(resources.charger.history), dix au plus, les entrées abîmées ignorées.",
+                },
+                demo: { kind: "route", url: "/options/resources" },
+                files: [
+                    "src/components/options/resources/charger_test_component.ts",
+                    "src/components/options/resources/charger_view.ts",
+                    "src/components/options/resources/charger_test_component.scss",
+                ],
+                tests: [
+                    "src/__tests__/chargerTest.test.ts",
+                ],
+            },
+            {
+                id: "system.device-hardware-report",
+                label: { en: "Hardware report", fr: "Rapport matériel" },
+                description: {
+                    en: "Options › Resources › « Hardware report › »: everything Resources reads, from the device and its chip to the networks, previewed as text or JSON and shared as two files through Android's share sheet, to attach to a request for help. No serial number, IMEI, MAC address, Bluetooth or Wi-Fi name, or account.",
+                    fr: "Options › Ressources › « Rapport matériel › » : tout ce que Ressources lit, de l'appareil et sa puce aux réseaux, en aperçu texte ou JSON et partagé en deux fichiers par la feuille de partage d'Android, à joindre à une demande d'aide. Ni numéro de série, ni IMEI, ni adresse MAC, ni nom Bluetooth ou Wi-Fi, ni compte.",
+                },
+                dependsOn: ["system.hardware-measures", "system.device-resources"],
+                status: "experimental",
+                howItWorks: {
+                    en: "OptionsResourcesReportComponent, at /options/resources/report, opened by the "
+                        + "« Rapport matériel › » button at the top of Ressources, reads once at mount "
+                        + "(readReport): HardwarePlugin and DeviceStatsPlugin, each read on its own, a "
+                        + "rejection giving null and one log. buildReport keeps twelve sections, the "
+                        + "page's but Localisation, each copying only the fields its whitelist names: "
+                        + "a field a bridge type gains later stays out. Never copied: serial, IMEI, MAC "
+                        + "or address, Wi-Fi name, Android ID (Device.getId is not called), boot "
+                        + "properties, position, the id of a USB, audio or input device, a microphone's "
+                        + "id; a product, input or microphone name only for a built-in part, never a "
+                        + "Bluetooth or USB one; no USB accessory description or version. The text and "
+                        + "the JSON (format erplibre-hardware-report, version 1) go to cache/share "
+                        + "(stageShareTexts) and to Share.share together.",
+                    fr: "OptionsResourcesReportComponent, à /options/resources/report, ouvert par le "
+                        + "bouton « Rapport matériel › » en tête de Ressources, lit une fois au montage "
+                        + "(readReport) : HardwarePlugin et DeviceStatsPlugin, chaque lecture à part, un "
+                        + "refus donnant null et une ligne de journal. buildReport garde douze sections, "
+                        + "celles de la page sauf Localisation, chacune ne copiant que les champs que "
+                        + "nomme sa liste blanche : un champ ajouté plus tard à un type du pont reste "
+                        + "dehors. Jamais copiés : numéro de série, IMEI, MAC ou adresse, nom du Wi-Fi, "
+                        + "Android ID (Device.getId n'est pas appelé), propriétés de démarrage, position, "
+                        + "l'id d'un appareil USB, audio ou d'entrée, l'id d'un micro ; un nom de produit, "
+                        + "d'entrée ou de micro seulement pour une pièce intégrée, jamais pour une "
+                        + "Bluetooth ou USB ; ni description ni version d'accessoire USB. Le texte et le "
+                        + "JSON (format erplibre-hardware-report, version 1) vont dans cache/share "
+                        + "(stageShareTexts) puis ensemble à Share.share.",
+                },
+                demo: { kind: "route", url: "/options/resources/report" },
+                files: [
+                    "src/components/options/resources/hardware_report.ts",
+                    "src/components/options/resources/options_resources_report_component.ts",
+                    "src/components/options/resources/options_resources_report_component.scss",
+                ],
+                tests: [
+                    "src/__tests__/hardwareReport.test.ts",
                 ],
             },
             {

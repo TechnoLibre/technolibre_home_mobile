@@ -7,11 +7,13 @@ named (DEFAULT leaves it out).
 
 from . import (
     bench_setup,
+    charger_test,
     chat_push,
     create_and_sync,
     data_map,
     graphic,
     hardware,
+    hardware_report,
     home_custom,
     keep_awake,
     maps,
@@ -24,7 +26,9 @@ from . import (
     pull_visible,
     qr_generate,
     resources,
+    screen_test,
     security,
+    speaker_test,
     sync_stars,
 )
 
@@ -47,6 +51,10 @@ SCENARIOS = {
         data_map,
         resources,
         hardware,
+        speaker_test,
+        screen_test,
+        charger_test,
+        hardware_report,
         keep_awake,
         home_custom,
         security,

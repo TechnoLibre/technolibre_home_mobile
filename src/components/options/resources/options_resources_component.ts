@@ -21,10 +21,13 @@ import { readGpuRenderer } from "./gpu_renderer";
 import { ResourceRowComponent } from "./resource_row_component";
 import { HardwareSectionComponent } from "./hardware_section_component";
 import { ScreenSettingsComponent } from "./screen_settings_component";
+import { ScreenTestComponent } from "./screen_test_component";
 import { SoundSettingsComponent } from "./sound_settings_component";
 import { MicrophonesComponent } from "./microphones_component";
+import { SpeakerTestComponent } from "./speaker_test_component";
 import { ButtonsComponent } from "./buttons_component";
 import { UsbPortComponent } from "./usb_port_component";
+import { ChargerTestComponent } from "./charger_test_component";
 import { hardwarePart } from "./hardware_view";
 import type { HardwarePart } from "./hardware_view";
 import { ResourceIconComponent } from "./resource_icons";
@@ -51,6 +54,7 @@ import {
 } from "./resources_view";
 import type { FamilyId, GnssFailure, OpenSections, ResourceFamily, SectionId } from "./resources_view";
 import { TOP_ROUTE } from "./resources_top_view";
+import { REPORT_ROUTE } from "./hardware_report";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -79,17 +83,25 @@ const ROW_SECTIONS: SectionId[] = ["battery", "networks", "storage", "sensors", 
  * Autres composants) and Connectivité (Réseaux, Localisation). Each section's
  * open state is remembered. At the top, « Sur cette page » has one button
  * per family, which scrolls to its heading, and « Tout ouvrir » / « Tout
- * fermer » open or close every section. A button at the end of Système
- * opens the app rankings.
+ * fermer » open or close every section; « Rapport matériel › » below
+ * them opens the report page, which reads every section but Localisation
+ * once, to share it.
+ * A button at the end of Système opens the app rankings.
  *
  * The open polled sections are read at each refresh (1, 5 or 30 s).
  * Sensors and GNSS run only while their section is open. A section holding
  * HardwarePlugin cards mounts a HardwareSectionComponent for its part only
  * while open, which reads at mount and watches only while `state.active`;
- * Écran mounts a ScreenSettingsComponent the same way, above it, Son et
- * micros a SoundSettingsComponent and a MicrophonesComponent, Boutons et
- * vibreur a ButtonsComponent, and Port USB a UsbPortComponent, which reads
- * the port again at the page's refresh rate while `state.active`.
+ * Écran mounts a ScreenSettingsComponent the same way, above it, and a
+ * ScreenTestComponent, whose full-screen layer stays open while
+ * `state.active` is false and follows the app's pause itself; Son et
+ * micros a SoundSettingsComponent, a SpeakerTestComponent and a
+ * MicrophonesComponent, Boutons et vibreur a ButtonsComponent, and Port
+ * USB a UsbPortComponent, which reads the port again at the page's
+ * refresh rate while `state.active`, and a ChargerTestComponent. The
+ * speaker test stops its sound when `state.active` turns false, but for
+ * the microphone dialog it asked for; the charger tester ends its measure
+ * as interrupted.
  * Polling, sensors, GNSS and the hardware watches all stop while the page
  * is hidden or the app paused, and when the page is left; the button test
  * alone goes on through the pause, which its power key causes. A measure
@@ -129,6 +141,8 @@ export class OptionsResourcesComponent extends EnhancedComponent {
                             <button type="button" class="devres__chip devres__fold-button" id="res-close-all"
                                     t-on-click="() => this.setAllSections(false)" t-esc="t('resources.close_all')"/>
                         </div>
+                        <button type="button" id="res-report" class="devres__chip devres__report-link"
+                                t-on-click="openReport" t-esc="t('resources.report.open')"/>
                     </div>
 
                     <!-- ── Refresh rate selector ────────────────────── -->
@@ -305,10 +319,13 @@ export class OptionsResourcesComponent extends EnhancedComponent {
                                     </t>
                                 </div>
                                 <ScreenSettingsComponent t-if="id === 'display'" active="state.active"/>
+                                <ScreenTestComponent t-if="id === 'display'" active="state.active"/>
                                 <SoundSettingsComponent t-if="id === 'audio'" active="state.active"/>
+                                <SpeakerTestComponent t-if="id === 'audio'" active="state.active"/>
                                 <MicrophonesComponent t-if="id === 'audio'" active="state.active"/>
                                 <ButtonsComponent t-if="id === 'buttons'" active="state.active"/>
                                 <UsbPortComponent t-if="id === 'usb'" active="state.active" refreshSec="state.refreshSec"/>
+                                <ChargerTestComponent t-if="id === 'usb'" active="state.active"/>
                                 <HardwareSectionComponent t-if="hardwarePart(id)" part="hardwarePart(id)" active="state.active"/>
                             </div>
                         </section>
@@ -325,10 +342,13 @@ export class OptionsResourcesComponent extends EnhancedComponent {
         HardwareSectionComponent,
         ResourceIconComponent,
         ScreenSettingsComponent,
+        ScreenTestComponent,
         SoundSettingsComponent,
+        SpeakerTestComponent,
         MicrophonesComponent,
         ButtonsComponent,
         UsbPortComponent,
+        ChargerTestComponent,
     };
 
     get breadcrumbs() { return BREADCRUMBS; }
@@ -520,6 +540,11 @@ export class OptionsResourcesComponent extends EnhancedComponent {
     /** Opens Options › Ressources › Classements. */
     openTop(): void {
         this.navigate(TOP_ROUTE);
+    }
+
+    /** Opens Options › Ressources › Rapport matériel. */
+    openReport(): void {
+        this.navigate(REPORT_ROUTE);
     }
 
     sectionAnchor(id: SectionId): string {

@@ -1,0 +1,70 @@
+// The « Test des haut-parleurs » card of Options › Ressources › Son et
+// micros. Like the other HardwarePlugin cards it declares no text colour
+// on the card: the template gives .devres__row-label or .devres__row-value,
+// the fixed palette of .devres__card, and the buttons take the theme's
+// button blue with its on-colour text.
+
+.devres__speaker {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+// Every button of the card's tests is a 48 × 48 px target at least
+.devres__test-action {
+    min-height: 48px;
+    min-width: 48px;
+    padding: 0 1rem;
+    border: 1px solid var(--btn-blue-color);
+    border-radius: 0.4rem;
+    background: var(--btn-blue-color);
+    color: var(--btn-on-color-text);
+    font-weight: 600;
+    cursor: pointer;
+
+    &:disabled {
+        opacity: 0.5;
+        cursor: default;
+    }
+}
+
+// The tests wrap on as many lines as the width needs
+.devres__speaker-tests {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+    gap: 0.5rem;
+}
+
+.devres__speaker-stop {
+    align-self: flex-start;
+}
+
+.devres__speaker-loud {
+    font-weight: 600;
+}
+
+.devres__speaker-question {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.devres__speaker-answers {
+    display: flex;
+    gap: 0.5rem;
+}
+
+.devres__speaker-results {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.devres__speaker-result {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.75rem;
+}

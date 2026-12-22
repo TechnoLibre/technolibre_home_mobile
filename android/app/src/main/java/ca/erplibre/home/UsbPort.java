@@ -23,15 +23,19 @@ import java.util.List;
  * The USB port of the phone, for the Port USB section of Options ›
  * Ressources.
  *
- * read returns {@code {plugged, status, currentUa, voltageMv, adb,
- * developerOptions, data, hostSupported, accessorySupported, devices,
- * accessories}}:
+ * read returns {@code {plugged, status, currentUa, currentAverageUa,
+ * currentScaled, currentAverageScaled, voltageMv, adb, developerOptions,
+ * data, hostSupported, accessorySupported, devices, accessories}}:
  * <ul>
  *   <li>plugged, status and voltageMv come from the sticky
  *   ACTION_BATTERY_CHANGED ({@code unknown} and null without it);
- *   currentUa is BATTERY_PROPERTY_CURRENT_NOW, null when the phone does
- *   not measure it, a value in mA brought to µA
- *   ({@link HardwareMath#currentUa});</li>
+ *   currentUa is BATTERY_PROPERTY_CURRENT_NOW and currentAverageUa
+ *   BATTERY_PROPERTY_CURRENT_AVERAGE, averaged by the phone over its own
+ *   window; each is null when the phone does not measure it, a value in
+ *   mA brought to µA ({@link HardwareMath#currentUa});</li>
+ *   <li>currentScaled and currentAverageScaled say whether that mA rule
+ *   was applied to their current ({@link HardwareMath#currentScaled}),
+ *   null when their read failed;</li>
  *   <li>adb and developerOptions are Settings.Global ADB_ENABLED and
  *   DEVELOPMENT_SETTINGS_ENABLED, null when unreadable;</li>
  *   <li>data is {@code {link, hostConnected, functions}} from the sticky
@@ -75,6 +79,9 @@ final class UsbPort {
         String status = "unknown";
         Integer voltage = null;
         Integer current = null;
+        Boolean currentScaled = null;
+        Integer averageUa = null;
+        Boolean averageScaled = null;
         try {
             Intent b = ctx.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
             if (b != null) {
@@ -88,14 +95,22 @@ final class UsbPort {
         try {
             BatteryManager bm = (BatteryManager) ctx.getSystemService(Context.BATTERY_SERVICE);
             if (bm != null) {
-                current = HardwareMath.currentUa(bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW), status);
+                int now = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW);
+                current = HardwareMath.currentUa(now, status);
+                currentScaled = HardwareMath.currentScaled(now, status);
+                int average = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE);
+                averageUa = HardwareMath.currentUa(average, status);
+                averageScaled = HardwareMath.currentScaled(average, status);
             }
         } catch (RuntimeException e) {
-            // The current stays null
+            // A current not read yet stays null, with its flag
         }
         ret.put("plugged", plugged);
         ret.put("status", status);
         DeviceStatsPlugin.putOrNull(ret, "currentUa", current);
+        DeviceStatsPlugin.putOrNull(ret, "currentAverageUa", averageUa);
+        DeviceStatsPlugin.putOrNull(ret, "currentScaled", currentScaled);
+        DeviceStatsPlugin.putOrNull(ret, "currentAverageScaled", averageScaled);
         DeviceStatsPlugin.putOrNull(ret, "voltageMv", voltage);
     }
 
