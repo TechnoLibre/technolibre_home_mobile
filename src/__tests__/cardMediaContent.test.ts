@@ -71,8 +71,18 @@ describe("media card content", () => {
 
   it("a history row of a media tag hands it over", () => {
     const wire = toWire(toNdef(album));
-    // No writer recognizes a media content yet: the row gives no item.
-    expect(handoffFromRecords([wire], false).items).toEqual([]);
+    // The Media writer recognizes it: the row gives one media item.
+    expect(handoffFromRecords([wire], false).items).toEqual([
+      {
+        writerId: "media",
+        draft: {
+          action: "album",
+          album: { rootId: "saf-0123456789abcdef", relPath: "Kids/Album A", name: "Album A" },
+          file: null,
+          mode: "continue",
+        },
+      },
+    ]);
     expect(notRetypable({ records: [wire], masked: false })).toBe(false);
     // The record's text is read: in a masked row, a media text bearing the
     // mask is a secret no editor asks for, so the row is not re-emitted,

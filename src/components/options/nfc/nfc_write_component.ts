@@ -334,7 +334,9 @@ export class NfcWriteComponent extends EnhancedComponent {
             <button type="button" class="nfc__btn" t-on-click="addContent" t-esc="t('nfc.write.add')" />
           </div>
           <p class="nfc__hint" t-if="state.items.length > 1 and !opensApp and !isQr" t-esc="t('nfc.write.reach.first_decides')" />
-          <p class="nfc__hint" t-if="jsonNotFirst" t-esc="t('nfc.write.json_first')" />
+          <t t-foreach="notFirstHints" t-as="hint" t-key="hint">
+            <p class="nfc__hint" t-esc="t(hint)" />
+          </t>
 
           <NfcGaugeComponent t-if="gauge" gauge="gauge" largest="largestPart" medium="medium" />
 
@@ -707,12 +709,18 @@ export class NfcWriteComponent extends EnhancedComponent {
 		if (this.state.openApp && !this.openAppOffered) this.state.openApp = false;
 	}
 
-	/** A content that wants to come first is not first, and no open-app
-	 *  marker opens ERPLibre in its place. */
-	get jsonNotFirst(): boolean {
-		return !this.isQr && !this.opensApp && this.state.items.some(
-			(item: WizardItem, index: number) => index > 0 && !!this.writerOf(item).wantsFirst?.(item.draft),
-		);
+	/** The i18n keys of the hints for the contents that want to come first
+	 *  and are not, each key once, in the order of the contents: the writer's
+	 *  firstHintKey, else `nfc.write.json_first`. None in QR, or while an
+	 *  open-app marker opens ERPLibre in their place. */
+	get notFirstHints(): string[] {
+		if (this.isQr || this.opensApp) return [];
+		const keys = new Set<string>();
+		(this.state.items as WizardItem[]).forEach((item, index) => {
+			const writer = this.writerOf(item);
+			if (index > 0 && writer.wantsFirst?.(item.draft)) keys.add(writer.firstHintKey ?? "nfc.write.json_first");
+		});
+		return [...keys];
 	}
 
 	/** The open-app marker goes on the card: checked and offered. */

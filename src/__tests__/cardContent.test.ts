@@ -71,7 +71,7 @@ describe("card content", () => {
   it("listWriters drops copy in QR", () => {
     expect(listWriters(ctxFor("qr")).map((w) => w.id)).not.toContain("copy");
     expect(listWriters(ctxFor("nfc")).map((w) => w.id)).toContain("copy");
-    expect(listWriters(ctxFor("qr")).map((w) => w.id)).toEqual(["contact", "note", "text", "link", "json", "geo", "wifi"]);
+    expect(listWriters(ctxFor("qr")).map((w) => w.id)).toEqual(["contact", "note", "media", "text", "link", "json", "geo", "wifi"]);
   });
 
   it("reach per medium", () => {

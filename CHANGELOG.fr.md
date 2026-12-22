@@ -1471,6 +1471,11 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   se ferme ; un album introuvable, ou dont l'accès au dossier a été
   retiré, est dit par une notification qui ouvre l'appli, ou par un
   message quand les notifications sont coupées
+- **Écrivain Média** — le générateur NFC et QR gagne « Média » :
+  lecture/pause, suivant, précédent, volume plus bas ou plus haut, ou un
+  album choisi dans la bibliothèque, puis sa piste (la première par défaut)
+  et « continuer à jouer » ou « juste cette chanson » ; le contenu va en
+  premier sur la carte, et la jauge dit s'il tient sur un petit tag
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

@@ -1307,6 +1307,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   closes; an album that cannot be found, or whose folder access was
   withdrawn, is said by a notification that opens the app, or by a
   message when notifications are off
+- **Media writer** — the NFC and QR generator gains « Media »: play/pause,
+  next, previous, volume down or up, or an album chosen from the library,
+  then its track (the first by default) and « keep playing » or « just this
+  song »; the content goes first on the card, and the gauge shows whether
+  it fits a small tag
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared

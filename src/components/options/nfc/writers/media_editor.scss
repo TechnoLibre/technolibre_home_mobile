@@ -1,0 +1,62 @@
+// Media writer editor: the album picker's rows and the track select. It
+// sits inside the light wizard (nfc_wizard.scss), whose palette it reads;
+// the action and mode radios reuse the wizard's .nfc-format rows. Every
+// target is at least 48 px high.
+
+.nfc-media-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.nfc-media-picker__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.nfc-media-album {
+  width: 100%;
+  min-height: 48px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--nfc-ground);
+  color: var(--nfc-ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.nfc-media-album__name {
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.nfc-media-album__meta {
+  font-size: 13px;
+  color: var(--nfc-muted);
+  overflow-wrap: anywhere;
+}
+
+.nfc-media-editor__track-title {
+  display: block;
+}
+
+.nfc-media-editor__track {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 12px;
+  border: 1px solid var(--nfc-line);
+  border-radius: 12px;
+  background: #ffffff;
+  color: var(--nfc-ink);
+  font-size: 15px;
+}

@@ -93,7 +93,7 @@ describe("NFC write wizard", () => {
   it("shows one tile per available writer", () => {
     const { c } = editor();
     expect(c.state.step).toBe("choose");
-    expect(c.writers.map((w: any) => w.id)).toEqual(["contact", "note", "text", "link", "json", "geo", "wifi", "copy"]);
+    expect(c.writers.map((w: any) => w.id)).toEqual(["contact", "note", "media", "text", "link", "json", "geo", "wifi", "copy"]);
   });
 
   it("offers no copy tile when serial copy is switched off", () => {
@@ -225,15 +225,37 @@ describe("NFC write wizard", () => {
     expect(c.state.adding).toBe(true);
     c.pickAdded("json");
     expect(c.state.adding).toBe(false);
-    expect(c.jsonNotFirst).toBe(true);
+    expect(c.notFirstHints).toEqual(["nfc.write.json_first"]);
 
     c.moveItem(1, -1);
     expect(c.state.items.map((i: any) => i.writerId)).toEqual(["json", "contact"]);
-    expect(c.jsonNotFirst).toBe(false);
+    expect(c.notFirstHints).toEqual([]);
 
     c.removeItem(1);
     c.removeItem(0);
     expect(c.state.items).toHaveLength(1);
+  });
+
+  it("a media content after another shows the media hint", () => {
+    const { c } = verifying("text");
+    c.addContent();
+    c.pickAdded("media");
+    expect(c.openAppOffered).toBe(false);
+    expect(c.notFirstHints).toEqual(["nfc.write.media_first"]);
+    expect(c.notFirstHints).not.toContain("nfc.write.json_first");
+
+    // A JSON behind the media content adds its own hint, each key once.
+    c.addContent();
+    c.pickAdded("json");
+    c.addContent();
+    c.pickAdded("media");
+    expect(c.notFirstHints).toEqual(["nfc.write.media_first", "nfc.write.json_first"]);
+
+    c.removeItem(3);
+    c.removeItem(2);
+    c.moveItem(1, -1);
+    expect(c.state.items.map((i: { writerId: string }) => i.writerId)).toEqual(["media", "text"]);
+    expect(c.notFirstHints).toEqual([]);
   });
 
   it("keeps every content through Back then Continue, even after a reorder", () => {
@@ -357,9 +379,9 @@ describe("NFC write wizard", () => {
 
     c.addContent();
     c.pickAdded("json");
-    expect(c.jsonNotFirst).toBe(false);
+    expect(c.notFirstHints).toEqual([]);
     c.state.openApp = false;
-    expect(c.jsonNotFirst).toBe(true);
+    expect(c.notFirstHints).toEqual(["nfc.write.json_first"]);
   });
 
   it("names the phones that read each content, the first one deciding", () => {

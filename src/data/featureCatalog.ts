@@ -11241,6 +11241,48 @@ export const FEATURE_TREE: FeatureNode[] = [
                         tests: ["src/__tests__/cardWifiWriter.test.ts"],
                     },
                     {
+                        id: "nfc.write.media",
+                        label: { en: "Media", fr: "Média" },
+                        description: {
+                            en: "A media tag: play/pause, next, previous, volume down or up, or an album of the library from a chosen track, the rest of the album after it or that song alone.",
+                            fr: "Un tag média : lecture/pause, suivant, précédent, volume plus bas ou plus haut, ou un album de la bibliothèque à partir d'une piste choisie, le reste de l'album après elle ou cette chanson seule.",
+                        },
+                        howItWorks: {
+                            en: "The content is one media tag (mediaTag.ts), on NFC the external record "
+                                + "erplibre.ca:media, in a QR code its text. An album is named by its root id and "
+                                + "relative path, with its name cut by cutMediaName for the readers' fallback; the "
+                                + "track is a file name, none for the first. compose refuses what parseMediaTag "
+                                + "would refuse: a path or text too long, or a name the format cannot carry. "
+                                + "Android dispatches a card on its first record, so the content wants to come "
+                                + "first (the hint nfc.write.media_first) and never offers the open-app marker. "
+                                + "The editor reads the albums and tracks from the media library store, on "
+                                + "Android only.",
+                            fr: "Le contenu est un tag média (mediaTag.ts), en NFC l'enregistrement externe "
+                                + "erplibre.ca:media, dans un code QR son texte. Un album est désigné par l'id de "
+                                + "sa racine et son chemin relatif, avec son nom coupé par cutMediaName pour le "
+                                + "repli des lecteurs ; la piste est un nom de fichier, aucun pour la première. "
+                                + "compose refuse ce que parseMediaTag refuserait : un chemin ou un texte trop "
+                                + "long, ou un nom que le format ne peut pas porter. Android aiguille une carte "
+                                + "sur son premier enregistrement : le contenu veut venir en premier (l'indice "
+                                + "nfc.write.media_first) et ne propose jamais le marqueur d'ouverture de l'app. "
+                                + "L'éditeur lit les albums et les pistes dans le magasin de la bibliothèque "
+                                + "média, sur Android seulement.",
+                        },
+                        status: "experimental",
+                        files: [
+                            "src/services/card/writers/media.ts",
+                            "src/components/options/nfc/writers/media_editor.ts",
+                            "src/components/options/nfc/writers/media_editor.scss",
+                        ],
+                        tests: [
+                            "src/__tests__/mediaWriter.test.ts",
+                            "src/__tests__/mediaEditor.test.ts",
+                            "src/__tests__/cardMediaContent.test.ts",
+                            "src/__tests__/nfcWriteComponent.test.ts",
+                        ],
+                        dependsOn: ["media.tag-record"],
+                    },
+                    {
                         id: "nfc.write.copy",
                         label: { en: "Copy a card", fr: "Copier une carte" },
                         description: {
