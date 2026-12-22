@@ -12520,6 +12520,33 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
                 dependsOn: ["media.index"],
             },
+            {
+                id: "media.scan",
+                label: { en: "Folder scan", fr: "Balayage des dossiers" },
+                description: {
+                    en: "One native walk of a folder tree: the folders holding audio or video, their files in natural order, then their tags and covers.",
+                    fr: "Un parcours natif d'une arborescence : les dossiers qui contiennent de l'audio ou de la vidéo, leurs fichiers en ordre naturel, puis leurs tags et pochettes.",
+                },
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/media/NaturalOrder.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/MediaKinds.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/TreeWalk.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/DocumentsChildren.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/MediaTags.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/MediaCovers.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/MediaUris.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/MediaLibraryPlugin.java",
+                ],
+                tests: [
+                    "android/app/src/test/java/ca/erplibre/home/media/NaturalOrderTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/media/MediaKindsTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/media/TreeWalkTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/media/MediaTagsTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/media/MediaCoversTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/media/MediaUrisTest.java",
+                ],
+                dependsOn: ["media.roots"],
+            },
         ],
     },
 ];
