@@ -98,8 +98,11 @@ added to the app or to a plugin belongs in this table.
 | `READ_CALL_LOG` | the caller's record, optional | removed |
 | `CALL_PHONE` | the phone keypad | to review |
 | `READ_PHONE_STATE` | SIM names, the line's state | to review |
-| `MODIFY_AUDIO_SETTINGS` | call audio demonstration | to review |
-| `RECORD_AUDIO` | voice notes and voice messages | kept |
+| `MODIFY_AUDIO_SETTINGS` | chat calls (audio mode, speakerphone); call audio demonstration | kept |
+| `RECORD_AUDIO` | voice notes and voice messages; the microphone of chat calls | kept |
+| `MANAGE_OWN_CALLS` | chat calls: self-managed Telecom calls, without the dialer role | kept |
+| `FOREGROUND_SERVICE_PHONE_CALL` | `CallForegroundService`, the chat call in progress | kept, with its Play foreground-service declaration to file |
+| `FOREGROUND_SERVICE_MICROPHONE` | `CallForegroundService`, the microphone of the chat call in progress | kept, with its Play foreground-service declaration to file |
 | `CAMERA` | photos, QR code of the ntfy link (plugins) | kept |
 | `ACCESS_COARSE_LOCATION` | geolocation of notes | kept |
 | `ACCESS_FINE_LOCATION` | geolocation of notes | kept |

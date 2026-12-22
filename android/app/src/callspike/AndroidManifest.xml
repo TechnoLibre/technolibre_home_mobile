@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Fusionné seulement dans une construction -PcallSpike (app/build.gradle) :
-     la sonde d'appel de la phase 0. Une construction sans la propriété ne
-     porte ni ces entrées, ni ces permissions, ni les classes de spike/. -->
+<!-- Merged only into a -PcallSpike build (app/build.gradle): the phase 0
+     call probe. A build without the property carries neither these entries
+     nor the classes of spike/. The probe's permissions (MANAGE_OWN_CALLS and
+     the phoneCall and microphone service types) come from the main
+     manifest, where the app's calls declare them. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
@@ -28,8 +30,4 @@
             android:foregroundServiceType="phoneCall|microphone"
             android:exported="false" />
     </application>
-
-    <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
 </manifest>

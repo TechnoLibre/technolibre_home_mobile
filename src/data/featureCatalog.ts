@@ -88,16 +88,18 @@ export const CALL_PROBE_FEATURE: FeatureNode = {
     },
     howItWorks: {
         en: "Built only by the bench build: CALL_SPIKE=1 at npm run build resolves @call-probe/* to src/call_probe/ "
-            + "(src/call_probe_off/ otherwise), and -PcallSpike adds android/app/src/callspike/ (classes, manifest, "
-            + "permissions) with BuildConfig.CALL_SPIKE. Then a developer switch, off by default, decides at each start "
-            + "whether the probe runs: off, no boot hook, no page, and a spike_join launch is ignored. A spike_join "
-            + "launch joins a call only in a debuggable build with the switch on, and only on the bench_phone account.",
+            + "(src/call_probe_off/ otherwise), and -PcallSpike adds android/app/src/callspike/ (classes and "
+            + "manifest; its permissions are those of the main manifest) with BuildConfig.CALL_SPIKE. Then a "
+            + "developer switch, off by default, decides at each start whether the probe runs: off, no boot "
+            + "hook, no page, and a spike_join launch is ignored. A spike_join launch joins a call only in a "
+            + "debuggable build with the switch on, and only on the bench_phone account.",
         fr: "Construite seulement par le banc : CALL_SPIKE=1 à npm run build fait pointer @call-probe/* vers "
             + "src/call_probe/ (src/call_probe_off/ sinon), et -PcallSpike ajoute android/app/src/callspike/ "
-            + "(classes, manifeste, permissions) avec BuildConfig.CALL_SPIKE. Un interrupteur de développeur, éteint "
-            + "par défaut, décide ensuite à chaque démarrage si la sonde tourne : éteint, ni crochet de démarrage, ni "
-            + "page, et un lancement spike_join est ignoré. Un lancement spike_join ne joint un appel que dans une "
-            + "construction débogable, l'interrupteur allumé, et sur le seul compte bench_phone.",
+            + "(classes et manifeste ; ses permissions sont celles du manifeste principal) avec "
+            + "BuildConfig.CALL_SPIKE. Un interrupteur de développeur, éteint par défaut, décide ensuite à "
+            + "chaque démarrage si la sonde tourne : éteint, ni crochet de démarrage, ni page, et un lancement "
+            + "spike_join est ignoré. Un lancement spike_join ne joint un appel que dans une construction "
+            + "débogable, l'interrupteur allumé, et sur le seul compte bench_phone.",
     },
     status: "experimental",
     get demo(): FeatureDemo {
@@ -8093,6 +8095,60 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
                 tests: [
                     "src/__tests__/callMesh.test.ts",
+                ],
+            },
+            {
+                id: "chat.calls",
+                label: { en: "Calls", fr: "Appels" },
+                description: {
+                    en: "Voice calls in Odoo 18 conversations, shown by Android as phone calls.",
+                    fr: "Appels vocaux dans les conversations d'Odoo 18, montrés par Android comme des appels téléphoniques.",
+                },
+                status: "experimental",
+                demo: NONE_PLUMBING,
+                children: [
+                    {
+                        id: "chat.calls.voice",
+                        label: { en: "Voice call on the phone", fr: "Appel vocal sur le téléphone" },
+                        description: {
+                            en: "Hands a call to Android: its own call screen and notifications, a foreground service that keeps the microphone, the audio routes, and one call at a time.",
+                            fr: "Confie un appel à Android : son propre écran d'appel et ses notifications, un service de premier plan qui garde le micro, les routes audio, et un seul appel à la fois.",
+                        },
+                        status: "experimental",
+                        dependsOn: ["chat.call-lifecycle", "chat.call-media", "chat.call-mesh"],
+                        permissions: ["microphone", "self_managed_calls", "audio_routing"],
+                        demo: NONE_PLUMBING,
+                        howItWorks: {
+                            en: "The ErplibreCall plugin (src/plugins/callPlugin.ts) names a call "
+                                + "« <account>/<channel> ». Native code holds one call at a time across all accounts "
+                                + "(CallRegistry), reports each end cause of the call lifecycle to Telecom as its "
+                                + "disconnect cause (CallCauses, an unknown cause is an error), and lists the audio "
+                                + "routes from Telecom's route mask as earpiece, wired, speaker, then one route per "
+                                + "Bluetooth device (CallRoutes). MANAGE_OWN_CALLS and the phoneCall and microphone "
+                                + "service types are granted at install; the microphone is asked before a call.",
+                            fr: "Le plugin ErplibreCall (src/plugins/callPlugin.ts) nomme un appel "
+                                + "« <compte>/<canal> ». Le code natif ne tient qu'un appel à la fois, tous comptes "
+                                + "confondus (CallRegistry), transmet à Telecom chaque cause de fin du cycle de vie "
+                                + "comme cause de déconnexion (CallCauses, une cause inconnue est une erreur), et "
+                                + "liste les routes audio depuis le masque de routes de Telecom : écouteur, filaire, "
+                                + "haut-parleur, puis une route par appareil Bluetooth (CallRoutes). "
+                                + "MANAGE_OWN_CALLS et les types de service phoneCall et microphone sont accordés à "
+                                + "l'installation ; le micro est demandé avant un appel.",
+                        },
+                        files: [
+                            "src/plugins/callPlugin.ts",
+                            "android/app/src/main/java/ca/erplibre/home/call/CallCauses.java",
+                            "android/app/src/main/java/ca/erplibre/home/call/CallRegistry.java",
+                            "android/app/src/main/java/ca/erplibre/home/call/CallRoutes.java",
+                            "android/app/src/main/AndroidManifest.xml",
+                        ],
+                        tests: [
+                            "src/__tests__/callPlugin.test.ts",
+                            "android/app/src/test/java/ca/erplibre/home/call/CallCausesTest.java",
+                            "android/app/src/test/java/ca/erplibre/home/call/CallRegistryTest.java",
+                            "android/app/src/test/java/ca/erplibre/home/call/CallRoutesTest.java",
+                        ],
+                    },
                 ],
             },
             {
