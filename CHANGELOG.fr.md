@@ -1435,6 +1435,11 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Bibliothèque média : image dans l'image** — quitter l'appli pendant
   qu'une vidéo joue la garde dans l'image flottante d'Android (Android 8
   et plus ; automatique dès Android 12) ; fermer cette image laisse le son
+- **Vérification UI du lecteur média** — le scénario `media_player` de
+  `test-uiautomator` joue un album de deux fichiers WAV silencieux depuis
+  sa page, lit la session qui joue et sa notification, met en pause
+  depuis le mini-lecteur, puis arrête l'appli et vérifie que le
+  mini-lecteur revient en pause sans jouer
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

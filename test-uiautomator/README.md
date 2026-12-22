@@ -919,6 +919,37 @@ demande seulement « Rebalayer ». Le chemin des dossiers choisis
 (sélecteur, autorisation gardée au redémarrage, pochette, dossier renommé)
 se vérifie à la main.
 
+### `media_player` — Lecteur média : lecture, pause, reprise
+
+Les vérifications se suivent : chacune est ignorée quand la précédente n'a
+pas abouti.
+
+| Vérification | Ce qui est prouvé |
+|--------------|-------------------|
+| `lecture` | seulement quand « Tous les médias du téléphone » se lit cochée (comme `album_telephone`) : deux WAV silencieux de deux minutes, « 2 - Deux » et « 10 - Dix », poussés dans un dossier à eux, signalés à l'index des médias d'Android, puis « Rebalayer » ; l'album, cherché par son nom, joué par « Lire » : l'écran du lecteur s'ouvre, la session de l'appli se lit `PLAYING` dans `dumpsys media_session` (10 s au plus), sa notification se montre sur le canal `erplibre_media` de `dumpsys notification`, et, de retour sur la page de l'album, le mini-lecteur nomme « 2 - Deux » |
+| `pause` | le bouton lecture/pause du mini-lecteur touché, la session se lit `PAUSED` et le bouton se nomme « Lire » |
+| `reprise_relance` | l'appli arrêtée (`am force-stop`) puis relancée : à l'accueil, le mini-lecteur nomme « 2 - Deux », en pause, et la session ne se lit jamais `PLAYING` pendant 5 s (rien ne joue de lui-même) ; son ✕ touché, la barre disparaît |
+
+La ligne `state=PlaybackState {…}` lue est écrite au journal : selon la
+version d'Android, l'état s'y écrit `state=3` ou `state=PLAYING(3)`, et
+les deux se lisent. Les fichiers durent deux minutes (environ 1,9 Mo
+chacun), au lieu de la seconde des fichiers de `media_library` : plus
+longs que la marge de fin de la reprise (5 s), une position gardée ne se
+lit pas comme la fin de l'album, et l'album joue encore pendant `pause`
+et `reprise_relance` ; un album d'une seconde finirait deux secondes après
+« Lire », et le bouton du mini-lecteur le relancerait. Écrit : un dossier
+`Music/UIA media <horodatage>/` de ces deux WAV, retiré à la fin comme
+celui de `media_library`, et la dernière file du lecteur, qui remplace
+celle qu'il gardait (ce qui jouait s'arrête), rangée par ✕ ;
+la position gardée de l'album reste, attachée à ce dossier retiré, que
+plus rien ne liste. À la fin, une barre encore affichée est rangée (une
+file encore active le devient en arrêtant l'appli), chaque étape avec sa
+ligne `À LA MAIN :` quand elle échoue. Ne joue que du silence, ne touche
+pas au volume, n'accorde aucune permission, ne choisit aucun dossier.
+Le reste du lecteur (ordre, suivant, aléatoire, répétition, écran
+verrouillé, appels, casque, vidéo, image dans l'image) se vérifie à la
+main.
+
 ### Ce que les tests ne touchent jamais
 
 Supprimer, archiver, désinstaller, `pm clear`, « Réinitialiser
@@ -928,7 +959,8 @@ d'Android. Seule exception à « Supprimer » : le modèle et la note que
 `nfc_ui`, `nfc_card`, `note_share` et `data_map` viennent de créer sous un nom
 `uia`/`UIA` unique, après avoir lu que le dialogue de confirmation est
 bien le leur, le dossier `Music/UIA media <horodatage>/` que
-`media_library` vient de pousser, retiré par adb sur ce seul chemin, et
+`media_library` ou `media_player` vient de pousser, retiré par adb sur
+ce seul chemin, et
 les deux notes de `maps` : la sienne, `UIA trace …`, et celle que son
 enregistrement depuis Cartes vient de nommer « Trajet … »,
 supprimée seulement si une seule note porte ce nom, ainsi que sa zone
@@ -1523,6 +1555,15 @@ Python standard library only, nothing installed on the phone.
   unticked, use the DOM read or look by hand when the dump gives the box
   no state). The box is read once the folders page has loaded its roots.
   Grants no permission, picks no folder, plays nothing.
+- `media_player`: when the phone source reads on, two silent WAV files of
+  two minutes pushed into `Music/UIA media <stamp>/`, their album played
+  by « Lire »: the player screen opens, `dumpsys media_session` reads the
+  app's session PLAYING and `dumpsys notification` its notification on
+  `erplibre_media`, the mini-player names « 2 - Deux »; its toggle pauses
+  (PAUSED, « Lire »); after `am force-stop` and a relaunch the bar comes
+  back paused on « 2 - Deux » and nothing plays for 5 s; its ✕ puts it
+  away, then the folder is removed. Plays only silence, never touches the
+  volume, grants no permission.
 - `nfc_read_actions` (semi-automatic, `UIA_NFC_CARD`, nfc_card's prompts
   and waits): writes a Wi-Fi network `UIA-NFC-<stamp>` with an invented
   password on a test card (the secret warning accepted only when it names

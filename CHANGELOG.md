@@ -1272,6 +1272,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Media library: picture-in-picture** — leaving the app while a video
   plays keeps it in Android's floating picture (Android 8 and later;
   automatic from Android 12); closing that picture leaves the sound
+- **UI check of the media player** — the `media_player` scenario of
+  `test-uiautomator` plays an album of two silent WAV files from its
+  page, reads the playing session and its notification, pauses from the
+  mini-player, then stops the app and checks the mini-player comes back
+  paused without playing
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared

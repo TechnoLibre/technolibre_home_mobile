@@ -238,13 +238,13 @@ def search_albums(d: Device, term: str) -> None:
     d.hide_keyboard()
 
 
-def push_album(d: Device, stamp: str) -> str:
-    """Writes TRACK_FILES, one second of silence each, into album_dir(stamp); returns that folder."""
+def push_album(d: Device, stamp: str, ms: int = 1000) -> str:
+    """Writes TRACK_FILES, ms milliseconds of silence each, into album_dir(stamp); returns that folder."""
     path = album_dir(stamp)
     d.shell("mkdir", "-p", shlex.quote(path))
     with tempfile.TemporaryDirectory() as tmp:
         local = Path(tmp) / "silence.wav"
-        local.write_bytes(wav_silence())
+        local.write_bytes(wav_silence(ms))
         for name in TRACK_FILES:
             d.adb("push", str(local), f"{path}/{name}")
     return path

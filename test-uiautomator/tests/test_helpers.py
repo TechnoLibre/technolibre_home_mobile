@@ -361,6 +361,7 @@ class ScenarioRegistryTest(unittest.TestCase):
                 "keep_awake",
                 "home_custom",
                 "media_library",
+                "media_player",
                 "security",
                 "graphic",
             ],
