@@ -362,6 +362,7 @@ class ScenarioRegistryTest(unittest.TestCase):
                 "home_custom",
                 "media_library",
                 "media_player",
+                "media_nfc",
                 "security",
                 "graphic",
             ],

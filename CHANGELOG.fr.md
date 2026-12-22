@@ -1484,6 +1484,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   « Tag NFC », qui ouvrent le générateur sur cet album ; « Imprimer » en
   fait une carte avec son code QR et son nom, par exemple pour une étagère
   d'albums d'enfants
+- **Vérification UI des tags média** — le scénario `media_nfc` de
+  `test-uiautomator` fait la carte QR d'un album depuis sa page, et lance
+  l'écran des tags par une intention forgée sans carte, qui ne doit rien
+  jouer
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

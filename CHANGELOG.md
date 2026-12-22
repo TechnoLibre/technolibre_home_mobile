@@ -1319,6 +1319,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   tag », which open the generator on that album; « Print » makes a card
   with its QR code and its name, for a shelf of children's albums for
   example
+- **UI check of the media tags** — the `media_nfc` scenario of
+  `test-uiautomator` makes an album's QR card from its page, and starts the
+  tag screen with a forged intent carrying no card, which must play nothing
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared

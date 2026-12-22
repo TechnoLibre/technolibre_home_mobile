@@ -950,6 +950,26 @@ Le reste du lecteur (ordre, suivant, aléatoire, répétition, écran
 verrouillé, appels, casque, vidéo, image dans l'image) se vérifie à la
 main.
 
+### `media_nfc` — Tags média : générateur, intention forgée
+
+Chaque vérification peut échouer seule.
+
+| Vérification | Ce qui est prouvé |
+|--------------|-------------------|
+| `carte_qr` | seulement quand « Tous les médias du téléphone » se lit cochée (comme `album_telephone`) : deux WAV silencieux de deux minutes, comme ceux de `media_player`, « 2 - Deux » et « 10 - Dix », poussés dans un dossier à eux, signalés à l'index des médias d'Android, puis « Rebalayer » ; l'album, cherché par son nom, sa page ouverte, « Code QR » touché : le générateur QR s'ouvre sur un contenu média de cet album, « Afficher le QR code » le dessine, l'étiquette de la sortie se lit « Média · <nom de l'album> » (première piste : aucune piste nommée) et son image porte ce nom |
+| `intention_forgee` | l'appli arrêtée (`am force-stop`), `MediaTagActivity` lancée par `am start` avec `NDEF_DISCOVERED` et aucun extra (ni tag, ni enregistrement) : l'activité démarre (`am start` ne dit aucune erreur), la session de l'appli ne se lit jamais `PLAYING` pendant 5 s, l'écran principal de l'appli ne prend pas le focus, et `logcat -s AndroidRuntime` ne montre aucune exception fatale de l'appli depuis l'intention ; l'appli est ensuite relancée |
+
+Une intention sans tag est écartée par la garde de lancement de l'activité
+avant que rien ne soit lu : elle ne peut rien jouer. Écrit : un dossier
+`Music/UIA media <horodatage>/` de ces deux WAV (environ 1,9 Mo chacun),
+retiré à la fin comme celui de `media_library` ; rien d'autre. L'arrêt de
+l'appli arrête ce qui jouait. Ne joue rien, ne touche pas au volume,
+n'écrit aucun tag (l'écriture NFC n'est jamais armée), n'imprime ni ne
+partage rien, n'accorde aucune permission, ne choisit aucun dossier. Les
+tags eux-mêmes (les six actions écrites et touchées, appli ouverte ou
+fermée, écran verrouillé, album introuvable, reprise, chanson seule, QR lu
+dans l'appli) se vérifient à la main.
+
 ### Ce que les tests ne touchent jamais
 
 Supprimer, archiver, désinstaller, `pm clear`, « Réinitialiser
@@ -959,7 +979,7 @@ d'Android. Seule exception à « Supprimer » : le modèle et la note que
 `nfc_ui`, `nfc_card`, `note_share` et `data_map` viennent de créer sous un nom
 `uia`/`UIA` unique, après avoir lu que le dialogue de confirmation est
 bien le leur, le dossier `Music/UIA media <horodatage>/` que
-`media_library` ou `media_player` vient de pousser, retiré par adb sur
+`media_library`, `media_player` ou `media_nfc` vient de pousser, retiré par adb sur
 ce seul chemin, et
 les deux notes de `maps` : la sienne, `UIA trace …`, et celle que son
 enregistrement depuis Cartes vient de nommer « Trajet … »,
@@ -1564,6 +1584,12 @@ Python standard library only, nothing installed on the phone.
   back paused on « 2 - Deux » and nothing plays for 5 s; its ✕ puts it
   away, then the folder is removed. Plays only silence, never touches the
   volume, grants no permission.
+- `media_nfc`: when the phone source reads on, an album of two silent WAV
+  files of two minutes, its page's « Code QR » opens the QR generator, whose output reads
+  « Média · <album> » and names its image so; then, app stopped,
+  `MediaTagActivity` started by an `am start` carrying no tag must start,
+  play nothing for 5 s, open no app screen and crash nothing; the folder
+  is removed. Plays nothing, never touches the volume, writes no tag.
 - `nfc_read_actions` (semi-automatic, `UIA_NFC_CARD`, nfc_card's prompts
   and waits): writes a Wi-Fi network `UIA-NFC-<stamp>` with an invented
   password on a test card (the secret warning accepted only when it names
