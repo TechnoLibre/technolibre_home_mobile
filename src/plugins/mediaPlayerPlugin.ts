@@ -26,8 +26,9 @@ import type { MediaKind, MediaRootKind } from "../services/media/mediaLibrarySto
  * file the library's guard refuses), "empty" (the folder holds no media
  * any more), "superseded" (a Stop, a pause or another album came while
  * this one was loading), "unavailable" (no connection to the service
- * within 5 s), "no_session" (resumeLast() with no last session), "failed"
- * (anything else).
+ * within 5 s), "no_session" (resumeLast() with no last session),
+ * "nothing_playing" (a media tag's play/pause, next or previous with
+ * nothing to act on), "failed" (anything else).
  */
 
 export type RepeatMode = "off" | "all" | "one";
@@ -202,6 +203,16 @@ export interface VolumeLevel {
     max: number;
 }
 
+/**
+ * What a media tag's action did: "volume" stepped the music stream (with
+ * its new level and max), "session" went to the player's service.
+ */
+export interface TagActionDone {
+    done: "volume" | "session";
+    level?: number;
+    max?: number;
+}
+
 export interface MediaPlayerPluginApi {
     /** The player's state; inactive, without binding, when the service does not run. */
     state(): Promise<PlayerState>;
@@ -248,6 +259,14 @@ export interface MediaPlayerPluginApi {
      * Rejects "invalid_arguments" for a missing list or more albums.
      */
     mirrorLibrary(o: { roots: MirrorRoot[]; albums: MirrorAlbum[]; strings: PlayerStringsMap }): Promise<void>;
+    /**
+     * Runs the action of a media tag's text as a tag touched with the app
+     * closed does: volume down or up steps the music stream without the
+     * service; next and previous with no service reject "nothing_playing";
+     * the other actions go to the service, which parses the text again.
+     * Rejects "invalid_arguments" for a text that is not a media tag.
+     */
+    tagAction(o: { text: string }): Promise<TagActionDone>;
     addListener(event: "state", fn: (s: PlayerState) => void): Promise<PluginListenerHandle>;
     addListener(event: "trackSkipped", fn: (s: TrackSkipped) => void): Promise<PluginListenerHandle>;
     /**

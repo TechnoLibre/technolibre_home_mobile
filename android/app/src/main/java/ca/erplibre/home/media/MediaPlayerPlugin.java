@@ -74,9 +74,12 @@ import java.util.concurrent.RejectedExecutionException;
  * controller as they are; seekTo, setShuffle and setRepeat reject
  * invalid_arguments for a missing or bad value. volume and adjustVolume
  * read and step Android's music stream, with its volume panel shown, and
- * need no service. mirrorLibrary writes the library's roots and albums
- * (LibraryMirror) and the player's texts on a background executor, for
- * the media tags read with the app closed, and binds nothing.
+ * need no service. tagAction runs a media tag's action as a tag touched
+ * with the app closed does: its volume steps the stream without the
+ * service, its other actions go to the service's TAG. mirrorLibrary
+ * writes the library's roots and albums (LibraryMirror) and the player's
+ * texts on a background executor, for the media tags read with the app
+ * closed, and binds nothing.
  *
  * Video: setVideoMode places the current video in a VideoOverlay above
  * the WebView, made with the connected controller at the first mode that
@@ -323,11 +326,17 @@ public class MediaPlayerPlugin extends Plugin {
 
     /** Resolves call once the session answers result: success resolves, a failure rejects its KEY_CODE. */
     private void settle(PluginCall call, ListenableFuture<SessionResult> result) {
+        settle(call, result, null);
+    }
+
+    /** As settle(call, result), success resolving ok when it is not null. */
+    private void settle(PluginCall call, ListenableFuture<SessionResult> result, JSObject ok) {
         Futures.addCallback(result, new FutureCallback<SessionResult>() {
             @Override
             public void onSuccess(SessionResult r) {
                 if (r.resultCode == SessionResult.RESULT_SUCCESS) {
-                    call.resolve();
+                    if (ok == null) call.resolve();
+                    else call.resolve(ok);
                     return;
                 }
                 String code = r.extras.getString(PlayerCommands.KEY_CODE);
@@ -651,9 +660,20 @@ public class MediaPlayerPlugin extends Plugin {
 
     @PluginMethod
     public void adjustVolume(PluginCall call) {
+        stepVolume(call, call.getString("direction"), null);
+    }
+
+    /**
+     * Steps the music stream once in direction ("up" or "down"), Android's
+     * volume panel shown, and resolves call with the new {level, max},
+     * plus done when it is not null. Rejects invalid_arguments for another
+     * direction, unavailable without an AudioManager, denied when Android
+     * refuses the change. Needs no service.
+     */
+    private void stepVolume(PluginCall call, String direction, String done) {
         int step;
         try {
-            step = VolumeStep.adjustOf(call.getString("direction"));
+            step = VolumeStep.adjustOf(direction);
         } catch (IllegalArgumentException e) {
             call.reject(INVALID, INVALID);
             return;
@@ -669,7 +689,53 @@ public class MediaPlayerPlugin extends Plugin {
             call.reject("denied", "denied");
             return;
         }
-        call.resolve(level(audio));
+        JSObject out = level(audio);
+        if (done != null) out.put("done", done);
+        call.resolve(out);
+    }
+
+    /**
+     * Runs the action of the media tag text, as a tag touched with the app
+     * closed does (TagRoute): volume down or up steps the music stream and
+     * resolves {done: "volume", level, max} without the service; next and
+     * previous with no service running reject nothing_playing; the other
+     * actions go to the service's TAG with the text as it is, which parses
+     * it again, and resolve {done: "session"} or reject the service's
+     * code (nothing_playing, or a resumed queue's not_found, denied,
+     * uri_not_allowed, empty, superseded, failed). A text MediaTag
+     * refuses rejects invalid_arguments before any binding.
+     */
+    @PluginMethod
+    public void tagAction(PluginCall call) {
+        String text = call.getString("text");
+        MediaTag tag;
+        try {
+            tag = MediaTag.parse(text);
+        } catch (IllegalArgumentException e) {
+            call.reject(INVALID, INVALID);
+            return;
+        }
+        switch (TagRoute.of(tag.action, MediaPlaybackService.running())) {
+            case UP:
+                stepVolume(call, "up", "volume");
+                return;
+            case DOWN:
+                stepVolume(call, "down", "volume");
+                return;
+            case NOTHING:
+                call.reject("nothing_playing", "nothing_playing");
+                return;
+            case SESSION:
+            default:
+                String json = new JSObject().put("text", text).toString();
+                onMain(call, controller -> {
+                    Bundle args = new Bundle();
+                    args.putString(PlayerCommands.KEY_JSON, json);
+                    settle(call, controller.sendCustomCommand(
+                        new SessionCommand(PlayerCommands.TAG, Bundle.EMPTY), args),
+                        new JSObject().put("done", "session"));
+                });
+        }
     }
 
     private AudioManager audio() {

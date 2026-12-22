@@ -392,6 +392,20 @@ export class MediaPlayerService {
         return this.plugin.adjustVolume({ direction });
     }
 
+    /**
+     * Runs the action of a media tag's text through the same native path
+     * as a tag touched with the app closed (the text parsed again there):
+     * playing once the action is done, else failed with the plugin's code.
+     */
+    async tagAction(text: string): Promise<PlayOutcome> {
+        try {
+            await this.plugin.tagAction({ text });
+        } catch (e) {
+            return { kind: "failed", code: codeOf(e) };
+        }
+        return { kind: "playing" };
+    }
+
     /** The player screen is shown: a video plays in its box once showInline gives it. */
     enterPlayerScreen(): void {
         this.onPlayerScreen = true;

@@ -21,7 +21,8 @@ import java.util.regex.Pattern;
  * for the main looper; the service is bound only for a command, or when it
  * already runs; a disconnection releases the controller and says the
  * player is inactive; the volume is the music stream's; an album is sent as
- * one JSON custom command. The saved positions and the last session are
+ * one JSON custom command. A media tag's volume steps the stream without
+ * the service, and only its other actions reach the session. The saved positions and the last session are
  * read from the player's prefs without binding the service; forgetting a
  * root or putting the last queue away writes the prefs directly when no
  * service runs, and the library's mirror is written to prefs without
@@ -83,7 +84,7 @@ public class MediaPlayerPluginSourceTest {
             methods++;
             assertTrue(m.group(1) + " is in the bridge", bridge.contains(m.group(1) + "("));
         }
-        assertEquals("the plugin declares its nineteen methods", 19, methods);
+        assertEquals("the plugin declares its twenty methods", 20, methods);
     }
 
     @Test
@@ -127,10 +128,28 @@ public class MediaPlayerPluginSourceTest {
 
     @Test
     public void volume_is_the_music_stream() throws IOException {
-        String adjust = body(PLUGIN, "public void adjustVolume(PluginCall call)");
-        assertTrue(adjust.contains("AudioManager.STREAM_MUSIC"));
-        assertTrue(adjust.contains("VolumeStep.adjustOf("));
-        assertTrue(adjust.contains("AudioManager.FLAG_SHOW_UI"));
+        assertTrue(body(PLUGIN, "public void adjustVolume(PluginCall call)").contains("stepVolume(call, "));
+        String step = body(PLUGIN, "private void stepVolume(");
+        assertTrue(step.contains("adjustStreamVolume(AudioManager.STREAM_MUSIC"));
+        assertTrue(step.contains("VolumeStep.adjustOf("));
+        assertTrue(step.contains("AudioManager.FLAG_SHOW_UI"));
+    }
+
+    @Test
+    public void tag_action_steps_the_volume_without_the_service() throws IOException {
+        String tag = body(PLUGIN, "public void tagAction(PluginCall call)");
+        assertTrue(tag.contains("MediaTag.parse("));
+        assertTrue(tag.contains("TagRoute.of("));
+        assertTrue(tag.contains("MediaPlaybackService.running()"));
+        int session = tag.indexOf("case SESSION:");
+        assertTrue("the session case exists", session >= 0);
+        assertTrue("the volume is stepped before the session case",
+            tag.indexOf("stepVolume(call, ") >= 0 && tag.indexOf("stepVolume(call, ") < session);
+        assertTrue("only the session case binds", tag.indexOf("onMain(") > session);
+        assertEquals(1, count(tag, "onMain("));
+        assertTrue(tag.substring(session).contains("PlayerCommands.TAG"));
+        assertTrue(tag.substring(session).contains("PlayerCommands.KEY_JSON"));
+        assertTrue(tag.contains("\"nothing_playing\""));
     }
 
     @Test

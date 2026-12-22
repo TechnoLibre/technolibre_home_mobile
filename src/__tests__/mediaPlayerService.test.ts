@@ -22,6 +22,7 @@ import type {
     PlayerState,
     PlayerStringsMap,
     SavedPosition,
+    TagActionDone,
     TrackSkipped,
     VideoModeChange,
     VideoModeRequest,
@@ -118,7 +119,7 @@ function fakePlayer() {
     const skipListeners: ((s: TrackSkipped) => void)[] = [];
     const savedListeners: ((p: SavedPosition) => void)[] = [];
     const videoListeners: ((e: VideoModeChange) => void)[] = [];
-    const current = { state: state(), playError: null as unknown };
+    const current = { state: state(), playError: null as unknown, tagError: null as unknown };
     const level: VolumeLevel = { level: 7, max: 15 };
     const api = {
         state: vi.fn(async (): Promise<PlayerState> => current.state),
@@ -142,6 +143,10 @@ function fakePlayer() {
         dismiss: vi.fn(async (): Promise<void> => undefined),
         setVideoMode: vi.fn(async (_o: VideoModeRequest): Promise<void> => undefined),
         mirrorLibrary: vi.fn(async (_o: { roots: MirrorRoot[]; albums: MirrorAlbum[]; strings: PlayerStringsMap }): Promise<void> => undefined),
+        tagAction: vi.fn(async (_o: { text: string }): Promise<TagActionDone> => {
+            if (current.tagError !== null) throw current.tagError;
+            return { done: "session" };
+        }),
         addListener: vi.fn(async (
             event: "state" | "trackSkipped" | "positionSaved" | "videoMode",
             fn:
@@ -419,6 +424,19 @@ describe("MediaPlayerService commands", () => {
         const { fake, service } = await setup();
         expect(await service.volume("up")).toEqual({ level: 7, max: 15 });
         expect(fake.api.adjustVolume).toHaveBeenCalledWith({ direction: "up" });
+    });
+
+    it("tagAction passes the text and maps a refusal to its code", async () => {
+        const { fake, service } = await setup();
+        const text = '{"t":"erplibre.media","v":1,"a":"toggle"}';
+        expect(await service.tagAction(text)).toEqual({ kind: "playing" });
+        expect(fake.api.tagAction).toHaveBeenCalledWith({ text });
+        fake.current.tagError = { code: "nothing_playing" };
+        expect(await service.tagAction(text)).toEqual({ kind: "failed", code: "nothing_playing" });
+        fake.current.tagError = new Error("x");
+        expect(await service.tagAction(text)).toEqual({ kind: "failed", code: "failed" });
+        expect(fake.api.playAlbum).not.toHaveBeenCalled();
+        expect(fake.api.play).not.toHaveBeenCalled();
     });
 });
 

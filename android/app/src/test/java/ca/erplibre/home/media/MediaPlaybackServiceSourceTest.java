@@ -34,7 +34,9 @@ import java.util.regex.Pattern;
  * playing or while CallPause watches, and heard at once on API 31+; a
  * command of the person cancels the resume that follows the call and
  * stands until the call ends; headphones gone or the audio focus lost for
- * good cancel that resume too.
+ * good cancel that resume too. A media tag's command is offered to the
+ * app alone, and its play/pause with nothing queued resumes the last
+ * queue through resumeLast, never queuing files itself.
  */
 public class MediaPlaybackServiceSourceTest {
 
@@ -302,6 +304,37 @@ public class MediaPlaybackServiceSourceTest {
             assertTrue(action, own.contains("PlayerCommands." + action));
             assertEquals(action, 1, count(connect, "PlayerCommands." + action));
         }
+    }
+
+    @Test
+    public void tag_is_offered_only_to_the_app() throws IOException {
+        String connect = body(SERVICE, "public MediaSession.ConnectionResult onConnect(");
+        String own = connect.substring(connect.indexOf("if (ownApp) {"));
+        own = own.substring(0, own.indexOf('}') + 1);
+        assertTrue(own.contains("PlayerCommands.TAG"));
+        assertEquals(1, count(connect, "PlayerCommands.TAG,"));
+        String custom = body(SERVICE, "public ListenableFuture<SessionResult> onCustomCommand(");
+        String branch = custom.substring(custom.indexOf("PlayerCommands.TAG.equals(action)"));
+        assertTrue(branch.contains("tag(AlbumRef.string(o, \"text\"))"));
+        assertTrue("the arguments are read first",
+            custom.indexOf("argsOf(args)") < custom.indexOf("PlayerCommands.TAG.equals(action)"));
+    }
+
+    @Test
+    public void tag_toggle_resumes_the_last_queue_when_nothing_is_queued() throws IOException {
+        String tag = body(SERVICE, "private ListenableFuture<SessionResult> tag(");
+        assertTrue(tag.contains("MediaTag.parse("));
+        assertTrue(tag.contains("\"invalid_arguments\""));
+        assertTrue(tag.contains("resumeLast()"));
+        assertTrue(tag.contains("\"nothing_playing\""));
+        assertTrue(tag.contains("\"no_session\""));
+        assertTrue(tag.contains("Player.STATE_ENDED"));
+        assertTrue(tag.contains("player.seekTo(0, 0)"));
+        assertTrue(tag.contains("player.prepare()"));
+        assertTrue(tag.contains("player.hasNextMediaItem()"));
+        assertTrue(tag.contains("player.seekToNextMediaItem()"));
+        assertTrue(tag.contains("player.seekToPrevious()"));
+        assertFalse("a tag queues files only through resumeLast", tag.contains("setMediaItems("));
     }
 
     @Test

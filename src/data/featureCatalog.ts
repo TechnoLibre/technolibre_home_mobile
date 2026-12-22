@@ -12873,6 +12873,31 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
                 dependsOn: ["media.tag-format"],
             },
+            {
+                id: "media.tag-controls",
+                label: { en: "Media tag controls", fr: "Contrôles par tag média" },
+                description: {
+                    en: "A media tag's play/pause, next and previous act on what plays (play/pause with nothing queued resumes the last queue); volume down or up steps Android's music volume with its panel, without starting the player.",
+                    fr: "Lecture/pause, suivant et précédent d'un tag média agissent sur ce qui joue (lecture/pause sans file reprend la dernière file) ; volume plus bas ou plus haut fait un pas du volume musique d'Android avec son panneau, sans démarrer le lecteur.",
+                },
+                status: "experimental",
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/media/TagRoute.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/PlayerCommands.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/MediaPlaybackService.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/MediaPlayerPlugin.java",
+                    "src/plugins/mediaPlayerPlugin.ts",
+                    "src/services/media/mediaPlayerService.ts",
+                ],
+                tests: [
+                    "android/app/src/test/java/ca/erplibre/home/media/TagRouteTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/media/PlayerCommandsTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/media/MediaPlaybackServiceSourceTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/media/MediaPlayerPluginSourceTest.java",
+                    "src/__tests__/mediaPlayerService.test.ts",
+                ],
+                dependsOn: ["media.tag-format", "media.player"],
+            },
         ],
     },
 ];

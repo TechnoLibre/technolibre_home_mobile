@@ -38,6 +38,7 @@ import ca.erplibre.home.ForegroundNotice;
 import com.google.common.collect.ImmutableList;
 import com.google.common.util.concurrent.Futures;
 import com.google.common.util.concurrent.ListenableFuture;
+import com.google.common.util.concurrent.MoreExecutors;
 import com.google.common.util.concurrent.SettableFuture;
 
 import org.json.JSONException;
@@ -65,8 +66,8 @@ import java.util.concurrent.RejectedExecutionException;
  * Connections: a controller Media3 does not trust is rejected. Every
  * trusted one is offered STOP beside the default commands, so the
  * notification and the lock screen can always stop the sound; the app's
- * own uid is also offered PLAY_ALBUM, RESUME_LAST, FORGET_ROOT and
- * DISMISS. onCustomCommand checks each command against
+ * own uid is also offered PLAY_ALBUM, RESUME_LAST, FORGET_ROOT, DISMISS
+ * and TAG. onCustomCommand checks each command against
  * PlayerCommands.allowed again, whatever was offered.
  *
  * No controller sets the queue: COMMAND_SET_MEDIA_ITEM and
@@ -120,6 +121,11 @@ import java.util.concurrent.RejectedExecutionException;
  * DISMISS stops and clears the queue and forgets the last session. Both
  * supersede an album still loading. A foreground start Android refuses
  * while the service runs is said by PlayerNotice.resumeFailed.
+ *
+ * TAG runs a media tag's action from its text (tag): play/pause, next and
+ * previous act on the queue; play/pause with nothing queued resumes the
+ * last session through resumeLast, as RESUME_LAST does, so its files pass
+ * AlbumLoader's guard again.
  *
  * Calls: Media3's audio focus pauses for a call that takes the focus. A
  * call that takes none (a WebRTC call in the WebView) shows only in the
@@ -422,6 +428,67 @@ public class MediaPlaybackService extends MediaSessionService {
             Collections.<String, String>emptyMap()), last);
     }
 
+    /**
+     * Runs the action of a media tag, its text parsed here again whoever
+     * sent it, so the app and a tag touched with the app closed share one
+     * reading. A text MediaTag refuses answers ERROR_BAD_VALUE with
+     * invalid_arguments. Main looper.
+     *
+     * toggle: with files queued and the album not ended, a player that
+     * plays or is about to (play when ready, buffering or ready) pauses;
+     * otherwise an idle player is prepared first, then plays. An ended
+     * album starts again at its first file. With nothing queued, the last
+     * session resumes (resumeLast); without one, the answer is
+     * nothing_playing.
+     * next: the next file when there is one; at the last file nothing
+     * changes and the answer is a success.
+     * previous: Media3's seekToPrevious, the start of the current file
+     * after its first seconds, else the previous file.
+     * next and previous with nothing queued answer nothing_playing. An
+     * album answers failed, and so do volume down and up, which TagRoute
+     * sends to the music stream directly and never here.
+     */
+    private ListenableFuture<SessionResult> tag(String text) {
+        MediaTag tag;
+        try {
+            tag = MediaTag.parse(text);
+        } catch (IllegalArgumentException e) {
+            return Futures.immediateFuture(failure(SessionError.ERROR_BAD_VALUE, "invalid_arguments"));
+        }
+        boolean queued = player.getMediaItemCount() > 0;
+        SessionResult done = new SessionResult(SessionResult.RESULT_SUCCESS);
+        SessionResult nothing = failure(SessionError.ERROR_IO, "nothing_playing");
+        switch (tag.action) {
+            case TOGGLE:
+                if (!queued) {
+                    return Futures.transform(resumeLast(),
+                        r -> "no_session".equals(r.extras.getString(PlayerCommands.KEY_CODE)) ? nothing : r,
+                        MoreExecutors.directExecutor());
+                }
+                int state = player.getPlaybackState();
+                if (state == Player.STATE_ENDED) {
+                    player.seekTo(0, 0);
+                    player.play();
+                } else if (player.getPlayWhenReady() && state != Player.STATE_IDLE) {
+                    player.pause();
+                } else {
+                    if (state == Player.STATE_IDLE) player.prepare();
+                    player.play();
+                }
+                return Futures.immediateFuture(done);
+            case NEXT:
+                if (!queued) return Futures.immediateFuture(nothing);
+                if (player.hasNextMediaItem()) player.seekToNextMediaItem();
+                return Futures.immediateFuture(done);
+            case PREVIOUS:
+                if (!queued) return Futures.immediateFuture(nothing);
+                player.seekToPrevious();
+                return Futures.immediateFuture(done);
+            default:
+                return Futures.immediateFuture(failure(SessionError.ERROR_IO, "failed"));
+        }
+    }
+
     /** The media items of album's files, with tags (file name → {title, artist}) and artwork (nullable). */
     private static List<MediaItem> mediaItems(AlbumRef album, Map<String, String[]> tags,
                                               List<AlbumQueue.Item> items, Uri artwork) {
@@ -645,7 +712,8 @@ public class MediaPlaybackService extends MediaSessionService {
                 commands.add(new SessionCommand(PlayerCommands.PLAY_ALBUM, Bundle.EMPTY))
                     .add(new SessionCommand(PlayerCommands.RESUME_LAST, Bundle.EMPTY))
                     .add(new SessionCommand(PlayerCommands.FORGET_ROOT, Bundle.EMPTY))
-                    .add(new SessionCommand(PlayerCommands.DISMISS, Bundle.EMPTY));
+                    .add(new SessionCommand(PlayerCommands.DISMISS, Bundle.EMPTY))
+                    .add(new SessionCommand(PlayerCommands.TAG, Bundle.EMPTY));
             }
             MediaSession.ConnectionResult.AcceptedResultBuilder accepted =
                 new MediaSession.ConnectionResult.AcceptedResultBuilder(session)
@@ -703,6 +771,7 @@ public class MediaPlaybackService extends MediaSessionService {
                 return Futures.immediateFuture(forgetRoot(rootId));
             }
             if (PlayerCommands.DISMISS.equals(action)) return Futures.immediateFuture(dismiss());
+            if (PlayerCommands.TAG.equals(action)) return tag(AlbumRef.string(o, "text"));
             return Futures.immediateFuture(new SessionResult(SessionError.ERROR_NOT_SUPPORTED));
         }
 

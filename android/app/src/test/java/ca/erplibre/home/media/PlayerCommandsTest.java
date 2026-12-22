@@ -8,7 +8,8 @@ import org.junit.Test;
 
 /**
  * Stop reaches the session from the app and from every trusted controller
- * of the system; the other commands come only from the app.
+ * of the system; the other commands, a media tag's included, come only
+ * from the app.
  */
 public class PlayerCommandsTest {
 
@@ -29,6 +30,15 @@ public class PlayerCommandsTest {
         }
         assertFalse(PlayerCommands.allowed("x.UNKNOWN", true, true));
         assertFalse(PlayerCommands.allowed(null, true, true));
+    }
+
+    @Test
+    public void tag_is_for_the_app_only() {
+        assertTrue(PlayerCommands.allowed(PlayerCommands.TAG, true, false));
+        assertTrue(PlayerCommands.allowed(PlayerCommands.TAG, true, true));
+        assertFalse(PlayerCommands.allowed(PlayerCommands.TAG, false, true));
+        assertFalse(PlayerCommands.allowed(PlayerCommands.TAG, false, false));
+        assertEquals("ca.erplibre.home.media.TAG", PlayerCommands.TAG);
     }
 
     @Test

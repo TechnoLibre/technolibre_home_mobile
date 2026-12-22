@@ -1456,6 +1456,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   aucun fichier), rafraîchie après chaque balayage et chaque retrait, pour
   qu'un tag média trouve son album appli fermée : par dossier et chemin, ou
   par son nom quand le dossier a été ajouté de nouveau depuis ailleurs
+- **Contrôles par tag média** — lecture/pause, suivant et précédent d'un
+  tag média agissent sur ce qui joue (lecture/pause sans file reprend la
+  dernière file), et volume plus bas ou plus haut fait un pas du volume
+  musique d'Android avec son panneau, sans démarrer le lecteur
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

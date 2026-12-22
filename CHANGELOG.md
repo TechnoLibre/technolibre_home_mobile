@@ -1292,6 +1292,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   after each scan and removal, so a media tag finds its album with the app
   closed: by folder and path, or by its name when the folder was added
   again from elsewhere
+- **Media tag controls** — a media tag's play/pause, next and previous act
+  on what plays (play/pause with nothing queued resumes the last queue),
+  and volume down or up steps Android's music volume with its panel,
+  without starting the player
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
