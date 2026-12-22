@@ -6094,6 +6094,52 @@ export const FEATURE_TREE: FeatureNode[] = [
                 files: ["src/components/options/permissions/options_permissions_component.ts"],
             },
             {
+                id: "system.all-packages",
+                label: { en: "See every installed app", fr: "Voir toutes les applis installées" },
+                description: {
+                    en: "QUERY_ALL_PACKAGES, a build flag that removes it and an option that stops its use.",
+                    fr: "QUERY_ALL_PACKAGES, un drapeau qui la retire et une option qui en arrête l'usage.",
+                },
+                permissions: ["all_packages"],
+                status: "stable",
+                howItWorks: {
+                    en: "The manifest declares QUERY_ALL_PACKAGES, so the Device check and the "
+                        + "Resources rankings see every installed app, not only the launcher ones. "
+                        + "Every reader goes through PackageVisibility, the only caller of "
+                        + "getInstalledPackages: its mode is full, partial (Android refused the "
+                        + "permission), option_off (the switch of Options › Permissions is off, "
+                        + "stored in SharedPreferences) or removed (a -PnoQueryAllPackages build, "
+                        + "whose extra manifest drops the permission and sets "
+                        + "BuildConfig.QUERY_ALL_PACKAGES false). Outside full it shows the launcher "
+                        + "apps and the app itself, and answers null to any lookup of another "
+                        + "package; each reader reports the mode, and the pages say their list is "
+                        + "partial with a link to the switch.",
+                    fr: "Le manifeste déclare QUERY_ALL_PACKAGES : le Bilan de l'appareil et les "
+                        + "classements des Ressources voient toutes les applis installées, pas "
+                        + "seulement celles de l'écran d'accueil. Chaque lecteur passe par "
+                        + "PackageVisibility, seul appelant de getInstalledPackages : son mode est "
+                        + "full, partial (Android a refusé la permission), option_off (la case "
+                        + "d'Options › Permissions est décochée, gardée dans SharedPreferences) ou "
+                        + "removed (construction -PnoQueryAllPackages, dont le manifeste de plus "
+                        + "retire la permission et met BuildConfig.QUERY_ALL_PACKAGES à false). Hors "
+                        + "full, il montre les applis de l'écran d'accueil et l'appli elle-même, et "
+                        + "répond null à toute recherche d'un autre paquet ; chaque lecteur donne le "
+                        + "mode, et les pages disent leur liste partielle avec un lien vers la case.",
+                },
+                demo: { kind: "options", sectionId: "permissions" },
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/PackageVisibility.java",
+                    "android/app/src/main/java/ca/erplibre/home/SecurityPlugin.java",
+                    "src/components/options/permissions/options_permissions_component.ts",
+                    "android/app/src/noallpackages/AndroidManifest.xml",
+                ],
+                tests: [
+                    "android/app/src/test/java/ca/erplibre/home/SecurityMathTest.java",
+                    "src/__tests__/optionsPermissionsComponent.test.ts",
+                    "src/__tests__/permissionsAudit.test.ts",
+                ],
+            },
+            {
                 id: "system.resources",
                 label: { en: "Resources (server)", fr: "Ressources (serveur)" },
                 description: {

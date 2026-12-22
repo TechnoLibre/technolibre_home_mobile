@@ -49,6 +49,11 @@ import type { PluginListenerHandle } from "@capacitor/core";
  * interrupted (`left_page`); with it, nothing changes. Each change of
  * state comes as the event `scanProgress`, the progress at most four times
  * a second.
+ *
+ * getAllPackages reads whether the build declares QUERY_ALL_PACKAGES, the
+ * option « See every installed app » that stops its use, and the visibility
+ * that results; setAllPackages stores the option and answers the same, or
+ * rejects `bad_value`.
  */
 
 /** DevicePolicyManager.getStorageEncryptionStatus as a word. */
@@ -56,7 +61,25 @@ export type EncryptionState = "per_user" | "active" | "default_key" | "inactive"
 
 export interface InstallerApp {
     packageName: string;
-    label: string;
+    /** Null when Android gives the app no label. */
+    label: string | null;
+}
+
+/**
+ * How much of the installed apps native sees: `full` (every app), or only
+ * the launcher apps because Android refused QUERY_ALL_PACKAGES (`partial`),
+ * the user turned « See every installed app » off (`option_off`) or the
+ * build left the permission out (`removed`).
+ */
+export type PackageVisibilityMode = "full" | "partial" | "option_off" | "removed";
+
+/** The QUERY_ALL_PACKAGES permission, the option that stops its use, and what native sees. */
+export interface AllPackages {
+    /** False in a -PnoQueryAllPackages build. */
+    inBuild: boolean;
+    /** « See every installed app », on by default. */
+    option: boolean;
+    visibility: PackageVisibilityMode;
 }
 
 export interface UnknownSources {
@@ -68,6 +91,7 @@ export interface UnknownSources {
     apps: InstallerApp[];
     /** False when package visibility hid part of the apps (Android 11 and later). */
     complete: boolean;
+    visibility: PackageVisibilityMode;
     /** False when the read threw: nothing is known. */
     readable: boolean;
 }
@@ -376,6 +400,8 @@ export interface SecurityPluginInterface {
     getScan(o: { kind: ScanKind }): Promise<{ scan: ScanState | null; running: ScanKind | null }>;
     cancelScan(): Promise<void>;
     leaveScan(): Promise<void>;
+    getAllPackages(): Promise<AllPackages>;
+    setAllPackages(o: { on: boolean }): Promise<AllPackages>;
     addListener(event: "scanProgress", fn: (s: ScanState) => void): Promise<PluginListenerHandle>;
 }
 

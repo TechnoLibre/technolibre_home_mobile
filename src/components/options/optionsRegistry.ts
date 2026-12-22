@@ -140,7 +140,7 @@ export const OPTIONS_ROWS: OptionsRow[] = [
 		available: () => BiometryUtils.isBiometryAvailable(),
 		status: biometryStatus,
 	},
-	{ id: "permissions", section: "security-device", titleKey: "button.permissions", keywordsKey: kw("permissions"), icon: "shield", kind: "action", component: OptionsPermissionsComponent },
+	{ id: "permissions", section: "security-device", titleKey: "button.permissions", keywordsKey: kw("permissions"), icon: "shield", kind: "panel", component: OptionsPermissionsComponent },
 	{ id: "device-info", section: "security-device", titleKey: "button.device_info", keywordsKey: kw("device-info"), icon: "phone", kind: "action", component: OptionsDeviceInfoComponent },
 	{ id: "resources", section: "security-device", titleKey: "button.system_resources", keywordsKey: kw("resources"), icon: "cpu", kind: "route", url: "/options/resources" },
 	{ id: "repair-guide", section: "security-device", titleKey: "guide.repair.title", keywordsKey: kw("repair-guide"), icon: "repair", kind: "route", url: "/options/guides/repair" },

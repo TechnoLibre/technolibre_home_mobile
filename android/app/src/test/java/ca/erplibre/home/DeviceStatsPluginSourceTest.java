@@ -233,6 +233,6 @@ public class DeviceStatsPluginSourceTest {
         int to = manifest.indexOf("</queries>");
         assertTrue("queries block", from >= 0 && to > from);
         assertTrue(manifest.substring(from, to).contains("android.intent.category.LAUNCHER"));
-        assertFalse(manifest.contains("QUERY_ALL_PACKAGES"));
+        assertTrue(manifest.contains("android.permission.QUERY_ALL_PACKAGES"));
     }
 }

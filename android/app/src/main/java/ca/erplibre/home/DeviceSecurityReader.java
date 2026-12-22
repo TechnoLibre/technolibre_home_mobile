@@ -29,15 +29,15 @@ import java.util.List;
  * or password, not swipe); the encryption a word of
  * {@link SecurityMath#encryption}; wireless debugging is read from
  * Android 11 only, null below. unknownSources is
- * {@code {scope, allowed, apps, complete, readable}}: below Android 8 the
- * global « Unknown sources » switch ({@code scope "global"},
+ * {@code {scope, allowed, apps, complete, visibility, readable}}: below
+ * Android 8 the global « Unknown sources » switch ({@code scope "global"},
  * {@code allowed}); from Android 8 the apps that request
  * REQUEST_INSTALL_PACKAGES and whose AppOps mode allows it
  * ({@code scope "per_app"}, {@code apps} of {@code {packageName, label}}).
- * From Android 11 package visibility shows the app only part of the
- * installed apps unless it holds QUERY_ALL_PACKAGES: {@code complete} says
- * whether the list covers them all. {@code readable} is false when the
- * read threw. root is {@code {suPaths, testKeys}}, two hints, never a
+ * The apps come from {@link PackageVisibility}: {@code visibility} is its
+ * mode, and {@code complete} is true when that mode is {@code full}, the
+ * list then covering every installed app. {@code readable} is false when
+ * the read threw. root is {@code {suPaths, testKeys}}, two hints, never a
  * proof.
  */
 final class DeviceSecurityReader {
@@ -109,22 +109,21 @@ final class DeviceSecurityReader {
             }
             DeviceStatsPlugin.putOrNull(ret, "allowed", allowed);
             ret.put("complete", true);
+            ret.put("visibility", SecurityMath.VIS_FULL);
             ret.put("readable", allowed != null);
             return ret;
         }
         ret.put("allowed", org.json.JSONObject.NULL);
-        PackageManager pm = ctx.getPackageManager();
-        boolean complete = sdk < SecurityMath.PACKAGE_VISIBILITY_SDK
-            || pm.checkPermission("android.permission.QUERY_ALL_PACKAGES", ctx.getPackageName())
-                == PackageManager.PERMISSION_GRANTED;
-        ret.put("complete", complete);
+        String visibility = PackageVisibility.mode(ctx);
+        ret.put("visibility", visibility);
+        ret.put("complete", SecurityMath.VIS_FULL.equals(visibility));
         try {
             AppOpsManager ops = (AppOpsManager) ctx.getSystemService(Context.APP_OPS_SERVICE);
             if (ops == null) {
                 ret.put("readable", false);
                 return ret;
             }
-            List<PackageInfo> packages = pm.getInstalledPackages(PackageManager.GET_PERMISSIONS);
+            List<PackageInfo> packages = PackageVisibility.installed(ctx, PackageManager.GET_PERMISSIONS);
             for (PackageInfo info : packages) {
                 if (!requests(info, Manifest.permission.REQUEST_INSTALL_PACKAGES)) continue;
                 ApplicationInfo ai = info.applicationInfo;
@@ -133,7 +132,7 @@ final class DeviceSecurityReader {
                 if (!SecurityMath.installAllowed(mode)) continue;
                 JSObject app = new JSObject();
                 app.put("packageName", info.packageName);
-                app.put("label", String.valueOf(pm.getApplicationLabel(ai)));
+                DeviceStatsPlugin.putOrNull(app, "label", PackageVisibility.label(ctx, info.packageName));
                 apps.put(app);
             }
             ret.put("readable", true);

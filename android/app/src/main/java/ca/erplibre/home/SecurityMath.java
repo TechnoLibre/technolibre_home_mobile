@@ -54,6 +54,31 @@ final class SecurityMath {
     /** First API level where package visibility hides apps not declared in {@code <queries>} (Android 11). */
     static final int PACKAGE_VISIBILITY_SDK = 30;
 
+    /** Every installed package is visible: the build keeps QUERY_ALL_PACKAGES, the option is on, and Android shows all. */
+    static final String VIS_FULL = "full";
+    /** QUERY_ALL_PACKAGES is declared and the option on, but Android did not grant it: launcher apps only. */
+    static final String VIS_PARTIAL = "partial";
+    /** The user turned « See every installed app » off: launcher apps only. */
+    static final String VIS_OPTION_OFF = "option_off";
+    /** The build left QUERY_ALL_PACKAGES out ({@code -PnoQueryAllPackages}): launcher apps only. */
+    static final String VIS_REMOVED = "removed";
+
+    /**
+     * How much of the installed packages the app sees. The build and the
+     * option apply at every API level: a build without QUERY_ALL_PACKAGES
+     * is {@code removed} and an option turned off {@code option_off}, even
+     * below {@link #PACKAGE_VISIBILITY_SDK}, where Android itself hides
+     * nothing and the gate alone keeps the other packages out. Otherwise
+     * the mode is {@code full} below that level, and from it {@code full}
+     * with the permission granted and {@code partial} without.
+     */
+    static String visibility(int sdk, boolean inBuild, boolean granted, boolean optionOn) {
+        if (!inBuild) return VIS_REMOVED;
+        if (!optionOn) return VIS_OPTION_OFF;
+        if (sdk < PACKAGE_VISIBILITY_SDK) return VIS_FULL;
+        return granted ? VIS_FULL : VIS_PARTIAL;
+    }
+
     /** AppOps name of « install unknown apps »; its OPSTR constant is not public. */
     static final String OP_REQUEST_INSTALL_PACKAGES = "android:request_install_packages";
 

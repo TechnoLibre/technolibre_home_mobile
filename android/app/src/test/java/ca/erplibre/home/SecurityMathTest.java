@@ -520,4 +520,70 @@ public class SecurityMathTest {
         assertTrue(plugin.contains("public void getScanCapabilities("));
         assertTrue(plugin.contains("protected void handleOnStop()"));
     }
+
+    // ── Package visibility ───────────────────────────────────────────────────
+
+    @Test
+    public void visibility_for_each_build_option_and_grant() {
+        // Below Android 11 the option and the build flag still close the gate
+        assertEquals("full", SecurityMath.visibility(29, true, false, true));
+        assertEquals("option_off", SecurityMath.visibility(29, true, false, false));
+        assertEquals("removed", SecurityMath.visibility(29, false, false, true));
+        assertEquals("removed", SecurityMath.visibility(24, false, false, false));
+        assertEquals("removed", SecurityMath.visibility(30, false, true, true));
+        assertEquals("option_off", SecurityMath.visibility(30, true, true, false));
+        assertEquals("full", SecurityMath.visibility(30, true, true, true));
+        assertEquals("partial", SecurityMath.visibility(30, true, false, true));
+    }
+
+    /** The readers that name other packages; each goes through PackageVisibility for every lookup. */
+    private static final String[] PACKAGE_READERS = {
+        "DeviceSecurityReader.java", "AppUsageReader.java",
+    };
+
+    /**
+     * A PackageManager lookup of another package: a call with an argument.
+     * Context.getApplicationInfo(), with none, reads the app itself.
+     */
+    private static final java.util.regex.Pattern PER_PACKAGE_LOOKUP = java.util.regex.Pattern.compile(
+        "\\b(getPackageInfo|getApplicationInfo|getApplicationLabel|getInstallSourceInfo"
+            + "|getInstallerPackageName|getPackagesForUid)\\(\\s*[^)\\s]");
+
+    @Test
+    public void only_package_visibility_lists_installed_packages() throws IOException {
+        Path root = Paths.get("src/main/java");
+        List<Path> sources;
+        try (Stream<Path> walk = Files.walk(root)) {
+            sources = walk.filter(p -> p.toString().endsWith(".java")).collect(Collectors.toList());
+        }
+        assertTrue("sources are read", sources.size() > 10);
+        List<String> listing = new ArrayList<>();
+        for (Path source : sources) {
+            String code = new String(Files.readAllBytes(source), StandardCharsets.UTF_8);
+            if (code.contains("getInstalledPackages(") || code.contains("getInstalledApplications(")) {
+                listing.add(source.getFileName().toString());
+            }
+        }
+        assertEquals(Collections.singletonList("PackageVisibility.java"), listing);
+        for (String reader : PACKAGE_READERS) {
+            String code = read("src/main/java/ca/erplibre/home/" + reader);
+            java.util.regex.Matcher m = PER_PACKAGE_LOOKUP.matcher(code);
+            boolean found = m.find();
+            assertFalse(reader + " looks a package up itself: " + (found ? m.group() : ""), found);
+        }
+        assertTrue(read("src/main/java/ca/erplibre/home/AppUsageReader.java").contains("PackageVisibility."));
+        assertTrue(PER_PACKAGE_LOOKUP.matcher("pm.getApplicationInfo(pkg, 0)").find());
+        assertFalse(PER_PACKAGE_LOOKUP.matcher("ctx.getApplicationInfo().processName").find());
+    }
+
+    @Test
+    public void query_all_packages_follows_the_build_flag() throws IOException {
+        String gradle = read("build.gradle");
+        assertTrue(gradle.contains("def noQueryAllPackages = project.hasProperty('noQueryAllPackages')"));
+        assertTrue(gradle.contains("buildConfigField \"boolean\", \"QUERY_ALL_PACKAGES\", \"${!noQueryAllPackages}\""));
+        assertTrue(gradle.contains("addStaticManifestFile('src/noallpackages/AndroidManifest.xml')"));
+        String overlay = read("src/noallpackages/AndroidManifest.xml");
+        assertTrue(overlay.contains("android.permission.QUERY_ALL_PACKAGES"));
+        assertTrue(overlay.contains("tools:node=\"remove\""));
+    }
 }

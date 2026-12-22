@@ -235,6 +235,24 @@ class LanReadyTest(unittest.TestCase):
         self.assertLess(at, source.index('ctx.check("telephone_perdu"'))
 
 
+class AllAppsOptionTest(unittest.TestCase):
+    def test_constants_follow_the_dictionary(self):
+        self.assertEqual(security.PERMISSIONS_ROW, fr_value("button.permissions"))
+        self.assertEqual(security.ALL_APPS_LABEL, fr_value("permissions.all_packages.label"))
+
+    def test_check_runs_after_the_local_network_and_before_the_lost_phone_guide(self):
+        source = Path(security.__file__).read_text(encoding="utf-8")
+        at = source.index('ctx.check("option_applis"')
+        self.assertLess(source.index('ctx.check("reseau_local"'), at)
+        self.assertLess(at, source.index('ctx.check("telephone_perdu"'))
+
+    def test_check_never_touches_the_box(self):
+        source = Path(security.__file__).read_text(encoding="utf-8")
+        body = source[source.index("def check_all_apps_option("):source.index("def run(")]
+        self.assertEqual(body.count("app.tap_in_view("), 1)
+        self.assertIn("text=PERMISSIONS_ROW", body)
+
+
 class RegistryTest(unittest.TestCase):
     def test_registered_and_default(self):
         self.assertIs(SCENARIOS["security"], security)

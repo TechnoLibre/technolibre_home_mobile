@@ -1295,6 +1295,16 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   d'exposé ». Rien ne sort du réseau local. `-PnoScanService` construit
   sans le service : un balayage ne tourne alors que tant que sa page est
   ouverte, et se lit « interrompu » dès qu'on quitte la page ou l'écran
+- **Voir toutes les applis installées** — l'appli déclare
+  QUERY_ALL_PACKAGES : la ligne des sources inconnues du Bilan de
+  l'appareil et les classements des Ressources voient toutes les applis
+  installées, pas seulement celles qui ont une icône d'accueil. Options ›
+  Permissions, désormais dépliable, porte la case « Voir toutes les applis
+  installées », cochée par défaut : décochée, l'appli ne voit plus que les
+  applis de l'écran d'accueil et elle-même, et les deux pages disent leur
+  liste partielle avec un bouton vers la case. `-PnoQueryAllPackages`
+  construit sans la permission : la case est alors grisée et dit « Retiré
+  de cette version »
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

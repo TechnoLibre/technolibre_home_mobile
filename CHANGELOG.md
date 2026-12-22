@@ -1147,6 +1147,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   « nothing exposed ». Nothing leaves the local network. `-PnoScanService`
   builds without the service: a scan then runs only while its page is
   open, and reads « interrupted » once the page or the screen is left
+- **See every installed app** — the app declares QUERY_ALL_PACKAGES, so the
+  unknown sources line of the Device check and the Resources rankings see
+  every installed app, not only those with a home screen icon. Options ›
+  Permissions, now a fold, holds the switch « See every installed app », on
+  by default: off, the app sees the launcher apps and itself only, and both
+  pages say their list is partial with a button to the switch.
+  `-PnoQueryAllPackages` builds without the permission: the switch is then
+  disabled and reads « Removed from this build »
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared

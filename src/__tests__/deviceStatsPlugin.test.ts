@@ -202,6 +202,7 @@ describe("DeviceStatsPlugin TS bridge", () => {
                     mobileBytes: null,
                 },
             ],
+            visibility: "partial",
         };
         native.getTopNetwork.mockResolvedValue(payload);
         const r = await DeviceStatsPlugin.getTopNetwork({ period: "1h", limit: TOP_LIMIT });

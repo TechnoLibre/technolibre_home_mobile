@@ -455,6 +455,13 @@
          network and screen-time rankings are not read. -->
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
+    <!-- Every installed app, not only the launcher ones: read through
+         PackageVisibility by the unknown sources check and the Resources
+         rankings. The option « See every installed app »
+         stops its use; a -PnoQueryAllPackages build removes it
+         (src/noallpackages/AndroidManifest.xml). -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission" />
     <!-- NFC card tool: reader mode; phones without NFC can still install -->
     <uses-permission android:name="android.permission.NFC" />
     <uses-feature android:name="android.hardware.nfc" android:required="false" />

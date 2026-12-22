@@ -35,7 +35,8 @@ source set with `tools:node="remove"`:
   reviewed with the phone keypad;
 - `SCHEDULE_EXACT_ALARM`, used by the SMS gateway alone;
 - `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` when the build has no realtime
-  (`-PnoChatRealtime`).
+  (`-PnoChatRealtime`);
+- `QUERY_ALL_PACKAGES`: a Play build passes `-PnoQueryAllPackages`.
 
 The Play build decided for now drops levels 1 and 2: it is a
 `-PnoChatRealtime` build, so it needs neither the `specialUse` service of the
@@ -71,6 +72,19 @@ Android 17 (API 37) adds the runtime permission `ACCESS_LOCAL_NETWORK`. It
 is needed only once the app targets API 37; the app targets 36, so nothing
 is asked today. It would then cover the local network scan, the SSH
 discovery of Applications, an Odoo server on the local network, and Cast.
+
+## What `-PnoQueryAllPackages` removes
+
+The main manifest declares `QUERY_ALL_PACKAGES`, so that the unknown sources
+line of the Device check and the Resources rankings see every installed app,
+not only those with a home screen icon. Play allows it only to apps whose core
+purpose needs it. `-PnoQueryAllPackages` stacks the manifest of
+`src/noallpackages`, which removes the permission (`tools:node="remove"`),
+and sets `BuildConfig.QUERY_ALL_PACKAGES` to false. Every reader goes through
+`PackageVisibility`, which then shows the launcher apps and the app itself
+only; each list says it is partial. In Options › Permissions the switch « See
+every installed app » is disabled and reads « Removed from this build ». In
+any other build the same switch, on by default, stops the permission's use.
 
 ## If a Play build keeps levels 1 and 2
 
@@ -147,6 +161,7 @@ added to the app or to a plugin belongs in this table.
 | `WRITE_EXTERNAL_STORAGE` | video player, Android 12 and earlier (`maxSdkVersion` 32) | kept |
 | `USE_BIOMETRIC` | biometric unlock (plugin) | kept |
 | `USE_FINGERPRINT` | biometric unlock on older Android (plugin) | kept |
+| `QUERY_ALL_PACKAGES` | unknown sources (Device check), Resources rankings | removed (`-PnoQueryAllPackages`) |
 | `ca.erplibre.home.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | androidx.core: protects the app's non-exported dynamic receivers; signature level, no Play declaration | kept |
 
 The comments of the SMS gateway saying that Play's justification « does not
@@ -187,7 +202,8 @@ propre ensemble de sources avec `tools:node="remove"` :
   revoir avec le clavier téléphonique ;
 - `SCHEDULE_EXACT_ALARM`, dont seule la passerelle SMS se sert ;
 - `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` quand la construction n'a pas de
-  temps réel (`-PnoChatRealtime`).
+  temps réel (`-PnoChatRealtime`) ;
+- `QUERY_ALL_PACKAGES` : une construction Play passe `-PnoQueryAllPackages`.
 
 La construction Play décidée pour l'instant laisse tomber les niveaux 1 et 2 :
 c'est une construction `-PnoChatRealtime`, qui n'a donc besoin ni du service
@@ -229,6 +245,21 @@ Elle n'est requise qu'une fois l'app ciblant l'API 37 ; l'app cible 36, donc
 rien n'est demandé aujourd'hui. Elle couvrirait alors le balayage du réseau
 local, la découverte SSH d'Applications, un serveur Odoo du réseau local et
 Cast.
+
+## Ce que `-PnoQueryAllPackages` retire
+
+Le manifeste principal déclare `QUERY_ALL_PACKAGES`, pour que la ligne des
+sources inconnues du Bilan de l'appareil et les classements des Ressources
+voient toutes les applis installées, pas seulement celles qui ont une icône
+d'accueil. Play ne la permet qu'aux applis dont la fonction principale en a
+besoin. `-PnoQueryAllPackages` empile le manifeste de `src/noallpackages`, qui
+retire la permission (`tools:node="remove"`), et met
+`BuildConfig.QUERY_ALL_PACKAGES` à false. Chaque lecteur passe par
+`PackageVisibility`, qui ne montre alors que les applis de l'écran d'accueil
+et l'app elle-même ; chaque liste se dit partielle. Dans Options › Permissions,
+la case « Voir toutes les applis installées » est grisée et dit « Retiré de
+cette version ». Dans toute autre construction, la même case, cochée par
+défaut, arrête l'usage de la permission.
 
 ## Si une construction Play garde les niveaux 1 et 2
 
@@ -311,6 +342,7 @@ ajoutée à l'app ou à un plugin a sa place dans ce tableau.
 | `WRITE_EXTERNAL_STORAGE` | lecteur vidéo, Android 12 et avant (`maxSdkVersion` 32) | gardée |
 | `USE_BIOMETRIC` | déverrouillage biométrique (plugin) | gardée |
 | `USE_FINGERPRINT` | déverrouillage biométrique sur un Android ancien (plugin) | gardée |
+| `QUERY_ALL_PACKAGES` | sources inconnues (Bilan de l'appareil), classements des Ressources | retirée (`-PnoQueryAllPackages`) |
 | `ca.erplibre.home.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | androidx.core : protège les récepteurs dynamiques non exportés de l'app ; niveau signature, aucune déclaration Play | gardée |
 
 Les commentaires de la passerelle SMS qui disent que la justification de Play

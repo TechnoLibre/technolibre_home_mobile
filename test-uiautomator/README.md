@@ -864,6 +864,7 @@ regardent à l'œil : le scénario ne lit pas les couleurs.
 | `appli` | l'outil « Sécurité de l'appli ERPLibre » ouvre le bilan de l'appli, qui montre sa ligne « OK : n · À corriger : n · Inconnu : n », sa première ligne « Base de données locale » et un état en mots |
 | `ports_telephone` | l'outil « Ports du téléphone » ouvre le balayage des ports ; « Balayer les ports » balaie les ports TCP du téléphone lui-même jusqu'à « Balayage terminé », puis la page montre la ligne qui dit qu'ERPLibre n'ouvre aucun port et un état en mots ; rien ne sort du téléphone. Sur Android 13 et plus, la demande d'autorisation des notifications du premier balayage est écartée par retour, ce qui ne refuse rien |
 | `reseau_local` | l'outil « Réseau local » ouvre le balayage du réseau local, qui montre ses deux modes « Appareils et services à risque » et « Appareils et tous les ports » ; aucun n'est touché, rien ne contacte le réseau |
+| `option_applis` | la ligne « Permissions » des Options s'ouvre sur la case « Voir toutes les applis installées » ; la case n'est jamais touchée, rien n'est écrit |
 | `telephone_perdu` | l'outil « Téléphone perdu ou volé » ouvre son guide sur sa première partie, « Avant : préparer le téléphone », et sa première étape, « Un code de verrouillage » ; « Sur cette page » liste la dernière partie, « Après » |
 
 Les boutons qui ouvrent un écran (lignes d'Options, options pour les

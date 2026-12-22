@@ -54,6 +54,9 @@ export const PATCH_ALERT_DAYS = 365;
 /** The free system guide a bootloader finding links to (Options › Sécurité & Appareil). */
 export const FREE_OS_ROUTE = FREE_OS_GUIDE_ROUTE;
 
+/** Options › Permissions, which holds the « See every installed app » switch. */
+export const PERMISSIONS_OPTIONS_ROUTE = "/options#permissions";
+
 const DAY_MS = 86_400_000;
 
 /**
@@ -174,18 +177,23 @@ function unknownSources(c: DeviceCheck): Finding {
         if (u.allowed === false) return { id, status: "ok", textKey: `${key}.global_off` };
         return { id, status: "unknown", textKey: `${key}.unknown`, fix: { screen: "unknown_sources" } };
     }
+    // The switch that would show every app is off: the list is partial, and the finding links to it.
+    const optionOff = u.visibility === "option_off";
+    const optionLink = { url: PERMISSIONS_OPTIONS_ROUTE, labelKey: `${key}.open_option` };
     if (u.apps.length) {
         const apps = u.apps.map((a) => a.label || a.packageName).join(", ");
         return {
             id,
             status: "fix",
-            textKey: u.complete ? `${key}.apps` : `${key}.apps_partial`,
+            textKey: optionOff ? `${key}.apps_option_off` : u.complete ? `${key}.apps` : `${key}.apps_partial`,
             textParams: { apps },
             fix: u.apps.length === 1
                 ? { screen: "unknown_sources", packageName: u.apps[0].packageName }
                 : { screen: "unknown_sources" },
+            ...(optionOff ? { link: optionLink } : {}),
         };
     }
+    if (optionOff) return { id, status: "unknown", textKey: `${key}.option_off`, link: optionLink };
     if (u.complete) return { id, status: "ok", textKey: `${key}.none` };
     return { id, status: "unknown", textKey: `${key}.partial`, fix: { screen: "unknown_sources" } };
 }

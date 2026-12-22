@@ -83,6 +83,13 @@ import java.util.concurrent.RejectedExecutionException;
  * calls leaveScan as it closes ({@code left_page}).
  * getScanCapabilities resolves {@code {scanService}}.
  *
+ * getAllPackages resolves {@code {inBuild, option, visibility}}: whether
+ * the build declares QUERY_ALL_PACKAGES (BuildConfig.QUERY_ALL_PACKAGES),
+ * the option « See every installed app », and the mode of
+ * {@link PackageVisibility}. setAllPackages({on}) stores the option and
+ * resolves the same object; it rejects {@code bad_value} when {@code on}
+ * is not a boolean.
+ *
  * getScan({kind}) resolves {@code {scan, running}}: the last state of
  * that kind, read from its file when this process ran none (null when none
  * is known), and the kind of the scan running now (null when none); it
@@ -258,6 +265,32 @@ public class SecurityPlugin extends Plugin {
         JSObject ret = new JSObject();
         ret.put("scanService", BuildConfig.SCAN_SERVICE);
         call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void getAllPackages(PluginCall call) {
+        call.resolve(allPackages());
+    }
+
+    @PluginMethod
+    public void setAllPackages(PluginCall call) {
+        Object on = call.getData().opt("on");
+        if (!(on instanceof Boolean)) {
+            call.reject("on must be a boolean", "bad_value");
+            return;
+        }
+        PackageVisibility.setOption(getContext(), (Boolean) on);
+        call.resolve(allPackages());
+    }
+
+    /** {@code {inBuild, option, visibility}} of getAllPackages and setAllPackages. */
+    private JSObject allPackages() {
+        Context ctx = getContext();
+        JSObject ret = new JSObject();
+        ret.put("inBuild", BuildConfig.QUERY_ALL_PACKAGES);
+        ret.put("option", PackageVisibility.optionOn(ctx));
+        ret.put("visibility", PackageVisibility.mode(ctx));
+        return ret;
     }
 
     @PluginMethod

@@ -37,7 +37,10 @@ Each check starts from the home screen, the Options page opened:
 - ``reseau_local``: the tool « Réseau local » opens the local network
   scan, which shows its two modes « Appareils et services à risque » and
   « Appareils et tous les ports ». Neither is touched: nothing contacts
-  the network.
+  the network;
+- ``option_applis``: the Options row « Permissions » opens on the switch
+  « Voir toutes les applis installées ». The box is never touched: the
+  check writes nothing.
 
 The buttons that open a screen (Options rows, Android's developer
 options, a finding's « Corriger » or « Vérifier », the lost phone guide's
@@ -120,6 +123,9 @@ LAN_ALL_RE = re.compile(r"^\s*Appareils et tous les ports(\s|$)")
 #: A status pill: its aria-hidden glyph may or may not reach the dump (security.status.*).
 STATUS_RE = re.compile(r"^\s*[✓⚠?•]?\s*(OK|À corriger|Inconnu|À examiner)\s*$")
 WAIT = 15
+
+PERMISSIONS_ROW = "Permissions"  # button.permissions: the fold's title on the Options page
+ALL_APPS_LABEL = "Voir toutes les applis installées"  # permissions.all_packages.label
 
 MANUAL = (
     (
@@ -209,6 +215,14 @@ MANUAL = (
     (
         "dans Applications, « 🔍 Scan » demande confirmation en nommant le sous-réseau Wi-Fi ; sans Wi-Fi il le dit sans balayer",
         "in Applications, « 🔍 Scan » asks for confirmation naming the Wi-Fi subnet; without Wi-Fi it says so and scans nothing",
+    ),
+    (
+        "décocher « Voir toutes les applis installées » : Bilan de l'appareil et Ressources › Classements disent « Liste partielle : l'option … est coupée » ; la recocher les rend complètes",
+        "unchecking « See every installed app »: Device check and Resources › Rankings say « Partial list: the option … is off »; checking it again makes them complete",
+    ),
+    (
+        "dans un APK -PnoQueryAllPackages, la case « Voir toutes les applis installées » est grisée et dit « Retiré de cette version »",
+        "in a -PnoQueryAllPackages APK, the « See every installed app » box is disabled and says « Removed from this build »",
     ),
 )
 
@@ -400,6 +414,17 @@ def check_lan(ctx) -> None:
         raise UiError(tr("Réseau local n'affiche pas ses deux modes", "Local network lacks its two modes"))
 
 
+def check_all_apps_option(ctx) -> None:
+    """Opens the Options row « Permissions »; asserts its switch « Voir toutes les applis installées » shows.
+
+    The box is never touched: the check writes nothing.
+    """
+    d = ctx.device
+    options.open_page(d, app.reset_to_home(d))
+    app.tap_in_view(d, text=PERMISSIONS_ROW)
+    d.wait_dump(timeout=WAIT, text=ALL_APPS_LABEL)
+
+
 def run(ctx) -> None:
     ctx.check("page", lambda: check_page(ctx))
     ctx.check("bonnes_pratiques", lambda: check_guide(ctx))
@@ -410,6 +435,7 @@ def run(ctx) -> None:
     ctx.check("appli", lambda: check_app(ctx))
     ctx.check("ports_telephone", lambda: check_ports(ctx))
     ctx.check("reseau_local", lambda: check_lan(ctx))
+    ctx.check("option_applis", lambda: check_all_apps_option(ctx))
     ctx.check("telephone_perdu", lambda: check_lost(ctx))
     for item in MANUAL:
         ctx.manual(tr(*item))
