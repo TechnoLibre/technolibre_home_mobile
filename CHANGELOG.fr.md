@@ -1370,6 +1370,15 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   liste publique. L'option, dans Options › Sécurité › Réglages, est active par
   défaut ; une construction `-PnoHibp` retire l'appel au service et dit
   « Retiré de cette version »
+- **Bibliothèque média : dossiers** — Options › Outils › Bibliothèque
+  média choisit des dossiers dans le sélecteur de dossiers d'Android,
+  gardés par une autorisation de lecture et d'écriture, et les liste avec
+  leur nombre d'albums ; un dossier dont l'autorisation est perdue ou qui
+  a été déplacé le dit et propose de le choisir de nouveau, et garde ses
+  albums entre-temps. La page explique quels dossiers Android 11 et
+  suivants refusent. Tout dossier qui contient de l'audio ou de la vidéo,
+  à n'importe quelle profondeur, devient un album ; un balayage se lance
+  quand la page s'ouvre après 5 minutes, et sur « Rebalayer »
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

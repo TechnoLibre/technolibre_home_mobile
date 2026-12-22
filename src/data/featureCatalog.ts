@@ -12475,7 +12475,7 @@ export const FEATURE_TREE: FeatureNode[] = [
             fr: "Musique et vidéos lues en place depuis des dossiers du téléphone.",
         },
         status: "experimental",
-        demo: { kind: "none", reason: { en: "No screen yet.", fr: "Pas encore d'écran." } },
+        demo: { kind: "route", url: "/options/media" },
         files: [
             "src/services/media/naturalOrder.ts",
             "src/services/media/mediaIds.ts",
@@ -12512,12 +12512,16 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "android/app/src/main/java/ca/erplibre/home/media/TreeGrant.java",
                     "src/plugins/mediaLibraryPlugin.ts",
                     "src/services/note/noteFileGrants.ts",
+                    "src/components/media/roots/media_roots_component.ts",
+                    "src/components/media/roots/media_roots_component.scss",
                 ],
                 tests: [
                     "src/__tests__/noteFileGrants.test.ts",
+                    "src/__tests__/mediaRoots.test.ts",
                     "android/app/src/test/java/ca/erplibre/home/media/TreeGrantTest.java",
                     "android/app/src/test/java/ca/erplibre/home/media/MediaLibraryPluginSourceTest.java",
                 ],
+                demo: { kind: "route", url: "/options/media" },
                 dependsOn: ["media.index"],
             },
             {

@@ -1219,6 +1219,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   option, in Options › Security › Settings, is on by default; a
   `-PnoHibp` build removes the call to the service and says « Removed
   from this build »
+- **Media library: folders** — Options › Tools › Media library chooses
+  folders in Android's folder picker, kept by a read and write
+  permission, and lists them with their album count; a folder whose
+  permission was lost or that moved says so and offers to choose it
+  again, and keeps its albums meanwhile. The page explains which folders
+  Android 11 and later refuse. Any folder holding audio or video, at any
+  depth, becomes an album; a scan runs when the page opens after 5
+  minutes, and on « Rescan »
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
@@ -3406,6 +3414,15 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   liste publique. L'option, dans Options › Sécurité › Réglages, est active par
   défaut ; une construction `-PnoHibp` retire l'appel au service et dit
   « Retiré de cette version »
+- **Bibliothèque média : dossiers** — Options › Outils › Bibliothèque
+  média choisit des dossiers dans le sélecteur de dossiers d'Android,
+  gardés par une autorisation de lecture et d'écriture, et les liste avec
+  leur nombre d'albums ; un dossier dont l'autorisation est perdue ou qui
+  a été déplacé le dit et propose de le choisir de nouveau, et garde ses
+  albums entre-temps. La page explique quels dossiers Android 11 et
+  suivants refusent. Tout dossier qui contient de l'audio ou de la vidéo,
+  à n'importe quelle profondeur, devient un album ; un balayage se lance
+  quand la page s'ouvre après 5 minutes, et sur « Rebalayer »
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

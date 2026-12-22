@@ -38,6 +38,7 @@ import { OptionsNativeLicenseReaderComponent } from "../components/options/licen
 import { OptionsStreamDeckLogComponent } from "../components/options/streamdeck/options_streamdeck_log_component";
 import { OptionsTorchComponent } from "../components/options/torch/options_torch_component";
 import { OptionsHomeComponent } from "../components/options/home/options_home_component";
+import { MediaRootsComponent } from "../components/media/roots/media_roots_component";
 import { OptionsRepairGuideComponent } from "../components/options/guides/options_repair_guide_component";
 import { OptionsFreeOsGuideComponent } from "../components/options/guides/options_free_os_guide_component";
 import { LEGACY_GUIDE_ROUTES } from "../components/options/guides/guide_routes";
@@ -159,6 +160,7 @@ export const routes: Route[] = gateDeveloperRoutes([
 	{ pathname: "/options/streamdeck/log", component: OptionsStreamDeckLogComponent },
 	{ pathname: "/options/torch", component: OptionsTorchComponent },
 	{ pathname: "/options/home", component: OptionsHomeComponent },
+	{ pathname: "/options/media", component: MediaRootsComponent },
 	{ pathname: "/options", component: OptionsComponent },
 	{ pathname: "*", component: HomeComponent }
 ]);

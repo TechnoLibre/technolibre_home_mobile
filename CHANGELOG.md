@@ -1213,6 +1213,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   option, in Options › Security › Settings, is on by default; a
   `-PnoHibp` build removes the call to the service and says « Removed
   from this build »
+- **Media library: folders** — Options › Tools › Media library chooses
+  folders in Android's folder picker, kept by a read and write
+  permission, and lists them with their album count; a folder whose
+  permission was lost or that moved says so and offers to choose it
+  again, and keeps its albums meanwhile. The page explains which folders
+  Android 11 and later refuse. Any folder holding audio or video, at any
+  depth, becomes an album; a scan runs when the page opens after 5
+  minutes, and on « Rescan »
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
