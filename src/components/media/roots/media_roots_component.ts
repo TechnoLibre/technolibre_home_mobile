@@ -132,6 +132,10 @@ function warn(what: string, e: unknown): void {
  * minutes ago. The state drives the live region and disables « Rebalayer »
  * while a run goes; when the phase turns idle the list is read again, so
  * the counts and errors are those the run left. Unmounting unsubscribes.
+ * Until that first read ends the page shows neither `#media-roots-list`
+ * nor the empty note `#media-roots-empty`, and the box reads unticked
+ * whatever the store holds: one of the two ids tells a reader (UIA) that
+ * the box shows the stored state.
  *
  * « Ajouter un dossier » and « Choisir de nouveau » both call addRoot: the
  * picker decides which folder comes back. The same folder answers
@@ -187,7 +191,7 @@ export class MediaRootsComponent extends EnhancedComponent {
             </div>
           </section>
 
-          <ul t-if="state.rows.length" class="media-roots__list">
+          <ul t-if="state.rows.length" id="media-roots-list" class="media-roots__list">
             <li t-foreach="state.rows" t-as="row" t-key="row.root.id" class="media-roots__root"
                 t-att-data-root-id="row.root.id">
               <div class="media-roots__head">
@@ -206,7 +210,7 @@ export class MediaRootsComponent extends EnhancedComponent {
               </div>
             </li>
           </ul>
-          <p t-elif="state.loaded" class="media-roots__note" t-esc="t('media.roots.empty')"/>
+          <p t-elif="state.loaded" id="media-roots-empty" class="media-roots__note" t-esc="t('media.roots.empty')"/>
 
           <div class="media-roots__actions">
             <button type="button" id="media-root-add" class="media-roots__btn media-roots__btn--primary"

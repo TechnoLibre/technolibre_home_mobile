@@ -1396,6 +1396,12 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   dit comment l'autoriser. Un accès retiré ensuite, d'un genre ou des
   deux, garde les albums tels quels, marqués, avec « Autoriser de
   nouveau »
+- **Vérification UI de la bibliothèque média** — le scénario
+  `media_library` de `test-uiautomator` ouvre la page des dossiers depuis
+  les Options et y lit les limites d'Android, ouvre les albums par le
+  raccourci de l'accueil et, quand « Tous les médias du téléphone » est
+  activé, pousse deux fichiers WAV silencieux, trouve leur album, y lit
+  « 2 » avant « 10 » et « Lire » désactivé, puis les retire
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

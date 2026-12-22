@@ -164,6 +164,32 @@ describe("media roots page", () => {
         expect(host.textContent).toContain(t("media.roots.empty"));
     });
 
+    it("marks the page loaded only once the roots are read: the list or the empty note", async () => {
+        const fake = fakeLibrary([PHONE, A], []);
+        let release: () => void = () => undefined;
+        const gate = new Promise<void>((res) => {
+            release = res;
+        });
+        const read = fake.library.store.listRoots.getMockImplementation()!;
+        fake.library.store.listRoots.mockImplementationOnce(async (): Promise<MediaRoot[]> => {
+            await gate;
+            return read();
+        });
+        await mountRoots(fake);
+        expect(host.querySelector("#media-roots-list")).toBeNull();
+        expect(host.querySelector("#media-roots-empty")).toBeNull();
+        expect(phoneBox().checked).toBe(false);
+        release();
+        await settle();
+        expect(host.querySelector("#media-roots-list")).not.toBeNull();
+        expect(host.querySelector("#media-roots-empty")).toBeNull();
+        expect(phoneBox().checked).toBe(true);
+        app?.destroy();
+        await mountRoots(fakeLibrary([PHONE], []));
+        expect(host.querySelector("#media-roots-empty")!.textContent).toBe(t("media.roots.empty"));
+        expect(host.querySelector("#media-roots-list")).toBeNull();
+    });
+
     it("rescans at mount only when stale", async () => {
         const fake = fakeLibrary([A], []);
         await mountRoots(fake);

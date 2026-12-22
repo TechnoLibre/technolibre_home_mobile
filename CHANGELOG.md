@@ -1235,6 +1235,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   only, a refusal of both leaves it off and says how to allow it. An
   access withdrawn later, of one kind or both, keeps the albums as they
   were, marked, with « Allow again »
+- **UI check of the media library** — the `media_library` scenario of
+  `test-uiautomator` opens the folders page from Options and reads
+  Android's limits, opens the albums from the home shortcut, and, when
+  « All phone media » is on, pushes two silent WAV files, finds their
+  album, reads « 2 » before « 10 » and a disabled « Play », then removes
+  them
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared

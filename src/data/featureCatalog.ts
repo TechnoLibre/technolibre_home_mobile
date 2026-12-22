@@ -12483,6 +12483,9 @@ export const FEATURE_TREE: FeatureNode[] = [
         tests: [
             "src/__tests__/mediaNaturalOrder.test.ts",
             "src/__tests__/mediaIds.test.ts",
+            "test-uiautomator/tests/test_media_library.py",
+            "test-uiautomator/scenarios/media_library.py",
+            "test-uiautomator/uia/media_library.py",
         ],
         children: [
             {

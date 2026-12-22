@@ -1241,6 +1241,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   only, a refusal of both leaves it off and says how to allow it. An
   access withdrawn later, of one kind or both, keeps the albums as they
   were, marked, with « Allow again »
+- **UI check of the media library** — the `media_library` scenario of
+  `test-uiautomator` opens the folders page from Options and reads
+  Android's limits, opens the albums from the home shortcut, and, when
+  « All phone media » is on, pushes two silent WAV files, finds their
+  album, reads « 2 » before « 10 » and a disabled « Play », then removes
+  them
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
@@ -3454,6 +3460,12 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   dit comment l'autoriser. Un accès retiré ensuite, d'un genre ou des
   deux, garde les albums tels quels, marqués, avec « Autoriser de
   nouveau »
+- **Vérification UI de la bibliothèque média** — le scénario
+  `media_library` de `test-uiautomator` ouvre la page des dossiers depuis
+  les Options et y lit les limites d'Android, ouvre les albums par le
+  raccourci de l'accueil et, quand « Tous les médias du téléphone » est
+  activé, pousse deux fichiers WAV silencieux, trouve leur album, y lit
+  « 2 » avant « 10 » et « Lire » désactivé, puis les retire
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

@@ -360,6 +360,7 @@ class ScenarioRegistryTest(unittest.TestCase):
                 "hardware_report",
                 "keep_awake",
                 "home_custom",
+                "media_library",
                 "security",
                 "graphic",
             ],
