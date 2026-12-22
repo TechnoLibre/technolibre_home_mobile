@@ -113,6 +113,7 @@ ajoutée à l'app ou à un plugin a sa place dans ce tableau.
 | `MANAGE_OWN_CALLS` | appels du clavardage : appels Telecom autogérés, sans le rôle de composeur | gardée |
 | `FOREGROUND_SERVICE_PHONE_CALL` | `CallForegroundService`, l'appel du clavardage en cours | gardée, avec sa déclaration Play de service de premier plan à déposer |
 | `FOREGROUND_SERVICE_MICROPHONE` | `CallForegroundService`, le micro de l'appel du clavardage en cours | gardée, avec sa déclaration Play de service de premier plan à déposer |
+| `BLUETOOTH_CONNECT` | Android 12+ : les appareils connectés de la page Ressources ; demandée au premier choix d'une route Bluetooth d'un appel du clavardage (refusée, les autres routes marchent quand même) | gardée |
 | `CAMERA` | photos, code QR du lien ntfy (plugins) | gardée |
 | `ACCESS_COARSE_LOCATION` | géolocalisation des notes | gardée |
 | `ACCESS_FINE_LOCATION` | géolocalisation des notes | gardée |

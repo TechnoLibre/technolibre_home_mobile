@@ -1,6 +1,7 @@
 package ca.erplibre.home.call;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import android.telecom.CallAudioState;
@@ -61,6 +62,16 @@ public class CallRoutesTest {
         assertEquals("bt:1", CallRoutes.idOfRoute(BLUETOOTH, 1));
         assertEquals("bt:0", CallRoutes.idOfRoute(BLUETOOTH, -1));
         assertEquals(null, CallRoutes.idOfRoute(0, -1));
+    }
+
+    @Test
+    public void bluetoothConnectIsAskedOnlyAtTheFirstBluetoothChoiceFromAndroid12() {
+        assertTrue(CallRoutes.asksBluetooth(31, "bt:0", true));
+        assertTrue(CallRoutes.asksBluetooth(35, "bt:1", true));
+        assertFalse("asked before: granted, refused or never again", CallRoutes.asksBluetooth(31, "bt:0", false));
+        assertFalse("Android 11 has no such permission", CallRoutes.asksBluetooth(30, "bt:0", true));
+        assertFalse("another route", CallRoutes.asksBluetooth(31, "speaker", true));
+        assertFalse(CallRoutes.asksBluetooth(31, null, true));
     }
 
     @Test

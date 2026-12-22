@@ -103,6 +103,7 @@ added to the app or to a plugin belongs in this table.
 | `MANAGE_OWN_CALLS` | chat calls: self-managed Telecom calls, without the dialer role | kept |
 | `FOREGROUND_SERVICE_PHONE_CALL` | `CallForegroundService`, the chat call in progress | kept, with its Play foreground-service declaration to file |
 | `FOREGROUND_SERVICE_MICROPHONE` | `CallForegroundService`, the microphone of the chat call in progress | kept, with its Play foreground-service declaration to file |
+| `BLUETOOTH_CONNECT` | Android 12+: the connected devices of the Resources page; asked at a chat call's first Bluetooth route (refused, the other routes still work) | kept |
 | `CAMERA` | photos, QR code of the ntfy link (plugins) | kept |
 | `ACCESS_COARSE_LOCATION` | geolocation of notes | kept |
 | `ACCESS_FINE_LOCATION` | geolocation of notes | kept |

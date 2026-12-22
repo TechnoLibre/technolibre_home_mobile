@@ -1,13 +1,18 @@
 package ca.erplibre.home.call;
 
+import android.Manifest;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Build;
 
 import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -26,9 +31,23 @@ import java.util.List;
  * user's choice (answer, reject, hangup, hold, unhold) is kept until the
  * page listens, the plugin not loaded yet included; route, mute and silence
  * events are only sent to current listeners.
+ *
+ * BLUETOOTH_CONNECT (Android 12+) is asked when the user first chooses a
+ * Bluetooth route (CallRoutes.asksBluetooth), never before: on Android 12
+ * and 13 it names the headset in the route list, from Android 14 Telecom
+ * names it without the permission. The route is requested whatever the
+ * answer.
  */
-@CapacitorPlugin(name = "ErplibreCall")
+@CapacitorPlugin(
+    name = "ErplibreCall",
+    permissions = {
+        @Permission(alias = CallPlugin.BLUETOOTH, strings = { Manifest.permission.BLUETOOTH_CONNECT }),
+    }
+)
 public class CallPlugin extends Plugin {
+
+    /** Permission alias of BLUETOOTH_CONNECT. */
+    static final String BLUETOOTH = "bluetooth";
 
     /** The log tag of the call code. */
     public static final String TAG = "ErplibreCall";
@@ -181,6 +200,21 @@ public class CallPlugin extends Plugin {
 
     @PluginMethod
     public void requestEndpoint(PluginCall call) {
+        boolean neverAsked = getPermissionState(BLUETOOTH) == PermissionState.PROMPT;
+        if (CallRoutes.asksBluetooth(Build.VERSION.SDK_INT, call.getString("endpointId"), neverAsked)) {
+            requestPermissionForAlias(BLUETOOTH, call, "bluetoothAnswered");
+            return;
+        }
+        switchEndpoint(call);
+    }
+
+    /** The answer to BLUETOOTH_CONNECT, granted or not: the Bluetooth route is requested all the same. */
+    @PermissionCallback
+    private void bluetoothAnswered(PluginCall call) {
+        switchEndpoint(call);
+    }
+
+    private void switchEndpoint(PluginCall call) {
         String callId = call.getString("callId");
         String endpointId = call.getString("endpointId");
         CallBackend b = backend();

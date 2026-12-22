@@ -8116,7 +8116,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                         },
                         status: "experimental",
                         dependsOn: ["chat.call-lifecycle", "chat.call-media", "chat.call-mesh"],
-                        permissions: ["microphone", "self_managed_calls", "audio_routing"],
+                        permissions: ["microphone", "self_managed_calls", "audio_routing", "bluetooth"],
                         demo: NONE_PLUMBING,
                         howItWorks: {
                             en: "The ErplibreCall plugin (src/plugins/callPlugin.ts) names a call "
@@ -8136,6 +8136,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                                 + "account session of the call stays in memory (CallSession): swiping the app away "
                                 + "from Recents sends leave_call natively, and Decline with no page left ends the "
                                 + "invitation natively. Telecom knows a call by a random token, never by its account. "
+                                + "On Android 12+, BLUETOOTH_CONNECT is asked "
+                                + "when the user first chooses a Bluetooth route: it names the headset on Android 12 "
+                                + "and 13, Telecom names it from Android 14; refused, the routes still work. "
                                 + "MANAGE_OWN_CALLS and the phoneCall and "
                                 + "microphone service types are granted at install; the microphone is asked before a "
                                 + "call.",
@@ -8157,7 +8160,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                                 + "(CallForegroundService, CallNotifier). La session du compte reste en mémoire "
                                 + "(CallSession) : balayer l'app des Récents envoie leave_call en natif, et Refuser "
                                 + "sans page restante termine l'invitation en natif. Telecom connaît un appel par un "
-                                + "jeton aléatoire, jamais par son compte. "
+                                + "jeton aléatoire, jamais par son compte. Dès Android 12, BLUETOOTH_CONNECT est "
+                                + "demandée au premier choix d'une route Bluetooth : elle "
+                                + "nomme le casque sur Android 12 et 13, Telecom le nomme dès Android 14 ; refusée, "
+                                + "les routes marchent quand même. "
                                 + "MANAGE_OWN_CALLS et les types de service phoneCall et microphone "
                                 + "sont accordés à l'installation ; le micro est demandé avant un appel.",
                         },

@@ -145,6 +145,18 @@ public final class CallRoutes {
         }
     }
 
+    /**
+     * Whether choosing the route endpointId asks for BLUETOOTH_CONNECT
+     * first: a Bluetooth route, from Android 12 (sdk 31), when the app has
+     * never asked for it. The route is requested whatever the answer. On
+     * sdk 31 to 33 the permission names the device, a refusal only leaves
+     * it unnamed; from sdk 34 Telecom names its endpoints itself, and the
+     * question only grants the permission ahead.
+     */
+    public static boolean asksBluetooth(int sdk, String endpointId, boolean neverAsked) {
+        return sdk >= 31 && neverAsked && bluetoothIndex(endpointId) >= 0;
+    }
+
     /** The routes as the JSON array of the "endpoints" event: objects with id, kind and name. */
     public static JSONArray toJson(List<Route> routes) {
         JSONArray out = new JSONArray();

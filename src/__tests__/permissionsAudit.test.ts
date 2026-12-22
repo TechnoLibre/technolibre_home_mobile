@@ -52,9 +52,10 @@ const LOGICAL_TO_ANDROID: Record<string, string[]> = {
     // Tout le carnet de contacts de l'appareil : demandée seulement au
     // toucher du bouton du contact du téléphone, elle se réclame.
     contacts:      ["android.permission.READ_CONTACTS"],
-    // Nombre d'appareils Bluetooth connectés : il décrit l'entourage de
-    // l'appareil, il se réclame. BLUETOOTH jusqu'à Android 11,
-    // BLUETOOTH_CONNECT ensuite.
+    // The connected Bluetooth devices describe the people and things around
+    // the device: claimed by a feature. BLUETOOTH up to Android 11,
+    // BLUETOOTH_CONNECT from Android 12, which calls ask at the first
+    // choice of a Bluetooth route.
     bluetooth:     [
         "android.permission.BLUETOOTH",
         "android.permission.BLUETOOTH_CONNECT",
@@ -176,9 +177,13 @@ describe("permissions audit", () => {
 });
 
 describe("permissions audit of the app's calls", () => {
-    it("voice calls claim the microphone, self-managed calls and audio routing, never CALL_PHONE", () => {
+    it("voice calls claim the microphone, self-managed calls, audio routing and Bluetooth, never CALL_PHONE", () => {
         const voice = flatten(FEATURE_TREE).find((n) => n.id === "chat.calls.voice");
-        expect(voice?.permissions).toEqual(["microphone", "self_managed_calls", "audio_routing"]);
+        expect(voice?.permissions).toEqual(["microphone", "self_managed_calls", "audio_routing", "bluetooth"]);
+    });
+
+    it("declares BLUETOOTH_CONNECT, asked at the first Bluetooth route of a call", () => {
+        expect(manifestPerms()).toContain("android.permission.BLUETOOTH_CONNECT");
     });
 
     it("declares the self-managed call permissions in the main manifest", () => {
