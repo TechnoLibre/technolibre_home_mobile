@@ -273,6 +273,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   battery nearly full, a charge the phone paused or a cable pulled out
   reads « Unknown », never a verdict. Results named by the user (« blue
   cable ») are kept on the phone, the last ten, to compare
+- **Hardware report** — « Hardware report › » at the top of Options ›
+  System resources opens a page that reads everything Resources shows
+  (device, chip and memory, storage, battery, USB, display, sound,
+  buttons, cameras, sensors, other parts, networks) and previews it as
+  text or JSON; « Share » hands both files to Android's share sheet. Each
+  section keeps only listed fields: no serial number, IMEI, MAC address,
+  Bluetooth or Wi-Fi name, or account
 - **uiautomator checks of the Resources families and tests** — the
   `resources` scenario checks the four families, that neither guide is
   listed there any more, « Open all », « On this page », which brings a

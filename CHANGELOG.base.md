@@ -279,6 +279,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   battery nearly full, a charge the phone paused or a cable pulled out
   reads « Unknown », never a verdict. Results named by the user (« blue
   cable ») are kept on the phone, the last ten, to compare
+- **Hardware report** — « Hardware report › » at the top of Options ›
+  System resources opens a page that reads everything Resources shows
+  (device, chip and memory, storage, battery, USB, display, sound,
+  buttons, cameras, sensors, other parts, networks) and previews it as
+  text or JSON; « Share » hands both files to Android's share sheet. Each
+  section keeps only listed fields: no serial number, IMEI, MAC address,
+  Bluetooth or Wi-Fi name, or account
 - **uiautomator checks of the Resources families and tests** — the
   `resources` scenario checks the four families, that neither guide is
   listed there any more, « Open all », « On this page », which brings a
@@ -2224,6 +2231,14 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   le téléphone a suspendue ou un câble débranché donnent « Inconnue »,
   jamais un verdict. Les résultats nommés par la personne (« câble bleu »)
   restent sur le téléphone, les dix derniers, pour comparer
+- **Rapport matériel** — « Rapport matériel › » en tête d'Options ›
+  Ressources système ouvre une page qui lit tout ce que Ressources montre
+  (appareil, puce et mémoire, stockage, batterie, USB, écran, son,
+  boutons, caméras, capteurs, autres composants, réseaux) et l'affiche en
+  texte ou en JSON ; « Partager » remet les deux fichiers à la feuille de
+  partage d'Android. Chaque section ne garde que les champs listés : ni
+  numéro de série, ni IMEI, ni adresse MAC, ni nom Bluetooth ou Wi-Fi, ni
+  compte
 - **Vérifications uiautomator des familles et des tests de Ressources** —
   le scénario `resources` vérifie les quatre familles, qu'aucun des deux
   guides n'y figure plus, « Tout ouvrir », « Sur cette page », qui amène

@@ -379,6 +379,12 @@
     border-radius: 0.6rem;
 }
 
+// « Rapport matériel › » opens its own page: one chip across the width.
+.devres__report-link {
+    border-radius: 0.6rem;
+    text-align: start;
+}
+
 // ── Families ─────────────────────────────────────────────────────────────────
 
 // A family opens with a thick rule across the page above its heading, so

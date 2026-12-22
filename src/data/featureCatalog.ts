@@ -5639,6 +5639,52 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
             },
             {
+                id: "system.device-hardware-report",
+                label: { en: "Hardware report", fr: "Rapport matériel" },
+                description: {
+                    en: "Options › Resources › « Hardware report › »: everything Resources reads, from the device and its chip to the networks, previewed as text or JSON and shared as two files through Android's share sheet, to attach to a request for help. No serial number, IMEI, MAC address, Bluetooth or Wi-Fi name, or account.",
+                    fr: "Options › Ressources › « Rapport matériel › » : tout ce que Ressources lit, de l'appareil et sa puce aux réseaux, en aperçu texte ou JSON et partagé en deux fichiers par la feuille de partage d'Android, à joindre à une demande d'aide. Ni numéro de série, ni IMEI, ni adresse MAC, ni nom Bluetooth ou Wi-Fi, ni compte.",
+                },
+                dependsOn: ["system.hardware-measures", "system.device-resources"],
+                status: "experimental",
+                howItWorks: {
+                    en: "OptionsResourcesReportComponent, at /options/resources/report, opened by the "
+                        + "« Rapport matériel › » button at the top of Ressources, reads once at mount "
+                        + "(readReport): HardwarePlugin and DeviceStatsPlugin, each read on its own, a "
+                        + "rejection giving null and one log. buildReport keeps twelve sections, the "
+                        + "page's but Localisation, each copying only the fields its whitelist names: "
+                        + "a field a bridge type gains later stays out. Never copied: serial, IMEI, MAC "
+                        + "or address, Wi-Fi name, Android ID (Device.getId is not called), boot "
+                        + "properties, position, the id of a USB, audio or input device, a microphone's "
+                        + "id; a product, input or microphone name only for a built-in part, never a "
+                        + "Bluetooth or USB one; no USB accessory description or version. The text and "
+                        + "the JSON (format erplibre-hardware-report, version 1) go to cache/share "
+                        + "(stageShareTexts) and to Share.share together.",
+                    fr: "OptionsResourcesReportComponent, à /options/resources/report, ouvert par le "
+                        + "bouton « Rapport matériel › » en tête de Ressources, lit une fois au montage "
+                        + "(readReport) : HardwarePlugin et DeviceStatsPlugin, chaque lecture à part, un "
+                        + "refus donnant null et une ligne de journal. buildReport garde douze sections, "
+                        + "celles de la page sauf Localisation, chacune ne copiant que les champs que "
+                        + "nomme sa liste blanche : un champ ajouté plus tard à un type du pont reste "
+                        + "dehors. Jamais copiés : numéro de série, IMEI, MAC ou adresse, nom du Wi-Fi, "
+                        + "Android ID (Device.getId n'est pas appelé), propriétés de démarrage, position, "
+                        + "l'id d'un appareil USB, audio ou d'entrée, l'id d'un micro ; un nom de produit, "
+                        + "d'entrée ou de micro seulement pour une pièce intégrée, jamais pour une "
+                        + "Bluetooth ou USB ; ni description ni version d'accessoire USB. Le texte et le "
+                        + "JSON (format erplibre-hardware-report, version 1) vont dans cache/share "
+                        + "(stageShareTexts) puis ensemble à Share.share.",
+                },
+                demo: { kind: "route", url: "/options/resources/report" },
+                files: [
+                    "src/components/options/resources/hardware_report.ts",
+                    "src/components/options/resources/options_resources_report_component.ts",
+                    "src/components/options/resources/options_resources_report_component.scss",
+                ],
+                tests: [
+                    "src/__tests__/hardwareReport.test.ts",
+                ],
+            },
+            {
                 id: "system.repair-guide",
                 label: { en: "Repair guide", fr: "Guide de réparation" },
                 description: {

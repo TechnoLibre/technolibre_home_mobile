@@ -26,6 +26,7 @@ import { OptionsTranslationComponent } from "../components/options/translation/o
 import { OptionsProcessesComponent } from "../components/options/processes/options_processes_component";
 import { OptionsResourcesComponent } from "../components/options/resources/options_resources_component";
 import { OptionsResourcesTopComponent } from "../components/options/resources/options_resources_top_component";
+import { OptionsResourcesReportComponent } from "../components/options/resources/options_resources_report_component";
 import { OptionsCodeComponent } from "../components/options/code/options_code_component";
 import { OptionsLanguageComponent } from "../components/options/language/options_language_component";
 import { OptionsFeaturesComponent } from "../components/options/features/options_features_component";
@@ -128,6 +129,7 @@ export const routes: Route[] = gateDeveloperRoutes([
 	{ pathname: "/options/processes", component: OptionsProcessesComponent },
 	{ pathname: "/options/resources", component: OptionsResourcesComponent },
 	{ pathname: "/options/resources/top", component: OptionsResourcesTopComponent },
+	{ pathname: "/options/resources/report", component: OptionsResourcesReportComponent },
 	{ pathname: "/options/guides/repair", component: OptionsRepairGuideComponent },
 	{ pathname: "/options/guides/free-os", component: OptionsFreeOsGuideComponent },
 	{ pathname: "/options/security", component: OptionsSecurityComponent },

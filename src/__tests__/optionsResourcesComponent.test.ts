@@ -529,6 +529,17 @@ describe("Options › Ressources page", () => {
         expect(urls).toEqual(["/options/resources/top"]);
     });
 
+    it("Rapport matériel opens the report page", async () => {
+        const eventBus = new EventTarget();
+        const urls: string[] = [];
+        eventBus.addEventListener("routernav", (e) => urls.push((e as CustomEvent).detail.url));
+        await mountPage({ eventBus });
+        const button = host.querySelector<HTMLButtonElement>(".devres__contents button#res-report");
+        expect(button?.textContent?.trim()).toBe(t("resources.report.open"));
+        button!.click();
+        expect(urls).toEqual(["/options/resources/report"]);
+    });
+
     it("puts each section under its family heading, with an icon and a heading of its own", async () => {
         await mountPage();
         const families = [...host.querySelectorAll<HTMLElement>("section.devres__family")];

@@ -775,6 +775,18 @@ secteur plus rapide que le port d'un ordinateur et un téléphone sans
 mesure du courant qui dit « Inconnue » sortent en lignes `À LA MAIN :`.
 N'écrit rien.
 
+### `hardware_report` — le rapport matériel, aperçu seul
+
+| Vérification | Ce qui est prouvé |
+|--------------|-------------------|
+| `apercu` | Options › 📊 Ressources système, « Rapport matériel › » en tête de page : la page « Rapport matériel » montre un aperçu texte qui porte « == Système == » et « == Réseaux == », aucun texte de la page ne se lit comme une adresse MAC, et « Partager » est affiché |
+| `json` | « JSON » change l'aperçu en JSON, qui porte `"format": "erplibre-hardware-report"`, toujours sans adresse MAC |
+
+« Partager » n'est jamais touché : la feuille de partage quitterait
+l'app. La feuille qui offre les deux fichiers, une appli de courriel qui
+les joint tous deux sans nom de Wi-Fi ni de Bluetooth, et TalkBack qui lit
+l'aperçu sortent en lignes `À LA MAIN :`. N'écrit rien.
+
 ### `keep_awake` — « Empêcher la mise en veille » : case et drapeau d'écran
 
 Options, la recherche « ecran », la ligne « Mise en veille » ouverte. La
@@ -1362,6 +1374,14 @@ Python standard library only, nothing installed on the phone.
   cables compared by name, a wall charger faster than a computer port and
   a phone without a current reading saying « Inconnue » are MANUAL lines.
   Writes nothing.
+- `hardware_report`: « Rapport matériel › » at the top of Options ›
+  System resources opens the report page, whose text preview holds
+  « == Système == » and « == Réseaux == », with no text read as a MAC
+  address and « Partager » shown; « JSON » turns the preview into the
+  JSON, holding `"format": "erplibre-hardware-report"`. « Partager » is
+  never tapped: the share sheet would leave the app. The sheet offering
+  both files, a mail app attaching them without a Wi-Fi or Bluetooth
+  name, and TalkBack reading the preview are MANUAL lines. Writes nothing.
 - `keep_awake`: Options, the search « ecran », the row « Mise en
   veille » opened. The box and `KEEP_SCREEN_ON` on the app's window
   (`dumpsys window windows`) agree on opening and after each of six

@@ -11,7 +11,7 @@ vi.mock("@capacitor/filesystem", () => ({
 
 import {
     clearShareCache, fileUri, noteFolderNames, SHARE_CACHE_DIR, shareFileNames, stageShareData, stageShareFiles,
-    stageShareText, uriPath, writeShareText, zipPaths,
+    stageShareText, stageShareTexts, uriPath, writeShareText, zipPaths,
 } from "../services/share/noteShareFiles";
 import type { ShareMedia } from "../services/share/noteShareTypes";
 
@@ -102,6 +102,18 @@ describe("stageShareText and writeShareText", () => {
         expect(fs.writeFile).toHaveBeenCalledWith({ path: "share/a_b.gpx", data: "<gpx/>", directory: "CACHE", encoding: "utf8" });
         expect(fs.rmdir).not.toHaveBeenCalled();
         expect(fs.mkdir).not.toHaveBeenCalled();
+    });
+
+    it("stageShareTexts clears share/ once and writes each file beside the other", async () => {
+        const uris = await stageShareTexts([{ name: "a.txt", text: "A" }, { name: "a.json", text: "{}" }]);
+        expect(fs.rmdir).toHaveBeenCalledTimes(1);
+        expect(fs.rmdir.mock.invocationCallOrder[0]).toBeLessThan(fs.mkdir.mock.invocationCallOrder[0]);
+        expect(fs.mkdir.mock.invocationCallOrder[0]).toBeLessThan(fs.writeFile.mock.invocationCallOrder[0]);
+        expect(fs.writeFile.mock.calls.map((c) => c[0])).toEqual([
+            { path: "share/a.txt", data: "A", directory: "CACHE", encoding: "utf8" },
+            { path: "share/a.json", data: "{}", directory: "CACHE", encoding: "utf8" },
+        ]);
+        expect(uris).toEqual(["file:///cache/share/a.txt", "file:///cache/share/a.json"]);
     });
 });
 

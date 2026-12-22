@@ -308,6 +308,14 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   le téléphone a suspendue ou un câble débranché donnent « Inconnue »,
   jamais un verdict. Les résultats nommés par la personne (« câble bleu »)
   restent sur le téléphone, les dix derniers, pour comparer
+- **Rapport matériel** — « Rapport matériel › » en tête d'Options ›
+  Ressources système ouvre une page qui lit tout ce que Ressources montre
+  (appareil, puce et mémoire, stockage, batterie, USB, écran, son,
+  boutons, caméras, capteurs, autres composants, réseaux) et l'affiche en
+  texte ou en JSON ; « Partager » remet les deux fichiers à la feuille de
+  partage d'Android. Chaque section ne garde que les champs listés : ni
+  numéro de série, ni IMEI, ni adresse MAC, ni nom Bluetooth ou Wi-Fi, ni
+  compte
 - **Vérifications uiautomator des familles et des tests de Ressources** —
   le scénario `resources` vérifie les quatre familles, qu'aucun des deux
   guides n'y figure plus, « Tout ouvrir », « Sur cette page », qui amène

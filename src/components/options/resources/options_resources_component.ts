@@ -54,6 +54,7 @@ import {
 } from "./resources_view";
 import type { FamilyId, GnssFailure, OpenSections, ResourceFamily, SectionId } from "./resources_view";
 import { TOP_ROUTE } from "./resources_top_view";
+import { REPORT_ROUTE } from "./hardware_report";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -82,8 +83,10 @@ const ROW_SECTIONS: SectionId[] = ["battery", "networks", "storage", "sensors", 
  * Autres composants) and Connectivité (Réseaux, Localisation). Each section's
  * open state is remembered. At the top, « Sur cette page » has one button
  * per family, which scrolls to its heading, and « Tout ouvrir » / « Tout
- * fermer » open or close every section. A button at the end of Système
- * opens the app rankings.
+ * fermer » open or close every section; « Rapport matériel › » below
+ * them opens the report page, which reads every section but Localisation
+ * once, to share it.
+ * A button at the end of Système opens the app rankings.
  *
  * The open polled sections are read at each refresh (1, 5 or 30 s).
  * Sensors and GNSS run only while their section is open. A section holding
@@ -138,6 +141,8 @@ export class OptionsResourcesComponent extends EnhancedComponent {
                             <button type="button" class="devres__chip devres__fold-button" id="res-close-all"
                                     t-on-click="() => this.setAllSections(false)" t-esc="t('resources.close_all')"/>
                         </div>
+                        <button type="button" id="res-report" class="devres__chip devres__report-link"
+                                t-on-click="openReport" t-esc="t('resources.report.open')"/>
                     </div>
 
                     <!-- ── Refresh rate selector ────────────────────── -->
@@ -535,6 +540,11 @@ export class OptionsResourcesComponent extends EnhancedComponent {
     /** Opens Options › Ressources › Classements. */
     openTop(): void {
         this.navigate(TOP_ROUTE);
+    }
+
+    /** Opens Options › Ressources › Rapport matériel. */
+    openReport(): void {
+        this.navigate(REPORT_ROUTE);
     }
 
     sectionAnchor(id: SectionId): string {
