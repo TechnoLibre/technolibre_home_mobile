@@ -1029,6 +1029,7 @@ tenu, une requête ou un fragment, et toute autorité du paquet de l'appli
 - Le service qu'il pilote : `MediaPlaybackService.java`, dans le même dossier
 - Reprise, pure et testable : `ResumePolicy.java`, `ResumeStore.java`, `LastSession.java`, `IsoTime.java` ; le récepteur des boutons média `PlayerButtonReceiver.java`, même dossier
 - Vidéo : `VideoOverlay.java`, avec `FloatSnap.java` et `OverlayRect.java` purs et testables, même dossier ; les proportions de la fenêtre `android/app/src/main/java/ca/erplibre/home/PipAspect.java` ; la place `src/services/media/videoPlacement.ts`
+- Image dans l'image : `PipControl.java`, `PipExit.java` (pur et testable), même dossier ; `MainActivity.java` lui passe Accueil et chaque changement d'image dans l'image
 - Appelant : `src/services/media/mediaPlayerService.ts` (`env.mediaPlayer`)
 
 **Nom d'enregistrement :** `MediaPlayer`.
@@ -1161,3 +1162,15 @@ Les méthodes qui passent par le service (toutes sauf `volume`, `adjustVolume`, 
   vidéo ou choisir les pistes : le contrôleur d'une autre appli, même de
   confiance, ne peut ni prendre l'image ni rallumer la piste d'une vidéo
   fermée.
+- Image dans l'image : tant qu'une vidéo joue dans un autre mode que
+  `none`, quitter l'appli la garde dans l'image flottante d'Android, aux
+  proportions de la vidéo (bornées aux limites de 2,39:1 d'Android), sans
+  contrôles ni boutons. Android 12 et plus y entrent d'eux-mêmes d'après
+  les paramètres de l'activité, mis à jour à chaque changement du lecteur
+  ou du mode ; Android 8 à 11 y entrent depuis Accueil ; sous Android 8,
+  il n'y en a pas. L'image n'est pas offerte pour un son, une vidéo en
+  pause ou une fenêtre fermée. Fermer l'image (l'image dans l'image prend
+  fin et l'appli s'arrête, dans un ordre ou l'autre) laisse le son, comme
+  le bouton fermer de la fenêtre : l'appli reçoit
+  `videoMode {mode: "none", by: "close"}` et garde cet élément en son à
+  son retour. Agrandir l'image revient au mode d'avant.

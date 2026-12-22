@@ -1275,6 +1275,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   opens full screen when touched and leaves only the sound when closed;
   TalkBack can open, move and shrink it. It never goes full screen by
   itself
+- **Media library: picture-in-picture** — leaving the app while a video
+  plays keeps it in Android's floating picture (Android 8 and later;
+  automatic from Android 12); closing that picture leaves the sound
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
@@ -3530,6 +3533,9 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   proche, se réduit avec son bouton, s'ouvre en plein écran au toucher et
   ne laisse que le son une fois fermée ; TalkBack peut l'ouvrir, la
   déplacer et la réduire. Elle ne passe jamais en plein écran d'elle-même
+- **Bibliothèque média : image dans l'image** — quitter l'appli pendant
+  qu'une vidéo joue la garde dans l'image flottante d'Android (Android 8
+  et plus ; automatique dès Android 12) ; fermer cette image laisse le son
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

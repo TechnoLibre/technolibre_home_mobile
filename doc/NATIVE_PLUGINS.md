@@ -985,6 +985,7 @@ The library reads a root refused this way as `denied`.
 - The service it drives: `MediaPlaybackService.java`, in the same folder
 - Resume, pure and testable: `ResumePolicy.java`, `ResumeStore.java`, `LastSession.java`, `IsoTime.java`; the media button receiver `PlayerButtonReceiver.java`, same folder
 - Video: `VideoOverlay.java`, with `FloatSnap.java` and `OverlayRect.java` pure and testable, same folder; the window's aspect `android/app/src/main/java/ca/erplibre/home/PipAspect.java`; the placement `src/services/media/videoPlacement.ts`
+- Picture-in-picture: `PipControl.java`, `PipExit.java` (pure and testable), same folder; `MainActivity.java` hands it Home and each PiP change
 - Caller: `src/services/media/mediaPlayerService.ts` (`env.mediaPlayer`)
 
 **Registration name:** `MediaPlayer`.
@@ -1107,3 +1108,14 @@ The methods that reach the service (all but `volume`, `adjustVolume`, `positions
 - Only the app's own controllers may set the video surface or the track
   selection: another app's controller, even a trusted one, cannot take
   the picture or turn a closed video's track back on.
+- Picture-in-picture: while a video plays in a mode other than `none`,
+  leaving the app keeps it in Android's floating picture, at the video's
+  aspect (clamped to Android's 2.39:1 bounds), without controls or
+  buttons. Android 12 and later enter it themselves from the activity's
+  params, updated at each change of the player or of the mode; Android 8
+  to 11 enter it from Home; below Android 8 there is none. The picture
+  is not offered for a sound, a paused video or a closed window.
+  Closing the picture (the PiP ends and the app stops, in either order)
+  leaves the sound, as the window's close button does: the app hears
+  `videoMode {mode: "none", by: "close"}` and keeps that item as sound
+  when it comes back. Expanding the picture returns to the mode before.

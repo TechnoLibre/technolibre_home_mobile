@@ -686,6 +686,20 @@ describe("MediaPlayerService video placement", () => {
         expect(fake.api.setVideoMode).toHaveBeenCalledTimes(2);
     });
 
+    it("a closed PiP keeps that item as sound", async () => {
+        const { fake, service, id } = await setup();
+        await service.start();
+        fake.current.state = video(id);
+        fake.emitState(video(id));
+        expect(modes(fake)).toEqual([{ mode: "floating" }]);
+        fake.emitVideoMode({ mode: "none", by: "close" });
+        await service.refresh();
+        fake.emitState(video(id));
+        expect(modes(fake)).toEqual([{ mode: "floating" }]);
+        fake.emitState(video(id, "w.mp4", 2));
+        expect(modes(fake)).toEqual([{ mode: "floating" }, { mode: "floating" }]);
+    });
+
     it("a refused mode is asked again at the next change", async () => {
         const { fake, service, id } = await setup();
         vi.spyOn(console, "warn").mockImplementation(() => {});

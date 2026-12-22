@@ -14,6 +14,7 @@ import androidx.core.view.WindowInsetsCompat;
 
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginHandle;
 
 import android.util.Log;
 
@@ -114,15 +115,38 @@ public class MainActivity extends BridgeActivity {
     }
 
     /**
-     * Tells the call probe each picture-in-picture entry and exit: its page
-     * then shows the remote video alone in the PiP window. Only the probe's
-     * manifest lets the activity enter PiP, so a build without it never
-     * gets here. Called by the system from API 26 only.
+     * Tells each user of picture-in-picture its entry and exit: the media
+     * player, whose video then fills the PiP window, and, in a -PcallSpike
+     * build, the call probe, whose page then shows the remote video alone.
+     * Called by the system from API 26 only.
      */
     @Override
     public void onPictureInPictureModeChanged(boolean isInPictureInPictureMode, Configuration newConfig) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
+        MediaPlayerPlugin player = mediaPlayer();
+        if (player != null) player.onPipModeChanged(isInPictureInPictureMode);
         if (callProbe != null) callProbe.onPipModeChanged(isInPictureInPictureMode);
+    }
+
+    /**
+     * The person leaves the app (Home, another app): the media player
+     * enters picture-in-picture there on API 26 to 30 while a video plays;
+     * from API 31 its PiP params let Android enter it alone.
+     */
+    @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        MediaPlayerPlugin player = mediaPlayer();
+        if (player != null) player.onUserLeaveHint();
+    }
+
+    /** The loaded media player plugin; null before the bridge exists or without it. */
+    private MediaPlayerPlugin mediaPlayer() {
+        if (getBridge() == null) return null;
+        PluginHandle handle = getBridge().getPlugin("MediaPlayer");
+        if (handle == null) return null;
+        Plugin plugin = handle.getInstance();
+        return plugin instanceof MediaPlayerPlugin ? (MediaPlayerPlugin) plugin : null;
     }
 
     /**

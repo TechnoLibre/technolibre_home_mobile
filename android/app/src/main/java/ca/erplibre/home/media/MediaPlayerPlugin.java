@@ -3,6 +3,7 @@ package ca.erplibre.home.media;
 import android.content.ComponentName;
 import android.content.Context;
 import android.media.AudioManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -33,6 +34,8 @@ import com.google.common.util.concurrent.Futures;
 import com.google.common.util.concurrent.ListenableFuture;
 
 import com.getcapacitor.JSArray;
+
+import ca.erplibre.home.PipAspect;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -75,7 +78,15 @@ import org.json.JSONObject;
  * pixels (OverlayRect). With no service and no controller there is no
  * video: the mode hides the overlay and binds nothing. The overlay goes
  * with the controller on a disconnection, and with the plugin; the
- * activity's stop and start reach it (onHostStop, onHostStart).
+ * activity's stop, start and resume reach it (onHostStop, onHostStart,
+ * onHostResume).
+ *
+ * Picture-in-picture: after each state event and each mode change,
+ * updatePip gives the activity PiP params (PipControl, API 31+) whose
+ * auto-enter is on exactly while a video plays in a mode other than
+ * none; on API 26 to 30, MainActivity's onUserLeaveHint calls
+ * onUserLeaveHint here, which enters PiP in that same case. MainActivity
+ * hands each PiP change to onPipModeChanged, for the overlay.
  *
  * Events: state, the PlayerState of the controller after each change of
  * the player or of the session extras (the album); trackSkipped, the
@@ -104,6 +115,8 @@ public class MediaPlayerPlugin extends Plugin {
     private boolean destroyed;
     /** The video above the WebView, made for the connected controller; null before and after. Main looper only. */
     private VideoOverlay overlay;
+    /** The PiP params last given to the activity, "wants:aspect"; null before the first. Main looper only. */
+    private String pipParams;
 
     /** A command for a connected controller; runs on the main looper and settles its call itself. */
     private interface ControllerTask {
@@ -118,6 +131,7 @@ public class MediaPlayerPlugin extends Plugin {
     @Override
     protected void handleOnResume() {
         super.handleOnResume();
+        if (overlay != null) overlay.onHostResume();
         if (MediaPlaybackService.running()) {
             handler.post(() -> {
                 if (!destroyed && controllerFuture == null && MediaPlaybackService.running()) connect();
@@ -158,7 +172,46 @@ public class MediaPlayerPlugin extends Plugin {
 
     /** A mode the overlay entered by itself, sent to the page. Main looper. */
     private void overlayChanged(String mode, String by) {
+        updatePip();
         notifyListeners("videoMode", new JSObject().put("mode", mode).put("by", by));
+    }
+
+    /**
+     * Whether leaving the app now should keep the video in
+     * picture-in-picture: the connected controller plays a video item
+     * that the overlay shows. Main looper.
+     */
+    private boolean wantsPip() {
+        MediaController c = connected;
+        if (c == null || overlay == null) return false;
+        boolean video = MediaKinds.VIDEO.equals(PlayerModes.kindOf(c.getMediaMetadata().mediaType));
+        return PipControl.wants(video, c.isPlaying(), overlay.mode());
+    }
+
+    /** Gives the activity the PiP params of now when they changed (PipControl.update, API 31+). Main looper. */
+    private void updatePip() {
+        boolean wants = wantsPip();
+        PipAspect aspect = overlay == null ? PipAspect.of(null, null) : overlay.aspect();
+        String params = wants + ":" + aspect;
+        if (params.equals(pipParams)) return;
+        pipParams = params;
+        PipControl.update(getActivity(), wants, aspect);
+    }
+
+    /**
+     * Called by MainActivity's onUserLeaveHint (Home or another app): on
+     * API 26 to 30, enters picture-in-picture while a video plays and
+     * shows; from API 31 Android enters it from the params of updatePip.
+     * Main looper.
+     */
+    public void onUserLeaveHint() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S || !wantsPip()) return;
+        PipControl.enter(getActivity(), overlay.aspect());
+    }
+
+    /** Called by MainActivity at each picture-in-picture entry (active) and exit. Main looper. */
+    public void onPipModeChanged(boolean active) {
+        if (overlay != null) overlay.onPip(active);
     }
 
     /** Connects to the service already running when no controller exists. Main looper. */
@@ -187,7 +240,9 @@ public class MediaPlayerPlugin extends Plugin {
                 controller.addListener(new Player.Listener() {
                     @Override
                     public void onEvents(@NonNull Player player, @NonNull Player.Events events) {
-                        if (controller == connected) notifyListeners("state", stateOf(controller));
+                        if (controller != connected) return;
+                        updatePip();
+                        notifyListeners("state", stateOf(controller));
                     }
                 });
                 notifyListeners("state", stateOf(controller));
@@ -496,6 +551,7 @@ public class MediaPlayerPlugin extends Plugin {
             }
             if (controllerFuture == null && !MediaPlaybackService.running()) {
                 if (overlay != null) overlay.apply(VideoOverlay.NONE, null);
+                updatePip();
                 call.resolve();
                 return;
             }
@@ -519,6 +575,7 @@ public class MediaPlayerPlugin extends Plugin {
                         getContext().getResources().getDisplayMetrics().density, offset[0], offset[1]);
                 }
                 overlay.apply(mode, rectPx);
+                updatePip();
                 call.resolve();
             });
         });
@@ -692,6 +749,7 @@ public class MediaPlayerPlugin extends Plugin {
             connected = null;
             controllerFuture = null;
             releaseOverlay();
+            updatePip();
             if (future != null) MediaController.releaseFuture(future);
             notifyListeners("state", inactive());
         }

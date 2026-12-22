@@ -1432,6 +1432,9 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   proche, se réduit avec son bouton, s'ouvre en plein écran au toucher et
   ne laisse que le son une fois fermée ; TalkBack peut l'ouvrir, la
   déplacer et la réduire. Elle ne passe jamais en plein écran d'elle-même
+- **Bibliothèque média : image dans l'image** — quitter l'appli pendant
+  qu'une vidéo joue la garde dans l'image flottante d'Android (Android 8
+  et plus ; automatique dès Android 12) ; fermer cette image laisse le son
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

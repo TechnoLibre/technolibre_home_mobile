@@ -24,6 +24,7 @@ import androidx.media3.common.util.UnstableApi;
 import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.media3.ui.PlayerView;
 
+import ca.erplibre.home.PipAspect;
 import ca.erplibre.home.R;
 
 import java.util.ArrayList;
@@ -56,15 +57,21 @@ import java.util.List;
  *
  * The video track is disabled exactly while the mode is "none" or the
  * activity is stopped outside picture-in-picture, so a closed video plays
- * as sound only. TalkBack reads the floating PlayerView as video_window,
- * with the actions full_screen, move_left, move_right and reduce_video or
- * enlarge_video; the texts come from PlayerStrings. Inline, the native
- * view is left out of the accessibility tree: the page's labelled box and
- * its full-screen button say the same thing in the page's reading order.
- * Full screen hides the WebView's tree, so TalkBack does not reach the
- * page under the video; leaving full screen, release and a stop outside
- * picture-in-picture give the WebView back its own setting.
- * Main looper only.
+ * as sound only. In picture-in-picture (onPip) the frame fills the host,
+ * which follows the WebView to the whole PiP window, with neither the
+ * player's controls nor the window's buttons; the mode is kept, and
+ * shows again when the PiP ends. A PiP window the person closes (PipExit:
+ * the PiP ended and the activity stopped, in either order) applies "none"
+ * and tells the listener by "close", like the close button. TalkBack
+ * reads the floating PlayerView as video_window, with the actions
+ * full_screen, move_left, move_right and reduce_video or enlarge_video;
+ * the texts come from PlayerStrings. Inline, the native view is left out
+ * of the accessibility tree: the page's labelled box and its full-screen
+ * button say the same thing in the page's reading order. Full screen
+ * hides the WebView's tree, so TalkBack does not reach the page under the
+ * video; leaving full screen, release and a stop outside
+ * picture-in-picture give the WebView back its own setting. Main looper
+ * only.
  */
 @OptIn(markerClass = UnstableApi.class)
 final class VideoOverlay {
@@ -115,6 +122,12 @@ final class VideoOverlay {
     private boolean reduced;
     /** Set while the activity is stopped outside picture-in-picture. */
     private boolean hostStopped;
+    /** Set while the activity is stopped, in picture-in-picture or not. */
+    private boolean activityStopped;
+    /** Set while the activity is in picture-in-picture. */
+    private boolean pip;
+    /** Tells a closed PiP window from one expanded back to the app. */
+    private final PipExit pipExit = new PipExit();
     /** False until the constructor ends, so making the overlay changes nothing of the player. */
     private boolean ready;
     /** Set by release: a layout posted before it does nothing. */
@@ -207,6 +220,11 @@ final class VideoOverlay {
         return mode;
     }
 
+    /** The video's aspect for a PiP window, 16:9 while its size is unknown. */
+    PipAspect aspect() {
+        return PipAspect.of(videoWidth(), videoHeight());
+    }
+
     boolean reduced() {
         return reduced;
     }
@@ -240,20 +258,52 @@ final class VideoOverlay {
 
     /**
      * The activity stopped: outside picture-in-picture the video track is
-     * disabled and the host hidden, so the sound goes on alone.
+     * disabled and the host hidden, so the sound goes on alone; in PiP that
+     * waits for the PiP's end (onPip). The stop that comes with a closed PiP
+     * window applies "none" (closeIfDismissed).
      */
     void onHostStop(boolean inPip) {
+        pipExit.stopped();
+        activityStopped = true;
         if (!inPip) {
             hostStopped = true;
             layout();
         }
+        closeIfDismissed();
     }
 
-    /** The activity is visible again: the mode shows as before. */
+    /**
+     * The activity is visible again: the mode shows as before. A start
+     * undoes the stop before it for PipExit, as when the screen turns back
+     * on under a PiP window.
+     */
     void onHostStart() {
+        pipExit.resumed();
+        activityStopped = false;
         if (!hostStopped) return;
         hostStopped = false;
         layout();
+    }
+
+    /** The activity resumed: a PiP that ended before is an expanded one, not a closed one. */
+    void onHostResume() {
+        pipExit.resumed();
+    }
+
+    /**
+     * The activity entered (active) or left picture-in-picture: the frame
+     * fills the window, then the mode before shows again, unless the
+     * person closed the PiP window. A PiP that ends after the activity
+     * stopped leaves it stopped outside PiP: the host stays hidden and the
+     * video track disabled, for this mode and any applied before
+     * onHostStart.
+     */
+    void onPip(boolean active) {
+        pipExit.pip(active);
+        pip = active;
+        if (!active) hostStopped = activityStopped;
+        layout();
+        if (!active) closeIfDismissed();
     }
 
     /** Takes the overlay out of the window; the player and its track selection stay as they are. */
@@ -265,6 +315,14 @@ final class VideoOverlay {
         back.remove();
         webView.removeOnLayoutChangeListener(follow);
         content.removeView(host);
+    }
+
+    /** A closed PiP window: sound only for this item, said to the listener by "close". */
+    private void closeIfDismissed() {
+        if (pipExit.dismissed() && !NONE.equals(mode)) {
+            apply(NONE, null);
+            listener.modeChanged(NONE, "close");
+        }
     }
 
     static boolean isMode(String m) {
@@ -305,11 +363,11 @@ final class VideoOverlay {
     /** Lays the current mode out; sets the video track, Back, the page's accessibility tree and the actions. */
     private void layout() {
         if (!ready || released) return;
-        boolean shown = !NONE.equals(mode) && !hostStopped && (!INLINE.equals(mode) || rect != null);
+        boolean shown = !NONE.equals(mode) && !hostStopped && (pip || !INLINE.equals(mode) || rect != null);
         soundOnly(NONE.equals(mode) || hostStopped);
-        back.setEnabled(FULL.equals(mode) && !hostStopped);
+        back.setEnabled(FULL.equals(mode) && !hostStopped && !pip);
         hidePage(shown && FULL.equals(mode));
-        boolean floating = FLOATING.equals(mode);
+        boolean floating = FLOATING.equals(mode) && !pip;
         close.setVisibility(floating ? View.VISIBLE : View.GONE);
         reduce.setVisibility(floating ? View.VISIBLE : View.GONE);
         if (!shown) {
@@ -322,7 +380,13 @@ final class VideoOverlay {
         FrameLayout.LayoutParams video = (FrameLayout.LayoutParams) view.getLayoutParams();
         video.topMargin = floating ? bar : 0;
         view.setLayoutParams(video);
-        if (FULL.equals(mode)) {
+        if (pip) {
+            lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+            lp.height = ViewGroup.LayoutParams.MATCH_PARENT;
+            lp.leftMargin = 0;
+            lp.topMargin = 0;
+            view.setUseController(false);
+        } else if (FULL.equals(mode)) {
             lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
             lp.height = ViewGroup.LayoutParams.MATCH_PARENT;
             lp.leftMargin = 0;
@@ -393,7 +457,7 @@ final class VideoOverlay {
         reduce.setImageResource(reduced ? R.drawable.ic_video_enlarge : R.drawable.ic_video_reduce);
         for (int id : actions) ViewCompat.removeAccessibilityAction(view, id);
         actions.clear();
-        if (!FLOATING.equals(mode)) return;
+        if (!FLOATING.equals(mode) || pip) return;
         actions.add(ViewCompat.addAccessibilityAction(view, strings.get("full_screen"), (v, args) -> {
             tap();
             return true;
@@ -419,7 +483,7 @@ final class VideoOverlay {
      * no touch.
      */
     private boolean onTouch(View v, MotionEvent e) {
-        if (!FLOATING.equals(mode)) return false;
+        if (!FLOATING.equals(mode) || pip) return false;
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 downX = e.getRawX();

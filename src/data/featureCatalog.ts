@@ -12773,6 +12773,26 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
                 dependsOn: ["media.player-screen"],
             },
+            {
+                id: "media.pip",
+                label: { en: "Picture-in-picture", fr: "Image dans l'image" },
+                description: {
+                    en: "A playing video follows the person out of the app in Android's picture-in-picture window.",
+                    fr: "Une vidéo en cours suit la personne hors de l'appli dans la fenêtre image dans l'image d'Android.",
+                },
+                status: "experimental",
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/media/PipControl.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/PipExit.java",
+                    "android/app/src/main/java/ca/erplibre/home/MainActivity.java",
+                ],
+                tests: [
+                    "android/app/src/test/java/ca/erplibre/home/media/PipControlTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/media/PipExitTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/MainActivityPipSourceTest.java",
+                ],
+                dependsOn: ["media.video"],
+            },
         ],
     },
 ];

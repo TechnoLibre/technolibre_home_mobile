@@ -105,6 +105,15 @@ describe("media player build", () => {
 		expect(xml).toContain('<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />');
 	});
 
+	it("the main activity may enter picture-in-picture", () => {
+		const xml = read(MANIFEST);
+		const at = xml.indexOf('android:name=".MainActivity"');
+		expect(at).toBeGreaterThan(0);
+		const activity = xml.slice(xml.lastIndexOf("<activity", at), xml.indexOf(">", at) + 1);
+		expect(activity).toContain('android:supportsPictureInPicture="true"');
+		expect(activity).toMatch(/android:configChanges="[^"]*screenSize[^"]*smallestScreenSize[^"]*screenLayout/);
+	});
+
 	it("a headset or the media card can resume the last queue", () => {
 		const xml = read(MANIFEST);
 		const service = serviceBlock(xml, ".media.MediaPlaybackService");
