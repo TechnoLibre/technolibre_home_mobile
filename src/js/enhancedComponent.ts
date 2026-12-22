@@ -24,6 +24,8 @@ import { MapStore } from "../services/map/mapStore";
 import type { SecurityLogService } from "../services/security/securityLogService";
 import type { ScanJournal } from "../services/security/scanJournal";
 import type { AppEventLog } from "../services/security/appEvents";
+import { MediaLibraryService } from "../services/media/mediaLibraryService";
+import { MediaLibraryStore } from "../services/media/mediaLibraryStore";
 import { Events } from "../constants/events";
 
 export abstract class EnhancedComponent extends Component {
@@ -130,6 +132,14 @@ export abstract class EnhancedComponent extends Component {
 	/** The writer of the app's own events into the security log; undefined off a native platform. */
 	public get securityEvents(): AppEventLog | undefined {
 		return this.env.securityEvents;
+	}
+
+	public get mediaLibrary(): MediaLibraryService {
+		return this.env.mediaLibrary;
+	}
+
+	public get mediaLibraryStore(): MediaLibraryStore {
+		return this.env.mediaLibraryStore;
 	}
 
 	/** Translation function — call as `t("key")` in templates and code. */

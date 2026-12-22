@@ -12536,8 +12536,12 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "android/app/src/main/java/ca/erplibre/home/media/MediaCovers.java",
                     "android/app/src/main/java/ca/erplibre/home/media/MediaUris.java",
                     "android/app/src/main/java/ca/erplibre/home/media/MediaLibraryPlugin.java",
+                    "src/services/media/mediaIndex.ts",
+                    "src/services/media/mediaLibraryService.ts",
                 ],
                 tests: [
+                    "src/__tests__/mediaIndex.test.ts",
+                    "src/__tests__/mediaLibraryService.test.ts",
                     "android/app/src/test/java/ca/erplibre/home/media/NaturalOrderTest.java",
                     "android/app/src/test/java/ca/erplibre/home/media/MediaKindsTest.java",
                     "android/app/src/test/java/ca/erplibre/home/media/TreeWalkTest.java",

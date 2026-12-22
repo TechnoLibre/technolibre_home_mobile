@@ -1830,6 +1830,7 @@ provider itself (`isChildDocument`), on every tree URI.
 Anything else is refused with `uri_not_allowed`: `file:`, `http(s):`,
 `android.resource:`, a single-document grant, a tree not held, a query or
 fragment, and every authority of the app's own package (its FileProvider).
+The library reads a root refused this way as `denied`.
 
 ### Limits
 
@@ -1959,7 +1960,8 @@ lui-même (`isChildDocument`), sur chaque URI d'arbre.
 Tout le reste est refusé avec `uri_not_allowed` : `file:`, `http(s):`,
 `android.resource:`, une autorisation sur un seul document, un arbre non
 tenu, une requête ou un fragment, et toute autorité du paquet de l'appli
-(son FileProvider).
+(son FileProvider). La bibliothèque lit une racine ainsi refusée comme
+`denied`.
 
 ### Limites
 

@@ -978,7 +978,8 @@ lui-même (`isChildDocument`), sur chaque URI d'arbre.
 Tout le reste est refusé avec `uri_not_allowed` : `file:`, `http(s):`,
 `android.resource:`, une autorisation sur un seul document, un arbre non
 tenu, une requête ou un fragment, et toute autorité du paquet de l'appli
-(son FileProvider).
+(son FileProvider). La bibliothèque lit une racine ainsi refusée comme
+`denied`.
 
 ### Limites
 
