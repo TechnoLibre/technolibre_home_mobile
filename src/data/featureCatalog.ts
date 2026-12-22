@@ -505,9 +505,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                                 + "NoteEntryMissingComponent, with « Link again… » (RELINK_ENTRY). "
                                 + "Without a probe (web, iOS, a rejected probe) entries display as before. "
                                 + "At app start, releaseUnusedGrants reads the persistable read "
-                                + "permissions held (NoteFile.persisted), then every note, and gives "
-                                + "back (NoteFile.release) each one no entry references as path or "
-                                + "originalUri: Android keeps a bounded number of them and drops the "
+                                + "permissions held (NoteFile.persisted), then every note and the "
+                                + "library's folder roots, and gives back (NoteFile.release) each one "
+                                + "no entry references as path or originalUri and no library root "
+                                + "holds: Android keeps a bounded number of them and drops the "
                                 + "oldest silently. A read that fails releases nothing.",
                             fr: "Une entrée `file` garde l'URI content:// du fichier choisi comme path, "
                                 + "avec son nom, son type MIME et sa taille. NoteEntryFileComponent "
@@ -520,9 +521,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                                 + "« Relier de nouveau… » (RELINK_ENTRY). Sans sonde (web, iOS, sonde "
                                 + "rejetée), les entrées s'affichent comme avant. Au démarrage de "
                                 + "l'app, releaseUnusedGrants lit les permissions de lecture "
-                                + "persistantes détenues (NoteFile.persisted), puis toutes les notes, "
-                                + "et rend (NoteFile.release) chacune qu'aucune entrée ne référence "
-                                + "comme path ou originalUri : Android en garde un nombre borné et "
+                                + "persistantes détenues (NoteFile.persisted), puis toutes les notes "
+                                + "et les racines de la bibliothèque, et rend (NoteFile.release) "
+                                + "chacune qu'aucune entrée ne référence comme path ou originalUri et "
+                                + "qu'aucune racine ne tient : Android en garde un nombre borné et "
                                 + "retire les plus anciennes sans prévenir. Une lecture qui échoue "
                                 + "ne rend rien.",
                         },
@@ -12497,6 +12499,26 @@ export const FEATURE_TREE: FeatureNode[] = [
                 tests: [
                     "src/__tests__/mediaLibraryStore.test.ts",
                 ],
+            },
+            {
+                id: "media.roots",
+                label: { en: "Library folders", fr: "Dossiers de la bibliothèque" },
+                description: {
+                    en: "Folders chosen in Android's folder picker, kept by a persistable read and write grant.",
+                    fr: "Dossiers choisis dans le sélecteur d'Android, gardés par une autorisation persistante en lecture et écriture.",
+                },
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/media/MediaLibraryPlugin.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/TreeGrant.java",
+                    "src/plugins/mediaLibraryPlugin.ts",
+                    "src/services/note/noteFileGrants.ts",
+                ],
+                tests: [
+                    "src/__tests__/noteFileGrants.test.ts",
+                    "android/app/src/test/java/ca/erplibre/home/media/TreeGrantTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/media/MediaLibraryPluginSourceTest.java",
+                ],
+                dependsOn: ["media.index"],
             },
         ],
     },

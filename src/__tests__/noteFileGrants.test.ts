@@ -11,6 +11,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const VIDEO = "content://com.example.docs/document/primary%3AMovies%2FVID_20260101120000.mp4";
 const DOC = "content://com.example.docs/document/42";
 const OTHER = "content://com.example.docs/document/77";
+const TREE = "content://com.example.docs/tree/primary%3AMusic%2FExample";
 
 function note(id: string, entries: NoteEntry[]): Note {
     return { id, title: id, done: false, archived: false, pinned: false, tags: [], entries };
@@ -65,10 +66,14 @@ describe("unusedGrants", () => {
         const notes = [note("n1", [entry("e1", "video", { path: VIDEO, linked: true })])];
         expect(unusedGrants(notes, [VIDEO, decoded])).toEqual([decoded]);
     });
+
+    it("unusedGrants leaves out the kept URIs", () => {
+        expect(unusedGrants([], [TREE, DOC], [TREE])).toEqual([DOC]);
+    });
 });
 
 describe("releaseUnusedGrants", () => {
-    function io(granted: string[], notes: Note[] | Error, failing: string[] = []) {
+    function io(granted: string[], notes: Note[] | Error, failing: string[] = [], kept: string[] | Error = []) {
         const calls: string[] = [];
         const released: string[] = [];
         return {
@@ -80,6 +85,11 @@ describe("releaseUnusedGrants", () => {
                 if (notes instanceof Error) throw notes;
                 return notes;
             }),
+            kept: vi.fn(async () => {
+                calls.push("kept");
+                if (kept instanceof Error) throw kept;
+                return kept;
+            }),
             release: vi.fn(async (o: { uri: string }) => {
                 calls.push("release");
                 if (failing.includes(o.uri)) throw new Error("release refused");
@@ -88,10 +98,10 @@ describe("releaseUnusedGrants", () => {
         };
     }
 
-    it("reads the grants before the notes", async () => {
+    it("reads the grants, then the notes, then the library roots", async () => {
         const deps = io([OTHER], [note("n1", [entry("e1", "file", { path: DOC, linked: true })])]);
         await expect(releaseUnusedGrants(deps)).resolves.toBe(1);
-        expect(deps.calls).toEqual(["persisted", "notes", "release"]);
+        expect(deps.calls).toEqual(["persisted", "notes", "kept", "release"]);
         expect(deps.released).toEqual([OTHER]);
     });
 
@@ -107,6 +117,20 @@ describe("releaseUnusedGrants", () => {
         await expect(releaseUnusedGrants(deps)).resolves.toBe(0);
         expect(deps.notes).not.toHaveBeenCalled();
         expect(deps.release).not.toHaveBeenCalled();
+    });
+
+    it("keeps a library root's tree grant that no note references", async () => {
+        const deps = io([TREE, OTHER], [], [], [TREE]);
+        await expect(releaseUnusedGrants(deps)).resolves.toBe(1);
+        expect(deps.released).toEqual([OTHER]);
+    });
+
+    it("releases nothing when the library roots cannot be read", async () => {
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        const deps = io([TREE, OTHER], [], [], new Error("no table"));
+        await expect(releaseUnusedGrants(deps)).resolves.toBe(0);
+        expect(deps.release).not.toHaveBeenCalled();
+        warn.mockRestore();
     });
 
     it("a release that rejects does not stop the others", async () => {
@@ -127,13 +151,24 @@ describe("persistable grant takers", () => {
         });
     }
 
-    // releaseUnusedGrants releases every grant no note entry references: a
-    // second taker must declare its URIs to referencedUris before it is added
-    it("NoteFilePlugin is the only taker of persistable grants", () => {
+    // releaseUnusedGrants releases every grant no note entry references and
+    // kept does not list: another taker must hand its URIs to kept first
+    it("NoteFilePlugin and MediaLibraryPlugin are the only takers of persistable grants", () => {
         const src = resolve(ROOT, "android/app/src/main/java");
         const takers = javaFiles(src)
             .filter((p) => readFileSync(p, "utf8").includes("takePersistableUriPermission"))
             .map((p) => relative(ROOT, p));
-        expect(takers).toEqual(["android/app/src/main/java/ca/erplibre/home/notefile/NoteFilePlugin.java"]);
+        expect(takers.sort()).toEqual([
+            "android/app/src/main/java/ca/erplibre/home/media/MediaLibraryPlugin.java",
+            "android/app/src/main/java/ca/erplibre/home/notefile/NoteFilePlugin.java",
+        ]);
+    });
+
+    it("app.ts hands the library roots to releaseUnusedGrants", () => {
+        const app = readFileSync(resolve(ROOT, "src/js/app.ts"), "utf8");
+        const start = app.indexOf("releaseUnusedGrants({");
+        expect(start).toBeGreaterThanOrEqual(0);
+        const call = app.slice(start, app.indexOf("})", start));
+        expect(call).toContain("kept: () => mediaLibraryStore.safRootUris()");
     });
 });

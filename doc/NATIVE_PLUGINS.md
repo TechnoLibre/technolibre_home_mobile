@@ -884,3 +884,36 @@ hundred MB never goes through the web view, neither whole nor in base64.
   before the dialog destroys it at once. `handleOnDestroy` releases the ones
   still held.
 - `handleOnDestroy` stops the worker (`shutdownNow`).
+
+## MediaLibraryPlugin
+
+**Files:**
+- TS bridge: `src/plugins/mediaLibraryPlugin.ts`
+- Java implementation: `android/app/src/main/java/ca/erplibre/home/media/MediaLibraryPlugin.java`
+- Pure, testable grant flags: `android/app/src/main/java/ca/erplibre/home/media/TreeGrant.java`
+
+**Registration name:** `MediaLibrary`.
+
+Holds the folder roots of the media library: trees chosen in Android's
+folder picker, read in place, never copied.
+
+### API
+
+| Method | Description |
+|--------|-------------|
+| `pickRoot()` | Opens `ACTION_OPEN_DOCUMENT_TREE`, local folders only (`EXTRA_LOCAL_ONLY`: the phone's storage, an SD card, USB storage), and resolves `{ root: { uri, name, writable } }`, or `{ root: null }` when the picker is closed. `uri` is the tree URI as the grant holds it; `name` is the folder's display name. Rejects with code `no_picker` when no picker exists, `not_persisted` when no read grant can be kept. |
+| `releaseRoot({ uri })` | Gives the tree's grant back, read and write. A grant not held is no error; a missing `uri` is rejected (« uri is required »). |
+
+### Grants
+
+- The picker is asked `TreeGrant.ASK`: read, write, persistable and prefix
+  (195). The answer's read and write modes are taken persistably; a
+  provider that refuses write leaves a read-only root (`writable: false`),
+  one that refuses read rejects `not_persisted`.
+- The name is read on a thread of its own; a failure after the grant gives
+  it back, so the web layer never receives a URI the app does not keep.
+- `releaseUnusedGrants`, at start, gives back every persistable grant no
+  note references, except the library's roots, read from the index
+  (`MediaLibraryStore.safRootUris`); a root list that cannot be read
+  releases nothing.
+- `handleOnDestroy` stops the name thread (`shutdownNow`).

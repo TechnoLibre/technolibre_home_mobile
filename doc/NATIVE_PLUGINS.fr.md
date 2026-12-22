@@ -916,3 +916,38 @@ centaines de Mo ne passe jamais par la WebView, ni entière ni en base64.
   puis détruit ; un échec avant le dialogue le détruit aussitôt.
   `handleOnDestroy` libère ceux qui restent.
 - `handleOnDestroy` arrête le fil de travail (`shutdownNow`).
+
+## MediaLibraryPlugin
+
+**Fichiers :**
+- Pont TS : `src/plugins/mediaLibraryPlugin.ts`
+- Implémentation Java : `android/app/src/main/java/ca/erplibre/home/media/MediaLibraryPlugin.java`
+- Drapeaux de l'autorisation, purs et testables : `android/app/src/main/java/ca/erplibre/home/media/TreeGrant.java`
+
+**Nom d'enregistrement :** `MediaLibrary`.
+
+Tient les racines de la bibliothèque média : des arborescences choisies
+dans le sélecteur de dossiers d'Android, lues en place, jamais recopiées.
+
+### API
+
+| Méthode | Description |
+|---------|-------------|
+| `pickRoot()` | Ouvre `ACTION_OPEN_DOCUMENT_TREE`, dossiers locaux seulement (`EXTRA_LOCAL_ONLY` : la mémoire du téléphone, une carte SD, une clé USB), et rend `{ root: { uri, name, writable } }`, ou `{ root: null }` quand le sélecteur est fermé. `uri` est l'URI d'arbre tel que l'autorisation le tient ; `name` est le nom affiché du dossier. Rejette avec le code `no_picker` quand aucun sélecteur n'existe, `not_persisted` quand aucune autorisation de lecture ne peut être gardée. |
+| `releaseRoot({ uri })` | Rend l'autorisation de l'arbre, lecture et écriture. Une autorisation non détenue n'est pas une erreur ; un `uri` absent est refusé (« uri is required »). |
+
+### Autorisations
+
+- Le sélecteur reçoit `TreeGrant.ASK` : lecture, écriture, persistance et
+  préfixe (195). Les modes lecture et écriture de la réponse sont pris de
+  façon persistante ; un fournisseur qui refuse l'écriture laisse une
+  racine en lecture seule (`writable: false`), un qui refuse la lecture
+  rejette `not_persisted`.
+- Le nom est lu sur un fil à part ; un échec après l'autorisation la rend,
+  si bien que la couche web ne reçoit jamais un URI que l'appli ne garde
+  pas.
+- `releaseUnusedGrants`, au démarrage, rend chaque autorisation persistante
+  qu'aucune note ne référence, sauf les racines de la bibliothèque, lues
+  dans l'index (`MediaLibraryStore.safRootUris`) ; une liste de racines
+  illisible ne rend rien.
+- `handleOnDestroy` arrête le fil des noms (`shutdownNow`).

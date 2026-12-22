@@ -9,6 +9,7 @@ import { AppService } from "../services/appService";
 import { IntentService } from "../services/intentService";
 import { NoteService } from "../services/note/noteService";
 import { releaseUnusedGrants } from "../services/note/noteFileGrants";
+import { MediaLibraryStore } from "../services/media/mediaLibraryStore";
 import { NoteFile, noteFileAvailable } from "../plugins/noteFilePlugin";
 import { DatabaseService } from "../services/databaseService";
 import { runMigrations } from "../services/migrationService";
@@ -196,11 +197,13 @@ async function startApp() {
 	const appService = new AppService(db);
 	const tagService = new TagService(db);
 	const noteService = new NoteService(eventBus, db);
-	// Gives back the link permissions no note references, off the boot path
+	const mediaLibraryStore = new MediaLibraryStore(db);
+	// Gives back the link permissions no note references and no library root holds, off the boot path
 	if (noteFileAvailable()) {
 		releaseUnusedGrants({
 			persisted: () => NoteFile.persisted(),
 			notes: () => db.getAllNotes(),
+			kept: () => mediaLibraryStore.safRootUris(),
 			release: (o) => NoteFile.release(o),
 		}).catch((e) => console.warn("[boot] releaseUnusedGrants failed:", e));
 	}
