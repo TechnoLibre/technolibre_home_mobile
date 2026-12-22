@@ -2,6 +2,14 @@ import { BiometricAuth, CheckBiometryResult } from "@aparajita/capacitor-biometr
 import { StorageConstants } from "../constants/storage";
 import { StorageGetResult, StorageUtils } from "./storageUtils";
 import { AlertOptions, Dialog } from "@capacitor/dialog";
+import { noteBiometryFailure } from "../services/security/appEvents";
+import type { BiometryWhere } from "../services/security/appEvents";
+
+/** The BiometryError code of a refused prompt; "unknown" when it carries none. */
+function failureCode(e: unknown): string {
+	const code = typeof e === "object" && e !== null ? (e as { code?: unknown }).code : undefined;
+	return typeof code === "string" && code ? code : "unknown";
+}
 
 export class BiometryUtils {
 	/**
@@ -34,7 +42,7 @@ export class BiometryUtils {
 		return await this.authenticate({
 			title: "Authentification requise",
 			message: "Veuillez vous authentifier pour accéder à vos données.",
-		});
+		}, "startup");
 	}
 
 
@@ -66,7 +74,8 @@ export class BiometryUtils {
 	 * a secret is used. Returns "no_lock" without prompting when the device
 	 * has no lock set, "ok" once the user unlocks, "failed" when the prompt
 	 * is cancelled or refused. Unlike authenticateIfAvailable, a device
-	 * without a lock never yields "ok".
+	 * without a lock never yields "ok". A refused prompt is noted for the
+	 * security log as `reveal` (noteBiometryFailure).
 	 */
 	public static async unlockWithDeviceCredential(reason: string): Promise<"ok" | "no_lock" | "failed"> {
 		const check: CheckBiometryResult = await BiometricAuth.checkBiometry();
@@ -76,12 +85,19 @@ export class BiometryUtils {
 		try {
 			await BiometricAuth.authenticate({ reason, allowDeviceCredential: true, androidTitle: reason });
 			return "ok";
-		} catch {
+		} catch (e: unknown) {
+			noteBiometryFailure(failureCode(e), "reveal");
 			return "failed";
 		}
 	}
 
-	public static async authenticate(errorAlertOptions?: AlertOptions): Promise<boolean> {
+	/**
+	 * Shows the biometric prompt; resolves true once it is passed. A refused
+	 * or cancelled prompt is noted for the security log under `where`
+	 * (noteBiometryFailure), then shows errorAlertOptions when given, and
+	 * resolves false.
+	 */
+	public static async authenticate(errorAlertOptions?: AlertOptions, where: BiometryWhere = "action"): Promise<boolean> {
 		let isAuthSuccessful: boolean = false;
 
 		try {
@@ -89,6 +105,7 @@ export class BiometryUtils {
 			isAuthSuccessful = true;
 		} catch (error: unknown) {
 			isAuthSuccessful = false;
+			noteBiometryFailure(failureCode(error), where);
 			if (errorAlertOptions) {
 				await Dialog.alert(errorAlertOptions);
 			}

@@ -47,10 +47,12 @@ function urlHost(url: string): string {
  * `server:<host>|<user>` and a `detail.server` URL become `server-N`, one
  * index per host for both; `detail.oldIssuer` and `detail.newIssuer`
  * become `issuer-N`; each host address in `detail.keys`, `added` and
- * `removed` becomes `host-N`, its port kept. Every dedupe key is dropped,
- * since it embeds a server or a scan's time. Subnets, ports, package
- * names, app labels, counts and dates stay. The entries given are not
- * changed.
+ * `removed` becomes `host-N`, its port kept. `detail.oldNotAfter` and
+ * `detail.newNotAfter` become their UTC day, `YYYY-MM-DD`: Certificate
+ * Transparency logs index a certificate's end of validity to the second,
+ * so the exact pair names the server. Every dedupe key is dropped, since
+ * it embeds a server or a scan's time. Subnets, ports, package names, app
+ * labels, counts and entry dates stay. The entries given are not changed.
  */
 export function anonymize(entries: readonly SecurityLogEntry[]): SecurityLogEntry[] {
     const accounts = new Indexer("account");
@@ -67,6 +69,12 @@ export function anonymize(entries: readonly SecurityLogEntry[]): SecurityLogEntr
         if (typeof detail.server === "string") detail.server = servers.of(urlHost(detail.server));
         for (const field of ["oldIssuer", "newIssuer"]) {
             if (typeof detail[field] === "string") detail[field] = issuers.of(detail[field] as string);
+        }
+        for (const field of ["oldNotAfter", "newNotAfter"]) {
+            const ms = detail[field];
+            if (typeof ms !== "number") continue;
+            const day = new Date(ms);
+            detail[field] = Number.isNaN(day.getTime()) ? null : day.toISOString().slice(0, 10);
         }
         for (const field of ["keys", "added", "removed"]) {
             const list = detail[field];

@@ -47,3 +47,21 @@ describe("app.ts wiring of the phone changes", () => {
         expect(APP).toContain("SecurityPlugin.setAlertTexts(alertTexts(t))");
     });
 });
+
+describe("app.ts wiring of the app events", () => {
+    it("builds the event log and hands it to the pairing and the renewal", () => {
+        expect(APP).toContain("new AppEventLog(securityLog, db)");
+        expect(APP).toContain("pairingService.events = securityEvents");
+        expect(APP).toContain("keyRenewalService.events = securityEvents");
+    });
+
+    it("writes the refused unlocks kept before the database opened, then each one as it comes", () => {
+        expect(APP).toContain("setBiometryFlusher(");
+        expect(APP).toContain("securityEvents.flushBiometry()");
+    });
+
+    it("puts the event log in the env", () => {
+        const env = /const env = \{([^}]*)\}/.exec(APP);
+        expect(env![1].split(",").map((s) => s.trim())).toContain("securityEvents");
+    });
+});

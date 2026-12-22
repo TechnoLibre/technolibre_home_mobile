@@ -881,7 +881,8 @@ l'export du Journal de sécurité, qui ouvrirait la feuille de partage,
 « Vider le journal », qui l'effacerait, et les alertes de sécurité, qui
 demandent de changer un réglage d'Android (débogage USB, tâche
 quotidienne lancée par `adb`, premier lancement silencieux, toucher d'une
-alerte, notifications refusées). N'écrit rien d'autre que ce que l'appli
+alerte, notifications refusées), comme le déverrouillage biométrique
+refusé au démarrage, qui demande un doigt. N'écrit rien d'autre que ce que l'appli
 note elle-même : le journal de sécurité garde le balayage des ports et
 l'audit que lisent les vérifications, et l'appli garde les réglages du
 téléphone qu'elle compare au bilan suivant.
@@ -1468,7 +1469,8 @@ Python standard library only, nothing installed on the phone.
   the Wi-Fi's SSH servers, are never touched; they and the reading by
   TalkBack are MANUAL lines, as are the security alerts, which need a
   setting of Android changed (USB debugging, the daily job run by `adb`,
-  the silent first launch, the tap of an alert, notifications refused).
+  the silent first launch, the tap of an alert, notifications refused),
+  and the biometric unlock refused at start, which needs a finger.
   Writes nothing but what the app logs itself: the security log keeps
   the port scan and the audit the checks read, and the app keeps the
   phone's settings it compares at the next check.

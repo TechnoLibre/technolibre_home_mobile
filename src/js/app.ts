@@ -53,6 +53,7 @@ import { getDeviceFacts } from "../services/pairing/deviceFacts";
 import { PairingService } from "../services/pairing/pairingService";
 import { SecurityLogService } from "../services/security/securityLogService";
 import { ScanJournal } from "../services/security/scanJournal";
+import { AppEventLog, setBiometryFlusher } from "../services/security/appEvents";
 import { alertTexts, syncDeviceChanges } from "../services/security/deviceWatch";
 import { SecurityPlugin } from "../plugins/securityPlugin";
 import { applyGraphicPrefs, readGraphicPrefs } from "../models/graphicPrefs";
@@ -263,6 +264,14 @@ async function startApp() {
 	// The security log lives in the phone's database: absent off a native platform
 	const securityLog = isNative ? new SecurityLogService(db) : undefined;
 	const scanJournal = securityLog ? new ScanJournal(securityLog, SecurityPlugin, t) : undefined;
+	const securityEvents = securityLog ? new AppEventLog(securityLog, db) : undefined;
+	if (securityEvents) {
+		pairingService.events = securityEvents;
+		keyRenewalService.events = securityEvents;
+		// The refused unlocks kept while the database was closed, then each one as it comes
+		setBiometryFlusher(() => void securityEvents.flushBiometry());
+		void securityEvents.flushBiometry();
+	}
 
 	// The transcription service fires SET_ENTRY_TRANSCRIPTION when a job
 	// ends; this listener lives as long as the app, so the text of an
@@ -397,7 +406,7 @@ async function startApp() {
 		}).catch(() => {});
 	}
 
-	const env = { eventBus, router, appService, tagService, noteService, intentService, databaseService: db, syncService, notificationService, serverService, deploymentService, transcriptionService, translationService, marianService, processService, promptService, pairingClient, keyRenewalService, pairingService, repoExtractorService, repoEditService, codeStyleService, streamDeckController, streamDeckCameraStreamer, streamDeckLcdTextRenderer, trackStore, mapStore, securityLog, scanJournal };
+	const env = { eventBus, router, appService, tagService, noteService, intentService, databaseService: db, syncService, notificationService, serverService, deploymentService, transcriptionService, translationService, marianService, processService, promptService, pairingClient, keyRenewalService, pairingService, repoExtractorService, repoEditService, codeStyleService, streamDeckController, streamDeckCameraStreamer, streamDeckLcdTextRenderer, trackStore, mapStore, securityLog, scanJournal, securityEvents };
 
 	if (import.meta.env.MODE === "development") {
 		// ERPLibre's device tests set the app up through it; absent from a production build

@@ -23,6 +23,7 @@ import { TrackStore } from "../services/map/trackStore";
 import { MapStore } from "../services/map/mapStore";
 import type { SecurityLogService } from "../services/security/securityLogService";
 import type { ScanJournal } from "../services/security/scanJournal";
+import type { AppEventLog } from "../services/security/appEvents";
 import { Events } from "../constants/events";
 
 export abstract class EnhancedComponent extends Component {
@@ -124,6 +125,11 @@ export abstract class EnhancedComponent extends Component {
 	/** The writer of the scans and audits into the security log; undefined off a native platform. */
 	public get scanJournal(): ScanJournal | undefined {
 		return this.env.scanJournal;
+	}
+
+	/** The writer of the app's own events into the security log; undefined off a native platform. */
+	public get securityEvents(): AppEventLog | undefined {
+		return this.env.securityEvents;
 	}
 
 	/** Translation function — call as `t("key")` in templates and code. */

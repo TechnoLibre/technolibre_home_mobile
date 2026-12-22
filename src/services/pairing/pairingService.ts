@@ -14,6 +14,7 @@ import { nativePairingHttp } from "./pairingHttp";
 import { DeviceFields, PairingResponse, ServerUnavailableError } from "./pairingTypes";
 import { parsePairingUri } from "./pairingUri";
 import type { PromptService } from "./promptService";
+import type { SecurityEventSink } from "../security/appEvents";
 import { requireCleartextConsent, ServerIdentity, serverIdentity } from "./serverIdentity";
 import { WebPasswordCheck } from "./webPasswordCheck";
 
@@ -52,6 +53,8 @@ function clip(value: string | undefined, max: number): string | undefined {
 export class PairingService {
   /** Runs after each write to a record's credentials; set by the app. */
   onStored: (() => void) | null = null;
+  /** Told of each pairing stored, for the security log; set by the app. */
+  events: SecurityEventSink | null = null;
 
   /** Answer of `info` per `normalized url|database`, kept for the app's life. */
   private readonly support = new Map<string, Promise<boolean>>();
@@ -263,7 +266,10 @@ export class PairingService {
    * and its password only when `opts.password` is not null. Its sync
    * settings take the pairing's when it follows Odoo, and stay when they
    * are a choice made on the phone (syncPrefsLocal); either way the server
-   * values are stored (AppService.setServerSyncDefaults).
+   * values are stored (AppService.setServerSyncDefaults). `events` is told
+   * once the record is written, a re-pairing when the record held a device
+   * uuid, which only an earlier pairing stores; a password-mode record
+   * paired for the first time is a pairing.
    */
   async storePairing(
     res: PairingResponse,
@@ -317,6 +323,7 @@ export class PairingService {
       };
       await this.apps.add(app);
     }
+    this.events?.paired(idOf(app), !!existing?.deviceUuid);
     this.onStored?.();
     return app;
   }

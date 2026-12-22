@@ -1189,6 +1189,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   The first check after install is silent. Options › Security and the log
   say when notifications or that channel are off, with a button that asks
   or opens the settings
+- **App events in the security log** — the Security log also lists the
+  app's own events: a pairing, and a new pairing of the same account; a
+  revocation of this phone by the server; an API key renewal, with the key
+  or with the stored password; a refused biometric unlock, kept even when
+  it stops the app's start and logged at the next opening; a server
+  certificate that changed, seen when checking the servers in Options ›
+  Security › Odoo servers and TLS, never during sync. A changed
+  certificate is « To review », « To fix » when the phone does not trust
+  it, it does not cover the server or another authority issued it; a
+  refused certificate never becomes the reference, which « Clear the log »
+  keeps
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared

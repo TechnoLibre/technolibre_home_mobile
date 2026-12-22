@@ -20,6 +20,10 @@ const tr = (key: string, params?: Record<string, string | number>) => t(key, par
 const NOW = new Date(Date.UTC(2026, 2, 4, 12, 0, 0));
 const at = (hours: number) => new Date(NOW.getTime() - hours * 3_600_000).toISOString();
 
+// Ends of validity to the second, as a certificate states them
+const OLD_NOT_AFTER = Date.UTC(2026, 2, 10, 23, 41, 7);
+const NEW_NOT_AFTER = Date.UTC(2026, 5, 8, 0, 3, 52);
+
 function entry(id: string, over: Partial<SecurityLogEntry> = {}): SecurityLogEntry {
     return {
         id, at: at(1), kind: "scan", type: "scan_lan_all", severity: "info", dedupeKey: null,
@@ -30,7 +34,10 @@ function entry(id: string, over: Partial<SecurityLogEntry> = {}): SecurityLogEnt
 const ENTRIES: SecurityLogEntry[] = [
     entry("tls", {
         at: at(1), kind: "app", type: "tls_changed", severity: "risk", dedupeKey: "tls:https://erp.example.com:443:ab12",
-        detail: { server: "https://erp.example.com:443", oldIssuer: "Example Org CA", newIssuer: "Other Example CA" },
+        detail: {
+            server: "https://erp.example.com:443", oldIssuer: "Example Org CA", newIssuer: "Other Example CA",
+            oldNotAfter: OLD_NOT_AFTER, newNotAfter: NEW_NOT_AFTER,
+        },
     }),
     entry("odoo", { at: at(2), kind: "app", type: "hibp_found", severity: "risk", account: "https://erp.example.com|alice" }),
     entry("ssh", { at: at(3), kind: "app", type: "hibp_found", severity: "risk", account: "server:192.0.2.9|deploy" }),
@@ -77,6 +84,24 @@ describe("security log export", () => {
             }
         }
         expect(text).toContain("192.0.2.0/24");
+    });
+
+    it("keeps only the UTC day of a certificate's end of validity", () => {
+        const json = exportJson(ENTRIES, NOW);
+        const tls = (JSON.parse(json) as { entries: SecurityLogEntry[] }).entries.find((e) => e.id === "tls")!;
+        expect(tls.detail).toMatchObject({ oldNotAfter: "2026-03-10", newNotAfter: "2026-06-08" });
+        for (const ms of [OLD_NOT_AFTER, NEW_NOT_AFTER]) {
+            expect(json).not.toContain(String(ms));
+            expect(json).not.toContain(String(Math.floor(ms / 1000)));
+            expect(json).not.toContain(new Date(ms).toISOString());
+        }
+        // The text still says the day, read as the UTC day the export kept
+        const until = tr("security.log.detail.valid_until", {
+            date: new Date(NEW_NOT_AFTER).toLocaleDateString("fr", { dateStyle: "medium", timeZone: "UTC" }),
+        });
+        expect(exportText([ENTRIES[0]], tr, "fr", NOW)).toContain(until);
+        expect(anonymize([entry("x", { type: "tls_changed", detail: { oldNotAfter: Number.NaN, newNotAfter: null } })])[0].detail)
+            .toMatchObject({ oldNotAfter: null, newNotAfter: null });
     });
 
     it("leaves the entries it is given untouched", () => {
@@ -128,6 +153,59 @@ describe("security log export", () => {
         expect(lines({ type: "scan_phone", detail: { status: "done", compared: false, wifi: true } }))
             .toContain(tr("security.log.detail.not_compared_phone"));
         expect(lines({ detail: { status: "done", compared: false } })).toContain(tr("security.log.detail.not_compared"));
+    });
+
+    it("the TLS title names server-N in the text", () => {
+        const text = exportText([ENTRIES[0]], tr, "fr", NOW);
+        expect(text).toContain("Certificat TLS changé : server-1");
+        expect(text).toContain(tr("security.log.detail.issuer_changed", { old: "issuer-1", new: "issuer-2" }));
+        expect(text).not.toContain("erp.example.com");
+        // The page names the server itself
+        expect(entryTitle(ENTRIES[0], tr)).toBe("Certificat TLS changé : https://erp.example.com:443");
+    });
+
+    it("names the account of an app event as user @ host, and its index once exported", () => {
+        const paired = entry("p", { kind: "app", type: "paired", account: "https://erp.example.com|alice" });
+        expect(entryTitle(paired, tr)).toBe("Appairé à alice @ erp.example.com");
+        const repaired = { ...paired, type: "repaired" };
+        expect(entryTitle(repaired, tr)).toBe("Appairé de nouveau à alice @ erp.example.com");
+        expect(entryDetailLines(repaired, tr, "fr")).toContain(tr("security.log.detail.account", { account: "alice @ erp.example.com" }));
+        const ssh = entry("s", { kind: "app", type: "hibp_found", account: "server:192.0.2.9|deploy" });
+        expect(entryDetailLines(ssh, tr, "fr")).toContain(tr("security.log.detail.account", { account: "deploy @ 192.0.2.9" }));
+        const text = exportText([paired], tr, "fr", NOW);
+        expect(text).toContain("Appairé à account-1");
+        expect(text).not.toContain("alice");
+    });
+
+    it("says how a key was renewed and where a biometric unlock was refused", () => {
+        const renewed = entry("k", { kind: "app", type: "key_renewed", detail: { via: "password" } });
+        expect(entryTitle(renewed, tr)).toBe("Clé API renouvelée");
+        expect(entryDetailLines(renewed, tr, "fr")).toContain(tr("security.log.detail.via.password"));
+        const bio = entry("b", { kind: "app", type: "biometry_failed", severity: "risk", detail: { code: "biometryLockout", where: "startup" } });
+        expect(entryTitle(bio, tr)).toBe("Déverrouillage biométrique refusé");
+        const lines = entryDetailLines(bio, tr, "fr");
+        expect(lines).toContain(tr("security.log.detail.where.startup"));
+        expect(lines).toContain(tr("security.log.detail.code", { code: tr("security.log.code.biometryLockout") }));
+        expect(entryDetailLines({ ...bio, detail: { code: "odd", where: "action" } }, tr, "fr"))
+            .toContain(tr("security.log.detail.code", { code: "odd" }));
+        for (const type of ["paired", "repaired", "revoked", "key_renewed", "biometry_failed", "tls_changed"]) {
+            expect(t(`security.log.type.${type}`)).not.toBe(`security.log.type.${type}`);
+        }
+    });
+
+    it("says why a changed certificate is a risk", () => {
+        const tls = entry("t", {
+            kind: "app", type: "tls_changed", severity: "risk",
+            detail: {
+                server: "https://erp.example.com:443", issuerChanged: false, oldIssuer: "A", newIssuer: "A",
+                oldNotAfter: NOW.getTime(), newNotAfter: NOW.getTime() + 86_400_000, trusted: false, hostnameMatch: false,
+            },
+        });
+        const lines = entryDetailLines(tls, tr, "fr");
+        expect(lines).toContain(tr("security.log.detail.issuer_same", { issuer: "A" }));
+        expect(lines).toContain(tr("security.log.detail.untrusted"));
+        expect(lines).toContain(tr("security.log.detail.hostname_mismatch"));
+        expect(lines).toContain(tr("security.log.detail.pin_kept"));
     });
 
     it("an empty log shares nothing", async () => {

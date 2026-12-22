@@ -4764,6 +4764,60 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
             },
             {
+                id: "security.events",
+                label: { en: "App events in the security log", fr: "Événements de l'appli dans le journal de sécurité" },
+                description: {
+                    en: "The Security log also lists the app's own events: a pairing and a new pairing of the same account, a revocation of this phone by the server, an API key renewal (with the key or with the stored password), a refused biometric unlock (kept even when it stops the app's start, and logged at the next opening) and a server certificate that changed since the last check in Options › Security › Odoo servers and TLS. A changed certificate is « To review », « To fix » when the phone does not trust it, it does not cover the server or another authority issued it; a refused one never becomes the reference.",
+                    fr: "Le Journal de sécurité liste aussi les événements de l'appli : un appairage et un nouvel appairage du même compte, la révocation de ce téléphone par le serveur, le renouvellement de la clé API (avec la clé ou avec le mot de passe gardé), un déverrouillage biométrique refusé (gardé même quand il arrête le démarrage, et noté à l'ouverture suivante) et le certificat d'un serveur qui a changé depuis la dernière vérification dans Options › Sécurité › Serveurs Odoo et TLS. Un certificat changé est « À examiner », « À corriger » quand le téléphone ne lui fait pas confiance, qu'il ne couvre pas le serveur ou qu'une autre autorité l'a émis ; un certificat refusé ne devient jamais la référence.",
+                },
+                dependsOn: ["security.log", "security.servers", "security.biometry"],
+                status: "experimental",
+                howItWorks: {
+                    en: "AppEventLog (appEvents.ts) implements SecurityEventSink: PairingService.storePairing "
+                        + "calls paired, KeyRenewalService.store keyRenewed and mark(\"revoked\") revoked, each "
+                        + "entry naming the account url|username. BiometryUtils.authenticate and "
+                        + "unlockWithDeviceCredential queue a refused prompt's code and place in localStorage "
+                        + "(erplibre.security_log.pending, newest 50), since the start's prompt runs before "
+                        + "the database opens; flushBiometry writes the queue at boot and after each new "
+                        + "failure, dated when it happened. ServerProbe puts the SHA-256 of each certificate's "
+                        + "DER; the servers page passes an https probe to serverProbed, which compares the "
+                        + "leaf with security_tls_seen (one row per server, kept by « Clear the log ») and "
+                        + "stores a new reference only for a leaf trusted for the host.",
+                    fr: "AppEventLog (appEvents.ts) implémente SecurityEventSink : PairingService.storePairing "
+                        + "appelle paired, KeyRenewalService.store keyRenewed et mark(\"revoked\") revoked, chaque "
+                        + "entrée nommant le compte url|username. BiometryUtils.authenticate et "
+                        + "unlockWithDeviceCredential mettent le code et le lieu d'une invite refusée en file "
+                        + "dans localStorage (erplibre.security_log.pending, les 50 plus récents), car l'invite "
+                        + "du démarrage passe avant l'ouverture de la base ; flushBiometry écrit la file au "
+                        + "démarrage et après chaque nouvel échec, datée du moment où il a eu lieu. ServerProbe "
+                        + "donne le SHA-256 du DER de chaque certificat ; la page des serveurs passe une sonde "
+                        + "https à serverProbed, qui compare la feuille à security_tls_seen (une ligne par "
+                        + "serveur, gardée par « Vider le journal ») et ne retient une nouvelle référence que "
+                        + "pour une feuille de confiance pour l'hôte.",
+                },
+                files: [
+                    "src/services/security/appEvents.ts",
+                    "src/services/migrations/addSecurityTlsSeenTable.ts",
+                    "src/services/pairing/pairingService.ts",
+                    "src/services/pairing/keyRenewalService.ts",
+                    "src/utils/biometryUtils.ts",
+                    "src/components/options/security/log_view.ts",
+                    "src/components/options/security/options_security_servers_component.ts",
+                    "android/app/src/main/java/ca/erplibre/home/ServerProbe.java",
+                    "android/app/src/main/java/ca/erplibre/home/ServerProbeMath.java",
+                ],
+                tests: [
+                    "src/__tests__/appEvents.test.ts",
+                    "src/__tests__/tlsWatch.test.ts",
+                    "src/__tests__/biometryUtils.test.ts",
+                    "src/__tests__/securityServersCheck.test.ts",
+                    "src/__tests__/securityLogExport.test.ts",
+                    "src/__tests__/appWiring.test.ts",
+                    "android/app/src/test/java/ca/erplibre/home/ServerProbeMathTest.java",
+                    "test-uiautomator/scenarios/security.py",
+                ],
+            },
+            {
                 id: "security.lost",
                 label: { en: "Lost or stolen phone guide", fr: "Guide « Téléphone perdu ou volé »" },
                 description: {

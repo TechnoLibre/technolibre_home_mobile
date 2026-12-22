@@ -1344,6 +1344,18 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   premier bilan après l'installation est silencieux. Options › Sécurité et
   le journal disent quand les notifications ou ce canal sont coupés, avec
   un bouton qui les demande ou ouvre les réglages
+- **Événements de l'appli dans le journal** — le Journal de sécurité liste
+  aussi les événements de l'appli : un appairage, et un nouvel appairage
+  du même compte ; la révocation de ce téléphone par le serveur ; le
+  renouvellement de la clé API, avec la clé ou avec le mot de passe
+  gardé ; un déverrouillage biométrique refusé, gardé même quand il arrête
+  le démarrage et noté à l'ouverture suivante ; le certificat d'un serveur
+  qui a changé, vu en vérifiant les serveurs dans Options › Sécurité ›
+  Serveurs Odoo et TLS, jamais pendant la synchro. Un certificat changé
+  est « À examiner », « À corriger » quand le téléphone ne lui fait pas
+  confiance, qu'il ne couvre pas le serveur ou qu'une autre autorité l'a
+  émis ; un certificat refusé ne devient jamais la référence, que « Vider
+  le journal » garde
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

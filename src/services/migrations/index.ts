@@ -53,6 +53,7 @@ import { enableApplicationAutoSync } from "./enableApplicationAutoSync";
 import { addApplicationServerSync } from "./addApplicationServerSync";
 import { addNoteDates } from "./addNoteDates";
 import { addSecurityLogTable } from "./addSecurityLogTable";
+import { addSecurityTlsSeenTable } from "./addSecurityTlsSeenTable";
 
 /**
  * The app's database migrations, in version order: runMigrations runs at
@@ -333,5 +334,10 @@ export const APP_MIGRATIONS: Migration[] = [
 		version: 2026122201,
 		description: "Table security_log du journal de sécurité",
 		run: addSecurityLogTable,
+	},
+	{
+		version: 2026122202,
+		description: "Table security_tls_seen : dernier certificat vu par serveur",
+		run: addSecurityTlsSeenTable,
 	},
 ];

@@ -57,7 +57,8 @@ the app; nor is « Autoriser la localisation »,
 which would grant a permission, nor a server's « Vérifier », which would
 contact the server. They, and the reading of the pages by
 TalkBack, are MANUAL lines, as are the security alerts, which need a
-setting of Android changed. Writes nothing but what the app itself logs:
+setting of Android changed, and the refused biometric unlock, which needs
+a finger. Writes nothing but what the app itself logs:
 the security log keeps the phone scan and the audit the checks read, and
 the app keeps the phone's settings it compares at the next check; no
 note, no setting, nothing sent to a server.
@@ -292,6 +293,10 @@ MANUAL = (
     (
         "notifications refusées : Options › Sécurité et le Journal de sécurité disent « Les alertes de sécurité ont besoin des notifications. » et le bouton ouvre les réglages de l'appli",
         "notifications refused: Options › Security and the Security log say security alerts need notifications, and the button opens the app's settings",
+    ),
+    (
+        "annuler l'empreinte au démarrage, rouvrir et déverrouiller : le journal liste « Déverrouillage biométrique refusé »",
+        "cancel the fingerprint at start, reopen and unlock: the log lists « Biometric unlock refused »",
     ),
 )
 

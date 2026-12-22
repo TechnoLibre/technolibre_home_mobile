@@ -215,6 +215,8 @@ export interface ProbeCertificate {
     notAfter: number;
     /** It names itself as issuer and its own key signs it. */
     selfSigned: boolean;
+    /** SHA-256 of its DER encoding, lowercase hex; null when it could not be encoded. */
+    sha256: string | null;
 }
 
 export interface ProbeTls {

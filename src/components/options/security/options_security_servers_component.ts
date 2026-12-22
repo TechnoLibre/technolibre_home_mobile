@@ -63,7 +63,9 @@ interface ServerRow {
  * login with its server and user filled in.
  *
  * The probe runs on Android only; elsewhere the page says so. The live
- * region says when a check starts and what it gave.
+ * region says when a check starts and what it gave. An https server's
+ * leaf certificate goes to the security log (AppEventLog.serverProbed),
+ * which notes a change since the one last accepted for that server.
  */
 export class OptionsSecurityServersComponent extends EnhancedComponent {
     static template = xml`
@@ -248,6 +250,10 @@ export class OptionsSecurityServersComponent extends EnhancedComponent {
             return;
         }
         s.findings = buildServerFindings(probe, new Date());
+        // The certificate is compared with the one last accepted for this server, for the security log
+        if (probe.scheme === "https") {
+            void this.securityEvents?.serverProbed(`${probe.scheme}://${probe.host}:${probe.port}`, probe);
+        }
         this.state.live = this.t("security.servers.live.done", {
             host: s.entry.host,
             score: this.t("security.score", { ...countFindings(s.findings) }),

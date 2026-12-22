@@ -323,6 +323,10 @@ class RegistryTest(unittest.TestCase):
         self.assertIn("jobscheduler run -f ca.erplibre.home 4826", french)
         self.assertIn(fr_value("security.log.notifications_off"), french)
 
+    def test_refused_unlock_is_a_manual_line(self):
+        french = " ".join(item[0] for item in security.MANUAL)
+        self.assertIn(fr_value("security.log.type.biometry_failed"), french)
+
 
 if __name__ == "__main__":
     unittest.main()

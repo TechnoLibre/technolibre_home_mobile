@@ -29,11 +29,31 @@ function detailText(e: SecurityLogEntry, field: string): string | null {
     return typeof v === "string" && v ? v : null;
 }
 
-/** The entry's title, `security.log.type.<type>`, with the app and the server it names. */
+/**
+ * An entry's account as a person reads it: `username @ host` for an Odoo
+ * record (`url|username`, the port kept when it is not the scheme's) and
+ * for an SSH server (`server:<host>|<user>`); a value without `|`, such as
+ * the `account-N` of an export, as it is.
+ */
+export function accountLabel(account: string): string {
+    const bar = account.indexOf("|");
+    if (bar < 0) return account;
+    const where = account.slice(0, bar);
+    const user = account.slice(bar + 1);
+    if (where.startsWith("server:")) return `${user} @ ${where.slice("server:".length)}`;
+    try {
+        return `${user} @ ${new URL(where).host}`;
+    } catch {
+        return `${user} @ ${where}`;
+    }
+}
+
+/** The entry's title, `security.log.type.<type>`, with the app, the server and the account it names. */
 export function entryTitle(e: SecurityLogEntry, t: Translate): string {
     return t(`security.log.type.${e.type}`, {
         app: detailText(e, "label") ?? detailText(e, "packageName") ?? "?",
         server: detailText(e, "server") ?? "?",
+        account: e.account !== null ? accountLabel(e.account) : "?",
     });
 }
 
@@ -71,10 +91,11 @@ export function entryTime(e: SecurityLogEntry, locale: string): string {
  * what was added and removed since the scan it was compared with, that
  * nothing changed, or why it was compared with none (notComparedKey).
  * For a phone change: the package of the app it names; for lost changes,
- * how many.
+ * how many. For an app event: see appDetailLines.
  */
-export function entryDetailLines(e: SecurityLogEntry, t: Translate, _locale: string): string[] {
+export function entryDetailLines(e: SecurityLogEntry, t: Translate, locale: string): string[] {
     if (e.kind === "device") return deviceDetailLines(e, t);
+    if (e.kind === "app") return appDetailLines(e, t, locale);
     if (e.kind !== "scan") return [];
     const lines: string[] = [];
     const status = detailText(e, "status");
@@ -113,6 +134,62 @@ function deviceDetailLines(e: SecurityLogEntry, t: Translate): string[] {
         lines.push(t("security.log.detail.dropped", { count: e.detail.count }));
     }
     return lines;
+}
+
+/** The BiometryError codes `security.log.code.<code>` names; any other is shown as is. */
+const BIOMETRY_CODES = new Set(["biometryLockout", "authenticationFailed", "userCancel", "systemCancel", "unknown"]);
+
+/**
+ * The lines of an app event: the account it concerns; what a revocation
+ * means; how a key was renewed; where and why a biometric unlock was
+ * refused; for a changed certificate, its issuer against the previous
+ * one, its end of validity, and why the phone refuses it, which keeps the
+ * previous certificate as the reference.
+ */
+function appDetailLines(e: SecurityLogEntry, t: Translate, locale: string): string[] {
+    const lines: string[] = [];
+    if (e.account !== null) lines.push(t("security.log.detail.account", { account: accountLabel(e.account) }));
+    if (e.type === "revoked") lines.push(t("security.log.detail.revoked"));
+    const via = detailText(e, "via");
+    if (e.type === "key_renewed" && (via === "key" || via === "password")) lines.push(t(`security.log.detail.via.${via}`));
+    if (e.type === "biometry_failed") {
+        const where = detailText(e, "where");
+        if (where === "startup" || where === "action" || where === "reveal") lines.push(t(`security.log.detail.where.${where}`));
+        const code = detailText(e, "code");
+        if (code) {
+            lines.push(t("security.log.detail.code", { code: BIOMETRY_CODES.has(code) ? t(`security.log.code.${code}`) : code }));
+        }
+    }
+    if (e.type === "tls_changed") {
+        const oldIssuer = detailText(e, "oldIssuer") ?? "?";
+        const newIssuer = detailText(e, "newIssuer") ?? "?";
+        // The two names compared, not issuerChanged: an export numbers one issuer the same in both fields
+        lines.push(oldIssuer !== newIssuer
+            ? t("security.log.detail.issuer_changed", { old: oldIssuer, new: newIssuer })
+            : t("security.log.detail.issuer_same", { issuer: newIssuer }));
+        const until = notAfterDate(e.detail.newNotAfter, locale);
+        if (until) lines.push(t("security.log.detail.valid_until", { date: until }));
+        if (e.detail.trusted === false) lines.push(t("security.log.detail.untrusted"));
+        if (e.detail.hostnameMatch === false) lines.push(t("security.log.detail.hostname_mismatch"));
+        // Only a certificate trusted for the host replaces the reference; null is a handshake that did not tell
+        const refused = [e.detail.trusted, e.detail.hostnameMatch].some((v) => v === false || v === null);
+        if (refused) lines.push(t("security.log.detail.pin_kept"));
+    }
+    return lines;
+}
+
+/**
+ * A certificate's end of validity as a medium date: epoch milliseconds,
+ * as the log stores it, on the phone's day; `YYYY-MM-DD`, as the export
+ * writes it, on that UTC day. Null for anything else.
+ */
+function notAfterDate(v: unknown, locale: string): string | null {
+    if (typeof v === "number" && Number.isFinite(v)) return new Date(v).toLocaleDateString(locale, { dateStyle: "medium" });
+    if (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v)) {
+        const day = new Date(`${v}T00:00:00.000Z`);
+        if (!Number.isNaN(day.getTime())) return day.toLocaleDateString(locale, { dateStyle: "medium", timeZone: "UTC" });
+    }
+    return null;
 }
 
 /**

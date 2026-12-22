@@ -69,3 +69,21 @@ export function detailList(e: SecurityLogEntry, field: string): string[] {
     const v = e.detail[field];
     return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
 }
+
+/**
+ * The leaf certificate last accepted for a server (table
+ * security_tls_seen), which the next check of that server is compared
+ * with (appEvents.ts › tlsEvent).
+ */
+export interface TlsSeen {
+    /** `https://<host>:<port>`. */
+    server: string;
+    /** SHA-256 of the certificate's DER encoding, lowercase hex. */
+    sha256: string;
+    /** The issuer as the probe names it (ProbeCertificate.issuer). */
+    issuer: string | null;
+    /** End of validity, epoch milliseconds. */
+    notAfter: number | null;
+    /** ISO-8601, when it was accepted. */
+    seenAt: string;
+}

@@ -21,7 +21,7 @@ import type { PulledChanges } from "./note/pullChanges";
 import { SYNC_HISTORY_DAYS, SYNC_HISTORY_MAX } from "./syncHistory";
 import type { NewSyncHistoryEntry, SyncHistoryEntry } from "./syncHistory";
 import { SECURITY_LOG_DAYS } from "./security/securityLog";
-import type { NewSecurityLogEntry, SecurityLogEntry, SecurityLogKind, SecurityLogSeverity } from "./security/securityLog";
+import type { NewSecurityLogEntry, SecurityLogEntry, SecurityLogKind, SecurityLogSeverity, TlsSeen } from "./security/securityLog";
 import { v4 as uuidv4 } from "uuid";
 
 export type SyncStatus = "local" | "pending" | "synced" | "conflict" | "error";
@@ -3547,6 +3547,41 @@ export class DatabaseService {
   async clearSecurityLog(): Promise<void> {
     if (!(await this.hasSecurityLog())) return;
     await this.db.run("DELETE FROM security_log");
+  }
+
+  /**
+   * The leaf certificate last accepted per server (`https://<host>:<port>`),
+   * the reference the security log compares a server's next certificate
+   * with. Kept apart from security_log, so clearing the log keeps it.
+   */
+  async createSecurityTlsSeenTable(): Promise<void> {
+    await this.db.execute(
+      "CREATE TABLE IF NOT EXISTS security_tls_seen (server TEXT PRIMARY KEY NOT NULL, sha256 TEXT NOT NULL, issuer TEXT, not_after INTEGER, seen_at TEXT NOT NULL)"
+    );
+  }
+
+  /** The certificate last accepted for `server`; null when none is, or while security_tls_seen does not exist. */
+  async getTlsSeen(server: string): Promise<TlsSeen | null> {
+    if (!((await this.db.query("PRAGMA table_info(security_tls_seen)")).values ?? []).length) return null;
+    const rows: Array<Record<string, unknown>> =
+      (await this.db.query("SELECT * FROM security_tls_seen WHERE server = ?", [server])).values ?? [];
+    if (!rows.length) return null;
+    const r = rows[0];
+    return {
+      server: String(r.server),
+      sha256: String(r.sha256),
+      issuer: typeof r.issuer === "string" ? r.issuer : null,
+      notAfter: r.not_after === null || r.not_after === undefined ? null : Number(r.not_after),
+      seenAt: String(r.seen_at),
+    };
+  }
+
+  /** Stores `row` as the certificate accepted for its server, replacing the one before. */
+  async setTlsSeen(row: TlsSeen): Promise<void> {
+    await this.db.run(
+      "INSERT OR REPLACE INTO security_tls_seen (server, sha256, issuer, not_after, seen_at) VALUES (?, ?, ?, ?, ?)",
+      [row.server, row.sha256, row.issuer, row.notAfter, row.seenAt]
+    );
   }
 
   /** A security_log row as a SecurityLogEntry; a detail that is not a JSON object reads `{}`. */
