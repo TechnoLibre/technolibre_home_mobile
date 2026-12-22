@@ -1332,6 +1332,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   lock screen, where Android hides a Toast
 
 ### Changed
+- **Odoo session read once per run of calls** — the sync, the chat and
+  each message sent read the stored Odoo session from the secure store
+  once, then from memory until it is renewed, forgotten or refused by
+  the server, instead of decrypting it again at every call
 - **Native sources at published tags, host protoc and flatc in a shared
   cache** — `install-android.sh` clones SentencePiece `v0.2.3` and
   whisper.cpp `v1.9.6` instead of their moving `master`, each tag in one

@@ -1500,6 +1500,11 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   verrouillage, où Android cache un Toast
 
 ### Modifié
+- **Session Odoo lue une fois par série d'appels** — la synchro, le
+  clavardage et chaque message envoyé lisent la session Odoo du stockage
+  sécurisé une fois, puis depuis la mémoire jusqu'à ce qu'elle soit
+  renouvelée, oubliée ou refusée par le serveur, au lieu de la déchiffrer
+  de nouveau à chaque appel
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un
   cache partagé** — `install-android.sh` clone SentencePiece `v0.2.3` et
   whisper.cpp `v1.9.6` au lieu de leur `master` mouvant, chaque tag dans

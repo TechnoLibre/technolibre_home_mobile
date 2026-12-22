@@ -2219,8 +2219,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                 howItWorks: {
                     en: "OdooRpcClient talks to Odoo 16 to 18 through the standard routes "
                         + "only (session/authenticate, dataset/call_kw), keeps one session per "
-                        + "url, user and database and re-authenticates once on code 100 or HTTP "
-                        + "401. Helpers: searchRead, nameSearch, fieldsGet, defaultGet, "
+                        + "url, user and database in secure storage, read once then served from "
+                        + "memory until it is written or removed, and re-authenticates once on "
+                        + "code 100 or HTTP 401. Helpers: searchRead, nameSearch, fieldsGet, defaultGet, "
                         + "checkAccess (has_access on 18, check_access_rights otherwise; null "
                         + "when neither answers) and messagePost. CapabilityService probes a "
                         + "model with fields_get (an unknown model answers KeyError), the three rights "
@@ -2241,8 +2242,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "costs one request and not one per module.",
                     fr: "OdooRpcClient parle à Odoo 16 à 18 par les seules routes standard "
                         + "(session/authenticate, dataset/call_kw), garde une session par url, "
-                        + "utilisateur et base, et se reconnecte une fois sur le code 100 ou un "
-                        + "HTTP 401. Aides : searchRead, nameSearch, fieldsGet, defaultGet, "
+                        + "utilisateur et base dans le stockage sécurisé, lue une fois puis "
+                        + "servie depuis la mémoire jusqu'à son écriture ou sa suppression, et "
+                        + "se reconnecte une fois sur le code 100 ou un HTTP 401. Aides : searchRead, nameSearch, fieldsGet, defaultGet, "
                         + "checkAccess (has_access en 18, check_access_rights sinon ; null si "
                         + "aucun ne répond) et messagePost. CapabilityService sonde un modèle "
                         + "par fields_get (un modèle inconnu répond KeyError), les trois droits et "
