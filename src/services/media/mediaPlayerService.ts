@@ -90,7 +90,7 @@ export function albumRefOf(album: MediaAlbum, root: MediaRoot): AlbumRef {
 }
 
 /** The string `code` of a plugin rejection, "failed" when it carries none. */
-function codeOf(e: unknown): string {
+export function codeOf(e: unknown): string {
     if (typeof e === "object" && e !== null && "code" in e && typeof e.code === "string" && e.code !== "") {
         return e.code;
     }

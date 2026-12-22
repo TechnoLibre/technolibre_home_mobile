@@ -12666,6 +12666,26 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
                 dependsOn: ["media.player", "media.index"],
             },
+            {
+                id: "media.player-screen",
+                label: { en: "Player screen", fr: "Écran du lecteur" },
+                description: {
+                    en: "Play an album from its page; the player screen with seek, shuffle, repeat, volume, Stop and the queue.",
+                    fr: "Lire un album depuis sa page ; l'écran du lecteur avec position, aléatoire, répétition, volume, Arrêter et la file.",
+                },
+                status: "experimental",
+                files: [
+                    "src/components/media/player/media_player_component.ts",
+                    "src/components/media/player/media_player_component.scss",
+                    "src/components/media/album/media_album_component.ts",
+                ],
+                tests: [
+                    "src/__tests__/mediaPlayerScreen.test.ts",
+                    "src/__tests__/mediaAlbums.test.ts",
+                ],
+                demo: { kind: "route", url: "/media/player" },
+                dependsOn: ["media.player-bridge", "media.albums"],
+            },
         ],
     },
 ];

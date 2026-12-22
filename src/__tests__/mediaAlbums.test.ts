@@ -21,6 +21,7 @@ import { MediaAlbumComponent } from "../components/media/album/media_album_compo
 import { Events } from "../constants/events";
 import { t } from "../i18n";
 import type { ScanState, ScanSummary } from "../services/media/mediaLibraryService";
+import type { PlayOutcome } from "../services/media/mediaPlayerService";
 import type { MediaAlbum, MediaRoot, MediaTrack } from "../services/media/mediaLibraryStore";
 
 const NOW = "2026-01-01T00:00:00.000Z";
@@ -40,6 +41,7 @@ const R: MediaRoot = {
     scannedAt: NOW,
     scanError: null,
 };
+const PHONE: MediaRoot = { ...R, id: "phone", kind: "mediastore", uri: "", name: "Téléphone", writable: false };
 
 function album(id: string, name: string, over: Partial<MediaAlbum> = {}): MediaAlbum {
     return {
@@ -121,6 +123,17 @@ function fakeLibrary(roots: MediaRoot[], albums: MediaAlbum[], tracks: MediaTrac
 
 type Fake = ReturnType<typeof fakeLibrary>;
 
+/** The player service as the album page uses it: playAlbum only. */
+function fakePlayer() {
+    return {
+        playAlbum: vi.fn(
+            async (_id: string, _opts?: { fromStart?: boolean; startFile?: string }): Promise<PlayOutcome> => ({
+                kind: "playing",
+            }),
+        ),
+    };
+}
+
 interface FakeRouter {
     getRouteParams(path: string): Map<string, string>;
 }
@@ -128,6 +141,7 @@ interface FakeRouter {
 interface MediaEnv {
     mediaLibrary: Fake["library"];
     mediaLibraryStore: Fake["library"]["store"];
+    mediaPlayer: ReturnType<typeof fakePlayer>;
     eventBus: EventBus;
     router: FakeRouter;
 }
@@ -136,6 +150,7 @@ let host: HTMLElement;
 let app: { destroy(): void } | null;
 let navigations: string[];
 let router: { getRouteParams: ReturnType<typeof vi.fn<(path: string) => Map<string, string>>> };
+let player: ReturnType<typeof fakePlayer>;
 
 /** Owl renders on the next animation frame. */
 const flush = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
@@ -148,7 +163,7 @@ function envOf(fake: Fake): MediaEnv {
     eventBus.addEventListener(Events.ROUTER_NAVIGATION, (e: Event) => {
         if (e instanceof CustomEvent) navigations.push(String(e.detail.url));
     });
-    return { mediaLibrary: fake.library, mediaLibraryStore: fake.library.store, eventBus, router };
+    return { mediaLibrary: fake.library, mediaLibraryStore: fake.library.store, mediaPlayer: player, eventBus, router };
 }
 
 async function mountAlbums(fake: Fake): Promise<void> {
@@ -186,6 +201,7 @@ beforeEach(() => {
     app = null;
     navigations = [];
     router = { getRouteParams: vi.fn((_path: string) => new Map([["id", DISC]])) };
+    player = fakePlayer();
 });
 
 afterEach(() => {
@@ -284,7 +300,7 @@ describe("media albums page", () => {
 });
 
 describe("media album page", () => {
-    it("album page: tracks in the store's order, Play disabled until playback exists", async () => {
+    it("album page: Play starts the album and opens the player", async () => {
         window.history.pushState({}, "", `/media/album/${DISC}`);
         const tracks = [
             track("2 b.flac"),
@@ -303,10 +319,112 @@ describe("media album page", () => {
         expect(rows[0].querySelector("[aria-label]")!.getAttribute("aria-label")).toBe(t("media.album.kind_audio"));
         expect(rows[1].querySelector("[aria-label]")!.getAttribute("aria-label")).toBe(t("media.album.kind_video"));
         const play = host.querySelector<HTMLButtonElement>("#media-play")!;
-        expect(play.disabled).toBe(true);
-        expect(play.getAttribute("aria-describedby")).toBe("media-play-soon");
+        expect(play.disabled).toBe(false);
+        expect(play.hasAttribute("aria-describedby")).toBe(false);
         expect(play.textContent).toBe(t("media.album.play"));
-        expect(host.querySelector("#media-play-soon")!.textContent).toBe(t("media.album.play_soon"));
+        expect(host.querySelector("#media-play-soon")).toBeNull();
+        play.click();
+        await settle();
+        expect(player.playAlbum).toHaveBeenCalledWith(DISC);
+        expect(navigations).toEqual(["/media/player"]);
+    });
+
+    it("album page: a track starts there", async () => {
+        window.history.pushState({}, "", `/media/album/${DISC}`);
+        await mountAlbum(fakeLibrary([R], [DISC_2], [track("2 b.flac"), track("10 a.flac")]));
+        const buttons = [...host.querySelectorAll<HTMLButtonElement>("button.media-album__track[data-file]")];
+        expect(buttons.map((b) => b.dataset.file)).toEqual(["2 b.flac", "10 a.flac"]);
+        expect(buttons[1].querySelector("#media-track-1")).not.toBeNull();
+        buttons[1].click();
+        await settle();
+        expect(player.playAlbum).toHaveBeenCalledWith(DISC, { startFile: "10 a.flac" });
+        expect(navigations).toEqual(["/media/player"]);
+    });
+
+    it("album page: each track button is named by its title and described by its details", async () => {
+        window.history.pushState({}, "", `/media/album/${DISC}`);
+        const tracks = [
+            track("2 b.flac", { artist: "Example Artist" }),
+            track("10 a.flac", { title: "Dix", tags: "failed" }),
+        ];
+        await mountAlbum(fakeLibrary([R], [DISC_2], tracks));
+        const buttons = [...host.querySelectorAll<HTMLButtonElement>("button.media-album__track")];
+        expect(buttons.map((b) => b.id)).toEqual(["media-track-btn-0", "media-track-btn-1"]);
+        expect(buttons.map((b) => b.getAttribute("aria-labelledby"))).toEqual(["media-track-0", "media-track-1"]);
+        const described = (b: HTMLButtonElement) =>
+            (b.getAttribute("aria-describedby") ?? "").split(" ").map((id) => host.querySelector(`#${id}`)?.textContent);
+        expect(described(buttons[0])).toEqual(["🎵", "Example Artist", "1:01"]);
+        expect(described(buttons[1])).toEqual(["🎵", t("media.album.unreadable"), "1:01"]);
+    });
+
+    it("album page: a start that resolves after the page left opens nothing", async () => {
+        window.history.pushState({}, "", `/media/album/${DISC}`);
+        let resolve: (o: PlayOutcome) => void = () => {};
+        player.playAlbum.mockImplementation(() => new Promise<PlayOutcome>((r) => (resolve = r)));
+        await mountAlbum(fakeLibrary([R], [DISC_2], [track("2 b.flac")]));
+        host.querySelector<HTMLButtonElement>("#media-play")!.click();
+        app?.destroy();
+        app = null;
+        resolve({ kind: "playing" });
+        await settle();
+        expect(navigations).toEqual([]);
+    });
+
+    it("album page: a second touch while a start is pending starts nothing more", async () => {
+        window.history.pushState({}, "", `/media/album/${DISC}`);
+        let resolve: (o: PlayOutcome) => void = () => {};
+        player.playAlbum.mockImplementation(() => new Promise<PlayOutcome>((r) => (resolve = r)));
+        await mountAlbum(fakeLibrary([R], [DISC_2], [track("2 b.flac")]));
+        host.querySelector<HTMLButtonElement>("#media-play")!.click();
+        host.querySelector<HTMLButtonElement>('button[data-file="2 b.flac"]')!.click();
+        expect(player.playAlbum).toHaveBeenCalledTimes(1);
+        resolve({ kind: "playing" });
+        await settle();
+        expect(navigations).toEqual(["/media/player"]);
+    });
+
+    it("album page: a refusal is said and keeps the page", async () => {
+        window.history.pushState({}, "", `/media/album/${DISC}`);
+        player.playAlbum.mockResolvedValue({ kind: "failed", code: "denied" });
+        await mountAlbum(fakeLibrary([R], [DISC_2], [track("2 b.flac")]));
+        const status = host.querySelector("#media-album-status")!;
+        expect(status.getAttribute("role")).toBe("status");
+        expect(status.textContent).toBe("");
+        host.querySelector<HTMLButtonElement>("#media-play")!.click();
+        await settle();
+        expect(host.querySelector("#media-album-status")!.textContent).toBe(t("media.player.error.denied"));
+        expect(navigations).toEqual([]);
+    });
+
+    it("album page: a chosen folder whose grant the guard refuses says to choose it again", async () => {
+        window.history.pushState({}, "", `/media/album/${DISC}`);
+        player.playAlbum.mockResolvedValue({ kind: "failed", code: "uri_not_allowed" });
+        await mountAlbum(fakeLibrary([R], [DISC_2], [track("2 b.flac")]));
+        host.querySelector<HTMLButtonElement>("#media-play")!.click();
+        await settle();
+        expect(host.querySelector("#media-album-status")!.textContent).toBe(t("media.player.error.denied"));
+        expect(navigations).toEqual([]);
+    });
+
+    it("album page: a superseded start says nothing and keeps the page", async () => {
+        window.history.pushState({}, "", `/media/album/${DISC}`);
+        player.playAlbum.mockResolvedValue({ kind: "failed", code: "superseded" });
+        await mountAlbum(fakeLibrary([R], [DISC_2], [track("2 b.flac")]));
+        host.querySelector<HTMLButtonElement>("#media-play")!.click();
+        await settle();
+        expect(host.querySelector("#media-album-status")!.textContent).toBe("");
+        expect(navigations).toEqual([]);
+    });
+
+    it("album page: a phone album that lost its access says to turn the source back on", async () => {
+        window.history.pushState({}, "", `/media/album/${DISC}`);
+        player.playAlbum.mockResolvedValue({ kind: "failed", code: "denied" });
+        const phoneAlbum = { ...DISC_2, rootId: PHONE.id };
+        await mountAlbum(fakeLibrary([PHONE], [phoneAlbum], [track("2 b.flac", { rootId: PHONE.id })]));
+        host.querySelector<HTMLButtonElement>("#media-play")!.click();
+        await settle();
+        expect(host.querySelector("#media-album-status")!.textContent).toBe(t("media.player.error.denied_phone"));
+        expect(navigations).toEqual([]);
     });
 
     it("album page: an unknown id says so", async () => {

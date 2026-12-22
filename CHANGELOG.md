@@ -1226,7 +1226,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `folder.jpg` or the one embedded in a file), track count and length,
   searched by folder, artist or album as you type. An album lists its
   tracks in natural order (« 2 » before « 10 ») with their title, artist
-  and length; « Play » stays disabled until playback comes
+  and length
 - **Media library: all phone media** — an optional source, « All phone
   media », makes every folder of the phone that holds audio or video an
   album, Download included, through Android's media index. Android asks
@@ -1239,8 +1239,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `test-uiautomator` opens the folders page from Options and reads
   Android's limits, opens the albums from the home shortcut, and, when
   « All phone media » is on, pushes two silent WAV files, finds their
-  album, reads « 2 » before « 10 » and a disabled « Play », then removes
+  album, reads « 2 » before « 10 » and an enabled « Play », then removes
   them
+- **Media library: playback** — « Play » on an album, or a touch on one
+  of its tracks, plays the album in the order shown, in the background
+  too, with a notification and lock-screen controls that include
+  « Stop »; the player screen seeks, skips, shuffles, repeats the album or
+  the track and sets the music volume. A call or unplugged headphones
+  pause it; an unreadable file is said and skipped
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared

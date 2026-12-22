@@ -898,7 +898,7 @@ Chaque vérification part de l'accueil et peut échouer seule :
 |--------------|-------------------|
 | `ligne_options` | Options cherchée sur « musique » montre la ligne « Bibliothèque média », qui ouvre la page des dossiers : elle dit les limites d'Android (« Depuis Android 11… »), offre « Ajouter un dossier » et la case « Tous les médias du téléphone » |
 | `raccourci` | la carte « Médias » de l'accueil ouvre la page des albums, qui se charge : son champ de recherche dès qu'un album est listé, sinon la phrase qui dit la bibliothèque vide |
-| `album_telephone` | seulement quand « Tous les médias du téléphone » se lit cochée : deux WAV silencieux, « 2 - Deux » et « 10 - Dix », poussés dans un dossier à eux et signalés à l'index des médias d'Android, puis « Rebalayer » ; l'album de ce dossier, cherché par son nom (60 s au plus), montre « 2 - Deux » avant « 10 - Dix » et « Lire » désactivé |
+| `album_telephone` | seulement quand « Tous les médias du téléphone » se lit cochée : deux WAV silencieux, « 2 - Deux » et « 10 - Dix », poussés dans un dossier à eux et signalés à l'index des médias d'Android, puis « Rebalayer » ; l'album de ce dossier, cherché par son nom (60 s au plus), montre « 2 - Deux » avant « 10 - Dix » et « Lire » actif |
 
 La case se lit une fois la page des dossiers chargée (sa liste
 `#media-roots-list` ou sa phrase vide `#media-roots-empty` affichée) :
@@ -1518,7 +1518,7 @@ Python standard library only, nothing installed on the phone.
   téléphone »; the home card « Médias » opens the albums page; when the
   phone source reads on, two silent WAV files pushed into
   `Music/UIA media <stamp>/` make an album that lists « 2 - Deux » before
-  « 10 - Dix » with « Lire » disabled, then the folder is removed (else
+  « 10 - Dix » with « Lire » enabled, then the folder is removed (else
   skipped, with a MANUAL line: turn the source on when the box reads
   unticked, use the DOM read or look by hand when the dump gives the box
   no state). The box is read once the folders page has loaded its roots.

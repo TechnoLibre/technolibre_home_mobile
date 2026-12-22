@@ -1232,7 +1232,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `folder.jpg` or the one embedded in a file), track count and length,
   searched by folder, artist or album as you type. An album lists its
   tracks in natural order (« 2 » before « 10 ») with their title, artist
-  and length; « Play » stays disabled until playback comes
+  and length
 - **Media library: all phone media** — an optional source, « All phone
   media », makes every folder of the phone that holds audio or video an
   album, Download included, through Android's media index. Android asks
@@ -1245,8 +1245,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `test-uiautomator` opens the folders page from Options and reads
   Android's limits, opens the albums from the home shortcut, and, when
   « All phone media » is on, pushes two silent WAV files, finds their
-  album, reads « 2 » before « 10 » and a disabled « Play », then removes
+  album, reads « 2 » before « 10 » and an enabled « Play », then removes
   them
+- **Media library: playback** — « Play » on an album, or a touch on one
+  of its tracks, plays the album in the order shown, in the background
+  too, with a notification and lock-screen controls that include
+  « Stop »; the player screen seeks, skips, shuffles, repeats the album or
+  the track and sets the music volume. A call or unplugged headphones
+  pause it; an unreadable file is said and skipped
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
@@ -3454,8 +3460,7 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (`cover.jpg`, `folder.jpg` ou celle intégrée à un fichier), son nombre
   de pistes et sa durée, cherchés par dossier, artiste ou album pendant la
   frappe. Un album liste ses pistes en ordre naturel (« 2 » avant « 10 »)
-  avec leur titre, leur artiste et leur durée ; « Lire » reste désactivé
-  jusqu'à l'arrivée de la lecture
+  avec leur titre, leur artiste et leur durée
 - **Bibliothèque média : tous les médias du téléphone** — une source
   facultative, « Tous les médias du téléphone », fait de chaque dossier du
   téléphone qui contient de l'audio ou de la vidéo un album,
@@ -3471,7 +3476,14 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   les Options et y lit les limites d'Android, ouvre les albums par le
   raccourci de l'accueil et, quand « Tous les médias du téléphone » est
   activé, pousse deux fichiers WAV silencieux, trouve leur album, y lit
-  « 2 » avant « 10 » et « Lire » désactivé, puis les retire
+  « 2 » avant « 10 » et « Lire » actif, puis les retire
+- **Bibliothèque média : lecture** — « Lire » sur un album, ou le toucher
+  d'une de ses pistes, joue l'album dans l'ordre affiché, en arrière-plan
+  aussi, avec une notification et des commandes sur l'écran verrouillé
+  dont « Arrêter » ; l'écran du lecteur avance, saute, mélange, répète
+  l'album ou la piste et règle le volume de la musique. Un appel ou un
+  casque débranché le met en pause ; un fichier illisible est dit et
+  sauté
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

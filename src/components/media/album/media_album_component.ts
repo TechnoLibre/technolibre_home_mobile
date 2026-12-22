@@ -4,10 +4,13 @@ import { Capacitor } from "@capacitor/core";
 import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { t } from "../../../i18n";
 import { HeadingComponent } from "../../heading/heading_component";
+import { Events } from "../../../constants/events";
+import { errorText, failureShown } from "../player/media_player_component";
 import { mediaLibraryAvailable } from "../../../plugins/mediaLibraryPlugin";
 import { albumMeta, durationText, trackLabel } from "../../../services/media/mediaFormat";
 import type { ScanState } from "../../../services/media/mediaLibraryService";
-import type { MediaAlbum, MediaTrack } from "../../../services/media/mediaLibraryStore";
+import type { PlayOutcome } from "../../../services/media/mediaPlayerService";
+import type { MediaAlbum, MediaRootKind, MediaTrack } from "../../../services/media/mediaLibraryStore";
 
 /** A track as the album page lists it. */
 interface TrackRow {
@@ -17,6 +20,10 @@ interface TrackRow {
     /** The kind icon, read by its aria-label. */
     icon: string;
     kindLabel: string;
+    /** The row's place in the list, which numbers its ids. */
+    index: number;
+    /** The ids of the row's kind, artist, unreadable note and length: the button's description. */
+    details: string;
 }
 
 interface AlbumState {
@@ -27,16 +34,33 @@ interface AlbumState {
     coverSrc: string | null;
     rows: TrackRow[];
     loaded: boolean;
+    /** The kind of the album's root, which names how a lost permission comes back. */
+    rootKind: MediaRootKind | null;
+    /** Why the last « Lire » or track touch did not start, "" otherwise. */
+    status: string;
 }
 
-function rowOf(track: MediaTrack): TrackRow {
+/**
+ * The row of track at index. The row's button is named by its title span
+ * (`media-track-<index>`, aria-labelledby) and described by the spans of
+ * details: a button exposes no child to accessibility, so the title is
+ * read from the button itself.
+ */
+function rowOf(track: MediaTrack, index: number): TrackRow {
     const video = track.kind === "video";
+    const base = `media-track-${index}`;
+    const details = [`${base}-kind`];
+    if (track.artist) details.push(`${base}-artist`);
+    if (track.tags === "failed") details.push(`${base}-unreadable`);
+    details.push(`${base}-length`);
     return {
         track,
         label: trackLabel(track),
         duration: durationText(track.durationMs),
         icon: video ? "🎬" : "🎵",
         kindLabel: video ? t("media.album.kind_video") : t("media.album.kind_audio"),
+        index,
+        details: details.join(" "),
     };
 }
 
@@ -49,16 +73,19 @@ function warn(what: string, e: unknown): void {
  * One album of the media library (`/media/album/:id`).
  *
  * At mount the page reads the album, its tracks in file order (the order
- * the player of a later version follows) and its root from the store. Each
- * track shows its title tag or its file name, its artist, its length and
- * its kind; a track whose tags could not be read says so. When a scan run
- * ends (the library's phase turns idle) the album is read again, so tags
- * read meanwhile appear. Unmounting unsubscribes.
+ * the player queues) and its root from the store. Each track shows its
+ * title tag or its file name, its artist, its length and its kind; a
+ * track whose tags could not be read says so. When a scan run ends (the
+ * library's phase turns idle) the album is read again, so tags read
+ * meanwhile appear. Unmounting unsubscribes.
  *
- * « Lire » stays disabled, described by the line that says playback comes
- * in a later version. An id the store does not hold (album gone after a
- * rescan) shows a « not found » line. Off Android the page says the library
- * exists only in the Android app and calls nothing.
+ * « Lire » plays the album from its stored position (the start when there
+ * is none) and a touch on a track plays it from that track; each opens
+ * the player once the service took the request. A refusal stays on the
+ * page and says why in the status line (errorText); a start superseded by
+ * a later gesture says nothing. An id the store does not hold (album gone
+ * after a rescan) shows a « not found » line. Off Android the page says
+ * the library exists only in the Android app and calls nothing.
  */
 export class MediaAlbumComponent extends EnhancedComponent {
     static components = { HeadingComponent };
@@ -80,20 +107,29 @@ export class MediaAlbumComponent extends EnhancedComponent {
 
           <div class="media-album__actions">
             <button type="button" id="media-play" class="media-album__btn media-album__btn--primary"
-                    disabled="disabled" aria-describedby="media-play-soon" t-esc="t('media.album.play')"/>
+                    t-on-click="onPlay" t-esc="t('media.album.play')"/>
           </div>
-          <p id="media-play-soon" class="media-album__note" t-esc="t('media.album.play_soon')"/>
+          <p id="media-album-status" class="media-album__status" role="status" t-esc="state.status"/>
 
           <ol class="media-album__tracks">
-            <li t-foreach="state.rows" t-as="row" t-key="row.track.fileName" class="media-album__track">
-              <span class="media-album__kind" role="img" t-att-aria-label="row.kindLabel" t-esc="row.icon"/>
-              <span class="media-album__track-text">
-                <span class="media-album__title" t-att-id="'media-track-' + row_index" t-esc="row.label"/>
-                <span t-if="row.track.artist" class="media-album__track-artist" t-esc="row.track.artist"/>
-                <span t-if="row.track.tags === 'failed'" class="media-album__unreadable"
-                      t-esc="t('media.album.unreadable')"/>
-              </span>
-              <span class="media-album__duration" t-esc="row.duration"/>
+            <li t-foreach="state.rows" t-as="row" t-key="row.track.fileName">
+              <button type="button" class="media-album__track" t-att-id="'media-track-btn-' + row.index"
+                      t-att-data-file="row.track.fileName"
+                      t-att-aria-labelledby="'media-track-' + row.index" t-att-aria-describedby="row.details"
+                      t-on-click="() => this.onTrack(row.track.fileName)">
+                <span class="media-album__kind" role="img" t-att-id="'media-track-' + row.index + '-kind'"
+                      t-att-aria-label="row.kindLabel" t-esc="row.icon"/>
+                <span class="media-album__track-text">
+                  <span class="media-album__title" t-att-id="'media-track-' + row.index" t-esc="row.label"/>
+                  <span t-if="row.track.artist" class="media-album__track-artist"
+                        t-att-id="'media-track-' + row.index + '-artist'" t-esc="row.track.artist"/>
+                  <span t-if="row.track.tags === 'failed'" class="media-album__unreadable"
+                        t-att-id="'media-track-' + row.index + '-unreadable'"
+                        t-esc="t('media.album.unreadable')"/>
+                </span>
+                <span class="media-album__duration" t-att-id="'media-track-' + row.index + '-length'"
+                      t-esc="row.duration"/>
+              </button>
             </li>
           </ol>
         </t>
@@ -105,6 +141,10 @@ export class MediaAlbumComponent extends EnhancedComponent {
     readonly available = mediaLibraryAvailable();
     private unsubscribe: (() => void) | null = null;
     private lastPhase: ScanState["phase"] = "idle";
+    /** False once the page leaves, so a start that resolves later neither navigates nor writes. */
+    private mounted = false;
+    /** True while a start waits for the service, so a second touch starts nothing more. */
+    private starting = false;
 
     get title(): string {
         return this.state.album?.name ?? t("media.title");
@@ -125,14 +165,18 @@ export class MediaAlbumComponent extends EnhancedComponent {
             coverSrc: null,
             rows: [],
             loaded: false,
+            rootKind: null,
+            status: "",
         });
         onMounted(() => {
+            this.mounted = true;
             if (!this.available) return;
             this.lastPhase = this.mediaLibrary.state().phase;
             this.unsubscribe = this.mediaLibrary.subscribe((s) => this.onScanState(s));
             void this.load();
         });
         onWillUnmount(() => {
+            this.mounted = false;
             this.unsubscribe?.();
             this.unsubscribe = null;
         });
@@ -159,14 +203,52 @@ export class MediaAlbumComponent extends EnhancedComponent {
             const root = await this.mediaLibraryStore.getRoot(album.rootId);
             const where = [root?.name ?? "", album.relPath].filter((p) => p !== "").join(" › ");
             this.state.album = album;
+            this.state.rootKind = root?.kind ?? null;
             this.state.where = where;
             this.state.meta = albumMeta(album);
             this.state.coverSrc = album.coverUri ? Capacitor.convertFileSrc(album.coverUri) : null;
-            this.state.rows = tracks.map(rowOf);
+            this.state.rows = tracks.map((track, i) => rowOf(track, i));
         } catch (e) {
             warn("read album", e);
         } finally {
             this.state.loaded = true;
+        }
+    }
+
+    onPlay(): void {
+        void this.start();
+    }
+
+    onTrack(fileName: string): void {
+        void this.start(fileName);
+    }
+
+    /**
+     * Plays the album (from startFile when given) and opens the player, or
+     * says why it did not start. A touch while a start is pending is
+     * ignored; once the page has left, the outcome changes nothing here.
+     */
+    private async start(startFile?: string): Promise<void> {
+        const album = this.state.album;
+        if (!album || this.starting) return;
+        this.starting = true;
+        this.state.status = "";
+        let outcome: PlayOutcome;
+        try {
+            outcome = startFile === undefined
+                ? await this.mediaPlayer.playAlbum(album.id)
+                : await this.mediaPlayer.playAlbum(album.id, { startFile });
+        } catch (e) {
+            warn("start album", e);
+            outcome = { kind: "failed", code: "failed" };
+        } finally {
+            this.starting = false;
+        }
+        if (!this.mounted) return;
+        if (outcome.kind === "playing") {
+            this.eventBus.trigger(Events.ROUTER_NAVIGATION, { url: "/media/player" });
+        } else if (failureShown(outcome.code)) {
+            this.state.status = errorText(outcome.code, this.state.rootKind);
         }
     }
 }

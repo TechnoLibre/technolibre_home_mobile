@@ -10,8 +10,10 @@ reads unticked until the page has read its roots, which then shows
 page (``/media``, home shortcut ``#home-shortcut-media``) holds
 ``#media-open-roots`` always, ``#media-search`` only once an album is
 listed, else a note saying the library is empty; an album page holds
-« Lire » (``#media-play``, disabled) and one ``#media-track-<i>`` per
-track, i in the order shown.
+« Lire » (``#media-play``) and one button ``#media-track-btn-<i>`` per
+track, i in the order shown. A button keeps no child in a dump, so the
+title span ``#media-track-<i>`` it wraps is absent: the button names
+itself from that span (aria-labelledby), its content-desc.
 
 The box is an ``<input>`` inside a ``<label>``: a uiautomator dump may
 give it no state (``checkable="false"``), only a DOM read of a debug build
@@ -60,7 +62,7 @@ OPEN_ROOTS_ID = "media-open-roots"  # « Choisir des dossiers », always on the 
 SEARCH_ID = "media-search"  # the albums' search field, shown once an album is listed
 ALBUM_ID = "media-album"
 PLAY_ID = "media-play"
-TRACK_PREFIX = "media-track-"
+TRACK_BUTTON_PREFIX = "media-track-btn-"  # a track's button, named by its title (aria-labelledby)
 #: media.albums.empty_roots, media.albums.empty: the albums page once loaded with no album.
 EMPTY_NOTES = ("Aucun dossier dans la bibliothèque.", "Aucun album : aucun fichier audio ou vidéo trouvé.")
 
@@ -77,7 +79,7 @@ INDEX_SETTLE = 3.0
 SCAN_WAIT = 60.0
 
 _OWN_DIR = re.compile(rf"{re.escape(MUSIC_DIR)}/{ALBUM_PREFIX} \d{{8}}-\d{{6}}")
-_TRACK_ID = re.compile(rf"{TRACK_PREFIX}(\d+)")
+_TRACK_ID = re.compile(rf"{TRACK_BUTTON_PREFIX}(\d+)")
 
 
 # ── Pure helpers ─────────────────────────────────────────────────────────
@@ -112,12 +114,16 @@ def _bare(resource_id: str) -> str:
 
 
 def track_labels(nodes: list[Node]) -> list[str]:
-    """The texts of the ``media-track-<i>`` nodes, by i: the album's tracks in the order the page numbers them."""
+    """The names of the ``media-track-btn-<i>`` buttons, by i: the album's tracks in the order the page numbers them.
+
+    A button's name is its content-desc (aria-labelledby gives it), or its
+    text where a dump puts the name there.
+    """
     found = []
     for n in nodes:
         m = _TRACK_ID.fullmatch(_bare(n.resource_id))
         if m is not None:
-            found.append((int(m.group(1)), n.text))
+            found.append((int(m.group(1)), n.content_desc or n.text))
     return [text for _, text in sorted(found)]
 
 

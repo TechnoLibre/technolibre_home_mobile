@@ -41,6 +41,7 @@ import { OptionsHomeComponent } from "../components/options/home/options_home_co
 import { MediaRootsComponent } from "../components/media/roots/media_roots_component";
 import { MediaAlbumsComponent } from "../components/media/albums/media_albums_component";
 import { MediaAlbumComponent } from "../components/media/album/media_album_component";
+import { MediaPlayerComponent } from "../components/media/player/media_player_component";
 import { OptionsRepairGuideComponent } from "../components/options/guides/options_repair_guide_component";
 import { OptionsFreeOsGuideComponent } from "../components/options/guides/options_free_os_guide_component";
 import { LEGACY_GUIDE_ROUTES } from "../components/options/guides/guide_routes";
@@ -121,6 +122,7 @@ export const routes: Route[] = gateDeveloperRoutes([
 	{ pathname: "/options/nfc_settings", component: OptionsNfcSettingsComponent },
 	{ pathname: "/nfc/received", component: NfcReceivedComponent },
 	{ pathname: "/options/qr", component: OptionsQrComponent },
+	{ pathname: "/media/player", component: MediaPlayerComponent },
 	{ pathname: "/media/album/:id", component: MediaAlbumComponent },
 	{ pathname: "/media", component: MediaAlbumsComponent },
 	{ pathname: "/phone", component: PhoneDialerComponent },

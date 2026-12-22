@@ -16,7 +16,7 @@ Each check starts from the home screen and may fail alone:
   two silent WAV files, « 2 - Deux » and « 10 - Dix », pushed into a
   folder of their own, handed to Android's media scanner, then
   « Rebalayer »; the album of that folder, searched by its name, shows
-  « 2 - Deux » before « 10 - Dix » and « Lire » disabled.
+  « 2 - Deux » before « 10 - Dix » and « Lire » enabled.
 
 Writes: a folder ``Music/UIA media <stamp>/`` of two silent WAV files,
 removed at the end; nothing else. Grants no permission, picks no folder:
@@ -141,9 +141,9 @@ class MediaLibraryRun:
                         f"tracks {labels} instead of {media_library.TRACK_LABELS}",
                     )
                 )
-            if media_library.play_disabled(nodes) is not True:
-                raise UiError(tr("« Lire » n'est pas désactivé", "« Lire » is not disabled"))
-            ctx.log(tr(f"✓ {name} : {labels}, « Lire » désactivé", f"✓ {name}: {labels}, « Lire » disabled"))
+            if media_library.play_disabled(nodes) is not False:
+                raise UiError(tr("« Lire » n'est pas actif", "« Lire » is not enabled"))
+            ctx.log(tr(f"✓ {name} : {labels}, « Lire » actif", f"✓ {name}: {labels}, « Lire » enabled"))
         finally:
             self.take_back(path)
 
