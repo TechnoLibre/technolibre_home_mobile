@@ -4,20 +4,23 @@ import { SecureStoragePlugin } from "../__mocks__/capacitor-secure-storage-plugi
 import { DatabaseService } from "../services/databaseService";
 import { addMediaLibraryTables } from "../services/migrations/addMediaLibraryTables";
 import { MediaLibraryStore, MediaRoot } from "../services/media/mediaLibraryStore";
-import { albumIdOf } from "../services/media/mediaIds";
+import { PHONE_ROOT_ID, albumIdOf } from "../services/media/mediaIds";
 import {
     MEDIA_RESCAN_AFTER_MS,
     MediaLibraryService,
     ScanState,
     scanErrorOf,
 } from "../services/media/mediaLibraryService";
+import { accessRefusal, anyGranted, kindRefusal } from "../plugins/mediaLibraryPlugin";
 import type {
+    MediaAccessStates,
     MediaLibraryPluginApi,
     PickedRoot,
     ScanProgress,
     ScanResult,
     ScannedFile,
     ScannedFolder,
+    ScanSource,
     TrackTags,
 } from "../plugins/mediaLibraryPlugin";
 
@@ -89,6 +92,9 @@ const root = (over: Partial<MediaRoot> = {}): MediaRoot => ({
     ...over,
 });
 
+/** The key of fakePlugin's scans for the phone source, which has no tree URI. */
+const PHONE_SCAN = "mediastore";
+
 /** What a scan of a uri answers: a result or a rejection. The last step of a queue repeats. */
 type ScanStep = { result: ScanResult } | { error: unknown };
 
@@ -102,8 +108,10 @@ function fakePlugin() {
         releaseRoot: vi.fn(async (o: { uri: string }): Promise<void> => {
             expect(o.uri).toBeTruthy();
         }),
-        scan: vi.fn(async (o: { scanId: string; source: "saf"; uri: string }): Promise<ScanResult> => {
-            const queue = scans.get(o.uri) ?? [];
+        mediaAccess: vi.fn(async (): Promise<MediaAccessStates> => ({ audio: "prompt", video: "prompt" })),
+        requestMediaAccess: vi.fn(async (): Promise<MediaAccessStates> => ({ audio: "denied", video: "denied" })),
+        scan: vi.fn(async (o: ScanSource): Promise<ScanResult> => {
+            const queue = scans.get(o.source === "saf" ? o.uri : PHONE_SCAN) ?? [];
             const step = queue.length > 1 ? queue.shift() : queue[0];
             if (!step) return { folders: [], skipped: 0 };
             if ("error" in step) throw step.error;
@@ -542,7 +550,7 @@ describe("MediaLibraryService", () => {
         fake.api.scan.mockImplementationOnce(() => scan.promise);
         const run = service.rescanAll();
         await vi.waitFor(() => expect(fake.api.scan).toHaveBeenCalledTimes(1));
-        expect(fake.api.scan.mock.calls[0][0].uri).toBe(URI_A);
+        expect(fake.api.scan.mock.calls[0][0]).toMatchObject({ source: "saf", uri: URI_A });
         await service.removeRoot(rootB.id);
         scan.resolve(twoAlbums());
         const summary = await run;
@@ -640,5 +648,198 @@ describe("MediaLibraryService", () => {
         await service.rescanAll();
         expect(seen).toHaveLength(total);
         expect(fake.api.addListener).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe("refusals of the media access", () => {
+    it("kindRefusal is blocked only when Android had already been asked", () => {
+        expect(kindRefusal("prompt", "denied")).toBe("denied");
+        expect(kindRefusal("prompt-with-rationale", "denied")).toBe("blocked");
+        expect(kindRefusal("denied", "denied")).toBe("blocked");
+        expect(kindRefusal("prompt", "prompt")).toBe("denied");
+    });
+
+    it("accessRefusal is blocked when both kinds are, anyGranted when either is", () => {
+        const pwr = "prompt-with-rationale";
+        expect(accessRefusal({ audio: "prompt", video: "prompt" }, { audio: "denied", video: "denied" })).toBe("denied");
+        expect(accessRefusal({ audio: pwr, video: pwr }, { audio: "denied", video: "denied" })).toBe("blocked");
+        expect(accessRefusal({ audio: pwr, video: "prompt" }, { audio: "denied", video: "denied" })).toBe("denied");
+        expect(anyGranted({ audio: "granted", video: "denied" })).toBe(true);
+        expect(anyGranted({ audio: "denied", video: "granted" })).toBe(true);
+        expect(anyGranted({ audio: "denied", video: "prompt" })).toBe(false);
+    });
+});
+
+describe("the phone source", () => {
+    /** A scan of the media index: "Download" with two tagged files. */
+    const phoneScan = (): ScanResult => ({
+        folders: [folder("Download", [
+            file("2 b.mp3", { uri: "content://media/external/audio/media/2", tags: { durationMs: 3000, title: "B", artist: "Example Artist", album: null } }),
+            file("10 a.mp3", { uri: "content://media/external/audio/media/1", tags: { durationMs: 2000, title: "A", artist: null, album: null } }),
+        ])],
+        skipped: 0,
+    });
+
+    it("the phone source asks access only when turned on, and a refusal adds nothing", async () => {
+        const { store, fake, service } = await setup([]);
+        fake.api.pickRoot.mockResolvedValueOnce({ root: { uri: URI_A, name: "R", writable: true } });
+        await service.addRoot();
+        await runEnded(fake, 1);
+        await service.rescanAll();
+        expect(fake.api.mediaAccess).not.toHaveBeenCalled();
+        expect(fake.api.requestMediaAccess).not.toHaveBeenCalled();
+        await service.removeRoot((await store.listRoots())[0].id);
+
+        expect(await service.setPhoneSource(true, "Téléphone")).toBe("denied");
+        expect(fake.api.requestMediaAccess).toHaveBeenCalledTimes(1);
+        expect(await store.listRoots()).toEqual([]);
+
+        const pwr = "prompt-with-rationale";
+        fake.api.mediaAccess.mockResolvedValueOnce({ audio: pwr, video: pwr });
+        expect(await service.setPhoneSource(true, "Téléphone")).toBe("blocked");
+        fake.api.mediaAccess.mockResolvedValueOnce({ audio: pwr, video: "prompt" });
+        expect(await service.setPhoneSource(true, "Téléphone")).toBe("denied");
+        expect(await store.listRoots()).toEqual([]);
+        const scansBefore = fake.api.scan.mock.calls.length;
+
+        fake.api.mediaAccess.mockResolvedValueOnce({ audio: "granted", video: "granted" });
+        fake.scans.set(PHONE_SCAN, [{ result: phoneScan() }]);
+        expect(await service.setPhoneSource(true, "Téléphone")).toBe("on");
+        expect(fake.api.requestMediaAccess).toHaveBeenCalledTimes(3);
+        const phone = await store.getRoot(PHONE_ROOT_ID);
+        expect(phone).toMatchObject({ kind: "mediastore", uri: "mediastore:external", name: "Téléphone", writable: false });
+        await vi.waitFor(() => expect(fake.api.scan.mock.calls.length).toBe(scansBefore + 1));
+        const call = fake.api.scan.mock.calls[scansBefore][0];
+        expect(call).toEqual({ scanId: expect.any(String), source: "mediastore" });
+    });
+
+    it("audio allowed and video refused turns the source on", async () => {
+        const { store, fake, service } = await setup([]);
+        fake.scans.set(PHONE_SCAN, [{ result: phoneScan() }]);
+        fake.api.requestMediaAccess.mockResolvedValueOnce({ audio: "granted", video: "denied" });
+        expect(await service.setPhoneSource(true, "Téléphone")).toBe("on");
+        expect((await store.getRoot(PHONE_ROOT_ID))?.kind).toBe("mediastore");
+        await runEnded(fake, 1);
+        expect(fake.api.scan).toHaveBeenCalledWith(expect.objectContaining({ source: "mediastore" }));
+        expect((await store.listAlbums()).map((a) => a.name)).toEqual(["Download"]);
+    });
+
+    it("video allowed and audio refused turns the source on too", async () => {
+        const { store, fake, service } = await setup([]);
+        fake.api.requestMediaAccess.mockResolvedValueOnce({ audio: "denied", video: "granted" });
+        expect(await service.setPhoneSource(true, "Téléphone")).toBe("on");
+        expect(await store.getRoot(PHONE_ROOT_ID)).not.toBeNull();
+        await runEnded(fake, 1);
+        expect(fake.api.scan).toHaveBeenCalledWith(expect.objectContaining({ source: "mediastore" }));
+    });
+
+    it("turning the phone source off removes its albums and releases no grant", async () => {
+        const { store, fake, service } = await setup([]);
+        fake.scans.set(PHONE_SCAN, [{ result: phoneScan() }]);
+        fake.api.mediaAccess.mockResolvedValueOnce({ audio: "granted", video: "granted" });
+        await service.setPhoneSource(true, "Téléphone");
+        await runEnded(fake, 1);
+        expect(await store.listAlbums()).toHaveLength(1);
+        expect(await service.setPhoneSource(false, "Téléphone")).toBe("off");
+        expect(await store.getRoot(PHONE_ROOT_ID)).toBeNull();
+        expect(await store.listAlbums()).toEqual([]);
+        expect(fake.api.releaseRoot).not.toHaveBeenCalled();
+        expect(fake.api.mediaAccess).toHaveBeenCalledTimes(1);
+    });
+
+    it("a phone source whose access was withdrawn keeps its albums and says denied", async () => {
+        const { store, fake, service } = await setup([]);
+        fake.scans.set(PHONE_SCAN, [{ result: phoneScan() }, { error: { code: "denied" } }]);
+        fake.api.mediaAccess.mockResolvedValueOnce({ audio: "granted", video: "granted" });
+        await service.setPhoneSource(true, "Téléphone");
+        await runEnded(fake, 1);
+        const albums = await store.listAlbums();
+        const summary = await service.rescanAll();
+        expect(await store.listAlbums()).toEqual(albums);
+        expect((await store.getRoot(PHONE_ROOT_ID))?.scanError).toBe("denied");
+        expect(summary.failed).toEqual([{ rootId: PHONE_ROOT_ID, error: "denied" }]);
+    });
+
+    it("MediaStore tags arrive with the scan, so nothing is read again", async () => {
+        const { store, fake, service } = await setup([]);
+        fake.scans.set(PHONE_SCAN, [{ result: phoneScan() }]);
+        fake.api.mediaAccess.mockResolvedValueOnce({ audio: "granted", video: "granted" });
+        await service.setPhoneSource(true, "Téléphone");
+        await runEnded(fake, 1);
+        expect(fake.api.readTags).not.toHaveBeenCalled();
+        const id = await albumIdOf(PHONE_ROOT_ID, "Download");
+        const tracks = await store.listTracks(id);
+        expect(tracks.map((t) => [t.fileName, t.title, t.tags])).toEqual([["2 b.mp3", "B", "done"], ["10 a.mp3", "A", "done"]]);
+        expect((await store.getAlbum(id))?.durationMs).toBe(5000);
+    });
+
+    /** A scan of the media index read for kinds: "Movies" holds a video, "Mixed" one track of each kind. */
+    const kindScan = (kinds: { audio: boolean; video: boolean }): ScanResult => {
+        const audio = file("a.mp3", { uri: "content://media/external/audio/media/7", tags: { durationMs: 1000, title: "A", artist: null, album: null } });
+        const video = (name: string, id: number) => file(name, {
+            uri: `content://media/external/video/media/${id}`,
+            kind: "video",
+            mime: "video/mp4",
+            tags: { durationMs: 4000, title: name, artist: null, album: null },
+        });
+        const folders: ScannedFolder[] = [];
+        folders.push(folder("Mixed", [...(kinds.audio ? [audio] : []), ...(kinds.video ? [video("b.mp4", 8)] : [])]));
+        if (kinds.video) folders.push(folder("Movies", [video("v.mp4", 9)]));
+        return { folders: folders.filter((f) => f.files.length > 0), skipped: 0, kinds };
+    };
+
+    it("a withdrawn kind keeps its albums and tracks and says denied", async () => {
+        const { store, fake, service } = await setup([]);
+        fake.scans.set(PHONE_SCAN, [
+            { result: kindScan({ audio: true, video: true }) },
+            { result: kindScan({ audio: true, video: false }) },
+            { result: kindScan({ audio: true, video: true }) },
+        ]);
+        fake.api.mediaAccess.mockResolvedValueOnce({ audio: "granted", video: "granted" });
+        await service.setPhoneSource(true, "Téléphone");
+        await runEnded(fake, 1);
+        const albums = await store.listAlbums();
+        const mixed = await albumIdOf(PHONE_ROOT_ID, "Mixed");
+        const tracks = await store.listTracks(mixed);
+        expect(albums.map((a) => a.name).sort()).toEqual(["Mixed", "Movies"]);
+        expect(tracks.map((t) => t.kind)).toEqual(["audio", "video"]);
+
+        const replace = vi.spyOn(store, "replaceRootIndex");
+        const summary = await service.rescanAll();
+        expect(replace).not.toHaveBeenCalled();
+        expect(await store.listAlbums()).toEqual(albums);
+        expect(await store.listTracks(mixed)).toEqual(tracks);
+        expect((await store.getRoot(PHONE_ROOT_ID))?.scanError).toBe("denied");
+        expect(summary.failed).toEqual([{ rootId: PHONE_ROOT_ID, error: "denied" }]);
+
+        expect((await service.rescanAll()).failed).toEqual([]);
+        expect((await store.getRoot(PHONE_ROOT_ID))?.scanError).toBeNull();
+        expect(await store.listTracks(mixed)).toEqual(tracks);
+    });
+
+    it("a kind never read keeps nothing and is no error", async () => {
+        const { store, fake, service } = await setup([]);
+        fake.scans.set(PHONE_SCAN, [{ result: kindScan({ audio: true, video: false }) }]);
+        fake.api.requestMediaAccess.mockResolvedValueOnce({ audio: "granted", video: "denied" });
+        await service.setPhoneSource(true, "Téléphone");
+        await runEnded(fake, 1);
+        expect((await store.listAlbums()).map((a) => a.name)).toEqual(["Mixed"]);
+        expect((await store.getRoot(PHONE_ROOT_ID))?.scanError).toBeNull();
+    });
+
+    it("turning it on again keeps the albums and clears the error", async () => {
+        const { store, fake, service } = await setup([]);
+        fake.scans.set(PHONE_SCAN, [{ result: phoneScan() }]);
+        fake.api.mediaAccess.mockResolvedValue({ audio: "granted", video: "granted" });
+        await service.setPhoneSource(true, "Téléphone");
+        await runEnded(fake, 1);
+        const first = await store.getRoot(PHONE_ROOT_ID);
+        await store.setRootScan(PHONE_ROOT_ID, new Date(T0).toISOString(), "denied");
+        await service.setPhoneSource(true, "Téléphone");
+        const again = await store.getRoot(PHONE_ROOT_ID);
+        expect(again?.addedAt).toBe(first?.addedAt);
+        expect(again?.scanError).toBeNull();
+        expect(await store.listAlbums()).toHaveLength(1);
+        await runEnded(fake, 2);
     });
 });

@@ -1386,6 +1386,16 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   frappe. Un album liste ses pistes en ordre naturel (« 2 » avant « 10 »)
   avec leur titre, leur artiste et leur durée ; « Lire » reste désactivé
   jusqu'à l'arrivée de la lecture
+- **Bibliothèque média : tous les médias du téléphone** — une source
+  facultative, « Tous les médias du téléphone », fait de chaque dossier du
+  téléphone qui contient de l'audio ou de la vidéo un album,
+  Téléchargements compris, par l'index des médias d'Android. Android
+  demande l'accès aux fichiers audio et vidéo (au stockage avant
+  Android 13) seulement quand la source est activée ; un seul des deux
+  autorisé lit ce genre seulement, un refus des deux la laisse éteinte et
+  dit comment l'autoriser. Un accès retiré ensuite, d'un genre ou des
+  deux, garde les albums tels quels, marqués, avec « Autoriser de
+  nouveau »
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

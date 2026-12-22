@@ -498,6 +498,9 @@
          tapped, to read the whole contact picked; refused, the picker
          still gives the name and one number. -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!-- Media library « All phone media »: Android 13 and later, asked when the person turns it on -->
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
 
     <!-- QR scan screen: asked at the first scan. Phones without a camera
          can still install; the scan then offers the pasted link. -->
@@ -538,8 +541,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
 
-    <!-- CapacitorVideoPlayer Plugin (legacy, no-op on API 33+) -->
+    <!-- Media library « All phone media » and the video player, Android 12 and earlier -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <!-- CapacitorVideoPlayer Plugin (legacy, no-op on API 33+) -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 
     <!-- Passerelle SMS -->

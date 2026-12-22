@@ -1233,6 +1233,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   searched by folder, artist or album as you type. An album lists its
   tracks in natural order (« 2 » before « 10 ») with their title, artist
   and length; « Play » stays disabled until playback comes
+- **Media library: all phone media** — an optional source, « All phone
+  media », makes every folder of the phone that holds audio or video an
+  album, Download included, through Android's media index. Android asks
+  for access to audio and video files (storage below Android 13) only
+  when the source is turned on; one of the two allowed reads that kind
+  only, a refusal of both leaves it off and says how to allow it. An
+  access withdrawn later, of one kind or both, keeps the albums as they
+  were, marked, with « Allow again »
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
@@ -3436,6 +3444,16 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   frappe. Un album liste ses pistes en ordre naturel (« 2 » avant « 10 »)
   avec leur titre, leur artiste et leur durée ; « Lire » reste désactivé
   jusqu'à l'arrivée de la lecture
+- **Bibliothèque média : tous les médias du téléphone** — une source
+  facultative, « Tous les médias du téléphone », fait de chaque dossier du
+  téléphone qui contient de l'audio ou de la vidéo un album,
+  Téléchargements compris, par l'index des médias d'Android. Android
+  demande l'accès aux fichiers audio et vidéo (au stockage avant
+  Android 13) seulement quand la source est activée ; un seul des deux
+  autorisé lit ce genre seulement, un refus des deux la laisse éteinte et
+  dit comment l'autoriser. Un accès retiré ensuite, d'un genre ou des
+  deux, garde les albums tels quels, marqués, avec « Autoriser de
+  nouveau »
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

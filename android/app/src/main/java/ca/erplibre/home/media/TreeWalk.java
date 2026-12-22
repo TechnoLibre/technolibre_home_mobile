@@ -76,7 +76,12 @@ final class TreeWalk {
         void at(int folders, int files);
     }
 
-    /** A media file of an album. */
+    /**
+     * A media file of an album. tagged is true when the source gave its
+     * tags with the listing (MediaStore); durationMs, title, artist and
+     * album are then those tags, null for one it does not carry. A walked
+     * file is not tagged: its tags are read later, by readTags.
+     */
     static final class File {
         final String name;
         final String uri;
@@ -84,14 +89,29 @@ final class TreeWalk {
         final String mime;
         final Long size;
         final Long lastModified;
+        final boolean tagged;
+        final Long durationMs;
+        final String title;
+        final String artist;
+        final String album;
 
         File(String name, String uri, String kind, String mime, Long size, Long lastModified) {
+            this(name, uri, kind, mime, size, lastModified, false, null, null, null, null);
+        }
+
+        File(String name, String uri, String kind, String mime, Long size, Long lastModified,
+             boolean tagged, Long durationMs, String title, String artist, String album) {
             this.name = name;
             this.uri = uri;
             this.kind = kind;
             this.mime = mime;
             this.size = size;
             this.lastModified = lastModified;
+            this.tagged = tagged;
+            this.durationMs = durationMs;
+            this.title = title;
+            this.artist = artist;
+            this.album = album;
         }
     }
 

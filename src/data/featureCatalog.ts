@@ -12579,6 +12579,31 @@ export const FEATURE_TREE: FeatureNode[] = [
                 demo: { kind: "route", url: "/media" },
                 dependsOn: ["media.scan"],
             },
+            {
+                id: "media.phone-source",
+                label: { en: "All phone media", fr: "Tous les médias du téléphone" },
+                description: {
+                    en: "An optional source reading Android's media index: every folder of the phone holding audio or video is an album, Download included. Its audio and video permissions are asked only when it is turned on.",
+                    fr: "Une source facultative qui lit l'index des médias d'Android : chaque dossier du téléphone qui contient de l'audio ou de la vidéo est un album, Téléchargements compris. Ses permissions audio et vidéo ne sont demandées qu'à son activation.",
+                },
+                permissions: ["media_files"],
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/media/MediaAccess.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/MediaStoreFolders.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/MediaStoreQuery.java",
+                    "src/services/media/mediaLibraryService.ts",
+                    "src/plugins/mediaLibraryPlugin.ts",
+                ],
+                tests: [
+                    "src/__tests__/mediaLibraryService.test.ts",
+                    "src/__tests__/mediaLibraryManifest.test.ts",
+                    "src/__tests__/mediaRoots.test.ts",
+                    "android/app/src/test/java/ca/erplibre/home/media/MediaAccessTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/media/MediaStoreFoldersTest.java",
+                ],
+                demo: { kind: "route", url: "/options/media" },
+                dependsOn: ["media.scan"],
+            },
         ],
     },
 ];

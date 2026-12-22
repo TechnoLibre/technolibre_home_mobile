@@ -24,7 +24,9 @@ import {
     scanStatusText,
 } from "../components/media/roots/media_roots_component";
 import { t } from "../i18n";
-import type { AddRootResult, ScanState, ScanSummary } from "../services/media/mediaLibraryService";
+import { __clearPluginMocks, __setPluginMock } from "../__mocks__/@capacitor/core";
+import type { MediaAccessStates } from "../plugins/mediaLibraryPlugin";
+import type { AddRootResult, PhoneSourceResult, ScanState, ScanSummary } from "../services/media/mediaLibraryService";
 import type { MediaAlbum, MediaRoot } from "../services/media/mediaLibraryStore";
 
 const IDLE: ScanState = { phase: "idle", rootName: null, folders: 0, files: 0, tagsDone: 0, tagsTotal: 0 };
@@ -65,6 +67,7 @@ function album(id: string, rootId: string): MediaAlbum {
 const A = root("saf-aaaaaaaaaaaaaaaa", "A");
 const B = root("saf-bbbbbbbbbbbbbbbb", "B", { scanError: "denied", writable: false });
 const C = root("saf-cccccccccccccccc", "C", { scannedAt: null });
+const PHONE = root("phone", "Téléphone", { kind: "mediastore", uri: "mediastore:external", writable: false });
 
 /** The library the page reads: roots and albums held in memory, a subscriber kept. */
 function fakeLibrary(roots: MediaRoot[], albums: MediaAlbum[]) {
@@ -86,6 +89,7 @@ function fakeLibrary(roots: MediaRoot[], albums: MediaAlbum[]) {
         rescanIfStale: vi.fn(async (): Promise<ScanSummary | null> => null),
         addRoot: vi.fn(async (): Promise<AddRootResult> => ({ kind: "cancelled" })),
         removeRoot: vi.fn(async (_id: string): Promise<void> => {}),
+        setPhoneSource: vi.fn(async (_on: boolean, _name: string): Promise<PhoneSourceResult> => "on"),
     };
     const push = (s: ScanState): void => {
         for (const fn of subscribers) fn(s);
@@ -116,9 +120,19 @@ async function mountRoots(fake: Fake): Promise<void> {
     await settle();
 }
 
+/** A setPhoneSource answer the test gives when it chooses. */
+function deferredResult(): { promise: Promise<PhoneSourceResult>; resolve(r: PhoneSourceResult): void } {
+    let resolve: (r: PhoneSourceResult) => void = () => undefined;
+    const promise = new Promise<PhoneSourceResult>((res) => {
+        resolve = res;
+    });
+    return { promise, resolve };
+}
+
 const rootItem = (id: string) => host.querySelector<HTMLElement>(`li[data-root-id="${id}"]`);
 const statusText = () => host.querySelector("[role=status]")?.textContent ?? "";
 const progressText = () => host.querySelector(".media-roots__progress")?.textContent ?? "";
+const phoneBox = () => host.querySelector<HTMLInputElement>("#media-source-phone")!;
 
 beforeEach(() => {
     vi.stubGlobal("localStorage", {
@@ -134,6 +148,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+    __clearPluginMocks();
     app?.destroy();
     host.remove();
     vi.restoreAllMocks();
@@ -340,6 +355,126 @@ describe("media roots page", () => {
         );
         expect(scss).toMatch(/min-height:\s*48px/);
         expect(scss).toMatch(/min-width:\s*48px/);
+    });
+});
+
+describe("media roots page, phone source", () => {
+    it("mounting the roots page asks no media access", async () => {
+        const plugin = {
+            mediaAccess: vi.fn(async (): Promise<MediaAccessStates> => ({ audio: "prompt", video: "prompt" })),
+            requestMediaAccess: vi.fn(async (): Promise<MediaAccessStates> => ({ audio: "prompt", video: "prompt" })),
+        };
+        __setPluginMock("MediaLibrary", plugin);
+        const fake = fakeLibrary([A], []);
+        await mountRoots(fake);
+        expect(phoneBox().checked).toBe(false);
+        expect(host.textContent).toContain(t("media.roots.phone"));
+        expect(host.textContent).toContain(t("media.roots.phone_hint"));
+        expect(host.querySelector("#media-roots-limits")!.textContent).toContain(t("media.roots.limits_phone"));
+        expect(plugin.mediaAccess).not.toHaveBeenCalled();
+        expect(plugin.requestMediaAccess).not.toHaveBeenCalled();
+        expect(fake.library.setPhoneSource).not.toHaveBeenCalled();
+    });
+
+    it("turning the phone source on, refused, leaves the box off and says why", async () => {
+        const fake = fakeLibrary([], []);
+        fake.library.setPhoneSource.mockResolvedValueOnce("blocked");
+        await mountRoots(fake);
+        phoneBox().click();
+        await settle();
+        expect(fake.library.setPhoneSource).toHaveBeenCalledWith(true, t("media.roots.phone_name"));
+        expect(phoneBox().checked).toBe(false);
+        expect(statusText()).toContain(t("media.roots.phone_blocked"));
+
+        fake.library.setPhoneSource.mockResolvedValueOnce("denied");
+        phoneBox().click();
+        await settle();
+        expect(phoneBox().checked).toBe(false);
+        expect(statusText()).toContain(t("media.roots.phone_denied"));
+
+        fake.library.setPhoneSource.mockImplementationOnce(async (): Promise<PhoneSourceResult> => {
+            fake.held.roots.push(PHONE);
+            return "on";
+        });
+        phoneBox().click();
+        await settle();
+        expect(phoneBox().checked).toBe(true);
+        expect(statusText()).not.toContain(t("media.roots.phone_denied"));
+    });
+
+    it("turning it off removes the source", async () => {
+        const fake = fakeLibrary([PHONE], [album("p1", PHONE.id)]);
+        fake.library.setPhoneSource.mockImplementationOnce(async (): Promise<PhoneSourceResult> => {
+            fake.held.roots = [];
+            return "off";
+        });
+        await mountRoots(fake);
+        expect(phoneBox().checked).toBe(true);
+        expect(host.querySelector(".media-roots__phone-line")!.textContent).toContain(t("media.roots.albums_one", { count: 1 }));
+        expect(host.querySelector("#media-phone-again")).toBeNull();
+        phoneBox().click();
+        await settle();
+        expect(fake.library.setPhoneSource).toHaveBeenCalledWith(false, t("media.roots.phone_name"));
+        expect(phoneBox().checked).toBe(false);
+    });
+
+    it("the phone root is not listed among the folders", async () => {
+        await mountRoots(fakeLibrary([PHONE, A], []));
+        expect(rootItem(PHONE.id)).toBeNull();
+        expect(rootItem(A.id)).not.toBeNull();
+        expect(host.querySelectorAll(".media-roots__root")).toHaveLength(1);
+    });
+
+    it("a phone source whose access was withdrawn says so", async () => {
+        await mountRoots(fakeLibrary([{ ...PHONE, scanError: "denied" }], []));
+        expect(phoneBox().checked).toBe(true);
+        expect(host.querySelector(".media-roots__phone-line")!.textContent).toContain(t("media.roots.phone_lost"));
+    });
+
+    it("a withdrawn phone source asks again without losing its albums", async () => {
+        const fake = fakeLibrary([{ ...PHONE, scanError: "denied" }], [album("p1", PHONE.id)]);
+        await mountRoots(fake);
+        const again = () => host.querySelector<HTMLButtonElement>("#media-phone-again");
+        expect(again()!.textContent).toBe(t("media.roots.phone_again"));
+
+        fake.library.setPhoneSource.mockResolvedValueOnce("denied");
+        again()!.click();
+        await settle();
+        expect(fake.library.setPhoneSource).toHaveBeenCalledWith(true, t("media.roots.phone_name"));
+        expect(fake.library.removeRoot).not.toHaveBeenCalled();
+        expect(phoneBox().checked).toBe(true);
+        expect(statusText()).toContain(t("media.roots.phone_again_denied"));
+
+        fake.library.setPhoneSource.mockImplementationOnce(async (): Promise<PhoneSourceResult> => {
+            fake.held.roots = [PHONE];
+            return "on";
+        });
+        again()!.click();
+        await settle();
+        expect(statusText()).toBe("");
+        expect(again()).toBeNull();
+        expect(host.querySelector(".media-roots__phone-line")!.textContent).toContain(t("media.roots.albums_one", { count: 1 }));
+    });
+
+    it("the phone box is described by its hint and stays focusable while busy", async () => {
+        const fake = fakeLibrary([], []);
+        const answer = deferredResult();
+        fake.library.setPhoneSource.mockImplementationOnce(() => answer.promise);
+        await mountRoots(fake);
+        const hint = host.querySelector("#media-source-phone-hint");
+        expect(hint?.textContent).toBe(t("media.roots.phone_hint"));
+        expect(phoneBox().getAttribute("aria-describedby")).toBe("media-source-phone-hint");
+        phoneBox().click();
+        await settle();
+        expect(phoneBox().disabled).toBe(false);
+        expect(phoneBox().getAttribute("aria-disabled")).toBe("true");
+        phoneBox().click();
+        await settle();
+        expect(fake.library.setPhoneSource).toHaveBeenCalledTimes(1);
+        answer.resolve("denied");
+        await settle();
+        expect(phoneBox().getAttribute("aria-disabled")).toBe("false");
+        expect(phoneBox().checked).toBe(false);
     });
 });
 

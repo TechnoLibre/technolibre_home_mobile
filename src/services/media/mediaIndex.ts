@@ -14,7 +14,7 @@
  * its id, and its resume position, across rescans.
  */
 
-import type { ScannedFile, ScannedFolder } from "../../plugins/mediaLibraryPlugin";
+import type { MediaKind, ScannedFile, ScannedFolder } from "../../plugins/mediaLibraryPlugin";
 import { foldText } from "../../utils/foldText";
 import { albumIdOf, sha256Hex } from "./mediaIds";
 import type { MediaAlbum, MediaRoot, MediaTrack } from "./mediaLibraryStore";
@@ -122,6 +122,49 @@ export async function albumSignature(folder: ScannedFolder): Promise<string> {
     const lines = sortedBy(folder.files, (f) => f.name, fileOrder)
         .map((f) => `${f.name}:${f.size}:${f.lastModified}`);
     return sha256Hex(lines.join("\n") + "|" + folder.coverUri + ":" + folder.coverModified);
+}
+
+/**
+ * The scanned folders with the stored tracks of every kind the scan did
+ * not read put back in, so planIndex keeps them instead of dropping them.
+ * A kept track joins the scanned folder of its album's relPath, or a
+ * folder of its own (no cover image) when the scan has none; a name the
+ * scanned folder already holds wins over the kept one. A track whose
+ * tags are done carries them, so planIndex marks it done again; any other
+ * keeps its stored tags by planIndex's own size and time rule. Answers
+ * the folders in natural order of relPath and how many tracks were kept.
+ */
+export function withUnreadKinds(
+    folders: ScannedFolder[],
+    read: Record<MediaKind, boolean>,
+    previous: { albums: MediaAlbum[]; tracks: MediaTrack[] },
+): { folders: ScannedFolder[]; kept: number } {
+    const unread = previous.tracks.filter((t) => !read[t.kind]);
+    if (unread.length === 0) return { folders, kept: 0 };
+    const albums = new Map(previous.albums.map((a) => [a.id, a]));
+    const byPath = new Map(folders.map((f) => [f.relPath, { ...f, files: [...f.files] }]));
+    let kept = 0;
+    for (const t of unread) {
+        const album = albums.get(t.albumId);
+        if (!album) continue;
+        let target = byPath.get(album.relPath);
+        if (!target) {
+            target = { relPath: album.relPath, name: album.name, files: [], coverUri: null, coverModified: null };
+            byPath.set(album.relPath, target);
+        }
+        if (target.files.some((f) => f.name === t.fileName)) continue;
+        target.files.push({
+            name: t.fileName,
+            uri: t.uri,
+            kind: t.kind,
+            mime: t.mime,
+            size: t.size,
+            lastModified: t.lastModified,
+            tags: t.tags === "done" ? { durationMs: t.durationMs, title: t.title, artist: t.artist, album: t.album } : null,
+        });
+        kept++;
+    }
+    return { folders: sortedBy([...byPath.values()], (f) => f.relPath, naturalCompare), kept };
 }
 
 /** True when every space-separated word of the folded term is in the album's search text; an empty term matches all. */

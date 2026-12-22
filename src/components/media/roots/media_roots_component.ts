@@ -5,7 +5,8 @@ import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { t } from "../../../i18n";
 import { HeadingComponent } from "../../heading/heading_component";
 import { mediaLibraryAvailable } from "../../../plugins/mediaLibraryPlugin";
-import type { AddRootResult, ScanState } from "../../../services/media/mediaLibraryService";
+import { PHONE_ROOT_ID } from "../../../services/media/mediaIds";
+import type { AddRootResult, PhoneSourceResult, ScanState } from "../../../services/media/mediaLibraryService";
 import type { MediaRoot } from "../../../services/media/mediaLibraryStore";
 
 /** A root as the page lists it. */
@@ -25,6 +26,12 @@ interface RootsState {
     message: string;
     /** Android's picker is open: the add buttons wait for it. */
     picking: boolean;
+    /** The phone source's root, null while it is off. */
+    phone: MediaRoot | null;
+    /** The phone source's state line, "" while it is off. */
+    phoneLine: string;
+    /** setPhoneSource runs: the box waits for it. */
+    phoneBusy: boolean;
     /** The album count said once a run has ended, "" until then and while a run goes on. */
     done: string;
 }
@@ -90,6 +97,26 @@ function addMessage(result: AddRootResult, again: boolean): string {
     }
 }
 
+/**
+ * The page's message for a change of the phone source; "" when it went
+ * through. again: access was asked for a source that exists, which a
+ * refusal leaves with its albums rather than off.
+ */
+function phoneMessage(result: PhoneSourceResult, again: boolean): string {
+    switch (result) {
+        case "on":
+        case "off":
+            return "";
+        case "denied": return again ? t("media.roots.phone_again_denied") : t("media.roots.phone_denied");
+        case "blocked": return t("media.roots.phone_blocked");
+    }
+}
+
+/** The phone source's line: its lost access, else the line of a folder. */
+function phoneLine(root: MediaRoot, albums: number): string {
+    return root.scanError === "denied" ? t("media.roots.phone_lost") : rowLine(root, albums);
+}
+
 /** Logs a failure by its kind only: a message can carry a URI. */
 function warn(what: string, e: unknown): void {
     console.warn(`[media] ${what} failed:`, e instanceof Error ? e.name : typeof e);
@@ -112,6 +139,17 @@ function warn(what: string, e: unknown): void {
  * new root and the errored one stays listed until « Retirer ». Removing
  * asks first and says the files stay on the phone.
  *
+ * « Tous les médias du téléphone » is a box, checked while the phone root
+ * exists, which is listed there rather than among the folders. Turning it
+ * on calls setPhoneSource, which alone asks Android's media permissions:
+ * mounting the page asks nothing. A refusal leaves the box off and says
+ * why in the live region; turning it off removes the source's albums.
+ * A source whose access was withdrawn (scanError denied) offers
+ * « Autoriser de nouveau », which asks again through setPhoneSource and
+ * keeps the albums whatever the answer. While setPhoneSource runs the box
+ * is aria-disabled rather than disabled, so it keeps the focus across
+ * Android's dialog; a change made meanwhile is put back.
+ *
  * Off Android the page says the library exists only in the Android app
  * and calls nothing.
  */
@@ -127,6 +165,26 @@ export class MediaRootsComponent extends EnhancedComponent {
           <section class="media-roots__limits" id="media-roots-limits">
             <h2 class="media-roots__limits-title" t-esc="t('media.roots.limits_title')"/>
             <p class="media-roots__limits-text" t-esc="t('media.roots.limits')"/>
+            <p class="media-roots__limits-text" t-esc="t('media.roots.limits_phone')"/>
+          </section>
+
+          <section class="media-roots__source">
+            <label class="media-roots__phone">
+              <input type="checkbox" id="media-source-phone" class="media-roots__phone-box"
+                     aria-describedby="media-source-phone-hint"
+                     t-att-checked="state.phone !== null"
+                     t-att-aria-disabled="state.phoneBusy ? 'true' : 'false'"
+                     t-on-change="onPhoneToggle"/>
+              <span class="media-roots__phone-label" t-esc="t('media.roots.phone')"/>
+            </label>
+            <p class="media-roots__hint" id="media-source-phone-hint" t-esc="t('media.roots.phone_hint')"/>
+            <p t-if="state.phone" class="media-roots__line media-roots__phone-line"
+               t-att-class="{ 'media-roots__line--error': state.phone.scanError }" t-esc="state.phoneLine"/>
+            <div t-if="state.phone and state.phone.scanError === 'denied'" class="media-roots__actions">
+              <button type="button" id="media-phone-again" class="media-roots__btn media-roots__phone-again"
+                      t-att-aria-disabled="state.phoneBusy ? 'true' : 'false'"
+                      t-on-click="onPhoneAgain" t-esc="t('media.roots.phone_again')"/>
+            </div>
           </section>
 
           <ul t-if="state.rows.length" class="media-roots__list">
@@ -194,6 +252,9 @@ export class MediaRootsComponent extends EnhancedComponent {
             scan: this.available ? this.mediaLibrary.state() : IDLE,
             message: "",
             picking: false,
+            phone: null,
+            phoneLine: "",
+            phoneBusy: false,
             done: "",
         });
         onMounted(() => {
@@ -216,8 +277,9 @@ export class MediaRootsComponent extends EnhancedComponent {
     }
 
     /**
-     * Reads the roots and the albums, and counts each root's albums. ended:
-     * a run has just ended, so the live region then says the album count.
+     * Reads the roots and the albums, and counts each root's albums; the
+     * phone root apart from the folders. ended: a run has just ended, so
+     * the live region then says the album count.
      */
     private async load(ended = false): Promise<void> {
         try {
@@ -227,7 +289,10 @@ export class MediaRootsComponent extends EnhancedComponent {
             ]);
             const counts = new Map<string, number>();
             for (const a of albums) counts.set(a.rootId, (counts.get(a.rootId) ?? 0) + 1);
-            this.state.rows = roots.map((root) => {
+            const phone = roots.find((r) => r.id === PHONE_ROOT_ID) ?? null;
+            this.state.phone = phone;
+            this.state.phoneLine = phone ? phoneLine(phone, counts.get(phone.id) ?? 0) : "";
+            this.state.rows = roots.filter((r) => r.id !== PHONE_ROOT_ID).map((root) => {
                 return {
                     root,
                     line: rowLine(root, counts.get(root.id) ?? 0),
@@ -275,6 +340,44 @@ export class MediaRootsComponent extends EnhancedComponent {
             this.state.message = t("media.roots.remove_failed");
         }
         await this.load();
+    }
+
+    /**
+     * Turns the phone source to the box's new state, then lists the roots
+     * again and sets the box to whether the source exists: a refusal
+     * unchecks it, a change while busy is put back.
+     */
+    async onPhoneToggle(ev: Event): Promise<void> {
+        const box = ev.currentTarget instanceof HTMLInputElement ? ev.currentTarget : null;
+        const on = box ? box.checked : this.state.phone === null;
+        if (this.state.phoneBusy) {
+            if (box) box.checked = this.state.phone !== null;
+            return;
+        }
+        await this.changePhone(on, false);
+        if (box) box.checked = this.state.phone !== null;
+    }
+
+    /** « Autoriser de nouveau »: asks the access of the existing phone source again. */
+    async onPhoneAgain(): Promise<void> {
+        if (this.state.phoneBusy || this.state.phone === null) return;
+        await this.changePhone(true, true);
+    }
+
+    /** Runs setPhoneSource, says its outcome in the live region, then lists the roots again. */
+    private async changePhone(on: boolean, again: boolean): Promise<void> {
+        this.state.phoneBusy = true;
+        this.state.message = "";
+        try {
+            const result = await this.mediaLibrary.setPhoneSource(on, t("media.roots.phone_name"));
+            this.state.message = phoneMessage(result, again);
+        } catch (e) {
+            warn("phone source", e);
+            this.state.message = t("media.roots.phone_failed");
+        } finally {
+            await this.load();
+            this.state.phoneBusy = false;
+        }
     }
 
     onRescan(): void {

@@ -5,9 +5,13 @@ import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.ContentResolver;
@@ -22,8 +26,11 @@ import android.graphics.Matrix;
 import android.media.ExifInterface;
 import android.media.MediaMetadataRetriever;
 import android.net.Uri;
+import android.os.Build;
+import android.os.Environment;
 import android.os.SystemClock;
 import android.provider.DocumentsContract;
+import android.provider.MediaStore;
 
 import androidx.activity.result.ActivityResult;
 
@@ -71,7 +78,8 @@ import java.util.concurrent.atomic.AtomicReference;
  * DocumentsChildren) on the scans thread and resolves {folders, skipped}:
  * the folders holding media, each with its files and cover image. One scan
  * runs at a time, a second rejects busy; cancelScan({scanId}) makes the
- * running one reject cancelled before its next folder. The root's own
+ * running one reject cancelled before its next folder (before its next
+ * row of the media index for the « All phone media » source). The root's own
  * failure rejects denied (grant withdrawn), gone (tree moved or deleted,
  * volume unplugged), or failed, also when the root is lost during the
  * walk (TreeWalk lists it again after a subfolder failed). Event
@@ -79,8 +87,9 @@ import java.util.concurrent.atomic.AtomicReference;
  * PROGRESS_EVERY_MS.
  *
  * Every URI these methods open passes MediaUris first, against the
- * persisted tree grants held at the call: a document of a held tree, the
- * tree itself for a scan. Any other URI is refused with uri_not_allowed,
+ * persisted tree grants and the media permissions held at the call: a
+ * document of a held tree (the tree itself for a scan), or a MediaStore
+ * item of a granted kind. Any other URI is refused with uri_not_allowed,
  * so a page script cannot have the plugin read a file the person never
  * granted, such as one of the app's own files.
  *
@@ -99,12 +108,30 @@ import java.util.concurrent.atomic.AtomicReference;
  * Tags and covers run on the readers threads; a call that comes after
  * handleOnDestroy has stopped them rejects failed.
  *
+ * The « All phone media » source reads Android's media index instead of
+ * a tree. mediaAccess() answers {audio, video}, the states of the
+ * permissions that read each kind on this Android version (MediaAccess);
+ * requestMediaAccess() asks them in one request, two dialogs from
+ * Android 13, one below, and answers the same. Nothing else asks them.
+ * scan({scanId, source: "mediastore"}) queries the collections of the
+ * kinds granted (MediaStoreQuery) and groups the rows into folders
+ * (MediaStoreFolders), each file with its tags, and answers the kinds it
+ * read; it rejects denied when neither kind is granted or the provider
+ * refuses the query, so the index is kept.
+ *
  * This plugin is the second taker of persistable grants, beside
  * NoteFilePlugin. At start, releaseUnusedGrants gives back every grant no
  * note references, except the URIs it reads through kept: the library's
  * folder roots (MediaLibraryStore.safRootUris).
  */
-@CapacitorPlugin(name = "MediaLibrary")
+@CapacitorPlugin(
+    name = "MediaLibrary",
+    permissions = {
+        @Permission(alias = MediaAccess.AUDIO, strings = { Manifest.permission.READ_MEDIA_AUDIO }),
+        @Permission(alias = MediaAccess.VIDEO, strings = { Manifest.permission.READ_MEDIA_VIDEO }),
+        @Permission(alias = MediaAccess.STORAGE, strings = { Manifest.permission.READ_EXTERNAL_STORAGE }),
+    }
+)
 public class MediaLibraryPlugin extends Plugin {
 
     /** Name of a root whose provider gives neither a display name nor a usable document id. */
@@ -144,13 +171,21 @@ public class MediaLibraryPlugin extends Plugin {
         }
     }
 
-    /** The URIs this plugin may open now: the trees of the app's persisted read grants. */
+    /**
+     * The URIs this plugin may open now: the trees of the app's persisted
+     * read grants, and the MediaStore collections of the kinds whose
+     * permission is granted.
+     */
     private MediaUris.Allowed allowed() {
         List<String> trees = new ArrayList<>();
         for (UriPermission p : resolver().getPersistedUriPermissions()) {
             if (p.isReadPermission()) trees.add(p.getUri().toString());
         }
-        return new MediaUris.Allowed(trees, getContext().getPackageName());
+        return new MediaUris.Allowed(trees, getContext().getPackageName(),
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI.toString(),
+            getPermissionState(MediaAccess.audioAlias(Build.VERSION.SDK_INT)) == PermissionState.GRANTED,
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI.toString(),
+            getPermissionState(MediaAccess.videoAlias(Build.VERSION.SDK_INT)) == PermissionState.GRANTED);
     }
 
     @PluginMethod
@@ -277,24 +312,60 @@ public class MediaLibraryPlugin extends Plugin {
         call.resolve();
     }
 
+    /** {audio, video}: the state of the permission that reads each kind on this Android version. */
+    @PluginMethod
+    public void mediaAccess(PluginCall call) {
+        call.resolve(accessStates());
+    }
+
+    /** Asks the permissions of both kinds in one request, then answers as mediaAccess. */
+    @PluginMethod
+    public void requestMediaAccess(PluginCall call) {
+        requestPermissionForAliases(MediaAccess.aliasesFor(Build.VERSION.SDK_INT), call, "mediaAccessAnswered");
+    }
+
+    @PermissionCallback
+    private void mediaAccessAnswered(PluginCall call) {
+        call.resolve(accessStates());
+    }
+
+    private JSObject accessStates() {
+        JSObject states = new JSObject();
+        states.put("audio", getPermissionState(MediaAccess.audioAlias(Build.VERSION.SDK_INT)).toString());
+        states.put("video", getPermissionState(MediaAccess.videoAlias(Build.VERSION.SDK_INT)).toString());
+        return states;
+    }
+
     /**
-     * Walks the tree of uri on the scans thread. Rejects invalid_arguments
-     * without scanId or uri or with a source other than "saf",
-     * uri_not_allowed for a uri that is not a held tree, busy while another
-     * scan runs. The answer comes after runningScan is cleared, so a scan
+     * Walks the tree of uri (source "saf"), or reads the media index
+     * (source "mediastore"), on the scans thread. Rejects invalid_arguments
+     * without scanId, without uri for "saf" or with another source,
+     * uri_not_allowed for a "saf" uri that is not a held tree, denied for
+     * "mediastore" when neither kind is granted, busy while another scan
+     * runs. The answer comes after runningScan is cleared, so a scan
      * asked as soon as one resolves is accepted.
      */
     @PluginMethod
     public void scan(PluginCall call) {
         String scanId = call.getString("scanId");
+        String source = call.getString("source");
         String uri = call.getString("uri");
-        if (scanId == null || scanId.isEmpty() || uri == null || uri.isEmpty()
-            || !"saf".equals(call.getString("source"))) {
+        boolean phone = "mediastore".equals(source);
+        if (scanId == null || scanId.isEmpty()
+            || !(phone || ("saf".equals(source) && uri != null && !uri.isEmpty()))) {
             call.reject("invalid_arguments", "invalid_arguments");
             return;
         }
-        if (!allowed().tree(uri)) {
+        if (!phone && !allowed().tree(uri)) {
             call.reject(MediaUris.NOT_ALLOWED, MediaUris.NOT_ALLOWED);
+            return;
+        }
+        boolean audio = phone
+            && getPermissionState(MediaAccess.audioAlias(Build.VERSION.SDK_INT)) == PermissionState.GRANTED;
+        boolean video = phone
+            && getPermissionState(MediaAccess.videoAlias(Build.VERSION.SDK_INT)) == PermissionState.GRANTED;
+        if (phone && !audio && !video) {
+            call.reject("denied", "denied");
             return;
         }
         if (!runningScan.compareAndSet(null, scanId)) {
@@ -304,7 +375,11 @@ public class MediaLibraryPlugin extends Plugin {
         AtomicBoolean cancelled = new AtomicBoolean(false);
         cancels.put(scanId, cancelled);
         try {
-            scans.execute(() -> runScan(call, scanId, Uri.parse(uri), cancelled));
+            if (phone) {
+                scans.execute(() -> runPhoneScan(call, scanId, audio, video, cancelled));
+            } else {
+                scans.execute(() -> runScan(call, scanId, Uri.parse(uri), cancelled));
+            }
         } catch (RuntimeException e) {
             cancels.remove(scanId);
             runningScan.set(null);
@@ -347,6 +422,52 @@ public class MediaLibraryPlugin extends Plugin {
         }
     }
 
+    /**
+     * Reads the granted collections of the media index and answers their
+     * folders, each file with its tags, and kinds {audio, video}, the
+     * collections read. cancelScan stops the read at its next row. A
+     * refused query rejects denied; a missing cursor or anything else,
+     * failed.
+     */
+    private void runPhoneScan(PluginCall call, String scanId, boolean audio, boolean video,
+                              AtomicBoolean cancelled) {
+        JSObject answer = null;
+        String code;
+        String message;
+        try {
+            List<MediaStoreFolders.Row> rows = MediaStoreQuery.rows(resolver(), Build.VERSION.SDK_INT, audio, video,
+                cancelled);
+            List<TreeWalk.Folder> folders = MediaStoreFolders.group(rows,
+                Environment.getExternalStorageDirectory().getAbsolutePath());
+            progressOf(scanId).at(folders.size(), rows.size());
+            if (cancelled.get()) throw new CancellationException();
+            answer = scanAnswer(new TreeWalk.Result(folders, 0));
+            JSObject kinds = new JSObject();
+            kinds.put("audio", audio);
+            kinds.put("video", video);
+            answer.put("kinds", kinds);
+            code = null;
+            message = null;
+        } catch (SecurityException e) {
+            code = "denied";
+            message = "denied";
+        } catch (CancellationException e) {
+            code = "cancelled";
+            message = "cancelled";
+        } catch (IOException | RuntimeException | OutOfMemoryError e) {
+            code = "failed";
+            message = "MediaLibrary scan: " + e.getMessage();
+        } finally {
+            cancels.remove(scanId);
+            runningScan.set(null);
+        }
+        if (answer != null) {
+            call.resolve(answer);
+        } else {
+            call.reject(message, code);
+        }
+    }
+
     /** The progress of one scan as scanProgress events, the first at once, then at most every PROGRESS_EVERY_MS. */
     private TreeWalk.Progress progressOf(String scanId) {
         long[] last = {Long.MIN_VALUE};
@@ -362,7 +483,11 @@ public class MediaLibraryPlugin extends Plugin {
         };
     }
 
-    /** {folders: [{relPath, name, coverUri, coverModified, files: [...]}], skipped}; tags are null, read later. */
+    /**
+     * {folders: [{relPath, name, coverUri, coverModified, files: [...]}],
+     * skipped}; a file's tags are {durationMs, title, artist, album} when
+     * the source gave them (tagged), else null, read later.
+     */
     private static JSObject scanAnswer(TreeWalk.Result result) {
         JSArray folders = new JSArray();
         for (TreeWalk.Folder folder : result.folders) {
@@ -375,7 +500,7 @@ public class MediaLibraryPlugin extends Plugin {
                 f.put("mime", orNull(file.mime));
                 f.put("size", orNull(file.size));
                 f.put("lastModified", orNull(file.lastModified));
-                f.put("tags", JSONObject.NULL);
+                f.put("tags", file.tagged ? tagsAnswer(file) : JSONObject.NULL);
                 files.put(f);
             }
             JSObject f = new JSObject();
@@ -390,6 +515,15 @@ public class MediaLibraryPlugin extends Plugin {
         answer.put("folders", folders);
         answer.put("skipped", result.skipped);
         return answer;
+    }
+
+    private static JSObject tagsAnswer(TreeWalk.File file) {
+        JSObject tags = new JSObject();
+        tags.put("durationMs", orNull(file.durationMs));
+        tags.put("title", orNull(file.title));
+        tags.put("artist", orNull(file.artist));
+        tags.put("album", orNull(file.album));
+        return tags;
     }
 
     private static Object orNull(Object value) {

@@ -28,12 +28,22 @@
  * the removals still under way (`removing`): a run that started before the
  * delete refuses that root's writes, a root added again after it is
  * written by the next run.
+ *
+ * The phone source (« Tous les médias du téléphone ») is the root
+ * PHONE_ROOT_ID of kind "mediastore": its scan reads Android's media index,
+ * whose files carry their tags, and it holds no grant to give back. Its
+ * permissions are asked only by setPhoneSource(true); a run never asks
+ * them, a scan refused for lack of them marks the root denied. A scan
+ * that read one kind only (the other permission withdrawn) keeps the
+ * stored tracks of the other kind and marks the root denied when it kept
+ * any, so one withdrawn permission empties no album either.
  */
 
 import { v4 as uuidv4 } from "uuid";
-import type { MediaLibraryPluginApi, ScanProgress, ScanResult, TrackTags } from "../../plugins/mediaLibraryPlugin";
-import { rootIdOf } from "./mediaIds";
-import { albumTotals, planIndex } from "./mediaIndex";
+import { accessRefusal, anyGranted } from "../../plugins/mediaLibraryPlugin";
+import type { MediaLibraryPluginApi, ScanProgress, ScanResult, ScanSource, TrackTags } from "../../plugins/mediaLibraryPlugin";
+import { PHONE_ROOT_ID, rootIdOf } from "./mediaIds";
+import { albumTotals, planIndex, withUnreadKinds } from "./mediaIndex";
 import type { MediaAlbum, MediaLibraryStore, MediaRoot, MediaScanError, MediaTrack } from "./mediaLibraryStore";
 
 /** A root scanned less than this long ago (ms) is not rescanned by rescanIfStale. */
@@ -69,6 +79,12 @@ export type AddRootResult =
     | { kind: "already"; root: MediaRoot }
     | { kind: "cancelled" }
     | { kind: "failed"; code: string };
+
+/** What setPhoneSource did: on, off, or refused (blocked: Android no longer asks). */
+export type PhoneSourceResult = "on" | "off" | "denied" | "blocked";
+
+/** The uri stored for the phone source, which has no tree. */
+export const PHONE_SOURCE_URI = "mediastore:external";
 
 const IDLE: ScanState = { phase: "idle", rootName: null, folders: 0, files: 0, tagsDone: 0, tagsTotal: 0 };
 
@@ -228,6 +244,38 @@ export class MediaLibraryService {
         }
     }
 
+    /**
+     * Turns the phone source on or off. On: reads the access states and,
+     * unless both kinds are granted, asks them; with neither granted after,
+     * answers the refusal and stores nothing; with either, stores the root
+     * (its addedAt kept when it exists, its error cleared) and starts a run
+     * in the background. Off: removes the root with its albums.
+     */
+    async setPhoneSource(on: boolean, name: string): Promise<PhoneSourceResult> {
+        if (!on) {
+            await this.removeRoot(PHONE_ROOT_ID);
+            return "off";
+        }
+        const before = await this.plugin.mediaAccess();
+        const after = before.audio === "granted" && before.video === "granted"
+            ? before
+            : await this.plugin.requestMediaAccess();
+        if (!anyGranted(after)) return accessRefusal(before, after);
+        const existing = await this.store.getRoot(PHONE_ROOT_ID);
+        await this.store.putRoot({
+            id: PHONE_ROOT_ID,
+            kind: "mediastore",
+            uri: PHONE_SOURCE_URI,
+            name,
+            writable: false,
+            addedAt: existing?.addedAt ?? this.now().toISOString(),
+            scannedAt: existing?.scannedAt ?? null,
+            scanError: null,
+        });
+        this.rescanInBackground();
+        return "on";
+    }
+
     // Run
 
     private rescanInBackground(): void {
@@ -300,7 +348,8 @@ export class MediaLibraryService {
     }
 
     /**
-     * Scans and indexes one root; answers how its scan failed, null when it
+     * Scans and indexes one root; answers how its scan failed, denied too
+     * when it kept the tracks of a kind it could not read, null when it
      * did not (or the root went). A rejected store write is thrown.
      */
     private async indexRoot(root: MediaRoot): Promise<MediaScanError | null> {
@@ -311,7 +360,10 @@ export class MediaLibraryService {
         this.setState({ ...IDLE, phase: "listing", rootName: root.name });
         let result: ScanResult;
         try {
-            result = await this.plugin.scan({ scanId, source: "saf", uri: root.uri });
+            const source: ScanSource = root.kind === "mediastore"
+                ? { scanId, source: "mediastore" }
+                : { scanId, source: "saf", uri: root.uri };
+            result = await this.plugin.scan(source);
         } catch (e) {
             if (this.removed.has(id)) return null;
             const error = scanErrorOf(e);
@@ -325,16 +377,18 @@ export class MediaLibraryService {
         if (!fresh) return null;
 
         const previous = { albums: await this.store.rootAlbums(id), tracks: await this.store.rootTracks(id) };
-        const plan = await planIndex(fresh, result.folders, previous, this.now().toISOString());
+        const scanned = withUnreadKinds(result.folders, result.kinds ?? { audio: true, video: true }, previous);
+        const lost: MediaScanError | null = scanned.kept > 0 ? "denied" : null;
+        const plan = await planIndex(fresh, scanned.folders, previous, this.now().toISOString());
         if (plan.unchanged) {
-            await this.write(id, () => this.store.setRootScan(id, this.now().toISOString(), null));
-            return null;
+            await this.write(id, () => this.store.setRootScan(id, this.now().toISOString(), lost));
+            return lost;
         }
         const prevSignatures = new Map(previous.albums.map((a) => [a.id, a.signature]));
         const coverPending = new Set(plan.needCover.map((job) => job.album.id));
         const stored = plan.albums.map((a) => (coverPending.has(a.id) ? { ...a, signature: prevSignatures.get(a.id) ?? "" } : a));
         if (!(await this.write(id, () => this.store.replaceRootIndex(id, stored, plan.tracks)))) return null;
-        if (!(await this.write(id, () => this.store.setRootScan(id, this.now().toISOString(), null)))) return null;
+        if (!(await this.write(id, () => this.store.setRootScan(id, this.now().toISOString(), lost)))) return null;
 
         const albums = new Map(stored.map((a) => [a.id, a]));
         const tracks = await this.readTags(fresh, plan.needTags, plan.tracks);
@@ -368,7 +422,7 @@ export class MediaLibraryService {
                 this.setState({ ...this.scanState, tagsDone: this.scanState.tagsDone + 1 });
             }
         }
-        return null;
+        return lost;
     }
 
     /**

@@ -23,6 +23,9 @@ import java.util.regex.Pattern;
  * written only under the app's folder, through a part file renamed into
  * place, laid on white and turned upright; progress events are throttled;
  * a call that comes once the readers threads are stopped is rejected.
+ * The phone source asks its permissions per Android version, scans only
+ * with one granted, and queries MediaStore without the API 26 overload,
+ * reading RELATIVE_PATH only from Android 10, the granted collections only.
  * Every URI the plugin opens for the WebView passes MediaUris first: the
  * tree a scan walks, each URI readTags reads, the cover image and tracks
  * makeCover decodes; the openers are those three paths and no other.
@@ -36,6 +39,9 @@ public class MediaLibraryPluginSourceTest {
 
     private static final Path CHILDREN =
         Paths.get("src/main/java/ca/erplibre/home/media/DocumentsChildren.java");
+
+    private static final Path QUERY =
+        Paths.get("src/main/java/ca/erplibre/home/media/MediaStoreQuery.java");
 
     private static final Path ACTIVITY =
         Paths.get("src/main/java/ca/erplibre/home/MainActivity.java");
@@ -216,15 +222,74 @@ public class MediaLibraryPluginSourceTest {
     }
 
     @Test
-    public void allowed_reads_the_held_trees() throws IOException {
+    public void allowed_reads_the_held_trees_and_the_granted_kinds() throws IOException {
         String allowed = body(PLUGIN, "private MediaUris.Allowed allowed()");
         assertTrue(allowed.contains("getPersistedUriPermissions()"));
         assertTrue(allowed.contains("isReadPermission()"));
         assertTrue(allowed.contains("getPackageName()"));
+        assertTrue(allowed.contains("MediaStore.Audio.Media.EXTERNAL_CONTENT_URI"));
+        assertTrue(allowed.contains("MediaStore.Video.Media.EXTERNAL_CONTENT_URI"));
+        assertTrue(allowed.contains("MediaAccess.audioAlias(Build.VERSION.SDK_INT)) == PermissionState.GRANTED"));
+        assertTrue(allowed.contains("MediaAccess.videoAlias(Build.VERSION.SDK_INT)) == PermissionState.GRANTED"));
     }
 
     @Test
     public void progress_is_throttled() throws IOException {
         assertTrue(read(PLUGIN).contains("PROGRESS_EVERY_MS = 250"));
+    }
+
+    @Test
+    public void media_access_follows_the_android_version() throws IOException {
+        String src = read(PLUGIN);
+        assertTrue(src.contains("MediaAccess.audioAlias(Build.VERSION.SDK_INT)"));
+        assertTrue(src.contains("MediaAccess.videoAlias(Build.VERSION.SDK_INT)"));
+        assertTrue(src.contains("requestPermissionForAliases(MediaAccess.aliasesFor("));
+        assertTrue(src.contains("Manifest.permission.READ_MEDIA_AUDIO"));
+        assertTrue(src.contains("Manifest.permission.READ_MEDIA_VIDEO"));
+        assertTrue(src.contains("Manifest.permission.READ_EXTERNAL_STORAGE"));
+        assertTrue(src.contains("@PermissionCallback"));
+    }
+
+    @Test
+    public void mediastore_scan_needs_access() throws IOException {
+        String scan = body(PLUGIN, "public void scan(PluginCall call)");
+        assertTrue(scan.contains("\"mediastore\""));
+        assertTrue(scan.contains("getPermissionState("));
+        assertTrue(read(PLUGIN).contains("MediaStoreQuery.rows(resolver(), Build.VERSION.SDK_INT,"));
+    }
+
+    @Test
+    public void query_never_uses_a_bundle() throws IOException {
+        String query = read(QUERY);
+        assertFalse(query.contains("Bundle"));
+        assertTrue(query.contains("sdk >= 29"));
+    }
+
+    @Test
+    public void mediastore_queries_the_granted_collections() throws IOException {
+        String query = read(QUERY);
+        assertTrue(query.contains("boolean audio, boolean video"));
+        assertTrue(query.contains("if (audio)"));
+        assertTrue(query.contains("if (video)"));
+    }
+
+    @Test
+    public void mediastore_read_stops_at_the_cancel_flag() throws IOException {
+        String read = body(QUERY, "private static void read(");
+        String loop = read.substring(read.indexOf("while (c.moveToNext())"));
+        assertTrue(loop.contains("if (cancelled.get()) throw new CancellationException();"));
+        assertTrue(read(QUERY).replaceAll("\\s+", " ")
+            .contains("boolean audio, boolean video, AtomicBoolean cancelled)"));
+        String phone = body(PLUGIN, "private void runPhoneScan(").replaceAll("\\s+", " ");
+        assertTrue(phone.contains("SDK_INT, audio, video, cancelled);"));
+        assertTrue(phone.contains("catch (CancellationException e)"));
+    }
+
+    @Test
+    public void mediastore_scan_answers_the_kinds_it_read() throws IOException {
+        String phone = body(PLUGIN, "private void runPhoneScan(");
+        assertTrue(phone.contains("kinds.put(\"audio\", audio);"));
+        assertTrue(phone.contains("kinds.put(\"video\", video);"));
+        assertTrue(phone.contains("answer.put(\"kinds\", kinds);"));
     }
 }

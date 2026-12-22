@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.regex.Pattern;
 
 /**
  * The URIs MediaLibraryPlugin opens on the WebView's behalf. No Android
@@ -15,7 +16,9 @@ import java.util.List;
  *
  * The plugin reads with the app's identity, so a URI string coming from
  * JavaScript is opened only when the person's own grant already covers
- * it: a SAF tree held by a persisted read grant, "content://<authority>
+ * it. Two forms pass:
+ *
+ * (a) a SAF tree held by a persisted read grant, "content://<authority>
  * /tree/<treeId>" (tree(), the root a scan walks), or a document of that
  * tree, "content://<authority>/tree/<treeId>/document/<docId>" (item(),
  * the tracks and cover images the scan answered). Authority and decoded
@@ -24,6 +27,10 @@ import java.util.List;
  * docId) on every tree URI it is asked to open or query, and throws
  * SecurityException otherwise. A document id is opaque to the caller
  * (numeric on an MTP device), so no prefix rule stands in for that check.
+ *
+ * (b) a MediaStore item, "<collection>/<id>" with collection the audio or
+ * video EXTERNAL_CONTENT_URI and id decimal digits, only for a kind whose
+ * read permission is granted (item()).
  *
  * Everything else is refused: other schemes (file:, http:, https:,
  * android.resource:), a query or fragment, a single-document grant, a
@@ -38,18 +45,27 @@ final class MediaUris {
 
     private static final String CONTENT = "content://";
 
-    /** What the plugin may open now: the trees held. */
+    private static final Pattern DIGITS = Pattern.compile("[0-9]{1,18}");
+
+    /** What the plugin may open now: the trees held, the MediaStore kinds granted. */
     static final class Allowed {
 
         private final List<Tree> trees;
         private final String ownPackage;
+        private final String audioCollection;
+        private final boolean audio;
+        private final String videoCollection;
+        private final boolean video;
 
         /**
          * heldTrees: the URIs of the app's persisted read grants (entries
          * that are not a tree are ignored); ownPackage: the app's package
-         * name.
+         * name; audioCollection, videoCollection: the MediaStore
+         * EXTERNAL_CONTENT_URI of each kind, with audio, video whether
+         * that kind's read permission is granted.
          */
-        Allowed(List<String> heldTrees, String ownPackage) {
+        Allowed(List<String> heldTrees, String ownPackage, String audioCollection, boolean audio,
+                String videoCollection, boolean video) {
             List<Tree> kept = new ArrayList<>();
             for (String held : heldTrees) {
                 Parsed p = parse(held);
@@ -59,6 +75,10 @@ final class MediaUris {
             }
             this.trees = Collections.unmodifiableList(kept);
             this.ownPackage = ownPackage;
+            this.audioCollection = audioCollection;
+            this.audio = audio;
+            this.videoCollection = videoCollection;
+            this.video = video;
         }
 
         /** Whether uri is a held tree itself, the root a scan may walk. */
@@ -68,8 +88,11 @@ final class MediaUris {
                 && held(p.authority, p.segments.get(1));
         }
 
-        /** Whether uri is a document of a held tree. */
+        /** Whether uri is a document of a held tree, or a MediaStore item of a granted kind. */
         boolean item(String uri) {
+            if (uri == null) return false;
+            if (audio && mediaItem(uri, audioCollection)) return true;
+            if (video && mediaItem(uri, videoCollection)) return true;
             Parsed p = parse(uri);
             return p != null && p.segments.size() == 4 && "tree".equals(p.segments.get(0))
                 && "document".equals(p.segments.get(2)) && !p.segments.get(3).isEmpty()
@@ -91,6 +114,12 @@ final class MediaUris {
     }
 
     private MediaUris() {}
+
+    /** Whether uri is collection + "/" + a decimal id, nothing before or after. */
+    private static boolean mediaItem(String uri, String collection) {
+        if (collection == null || collection.isEmpty() || !uri.startsWith(collection + "/")) return false;
+        return DIGITS.matcher(uri.substring(collection.length() + 1)).matches();
+    }
 
     private static final class Tree {
         final String authority;

@@ -92,6 +92,16 @@ const LOGICAL_TO_ANDROID: Record<string, string[]> = {
     // téléphone, au-delà de celles qui ont une icône d'accueil ; elle se
     // réclame. -PnoQueryAllPackages la retire.
     all_packages:  ["android.permission.QUERY_ALL_PACKAGES"],
+    // Les fichiers audio et vidéo de tout le téléphone, pour la source
+    // « Tous les médias du téléphone » de la bibliothèque : demandées
+    // seulement quand on l'active, elles décrivent ce que l'appareil
+    // contient : elles se réclament. READ_MEDIA_AUDIO et READ_MEDIA_VIDEO
+    // depuis Android 13, READ_EXTERNAL_STORAGE jusqu'à Android 12.
+    media_files:   [
+        "android.permission.READ_MEDIA_AUDIO",
+        "android.permission.READ_MEDIA_VIDEO",
+        "android.permission.READ_EXTERNAL_STORAGE",
+    ],
 };
 
 // Android perms not expected to map to any catalog logical name —
@@ -100,7 +110,6 @@ const INFRA_ALLOWLIST = new Set([
     "android.permission.WAKE_LOCK",
     "android.permission.FOREGROUND_SERVICE",
     "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
-    "android.permission.READ_EXTERNAL_STORAGE",
     "android.permission.WRITE_EXTERNAL_STORAGE",
     // Passerelle SMS : mecanique du service, sans capacite visible de
     // l'utilisateur. Ce qui touche a ses donnees — envoi, reception, identite

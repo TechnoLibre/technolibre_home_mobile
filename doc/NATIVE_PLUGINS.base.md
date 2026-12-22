@@ -1784,6 +1784,9 @@ hundred MB never goes through the web view, neither whole nor in base64.
   `MediaCovers.java`, in the same folder; `DocumentsChildren.java` lists a
   folder through `DocumentsContract`
 - Pure, testable guard of the URIs opened: `MediaUris.java`
+- « All phone media » source: `MediaAccess.java` (permission aliases per
+  Android version), `MediaStoreFolders.java` (rows grouped into folders,
+  pure and testable), `MediaStoreQuery.java` (the media index query)
 
 **Registration name:** `MediaLibrary`.
 
@@ -1797,7 +1800,10 @@ folder picker, read in place, never copied.
 | `pickRoot()` | Opens `ACTION_OPEN_DOCUMENT_TREE`, local folders only (`EXTRA_LOCAL_ONLY`: the phone's storage, an SD card, USB storage), and resolves `{ root: { uri, name, writable } }`, or `{ root: null }` when the picker is closed. `uri` is the tree URI as the grant holds it; `name` is the folder's display name. Rejects with code `no_picker` when no picker exists, `not_persisted` when no read grant can be kept. |
 | `releaseRoot({ uri })` | Gives the tree's grant back, read and write. A grant not held is no error; a missing `uri` is rejected (« uri is required »). |
 | `scan({ scanId, source: "saf", uri })` | Walks the tree once and resolves `{ folders: [{ relPath, name, coverUri, coverModified, files: [{ name, uri, kind, mime, size, lastModified, tags: null }] }], skipped }`: the folders holding audio or video, in natural order of `relPath` (display names joined by `/`, `""` for the root), their files in file order, `coverUri` the folder's best-ranked image. `skipped` counts the subfolders and the twice-listed names left out. Rejects with code `denied` (grant withdrawn), `gone` (tree moved or deleted, volume unplugged), also when the root is lost during the walk, `cancelled`, `busy` (another scan runs), `invalid_arguments`, `uri_not_allowed` (`uri` is not a tree the app holds a grant for), `failed` (anything else, a listing still loading included). |
-| `cancelScan({ scanId })` | The running scan rejects `cancelled` before its next folder. An unknown `scanId` is no error. |
+| `scan({ scanId, source: "mediastore" })` | Reads Android's media index, the audio collection when its kind is granted, then the video one, and resolves `{ folders, skipped, kinds }`, `kinds` being `{ audio, video }`, the collections read: every folder of the phone holding audio or video, Download included, each file with its `tags` (`{ durationMs, title, artist, album }`, MediaStore's `<unknown>` read as `null`) and `uri` a `content://media/` item; `coverUri` is always `null` (no image permission), `skipped` is 0. A folder's `relPath` is `RELATIVE_PATH` (Android 10 and later), prefixed by the volume off the primary storage, else the folder of `DATA` under the primary storage. Rejects `denied` when neither kind is granted or the query is refused, `failed` when the provider answers no cursor: the index is then kept. The library keeps the stored tracks of a kind not read and marks the source `denied`, so a single permission withdrawn empties no album. |
+| `mediaAccess()` | Resolves `{ audio, video }`: the state (`granted`, `denied`, `prompt`, `prompt-with-rationale`) of the permission that reads each kind, `READ_MEDIA_AUDIO` and `READ_MEDIA_VIDEO` from Android 13, `READ_EXTERNAL_STORAGE` for both below. Asks nothing. |
+| `requestMediaAccess()` | Asks those permissions in one request (two dialogs from Android 13, one below), then resolves as `mediaAccess()`. Called only when the person turns « All phone media » on. |
+| `cancelScan({ scanId })` | The running scan rejects `cancelled` before its next folder (before its next row of the media index for `mediastore`). An unknown `scanId` is no error. |
 | `readTags({ uris })` | Resolves `{ tags: [{ uri, ok, durationMs, title, artist, album }] }`, one per URI in order, read by `MediaMetadataRetriever` (artist, else album artist); blank tags read `null`, an unreadable file `ok: false`, a refused URI `ok: false` with `error: "uri_not_allowed"`. |
 | `makeCover({ albumId, coverUri, trackUris })` | Writes the album's cover from `coverUri`, else from the embedded picture of the first of the first three `trackUris` that has one, and resolves `{ uri }` (its `file://` URL), or `{ uri: null }` when no picture decodes, a former cover of the album then deleted. A source that cannot be read, or a failed write, keeps the former cover and answers it (`null` when there is none). The URL is the same at each rewrite, so a display that must show a new cover adds a version of its own (for example `?v=` and the album's `updatedAt`). Rejects with code `invalid_id` for an id that is not 24 lower-case hex, `uri_not_allowed` when `coverUri` or one of `trackUris` is refused, « no storage » without an external files folder. |
 | `deleteCovers({ keep })` | Deletes every cover file (and any `.part` left by a write cut short) whose album id is not in `keep` and resolves `{ deleted }`. A missing `keep` is rejected rather than read as an empty list. |
@@ -1821,11 +1827,14 @@ folder picker, read in place, never copied.
 ### URIs opened
 
 The plugin reads with the app's identity, so it opens a URI from the web
-layer only when the person's grant already covers it (`MediaUris`): a tree
-held by a persisted read grant, for `scan`, or a document of that tree
-(`content://<authority>/tree/<id>/document/<id>`) for `readTags` and
-`makeCover`; that the document lies under the tree is checked by the
-provider itself (`isChildDocument`), on every tree URI.
+layer only when the person's grant already covers it (`MediaUris`):
+
+- a tree held by a persisted read grant, for `scan`, or a document of that
+  tree (`content://<authority>/tree/<id>/document/<id>`) for `readTags` and
+  `makeCover`; that the document lies under the tree is checked by the
+  provider itself (`isChildDocument`), on every tree URI;
+- an item of Android's media index (`content://media/external/audio/media/<n>`,
+  or `video`), only for a kind whose permission is granted.
 
 Anything else is refused with `uri_not_allowed`: `file:`, `http(s):`,
 `android.resource:`, a single-document grant, a tree not held, a query or
@@ -1911,6 +1920,10 @@ centaines de Mo ne passe jamais par la WebView, ni entière ni en base64.
   le même dossier ; `DocumentsChildren.java` liste un dossier par
   `DocumentsContract`
 - Garde des URI ouverts, pure et testable : `MediaUris.java`
+- Source « Tous les médias du téléphone » : `MediaAccess.java` (alias des
+  permissions selon la version d'Android), `MediaStoreFolders.java` (lignes
+  groupées en dossiers, pur et testable), `MediaStoreQuery.java` (la
+  requête de l'index des médias)
 
 **Nom d'enregistrement :** `MediaLibrary`.
 
@@ -1924,7 +1937,10 @@ dans le sélecteur de dossiers d'Android, lues en place, jamais recopiées.
 | `pickRoot()` | Ouvre `ACTION_OPEN_DOCUMENT_TREE`, dossiers locaux seulement (`EXTRA_LOCAL_ONLY` : la mémoire du téléphone, une carte SD, une clé USB), et rend `{ root: { uri, name, writable } }`, ou `{ root: null }` quand le sélecteur est fermé. `uri` est l'URI d'arbre tel que l'autorisation le tient ; `name` est le nom affiché du dossier. Rejette avec le code `no_picker` quand aucun sélecteur n'existe, `not_persisted` quand aucune autorisation de lecture ne peut être gardée. |
 | `releaseRoot({ uri })` | Rend l'autorisation de l'arbre, lecture et écriture. Une autorisation non détenue n'est pas une erreur ; un `uri` absent est refusé (« uri is required »). |
 | `scan({ scanId, source: "saf", uri })` | Parcourt l'arbre une fois et rend `{ folders: [{ relPath, name, coverUri, coverModified, files: [{ name, uri, kind, mime, size, lastModified, tags: null }] }], skipped }` : les dossiers qui contiennent de l'audio ou de la vidéo, en ordre naturel de `relPath` (noms affichés joints par `/`, `""` pour la racine), leurs fichiers dans l'ordre des fichiers, `coverUri` l'image la mieux classée du dossier. `skipped` compte les sous-dossiers et les noms listés deux fois laissés de côté. Rejette avec le code `denied` (autorisation retirée), `gone` (arbre déplacé ou supprimé, volume débranché), aussi quand la racine se perd pendant le parcours, `cancelled`, `busy` (un autre balayage tourne), `invalid_arguments`, `uri_not_allowed` (`uri` n'est pas un arbre dont l'appli détient l'autorisation), `failed` (tout le reste, une liste encore en chargement comprise). |
-| `cancelScan({ scanId })` | Le balayage en cours rejette `cancelled` avant son dossier suivant. Un `scanId` inconnu n'est pas une erreur. |
+| `scan({ scanId, source: "mediastore" })` | Lit l'index des médias d'Android, la collection audio quand son genre est autorisé, puis la vidéo, et rend `{ folders, skipped, kinds }`, `kinds` valant `{ audio, video }`, les collections lues : chaque dossier du téléphone qui contient de l'audio ou de la vidéo, Téléchargements compris, chaque fichier avec ses `tags` (`{ durationMs, title, artist, album }`, le `<unknown>` de MediaStore lu comme `null`) et pour `uri` un élément `content://media/` ; `coverUri` vaut toujours `null` (aucune permission d'image), `skipped` vaut 0. Le `relPath` d'un dossier est `RELATIVE_PATH` (Android 10 et suivants), précédé du volume hors du stockage principal, sinon le dossier de `DATA` sous le stockage principal. Rejette `denied` quand aucun des deux genres n'est autorisé ou que la requête est refusée, `failed` quand le fournisseur ne rend aucun curseur : l'index est alors gardé. La bibliothèque garde les pistes d'un genre non lu et marque la source `denied` : une seule permission retirée ne vide aucun album. |
+| `mediaAccess()` | Rend `{ audio, video }` : l'état (`granted`, `denied`, `prompt`, `prompt-with-rationale`) de la permission qui lit chaque genre, `READ_MEDIA_AUDIO` et `READ_MEDIA_VIDEO` depuis Android 13, `READ_EXTERNAL_STORAGE` pour les deux avant. Ne demande rien. |
+| `requestMediaAccess()` | Demande ces permissions en une requête (deux boîtes de dialogue depuis Android 13, une avant), puis rend comme `mediaAccess()`. Appelée seulement quand la personne active « Tous les médias du téléphone ». |
+| `cancelScan({ scanId })` | Le balayage en cours rejette `cancelled` avant son dossier suivant (avant sa ligne suivante de l'index des médias pour `mediastore`). Un `scanId` inconnu n'est pas une erreur. |
 | `readTags({ uris })` | Rend `{ tags: [{ uri, ok, durationMs, title, artist, album }] }`, un par URI dans l'ordre, lus par `MediaMetadataRetriever` (artiste, sinon artiste de l'album) ; un tag vide vaut `null`, un fichier illisible `ok: false`, un URI refusé `ok: false` avec `error: "uri_not_allowed"`. |
 | `makeCover({ albumId, coverUri, trackUris })` | Écrit la pochette de l'album depuis `coverUri`, sinon depuis l'image intégrée du premier des trois premiers `trackUris` qui en a une, et rend `{ uri }` (son URL `file://`), ou `{ uri: null }` quand aucune image ne se décode, l'ancienne pochette de l'album étant alors supprimée. Une source illisible, ou une écriture qui échoue, garde l'ancienne pochette et la rend (`null` s'il n'y en a pas). L'URL est la même à chaque réécriture : un affichage qui doit montrer une nouvelle pochette y ajoute une version à lui (par exemple `?v=` et le `updatedAt` de l'album). Rejette avec le code `invalid_id` pour un id qui n'est pas 24 hexadécimaux minuscules, `uri_not_allowed` quand `coverUri` ou l'un des `trackUris` est refusé, « no storage » sans dossier de fichiers externe. |
 | `deleteCovers({ keep })` | Supprime chaque fichier de pochette (et tout `.part` laissé par une écriture interrompue) dont l'id d'album n'est pas dans `keep` et rend `{ deleted }`. Un `keep` absent est refusé plutôt que lu comme une liste vide. |
@@ -1951,11 +1967,16 @@ dans le sélecteur de dossiers d'Android, lues en place, jamais recopiées.
 
 Le greffon lit sous l'identité de l'appli : il n'ouvre un URI venu de la
 couche web que si l'autorisation donnée par la personne le couvre déjà
-(`MediaUris`) : un arbre tenu par une autorisation de lecture persistante,
-pour `scan`, ou un document de cet arbre
-(`content://<autorité>/tree/<id>/document/<id>`) pour `readTags` et
-`makeCover` ; que le document soit sous l'arbre, le fournisseur le vérifie
-lui-même (`isChildDocument`), sur chaque URI d'arbre.
+(`MediaUris`) :
+
+- un arbre tenu par une autorisation de lecture persistante, pour `scan`,
+  ou un document de cet arbre (`content://<autorité>/tree/<id>/document/<id>`)
+  pour `readTags` et `makeCover` ; que le document soit sous l'arbre, le
+  fournisseur le vérifie lui-même (`isChildDocument`), sur chaque URI
+  d'arbre ;
+- un élément de l'index des médias d'Android
+  (`content://media/external/audio/media/<n>`, ou `video`), seulement pour
+  un genre dont la permission est accordée.
 
 Tout le reste est refusé avec `uri_not_allowed` : `file:`, `http(s):`,
 `android.resource:`, une autorisation sur un seul document, un arbre non

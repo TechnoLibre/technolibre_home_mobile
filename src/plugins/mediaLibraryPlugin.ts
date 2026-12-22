@@ -18,8 +18,18 @@ import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor
  * makeCover(), for the files and albums that need them.
  *
  * The plugin opens only what the person granted: the tree of a root it
- * holds a grant for and the documents of that tree. Any other URI, the
+ * holds a grant for and the documents of that tree, or an item of Android's
+ * media index of a kind whose permission is granted. Any other URI, the
  * app's own files included, is refused with code "uri_not_allowed".
+ *
+ * The « All phone media » source reads Android's media index instead of a
+ * tree: scan({ scanId, source: "mediastore" }) answers every folder of the
+ * phone holding audio or video, each file with its tags. Its permissions
+ * are per kind: from Android 13 audio and video files are two permissions
+ * and two dialogs, either can be refused alone; below, one storage
+ * permission covers both, so both states are always equal there.
+ * mediaAccess() reads the states, requestMediaAccess() asks and reads
+ * them again.
  */
 export interface PickedRoot {
     uri: string;
@@ -37,7 +47,11 @@ export interface ScannedTags {
     album: string | null;
 }
 
-/** A media file of a scanned folder. size in bytes, lastModified in Unix ms; tags null while still to be read. */
+/**
+ * A media file of a scanned folder. size in bytes, lastModified in Unix
+ * ms; tags null while still to be read (a folder tree), given at once by
+ * the media index.
+ */
 export interface ScannedFile {
     name: string;
     uri: string;
@@ -61,10 +75,16 @@ export interface ScannedFolder {
     coverModified: number | null;
 }
 
-/** skipped counts what the walk left out: subfolders unreadable or deeper than 24, names a folder lists twice. */
+/**
+ * skipped counts what the walk left out: subfolders unreadable or deeper
+ * than 24, names a folder lists twice. kinds says which kinds of file the
+ * media index was read for (the kinds granted); a tree's scan reads both
+ * and answers no kinds.
+ */
 export interface ScanResult {
     folders: ScannedFolder[];
     skipped: number;
+    kinds?: Record<MediaKind, boolean>;
 }
 
 /** Folders listed and files seen so far by the scan scanId. */
@@ -84,20 +104,61 @@ export interface TrackTags extends ScannedTags {
     error?: "uri_not_allowed";
 }
 
+/** A permission's state as Capacitor reports it. */
+export type MediaAccessState = "granted" | "denied" | "prompt" | "prompt-with-rationale";
+
+/** The state of the permission that reads each kind of file on this Android version. */
+export interface MediaAccessStates {
+    audio: MediaAccessState;
+    video: MediaAccessState;
+}
+
+/**
+ * A refused kind, from its states before and after the request: blocked
+ * when Android no longer asks, denied when the next request asks again.
+ * Capacitor reports "denied" also after a first dialog dismissed, so a
+ * "denied" after a request made from "prompt" still asks again.
+ */
+export function kindRefusal(before: MediaAccessState, after: MediaAccessState): "denied" | "blocked" {
+    return after === "denied" && before !== "prompt" ? "blocked" : "denied";
+}
+
+/** A refusal of both kinds: blocked when both are, else denied (one can still be asked). */
+export function accessRefusal(before: MediaAccessStates, after: MediaAccessStates): "denied" | "blocked" {
+    return kindRefusal(before.audio, after.audio) === "blocked" && kindRefusal(before.video, after.video) === "blocked"
+        ? "blocked"
+        : "denied";
+}
+
+/** Whether either kind is granted: the phone source then reads that kind. */
+export function anyGranted(s: MediaAccessStates): boolean {
+    return s.audio === "granted" || s.video === "granted";
+}
+
+/** What scan() reads: a folder tree, or Android's media index. */
+export type ScanSource = { scanId: string; source: "saf"; uri: string } | { scanId: string; source: "mediastore" };
+
 export interface MediaLibraryPluginApi {
     pickRoot(): Promise<{ root: PickedRoot | null }>;
     releaseRoot(o: { uri: string }): Promise<void>;
+    /** The states of the permissions that read audio and video files. Asks nothing. */
+    mediaAccess(): Promise<MediaAccessStates>;
+    /** Asks the permissions of both kinds in one request (two dialogs from Android 13), then answers their states. */
+    requestMediaAccess(): Promise<MediaAccessStates>;
     /**
-     * Walks the tree uri. One scan runs at a time. Rejects with code
-     * "denied" (grant withdrawn), "gone" (tree moved or deleted, volume
-     * unplugged), also when the root is lost during the walk,
-     * "cancelled" (cancelScan), "busy" (another scan runs),
-     * "invalid_arguments" (no scanId or uri, or a source other than "saf"),
-     * "uri_not_allowed" (uri is not a tree the app holds a grant for),
-     * "failed" for anything else, a listing still loading included.
+     * Walks the tree uri ("saf"), or reads the media index ("mediastore",
+     * the kinds granted only, every file with its tags, the kinds read in
+     * kinds). One scan runs at
+     * a time. Rejects with code "denied" (grant withdrawn, or neither kind
+     * granted), "gone" (tree moved or deleted, volume unplugged), also
+     * when the root is lost during the walk, "cancelled" (cancelScan),
+     * "busy" (another scan runs), "invalid_arguments" (no scanId, no uri
+     * for "saf", another source), "uri_not_allowed" (a "saf" uri that is
+     * not a tree the app holds a grant for), "failed" for anything else, a
+     * listing still loading included.
      */
-    scan(o: { scanId: string; source: "saf"; uri: string }): Promise<ScanResult>;
-    /** The scan scanId rejects "cancelled" before its next folder; an unknown scanId is no error. */
+    scan(o: ScanSource): Promise<ScanResult>;
+    /** The scan scanId rejects "cancelled" before its next folder, or its next row of the media index; an unknown scanId is no error. */
     cancelScan(o: { scanId: string }): Promise<void>;
     /** Reads the tags of each uri: one answer per uri, in order. */
     readTags(o: { uris: string[] }): Promise<{ tags: TrackTags[] }>;

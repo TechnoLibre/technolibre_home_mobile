@@ -1227,6 +1227,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   searched by folder, artist or album as you type. An album lists its
   tracks in natural order (« 2 » before « 10 ») with their title, artist
   and length; « Play » stays disabled until playback comes
+- **Media library: all phone media** — an optional source, « All phone
+  media », makes every folder of the phone that holds audio or video an
+  album, Download included, through Android's media index. Android asks
+  for access to audio and video files (storage below Android 13) only
+  when the source is turned on; one of the two allowed reads that kind
+  only, a refusal of both leaves it off and says how to allow it. An
+  access withdrawn later, of one kind or both, keeps the albums as they
+  were, marked, with « Allow again »
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared

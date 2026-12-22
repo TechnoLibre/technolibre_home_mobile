@@ -6,10 +6,13 @@ import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 
 /**
- * MediaUris: the plugin opens a document of a held tree, or the held tree
- * itself for a scan; every other URI the WebView could send is refused.
+ * MediaUris: the plugin opens a document of a held tree, the held tree
+ * itself for a scan, or a MediaStore item of a granted kind; every other
+ * URI the WebView could send is refused.
  */
 public class MediaUrisTest {
 
@@ -17,9 +20,15 @@ public class MediaUrisTest {
     private static final String DOCS = "content://com.android.externalstorage.documents";
     private static final String TREE = DOCS + "/tree/primary%3AMusic";
     private static final String TRACK = TREE + "/document/primary%3AMusic%2FDisc%202%2F01.mp3";
+    private static final String AUDIO = "content://media/external/audio/media";
+    private static final String VIDEO = "content://media/external/video/media";
+
+    private static MediaUris.Allowed allowed(List<String> held, boolean audio, boolean video) {
+        return new MediaUris.Allowed(held, OWN, AUDIO, audio, VIDEO, video);
+    }
 
     private static MediaUris.Allowed trees(String... held) {
-        return new MediaUris.Allowed(Arrays.asList(held), OWN);
+        return allowed(Arrays.asList(held), false, false);
     }
 
     @Test
@@ -70,7 +79,7 @@ public class MediaUrisTest {
 
     @Test
     public void other_schemes_are_refused() {
-        MediaUris.Allowed a = trees(TREE);
+        MediaUris.Allowed a = allowed(Collections.singletonList(TREE), true, true);
         assertFalse(a.item("file:///data/data/ca.example.app/files/private.jpg"));
         assertFalse(a.item("file:///sdcard/Music/01.mp3"));
         assertFalse(a.item("http://example.com/01.mp3"));
@@ -111,5 +120,33 @@ public class MediaUrisTest {
         assertFalse(trees(TREE).item(TREE + "/document/primary%3AMusic%2"));
         assertFalse(trees(TREE).item(TREE + "/document/primary%zzMusic"));
         assertFalse(trees(TREE).item(TREE + "/document/%C3"));
+    }
+
+    @Test
+    public void a_media_store_item_of_a_granted_kind_is_opened() {
+        assertTrue(allowed(Collections.emptyList(), true, false).item(AUDIO + "/42"));
+        assertTrue(allowed(Collections.emptyList(), false, true).item(VIDEO + "/7"));
+    }
+
+    @Test
+    public void a_media_store_item_of_a_kind_not_granted_is_refused() {
+        assertFalse(allowed(Collections.emptyList(), false, false).item(AUDIO + "/42"));
+        assertFalse(allowed(Collections.emptyList(), true, false).item(VIDEO + "/7"));
+        assertFalse(allowed(Collections.emptyList(), false, true).item(AUDIO + "/42"));
+    }
+
+    @Test
+    public void only_the_exact_media_store_item_form_is_opened() {
+        MediaUris.Allowed a = allowed(Collections.emptyList(), true, true);
+        assertFalse(a.item(AUDIO));
+        assertFalse(a.item(AUDIO + "/"));
+        assertFalse(a.item(AUDIO + "/-1"));
+        assertFalse(a.item(AUDIO + "/42/albumart"));
+        assertFalse(a.item(AUDIO + "/42?limit=1"));
+        assertFalse(a.item(AUDIO + "/4x2"));
+        assertFalse(a.item("content://media/external/images/media/42"));
+        assertFalse(a.item("content://media/external/file/42"));
+        assertFalse(a.item("content://media/internal/audio/media/42"));
+        assertFalse(a.tree(AUDIO + "/42"));
     }
 }
