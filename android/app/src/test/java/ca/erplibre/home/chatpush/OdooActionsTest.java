@@ -273,6 +273,31 @@ public class OdooActionsTest {
     }
 
     @Test
+    public void leaveCallPostsTheChannel() throws Exception {
+        server.enqueue(new MockResponse().setBody("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":null}"));
+        actions.leaveCall(session, 7, true);
+        assertEquals(1, server.getRequestCount());
+        RecordedRequest r = server.takeRequest();
+        assertEquals("POST", r.getMethod());
+        assertEquals("/mail/rtc/channel/leave_call", r.getPath());
+        assertEquals("session_id=" + SID, r.getHeader("Cookie"));
+        JSONObject p = paramsOf(r);
+        assertEquals(7, p.getInt("channel_id"));
+        assertEquals(1, p.length());
+    }
+
+    @Test
+    public void leaveCallOnADeadSessionIsSessionExpired() throws Exception {
+        answer("dead_session_info");
+        assertEquals(OdooDirectException.Kind.SESSION_EXPIRED, failureOf(() -> actions.alive(session, true)));
+        assertEquals(1, server.getRequestCount());
+        server.enqueue(new MockResponse().setResponseCode(401));
+        assertEquals(OdooDirectException.Kind.SESSION_EXPIRED,
+                failureOf(() -> actions.leaveCall(session, 7, true)));
+        assertEquals(2, server.getRequestCount());
+    }
+
+    @Test
     public void reactAddsAndReturnsTheStoreAnswer() throws Exception {
         answer("reaction_add");
         String store = actions.react(session, 32, "👍", true);

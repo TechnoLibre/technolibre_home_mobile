@@ -76,6 +76,15 @@ public final class ChatPushOpen {
     }
 
     /**
+     * The content intent of a notice outside chat push that opens one
+     * conversation of an account (the call notifications): the same intent
+     * as a chat notification of that channel.
+     */
+    public static PendingIntent channel(Context c, String configId, long channelId) {
+        return intent(c, "/chat/" + NotificationModel.encode(configId) + "/" + channelId);
+    }
+
+    /**
      * ACTION_PREFIX followed by the SHA-256 of url in hex. The system logs
      * an activity start with its action (logcat, dumpsys), so the action
      * tells urls apart without spelling the configId, whose server URL,

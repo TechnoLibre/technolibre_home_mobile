@@ -19,6 +19,7 @@ import com.getcapacitor.Plugin;
 
 import android.util.Log;
 
+import ca.erplibre.home.call.CallPlugin;
 import ca.erplibre.home.card.CardActionsPlugin;
 import ca.erplibre.home.map.CompassPlugin;
 import ca.erplibre.home.map.MapTilesPlugin;
@@ -37,10 +38,13 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         Intent launch = getIntent();
         applyLockScreenPolicy(launch == null ? null : launch.getAction(), isDeckWake(launch));
+        // The Answer of a call notification; read after isDeckWake, the guarded first read of the extras.
+        CallPlugin.takeAnswer(this, launch);
         if (callProbe != null) {
             callProbe.onIntent(this, launch, true);
             registerPlugin(callProbe.plugin());
         }
+        registerPlugin(CallPlugin.class);
         registerPlugin(RawHttpPlugin.class);
         registerPlugin(SshPlugin.class);
         registerPlugin(ChatSocketPlugin.class);
@@ -99,6 +103,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onNewIntent(Intent intent) {
         boolean deckWake = isDeckWake(intent);
+        CallPlugin.takeAnswer(this, intent);
         NfcPlugin.claimSharedContact(intent);
         super.onNewIntent(intent);
         // singleTask: a USB attach or a wake-on-key-press relaunch reaches

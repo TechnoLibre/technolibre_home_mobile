@@ -103,8 +103,12 @@ added to the app or to a plugin belongs in this table.
 | `READ_CALL_LOG` | the caller's record, optional | removed |
 | `CALL_PHONE` | the phone keypad | to review |
 | `READ_PHONE_STATE` | SIM names, the line's state | to review |
-| `MODIFY_AUDIO_SETTINGS` | call audio demonstration | to review |
-| `RECORD_AUDIO` | voice notes and voice messages | kept |
+| `MODIFY_AUDIO_SETTINGS` | chat calls (audio mode, speakerphone); call audio demonstration | kept |
+| `RECORD_AUDIO` | voice notes and voice messages; the microphone of chat calls | kept |
+| `MANAGE_OWN_CALLS` | chat calls: self-managed Telecom calls, without the dialer role | kept |
+| `FOREGROUND_SERVICE_PHONE_CALL` | `CallForegroundService`, the chat call in progress | kept, with its Play foreground-service declaration to file |
+| `FOREGROUND_SERVICE_MICROPHONE` | `CallForegroundService`, the microphone of the chat call in progress | kept, with its Play foreground-service declaration to file |
+| `BLUETOOTH_CONNECT` | Android 12+: the connected devices of the Resources page; asked at a chat call's first Bluetooth route (refused, the other routes still work) | kept |
 | `CAMERA` | photos, QR code of the ntfy link (plugins) | kept |
 | `ACCESS_COARSE_LOCATION` | geolocation of notes | kept |
 | `ACCESS_FINE_LOCATION` | geolocation of notes | kept |
@@ -227,8 +231,12 @@ ajoutée à l'app ou à un plugin a sa place dans ce tableau.
 | `READ_CALL_LOG` | la fiche de l'appelant, facultative | retirée |
 | `CALL_PHONE` | le clavier téléphonique | à revoir |
 | `READ_PHONE_STATE` | noms des cartes SIM, état de la ligne | à revoir |
-| `MODIFY_AUDIO_SETTINGS` | démonstration audio des appels | à revoir |
-| `RECORD_AUDIO` | notes et messages vocaux | gardée |
+| `MODIFY_AUDIO_SETTINGS` | appels du clavardage (mode audio, haut-parleur) ; démonstration audio des appels | gardée |
+| `RECORD_AUDIO` | notes et messages vocaux ; le micro des appels du clavardage | gardée |
+| `MANAGE_OWN_CALLS` | appels du clavardage : appels Telecom autogérés, sans le rôle de composeur | gardée |
+| `FOREGROUND_SERVICE_PHONE_CALL` | `CallForegroundService`, l'appel du clavardage en cours | gardée, avec sa déclaration Play de service de premier plan à déposer |
+| `FOREGROUND_SERVICE_MICROPHONE` | `CallForegroundService`, le micro de l'appel du clavardage en cours | gardée, avec sa déclaration Play de service de premier plan à déposer |
+| `BLUETOOTH_CONNECT` | Android 12+ : les appareils connectés de la page Ressources ; demandée au premier choix d'une route Bluetooth d'un appel du clavardage (refusée, les autres routes marchent quand même) | gardée |
 | `CAMERA` | photos, code QR du lien ntfy (plugins) | gardée |
 | `ACCESS_COARSE_LOCATION` | géolocalisation des notes | gardée |
 | `ACCESS_FINE_LOCATION` | géolocalisation des notes | gardée |

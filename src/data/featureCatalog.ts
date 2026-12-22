@@ -88,16 +88,18 @@ export const CALL_PROBE_FEATURE: FeatureNode = {
     },
     howItWorks: {
         en: "Built only by the bench build: CALL_SPIKE=1 at npm run build resolves @call-probe/* to src/call_probe/ "
-            + "(src/call_probe_off/ otherwise), and -PcallSpike adds android/app/src/callspike/ (classes, manifest, "
-            + "permissions) with BuildConfig.CALL_SPIKE. Then a developer switch, off by default, decides at each start "
-            + "whether the probe runs: off, no boot hook, no page, and a spike_join launch is ignored. A spike_join "
-            + "launch joins a call only in a debuggable build with the switch on, and only on the bench_phone account.",
+            + "(src/call_probe_off/ otherwise), and -PcallSpike adds android/app/src/callspike/ (classes and "
+            + "manifest; its permissions are those of the main manifest) with BuildConfig.CALL_SPIKE. Then a "
+            + "developer switch, off by default, decides at each start whether the probe runs: off, no boot "
+            + "hook, no page, and a spike_join launch is ignored. A spike_join launch joins a call only in a "
+            + "debuggable build with the switch on, and only on the bench_phone account.",
         fr: "Construite seulement par le banc : CALL_SPIKE=1 à npm run build fait pointer @call-probe/* vers "
             + "src/call_probe/ (src/call_probe_off/ sinon), et -PcallSpike ajoute android/app/src/callspike/ "
-            + "(classes, manifeste, permissions) avec BuildConfig.CALL_SPIKE. Un interrupteur de développeur, éteint "
-            + "par défaut, décide ensuite à chaque démarrage si la sonde tourne : éteint, ni crochet de démarrage, ni "
-            + "page, et un lancement spike_join est ignoré. Un lancement spike_join ne joint un appel que dans une "
-            + "construction débogable, l'interrupteur allumé, et sur le seul compte bench_phone.",
+            + "(classes et manifeste ; ses permissions sont celles du manifeste principal) avec "
+            + "BuildConfig.CALL_SPIKE. Un interrupteur de développeur, éteint par défaut, décide ensuite à "
+            + "chaque démarrage si la sonde tourne : éteint, ni crochet de démarrage, ni page, et un lancement "
+            + "spike_join est ignoré. Un lancement spike_join ne joint un appel que dans une construction "
+            + "débogable, l'interrupteur allumé, et sur le seul compte bench_phone.",
     },
     status: "experimental",
     get demo(): FeatureDemo {
@@ -8093,6 +8095,129 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
                 tests: [
                     "src/__tests__/callMesh.test.ts",
+                ],
+            },
+            {
+                id: "chat.calls",
+                label: { en: "Calls", fr: "Appels" },
+                description: {
+                    en: "Voice calls in Odoo 18 conversations, shown by Android as phone calls.",
+                    fr: "Appels vocaux dans les conversations d'Odoo 18, montrés par Android comme des appels téléphoniques.",
+                },
+                status: "experimental",
+                demo: NONE_PLUMBING,
+                children: [
+                    {
+                        id: "chat.calls.voice",
+                        label: { en: "Voice call on the phone", fr: "Appel vocal sur le téléphone" },
+                        description: {
+                            en: "Hands a call to Android: its own call screen and notifications, a foreground service that keeps the microphone, the audio routes, and one call at a time.",
+                            fr: "Confie un appel à Android : son propre écran d'appel et ses notifications, un service de premier plan qui garde le micro, les routes audio, et un seul appel à la fois.",
+                        },
+                        status: "experimental",
+                        dependsOn: ["chat.call-lifecycle", "chat.call-media", "chat.call-mesh"],
+                        permissions: ["microphone", "self_managed_calls", "audio_routing", "bluetooth"],
+                        demo: NONE_PLUMBING,
+                        howItWorks: {
+                            en: "The ErplibreCall plugin (src/plugins/callPlugin.ts) names a call "
+                                + "« <account>/<channel> ». Native code holds one call at a time across all accounts "
+                                + "(CallRegistry), reports each end cause of the call lifecycle to Telecom as its "
+                                + "disconnect cause (CallCauses, an unknown cause is an error), and lists the audio "
+                                + "routes from Telecom's route mask as earpiece, wired, speaker, then one route per "
+                                + "Bluetooth device (CallRoutes). Below Android 12 the WebView's speakerphone request "
+                                + "outvotes Telecom's route: CallSpeakerGuard sets the speakerphone flag back to the "
+                                + "route Telecom reports for the live call, a bounded number of times, asks Telecom "
+                                + "again for the route the user chose when it lands on the speaker, and turns the flag "
+                                + "off after the call (CallSpeakerPolicy). From Android 8 a call is a self-managed "
+                                + "Telecom call (CallTelecomBackend, CallConnectionService): an invitation rings with a "
+                                + "plain notification with Answer and Decline, a muted one shows without ringing; a "
+                                + "foreground service of type phoneCall, plus microphone while it is live, carries the "
+                                + "call with its ongoing notification (CallForegroundService, CallNotifier). Below "
+                                + "Android 8 there is no Telecom (CallLegacyBackend): the same notifications and "
+                                + "service carry the call, the app takes the communication audio mode and the audio "
+                                + "focus itself, offers the earpiece and the speaker, and has no hold. The "
+                                + "account session of the call stays in memory (CallSession): swiping the app away "
+                                + "from Recents sends leave_call natively, and Decline with no page left ends the "
+                                + "invitation natively. Telecom knows a call by a random token, never by its account. "
+                                + "On Android 12+, BLUETOOTH_CONNECT is asked "
+                                + "when the user first chooses a Bluetooth route: it names the headset on Android 12 "
+                                + "and 13, Telecom names it from Android 14; refused, the routes still work. "
+                                + "MANAGE_OWN_CALLS and the phoneCall and "
+                                + "microphone service types are granted at install; the microphone is asked before a "
+                                + "call.",
+                            fr: "Le plugin ErplibreCall (src/plugins/callPlugin.ts) nomme un appel "
+                                + "« <compte>/<canal> ». Le code natif ne tient qu'un appel à la fois, tous comptes "
+                                + "confondus (CallRegistry), transmet à Telecom chaque cause de fin du cycle de vie "
+                                + "comme cause de déconnexion (CallCauses, une cause inconnue est une erreur), et "
+                                + "liste les routes audio depuis le masque de routes de Telecom : écouteur, filaire, "
+                                + "haut-parleur, puis une route par appareil Bluetooth (CallRoutes). Avant Android 12, "
+                                + "la demande de haut-parleur de la WebView l'emporte sur la route de Telecom : "
+                                + "CallSpeakerGuard remet le haut-parleur d'accord avec la route que Telecom donne pour "
+                                + "l'appel en cours, un nombre borné de fois, redemande à Telecom la route choisie quand "
+                                + "il retombe sur le haut-parleur, et coupe le haut-parleur après l'appel "
+                                + "(CallSpeakerPolicy). Dès Android 8, un appel est un appel Telecom autogéré "
+                                + "(CallTelecomBackend, CallConnectionService) : une invitation sonne par une "
+                                + "notification simple avec Répondre et Refuser, une invitation en sourdine s'affiche "
+                                + "sans sonner ; un service de premier plan de type phoneCall, plus microphone tant "
+                                + "qu'il est ouvert, porte l'appel avec sa notification d'appel en cours "
+                                + "(CallForegroundService, CallNotifier). Avant Android 8, sans Telecom "
+                                + "(CallLegacyBackend), les mêmes notifications et le même service portent l'appel, "
+                                + "l'app prend elle-même le mode audio de communication et le focus audio, offre "
+                                + "l'écouteur et le haut-parleur, sans mise en attente. "
+                                + "La session du compte reste en mémoire "
+                                + "(CallSession) : balayer l'app des Récents envoie leave_call en natif, et Refuser "
+                                + "sans page restante termine l'invitation en natif. Telecom connaît un appel par un "
+                                + "jeton aléatoire, jamais par son compte. Dès Android 12, BLUETOOTH_CONNECT est "
+                                + "demandée au premier choix d'une route Bluetooth : elle "
+                                + "nomme le casque sur Android 12 et 13, Telecom le nomme dès Android 14 ; refusée, "
+                                + "les routes marchent quand même. "
+                                + "MANAGE_OWN_CALLS et les types de service phoneCall et microphone "
+                                + "sont accordés à l'installation ; le micro est demandé avant un appel.",
+                        },
+                        files: [
+                            "src/plugins/callPlugin.ts",
+                            "android/app/src/main/java/ca/erplibre/home/call/CallCauses.java",
+                            "android/app/src/main/java/ca/erplibre/home/call/CallRegistry.java",
+                            "android/app/src/main/java/ca/erplibre/home/call/CallRoutes.java",
+                            "android/app/src/main/java/ca/erplibre/home/call/CallSpeakerPolicy.java",
+                            "android/app/src/main/java/ca/erplibre/home/call/CallSpeakerGuard.java",
+                            "android/app/src/main/java/ca/erplibre/home/call/CallPlugin.java",
+                            "android/app/src/main/java/ca/erplibre/home/call/CallBackend.java",
+                            "android/app/src/main/java/ca/erplibre/home/call/CallTelecomBackend.java",
+                            "android/app/src/main/java/ca/erplibre/home/call/CallLegacyBackend.java",
+                            "android/app/src/main/java/ca/erplibre/home/call/CallConnectionService.java",
+                            "android/app/src/main/java/ca/erplibre/home/call/CallConnections.java",
+                            "android/app/src/main/java/ca/erplibre/home/call/CallConnection.java",
+                            "android/app/src/main/java/ca/erplibre/home/call/CallAudioEndpoints.java",
+                            "android/app/src/main/java/ca/erplibre/home/call/CallForegroundService.java",
+                            "android/app/src/main/java/ca/erplibre/home/call/CallServiceSlot.java",
+                            "android/app/src/main/java/ca/erplibre/home/call/CallNotifier.java",
+                            "android/app/src/main/java/ca/erplibre/home/call/CallActionReceiver.java",
+                            "android/app/src/main/java/ca/erplibre/home/call/CallSession.java",
+                            "android/app/src/main/java/ca/erplibre/home/call/CallLabels.java",
+                            "android/app/src/main/java/ca/erplibre/home/call/CallSpeakerHost.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/OdooActions.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/ChatPushRuntime.java",
+                            "android/app/src/main/java/ca/erplibre/home/MainActivity.java",
+                            "android/app/src/main/AndroidManifest.xml",
+                        ],
+                        tests: [
+                            "src/__tests__/callPlugin.test.ts",
+                            "android/app/src/test/java/ca/erplibre/home/call/CallCausesTest.java",
+                            "android/app/src/test/java/ca/erplibre/home/call/CallRegistryTest.java",
+                            "android/app/src/test/java/ca/erplibre/home/call/CallRoutesTest.java",
+                            "android/app/src/test/java/ca/erplibre/home/call/CallSpeakerPolicyTest.java",
+                            "android/app/src/test/java/ca/erplibre/home/call/CallSpeakerGuardTest.java",
+                            "android/app/src/test/java/ca/erplibre/home/call/CallTelecomBackendTest.java",
+                            "android/app/src/test/java/ca/erplibre/home/call/CallConnectionsTest.java",
+                            "android/app/src/test/java/ca/erplibre/home/call/CallServiceSlotTest.java",
+                            "android/app/src/test/java/ca/erplibre/home/call/CallNotifierAnswerTest.java",
+                            "android/app/src/test/java/ca/erplibre/home/call/CallSessionTokenTest.java",
+                            "android/app/src/test/java/ca/erplibre/home/call/CallLegacyBackendTest.java",
+                            "android/app/src/test/java/ca/erplibre/home/chatpush/CallSessionHoldTest.java",
+                            "android/app/src/test/java/ca/erplibre/home/chatpush/OdooActionsTest.java",
+                        ],
+                    },
                 ],
             },
             {

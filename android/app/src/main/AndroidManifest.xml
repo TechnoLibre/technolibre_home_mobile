@@ -158,6 +158,29 @@
                     puisse partir." />
         </service>
 
+        <!-- Chat calls: the self-managed ConnectionService of the app's
+             PhoneAccount, the foreground service that keeps the process
+             and the microphone during a call, and the receiver of the call
+             notifications' buttons (not exported: only the app's own
+             PendingIntents reach it). -->
+        <service
+            android:name=".call.CallConnectionService"
+            android:permission="android.permission.BIND_TELECOM_CONNECTION_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.telecom.ConnectionService" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".call.CallForegroundService"
+            android:foregroundServiceType="phoneCall|microphone"
+            android:exported="false" />
+
+        <receiver
+            android:name=".call.CallActionReceiver"
+            android:exported="false" />
+
         <!-- Capte les SMS entrants pour honorer automatiquement les STOP. -->
         <!-- ===== Sonde composeur (role DIALER) =====
              Ces composants ne s'activent QUE si l'utilisatrice confie le role
@@ -446,13 +469,22 @@
 
     <!-- CapacitorVoiceRecorder Plugin. HardwarePlugin's level meter of
          Options › Resources › Son et micros uses it too, asked at the
-         first test; the meter keeps no sound. -->
+         first test; the meter keeps no sound. The chat calls' microphone
+         (the WebView's getUserMedia) is asked before a call. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <!-- Demonstration seulement : mettre l'appel sur haut-parleur
-         pour que le microphone reprenne la melodie. Permission
-         normale, accordee a l'installation. La case « Couper le micro »
-         de Ressources › Son et micros s'en sert aussi. -->
+    <!-- The chat calls' audio mode and speakerphone; the call audio
+         demonstration, which puts the call on the speakerphone so that the
+         microphone picks up the melody; the « Couper le micro » box of
+         Ressources › Son et micros. Normal permission, granted at install. -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+
+    <!-- Chat calls: a self-managed Telecom call (its own call screen, no
+         dialer role) kept by a foreground service of type
+         phoneCall|microphone while it lasts. MANAGE_OWN_CALLS is a normal
+         permission, granted at install, as are the two service types. -->
+    <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
 
     <!-- CapacitorVideoPlayer Plugin (legacy, no-op on API 33+) -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />

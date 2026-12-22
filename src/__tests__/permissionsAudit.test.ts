@@ -52,9 +52,10 @@ const LOGICAL_TO_ANDROID: Record<string, string[]> = {
     // Tout le carnet de contacts de l'appareil : demandée seulement au
     // toucher du bouton du contact du téléphone, elle se réclame.
     contacts:      ["android.permission.READ_CONTACTS"],
-    // Nombre d'appareils Bluetooth connectés : il décrit l'entourage de
-    // l'appareil, il se réclame. BLUETOOTH jusqu'à Android 11,
-    // BLUETOOTH_CONNECT ensuite.
+    // The connected Bluetooth devices describe the people and things around
+    // the device: claimed by a feature. BLUETOOTH up to Android 11,
+    // BLUETOOTH_CONNECT from Android 12, which calls ask at the first
+    // choice of a Bluetooth route.
     bluetooth:     [
         "android.permission.BLUETOOTH",
         "android.permission.BLUETOOTH_CONNECT",
@@ -62,8 +63,8 @@ const LOGICAL_TO_ANDROID: Record<string, string[]> = {
     // État du Wi-Fi (force, vitesse, bande) : permission normale, mais elle
     // décrit le réseau où se trouve l'appareil, elle se réclame.
     wifi_state:    ["android.permission.ACCESS_WIFI_STATE"],
-    // Sonde d'appel (manifeste de -PcallSpike) : un appel Telecom autogéré et
-    // son service de premier plan phoneCall|microphone.
+    // A self-managed Telecom call and its phoneCall|microphone foreground
+    // service: the app's calls, and the call probe of a -PcallSpike build.
     self_managed_calls: [
         "android.permission.MANAGE_OWN_CALLS",
         "android.permission.FOREGROUND_SERVICE_PHONE_CALL",
@@ -175,24 +176,32 @@ describe("permissions audit", () => {
     });
 });
 
+describe("permissions audit of the app's calls", () => {
+    it("voice calls claim the microphone, self-managed calls, audio routing and Bluetooth, never CALL_PHONE", () => {
+        const voice = flatten(FEATURE_TREE).find((n) => n.id === "chat.calls.voice");
+        expect(voice?.permissions).toEqual(["microphone", "self_managed_calls", "audio_routing", "bluetooth"]);
+    });
+
+    it("declares BLUETOOTH_CONNECT, asked at the first Bluetooth route of a call", () => {
+        expect(manifestPerms()).toContain("android.permission.BLUETOOTH_CONNECT");
+    });
+
+    it("declares the self-managed call permissions in the main manifest", () => {
+        const declared = new Set(manifestPerms());
+        expect(LOGICAL_TO_ANDROID.self_managed_calls.filter((a) => !declared.has(a))).toEqual([]);
+    });
+});
+
 describe("permissions audit of the call probe (-PcallSpike)", () => {
     const claimed = new Set(flatten([CALL_PROBE_FEATURE]).flatMap((n) => n.permissions ?? []));
     const probePerms = manifestPerms(PROBE_MANIFEST);
 
-    it("declares its permissions in its own manifest only", () => {
-        expect(probePerms.length).toBeGreaterThan(0);
-        const main = new Set(manifestPerms());
-        expect(probePerms.filter((a) => main.has(a))).toEqual([]);
+    it("adds no permission to the main manifest's", () => {
+        expect(probePerms).toEqual([]);
     });
 
-    it("has a feature of the probe claiming each of them", () => {
-        const orphans = probePerms.filter((a) => !Object.entries(LOGICAL_TO_ANDROID)
-            .some(([logical, androids]) => androids.includes(a) && claimed.has(logical)));
-        expect(orphans).toEqual([]);
-    });
-
-    it("finds each logical perm of the probe in the merged manifests", () => {
-        const declared = new Set([...manifestPerms(), ...probePerms]);
+    it("finds each logical perm of the probe in the main manifest", () => {
+        const declared = new Set(manifestPerms());
         const gaps = [...claimed].filter((p) => !(LOGICAL_TO_ANDROID[p] ?? []).some((a) => declared.has(a)));
         expect(gaps).toEqual([]);
     });
