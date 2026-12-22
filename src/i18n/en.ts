@@ -3235,6 +3235,8 @@ export const translations: Record<string, string> = {
   "media.albums.video": "video",
   "media.album.play": "Play",
   "media.album.play_from_start": "From the start",
+  "media.album.card_qr": "QR code",
+  "media.album.card_nfc": "NFC tag",
   "media.album.resume_at": "Resumes at « {track} », {time}",
   "media.album.not_found": "Album not found: rescan the library.",
   "media.album.unreadable": "unreadable",

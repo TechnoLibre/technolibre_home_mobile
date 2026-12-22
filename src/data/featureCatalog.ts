@@ -13014,6 +13014,22 @@ export const FEATURE_TREE: FeatureNode[] = [
                 tests: ["src/__tests__/mediaTagRead.test.ts"],
                 dependsOn: ["media.tag-record", "media.tag-controls", "media.tag-album"],
             },
+            {
+                id: "media.album-card",
+                label: { en: "A card per album", fr: "Une carte par album" },
+                description: {
+                    en: "An album's page offers « QR code » and, on a native platform, « NFC tag »: each hands a media draft bound to the album (first track, keep playing) to that generator and opens it; « Print » on the QR code makes a card with the code and the album's name.",
+                    fr: "La page d'un album propose « Code QR » et, sur une plateforme native, « Tag NFC » : chacun remet au générateur de ce support un brouillon média lié à l'album (première piste, continuer à jouer) et l'ouvre ; « Imprimer » sur le code QR en fait une carte avec le code et le nom de l'album.",
+                },
+                status: "experimental",
+                files: [
+                    "src/components/media/album/media_album_component.ts",
+                    "src/services/card/writers/media.ts",
+                    "src/services/card/handoff.ts",
+                ],
+                tests: ["src/__tests__/mediaAlbums.test.ts"],
+                dependsOn: ["media.albums", "nfc.write.media"],
+            },
         ],
     },
 ];

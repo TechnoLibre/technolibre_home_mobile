@@ -2,12 +2,17 @@ import { onMounted, onWillUnmount, useState, xml } from "@odoo/owl";
 import { Capacitor } from "@capacitor/core";
 
 import { EnhancedComponent } from "../../../js/enhancedComponent";
-import { t } from "../../../i18n";
+import { getCurrentLocale, t } from "../../../i18n";
 import { HeadingComponent } from "../../heading/heading_component";
 import { Events } from "../../../constants/events";
 import { errorText, failureShown } from "../player/media_player_component";
 import { mediaLibraryAvailable } from "../../../plugins/mediaLibraryPlugin";
 import { albumMeta, durationText, trackLabel } from "../../../services/media/mediaFormat";
+import { putHandoff } from "../../../services/card/handoff";
+import type { Medium } from "../../../services/card/content";
+import type { WriterContext } from "../../../services/card/writer";
+import { MEDIA_WRITER_ID, fillMediaAlbum, mediaWriter } from "../../../services/card/writers/media";
+import { getNfcSettings } from "../../../services/nfc/nfcSettings";
 import type { ScanState } from "../../../services/media/mediaLibraryService";
 import type { PlayOutcome } from "../../../services/media/mediaPlayerService";
 import type {
@@ -106,6 +111,12 @@ function warn(what: string, e: unknown): void {
  * says nothing. An id the store does not hold (album gone
  * after a rescan) shows a « not found » line. Off Android the page says
  * the library exists only in the Android app and calls nothing.
+ *
+ * « Code QR » and, on a native platform, « Tag NFC » hand a media draft
+ * bound to the album (its first track, mode « continue ») to the
+ * generator of that medium (putHandoff), then open its screen; the QR
+ * screen opens « Générer » on it, and its « Imprimer » makes the card,
+ * the writer label as heading and the album name as caption.
  */
 export class MediaAlbumComponent extends EnhancedComponent {
     static components = { HeadingComponent };
@@ -134,6 +145,12 @@ export class MediaAlbumComponent extends EnhancedComponent {
           </div>
           <p t-if="state.resume" id="media-resume-hint" class="media-album__hint" t-esc="state.resume"/>
           <p id="media-album-status" class="media-album__status" role="status" t-esc="state.status"/>
+          <div class="media-album__actions">
+            <button type="button" id="media-album-qr" class="media-album__btn"
+                    t-on-click="() => this.toCard('qr')" t-esc="t('media.album.card_qr')"/>
+            <button t-if="native" type="button" id="media-album-nfc" class="media-album__btn"
+                    t-on-click="() => this.toCard('nfc')" t-esc="t('media.album.card_nfc')"/>
+          </div>
 
           <ol class="media-album__tracks">
             <li t-foreach="state.rows" t-as="row" t-key="row.track.fileName">
@@ -163,6 +180,8 @@ export class MediaAlbumComponent extends EnhancedComponent {
 
     declare state: AlbumState;
     readonly available = mediaLibraryAvailable();
+    /** The NFC screen writes only on a native platform. */
+    readonly native = Capacitor.isNativePlatform();
     private unsubscribe: (() => void) | null = null;
     private lastPhase: ScanState["phase"] = "idle";
     /** False once the page leaves, so a start that resolves later neither navigates nor writes. */
@@ -253,6 +272,24 @@ export class MediaAlbumComponent extends EnhancedComponent {
 
     onTrack(fileName: string): void {
         void this.start({ startFile: fileName });
+    }
+
+    /**
+     * Hands a media draft of the album to the generator of `medium` and
+     * opens its screen. The draft copies the album's root id, relative path
+     * and name (fillMediaAlbum), so it holds no reference to the page's
+     * state.
+     */
+    toCard(medium: Medium): void {
+        const album = this.state.album;
+        if (!album) return;
+        const ctx: WriterContext = {
+            settings: getNfcSettings(), apps: [], lastTag: null, locale: getCurrentLocale(), medium,
+        };
+        const draft = mediaWriter.newDraft(ctx);
+        fillMediaAlbum(draft, album);
+        putHandoff(medium, { items: [{ writerId: MEDIA_WRITER_ID, draft }], masked: false });
+        this.eventBus.trigger(Events.ROUTER_NAVIGATION, { url: medium === "qr" ? "/options/qr" : "/options/nfc" });
     }
 
     /**

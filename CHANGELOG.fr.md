@@ -1480,6 +1480,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   lance son action tout de suite ; un tag média lu dans l'outil NFC, ou une
   ligne de l'historique, propose « Lancer » ; les deux disent ce qui s'est
   passé
+- **Une carte par album** — la page d'un album propose « Code QR » et
+  « Tag NFC », qui ouvrent le générateur sur cet album ; « Imprimer » en
+  fait une carte avec son code QR et son nom, par exemple pour une étagère
+  d'albums d'enfants
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

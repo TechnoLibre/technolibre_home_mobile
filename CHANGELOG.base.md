@@ -1321,6 +1321,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Media tags read in the app** — scanning a media QR code in the app
   runs its action at once; a media tag read in the NFC tool, or a row of
   the history, offers « Run »; both say what happened
+- **A card per album** — an album's page offers « QR code » and « NFC
+  tag », which open the generator on that album; « Print » makes a card
+  with its QR code and its name, for a shelf of children's albums for
+  example
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
@@ -3624,6 +3628,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   lance son action tout de suite ; un tag média lu dans l'outil NFC, ou une
   ligne de l'historique, propose « Lancer » ; les deux disent ce qui s'est
   passé
+- **Une carte par album** — la page d'un album propose « Code QR » et
+  « Tag NFC », qui ouvrent le générateur sur cet album ; « Imprimer » en
+  fait une carte avec son code QR et son nom, par exemple pour une étagère
+  d'albums d'enfants
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un
