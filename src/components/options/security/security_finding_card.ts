@@ -4,14 +4,15 @@ import { EnhancedComponent } from "../../../js/enhancedComponent";
 import type { CheckStatus, Finding } from "./findings";
 
 /** The glyph before a status word; aria-hidden, the word carries the meaning. */
-export const STATUS_ICONS: Record<CheckStatus, string> = { ok: "✓", fix: "⚠", unknown: "?" };
+export const STATUS_ICONS: Record<CheckStatus, string> = { ok: "✓", fix: "⚠", unknown: "?", review: "•" };
 
 /**
  * One finding as a card of a security page: its title, its status as an
- * icon and a word (OK, À corriger, Inconnu), the text that explains it and
- * its actions. « Corriger › » opens the settings screen of a finding to
- * fix, « Vérifier › » the screen of an unknown finding or of an OK one
- * marked `verify`; « Autoriser la localisation › » asks for the permission
+ * icon and a word (OK, À corriger, Inconnu, À examiner), the text that
+ * explains it and its actions. « Corriger › » opens the settings screen of
+ * a finding to fix or to review, « Vérifier › » the screen of an unknown
+ * finding or of an OK one marked `verify`; only a finding to fix makes it
+ * the main button; « Autoriser la localisation › » asks for the permission
  * the finding needs; a link opens an in-app page, as the main button when
  * it is the only way to fix the finding. Each button carries the card's
  * title for a screen reader.
@@ -38,7 +39,7 @@ export class SecurityFindingCard extends EnhancedComponent {
       <button t-if="showFix" type="button" class="guide__action security__fix"
               t-att-class="{ 'guide__go': f.status === 'fix' }" t-att-data-fix="f.id"
               t-on-click="() => this.props.onFix(f)">
-        <t t-esc="t(f.status === 'fix' ? 'security.finding.fix' : 'security.finding.verify')"/>
+        <t t-esc="t(f.status === 'fix' or f.status === 'review' ? 'security.finding.fix' : 'security.finding.verify')"/>
         <span class="sr-only" t-esc="' : ' + props.title"/>
         <span aria-hidden="true"> ›</span>
       </button>

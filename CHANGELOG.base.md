@@ -1122,6 +1122,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   removes a shortcut of your own and switches a card, reading the home
   page after each, starts the app again on another page, and puts the
   layout back as found
+- **Phone ports** — Options › Security › Phone ports scans, on demand,
+  every TCP port from 1 to 65535 on the phone itself: its local address
+  (127.0.0.1 and ::1) and its own address on the Wi-Fi, so nothing leaves
+  the phone. Each open port says whether it is limited to the phone or
+  reachable from the network. adb, telnet and ftp are to fix wherever they
+  answer; SMB, RDP, VNC, RTSP, MQTT, databases and Odoo over http are to
+  fix when the network reaches them; any other open port is « To review »,
+  outside the score. A stopped, interrupted or failed scan, or a Wi-Fi part
+  that could not run, never reads « no open port ». ERPLibre itself opens
+  no listening port, which a source check keeps true for the app and its
+  plugins. Android 10 and later hide which app opens a port, so the page
+  points to TODO › Mobile [19] with adb on a computer. One scan runs at a
+  time, with its progress and a Stop button, and goes on when the page
+  closes
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
@@ -3184,6 +3198,21 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   raccourci, ajoute et retire un raccourci à soi et bascule une carte, en
   relisant l'accueil après chacun, relance l'app sur une autre page, et
   remet la disposition comme trouvée
+- **Ports du téléphone** — Options › Sécurité › Ports du téléphone
+  balaie, sur demande, chaque port TCP de 1 à 65535 sur le téléphone
+  lui-même : son adresse locale (127.0.0.1 et ::1) et sa propre adresse
+  sur le Wi-Fi, si bien que rien ne sort du téléphone. Chaque port ouvert
+  dit s'il est limité au téléphone ou joignable depuis le réseau. adb,
+  telnet et ftp sont à corriger où qu'ils répondent ; SMB, RDP, VNC, RTSP,
+  MQTT, bases de données et Odoo en http le sont quand le réseau les
+  joint ; tout autre port ouvert est « À examiner », hors du bilan chiffré.
+  Un balayage arrêté, interrompu ou échoué, ou une partie Wi-Fi qui n'a pas
+  pu tourner, ne dit jamais « aucun port ouvert ». ERPLibre n'ouvre
+  lui-même aucun port d'écoute, ce qu'un test de source garde vrai pour
+  l'appli et ses greffons. Android 10 et plus cache quelle appli ouvre un
+  port : la page renvoie à TODO › Mobile [19] avec adb sur un ordinateur.
+  Un seul balayage tourne à la fois, avec sa progression et un bouton
+  Arrêter, et il continue quand la page se ferme
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

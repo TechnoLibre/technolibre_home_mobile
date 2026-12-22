@@ -4456,6 +4456,66 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
             },
             {
+                id: "security.ports",
+                label: { en: "Phone ports", fr: "Ports du téléphone" },
+                description: {
+                    en: "Options › Security › Phone ports: the TCP ports open on the phone itself, scanned on demand from 1 to 65535 on the local address and on the Wi-Fi address; each open port limited to the phone or reachable from the network, to fix when a risk rule applies (adb, telnet, ftp, and on the network SMB, RDP, VNC, databases, Odoo over http…), to review otherwise.",
+                    fr: "Options › Sécurité › Ports du téléphone : les ports TCP ouverts sur le téléphone lui-même, balayés sur demande de 1 à 65535 sur l'adresse locale et sur l'adresse Wi-Fi ; chaque port ouvert limité au téléphone ou joignable depuis le réseau, à corriger quand une règle de risque s'applique (adb, telnet, ftp, et sur le réseau SMB, RDP, VNC, bases de données, Odoo en http…), à examiner sinon.",
+                },
+                dependsOn: ["security.page"],
+                status: "experimental",
+                howItWorks: {
+                    en: "SecurityPlugin.startPhoneScan begins a scan through SecurityScans, which allows one "
+                        + "scan at a time (ScanLock) and keeps the last state of each kind. PhoneScan probes "
+                        + "each port with a TCP connect (PortScanner, 200 ms, 64 threads) on 127.0.0.1, on ::1 "
+                        + "when 127.0.0.1 does not accept, and on the phone's Wi-Fi address through a socket "
+                        + "bound to the Wi-Fi network (WifiLink: Wi-Fi without VPN or cellular). A port "
+                        + "answering on the Wi-Fi address is exposed to the network; ScanMath names it and "
+                        + "gives its risk rule. The first terminal status wins (cancelled, interrupted, "
+                        + "failed) and the lock is released only once every probe thread has ended. The "
+                        + "state reaches the page as scanProgress events and through getScan; the scan goes "
+                        + "on when the page closes. ports_check.ts turns it into findings, a partial scan "
+                        + "never reading « nothing open ». A JUnit source check keeps the app and its "
+                        + "plugins free of any listening socket.",
+                    fr: "SecurityPlugin.startPhoneScan commence un balayage par SecurityScans, qui n'en "
+                        + "permet qu'un à la fois (ScanLock) et garde le dernier état de chaque sorte. "
+                        + "PhoneScan sonde chaque port par une connexion TCP (PortScanner, 200 ms, 64 fils) "
+                        + "sur 127.0.0.1, sur ::1 quand 127.0.0.1 refuse, et sur l'adresse Wi-Fi du "
+                        + "téléphone par une socket liée au réseau Wi-Fi (WifiLink : Wi-Fi sans VPN ni "
+                        + "données mobiles). Un port qui répond sur l'adresse Wi-Fi est exposé au réseau ; "
+                        + "ScanMath le nomme et donne sa règle de risque. Le premier état final l'emporte "
+                        + "(arrêté, interrompu, échoué) et le verrou n'est rendu qu'une fois chaque fil de "
+                        + "sonde terminé. L'état arrive à la page par les événements scanProgress et par "
+                        + "getScan ; le balayage continue quand la page se ferme. ports_check.ts en fait des "
+                        + "constats, un balayage partiel ne disant jamais « rien d'ouvert ». Un test JUnit "
+                        + "de source garde l'appli et ses greffons sans aucune socket d'écoute.",
+                },
+                demo: { kind: "route", url: "/options/security/ports" },
+                files: [
+                    "src/components/options/security/options_security_ports_component.ts",
+                    "src/components/options/security/ports_check.ts",
+                    "src/components/options/security/findings.ts",
+                    "src/components/options/security/security_finding_card.ts",
+                    "src/plugins/securityPlugin.ts",
+                    "android/app/src/main/java/ca/erplibre/home/ScanMath.java",
+                    "android/app/src/main/java/ca/erplibre/home/PortScanner.java",
+                    "android/app/src/main/java/ca/erplibre/home/ScanLock.java",
+                    "android/app/src/main/java/ca/erplibre/home/WifiLink.java",
+                    "android/app/src/main/java/ca/erplibre/home/PhoneScan.java",
+                    "android/app/src/main/java/ca/erplibre/home/SecurityScans.java",
+                    "android/app/src/main/java/ca/erplibre/home/SecurityPlugin.java",
+                ],
+                tests: [
+                    "src/__tests__/securityPorts.test.ts",
+                    "android/app/src/test/java/ca/erplibre/home/ScanMathTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/PortScannerTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/ScanLockTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/SecurityScansTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/SecurityMathTest.java",
+                    "test-uiautomator/scenarios/security.py",
+                ],
+            },
+            {
                 id: "security.lost",
                 label: { en: "Lost or stolen phone guide", fr: "Guide « Téléphone perdu ou volé »" },
                 description: {

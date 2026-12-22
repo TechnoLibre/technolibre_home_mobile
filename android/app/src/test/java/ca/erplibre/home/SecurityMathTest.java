@@ -11,12 +11,16 @@ import org.junit.Test;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Pure rules behind SecurityPlugin, run without Android, and a source
@@ -291,5 +295,123 @@ public class SecurityMathTest {
         String gradle = read("build.gradle");
         assertTrue(gradle.contains("buildConfigField \"boolean\", \"TRUST_USER_CA\", \"${trustUserCa}\""));
         assertTrue(gradle.indexOf("def trustUserCa") < gradle.indexOf("\"TRUST_USER_CA\""));
+    }
+
+    // ── The phone port scan ──────────────────────────────────────────────────
+
+    /**
+     * The code forms that open a listening socket or announce a service, in
+     * Java and in Kotlin (a constructor call without {@code new}). Each needs
+     * the call's parenthesis, so a comment that names a class does not match.
+     */
+    private static final java.util.regex.Pattern[] LISTENING_FORMS = {
+        java.util.regex.Pattern.compile("\\bServerSocket\\s*\\("),
+        java.util.regex.Pattern.compile("\\bcreateServerSocket\\s*\\("),
+        java.util.regex.Pattern.compile("\\bServerSocketChannel\\.open\\s*\\("),
+        java.util.regex.Pattern.compile("\\bDatagramSocket\\s*\\("),
+        java.util.regex.Pattern.compile("\\bMulticastSocket\\s*\\("),
+        java.util.regex.Pattern.compile("\\bLocalServerSocket\\s*\\("),
+        java.util.regex.Pattern.compile("\\bHttpServer\\.create\\s*\\("),
+        java.util.regex.Pattern.compile("\\bextends\\s+NanoHTTPD\\b|\\bNanoHTTPD\\s*\\("),
+        java.util.regex.Pattern.compile("\\.registerService\\s*\\("),
+    };
+
+    /** A plugin project of the build: {@code project(':name').projectDir = new File('<dir>')}. */
+    private static final java.util.regex.Pattern PLUGIN_PROJECT =
+        java.util.regex.Pattern.compile("projectDir = new File\\('([^']+)'\\)");
+
+    /** The source folders a source set or a plugin project may hold. */
+    private static final String[] SOURCE_DIRS = {"java", "kotlin"};
+
+    /**
+     * The source folders the app ships: the java and kotlin folders of every
+     * source set but test and androidTest, the Cordova plugins folder, and
+     * those of each plugin project that capacitor.settings.gradle includes in
+     * the build (Capacitor itself among them). A package that sits in
+     * node_modules without being a project of the build ships no code and is
+     * not walked.
+     */
+    private static List<Path> shippedSourceRoots() throws IOException {
+        List<Path> roots = new ArrayList<>();
+        try (Stream<Path> sets = Files.list(Paths.get("src"))) {
+            for (Path set : sets.sorted().collect(Collectors.toList())) {
+                String name = set.getFileName().toString();
+                if (name.equals("test") || name.equals("androidTest")) continue;
+                for (String dir : SOURCE_DIRS) {
+                    if (Files.isDirectory(set.resolve(dir))) roots.add(set.resolve(dir));
+                }
+            }
+        }
+        Path cordova = Paths.get("../capacitor-cordova-android-plugins/src");
+        if (Files.isDirectory(cordova)) roots.add(cordova);
+        java.util.regex.Matcher m = PLUGIN_PROJECT.matcher(read("../capacitor.settings.gradle"));
+        while (m.find()) {
+            Path main = Paths.get("..").resolve(m.group(1)).normalize().resolve("src/main");
+            for (String dir : SOURCE_DIRS) {
+                if (Files.isDirectory(main.resolve(dir))) roots.add(main.resolve(dir));
+            }
+        }
+        return roots;
+    }
+
+    @Test
+    public void app_opens_no_listening_socket() throws IOException {
+        List<Path> roots = shippedSourceRoots();
+        assertTrue("main is walked", roots.contains(Paths.get("src/main/java")));
+        assertTrue("a plugin folder is walked", roots.stream().anyMatch(r -> r.toString().contains("node_modules")));
+        List<String> found = new ArrayList<>();
+        int files = 0;
+        int kotlin = 0;
+        for (Path root : roots) {
+            List<Path> sources;
+            try (Stream<Path> walk = Files.walk(root)) {
+                sources = walk.filter(p -> p.toString().endsWith(".java") || p.toString().endsWith(".kt"))
+                    .collect(Collectors.toList());
+            }
+            for (Path source : sources) {
+                files++;
+                if (source.toString().endsWith(".kt")) kotlin++;
+                String code = new String(Files.readAllBytes(source), StandardCharsets.UTF_8);
+                for (java.util.regex.Pattern form : LISTENING_FORMS) {
+                    if (form.matcher(code).find()) found.add(source + ": " + form.pattern());
+                }
+            }
+        }
+        assertTrue("sources are read", files > 0);
+        assertTrue("Kotlin sources are read", kotlin > 0);
+        assertEquals(Collections.emptyList(), found);
+    }
+
+    @Test
+    public void listening_forms_match_java_and_kotlin_calls_only() {
+        String[] listening = {
+            "ServerSocket s = new ServerSocket(8080);", "val s = ServerSocket(0)",
+            "factory.createServerSocket(0)", "ServerSocketChannel.open()", "DatagramSocket(5353)",
+            "new MulticastSocket(5353)", "LocalServerSocket(\"x\")", "HttpServer.create(addr, 0)",
+            "class S extends NanoHTTPD {", "class S : NanoHTTPD(8080)", "nsd.registerService(info, 1, l)",
+        };
+        for (String code : listening) {
+            assertTrue(code, Arrays.stream(LISTENING_FORMS).anyMatch(f -> f.matcher(code).find()));
+        }
+        String[] quiet = {
+            "/** Opens no ServerSocket. */", "new Socket()", "SSLServerSocketFactory", "import java.net.DatagramSocket;",
+        };
+        for (String code : quiet) {
+            assertFalse(code, Arrays.stream(LISTENING_FORMS).anyMatch(f -> f.matcher(code).find()));
+        }
+    }
+
+    @Test
+    public void phone_scan_is_wired() throws IOException {
+        String plugin = read("src/main/java/ca/erplibre/home/SecurityPlugin.java");
+        assertTrue(plugin.contains("\"scanProgress\""));
+        assertTrue(plugin.contains("\"busy\""));
+        assertTrue(plugin.contains("\"bad_kind\""));
+        assertTrue(plugin.contains("SecurityScans.cancel()"));
+        assertTrue(plugin.contains("SecurityScans.begin(\"phone\""));
+        String scan = read("src/main/java/ca/erplibre/home/PhoneScan.java");
+        assertTrue(scan.contains("awaitTermination("));
+        assertTrue(scan.contains("shutdownNow()"));
+        assertTrue(scan.contains("WifiLink.read(ctx)"));
     }
 }

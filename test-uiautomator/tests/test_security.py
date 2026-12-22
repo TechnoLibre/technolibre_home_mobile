@@ -51,7 +51,7 @@ class TextsTest(unittest.TestCase):
         score = fr_value("security.score").replace("{ok}", "7").replace("{fix}", "2").replace("{unknown}", "1")
         self.assertRegex(score, security.SCORE_RE)
         self.assertEqual(security.FIRST_NETWORK_FINDING, fr_value("security.network.wifi.title"))
-        for key in ("security.status.ok", "security.status.fix", "security.status.unknown"):
+        for key in ("security.status.ok", "security.status.fix", "security.status.unknown", "security.status.review"):
             self.assertRegex(fr_value(key), security.STATUS_RE)
             self.assertRegex("⚠" + fr_value(key), security.STATUS_RE)
 
@@ -154,6 +154,33 @@ class LostReadyTest(unittest.TestCase):
 
     def test_last_phase_needed(self):
         self.assertFalse(security.lost_ready(page("Avant : préparer le téléphone", "Un code de verrouillage")))
+
+
+class PortsReadyTest(unittest.TestCase):
+    def test_constants_follow_the_dictionary(self):
+        self.assertEqual(security.PORTS_APP_NONE, fr_value("security.ports.app_none"))
+        title = fr_value("security.ports.title")
+        self.assertRegex(title, security.PORTS_TOOL_RE)
+        self.assertRegex(f"{title} {fr_value('security.tools.ports')}", security.PORTS_TOOL_RE)
+        for key in ("security.ports.start", "security.ports.again"):
+            self.assertRegex(fr_value(key), security.PORTS_START_RE)
+            self.assertRegex(fr_value(key) + " ›", security.PORTS_START_RE)
+        self.assertNotRegex(fr_value("security.ports.running"), security.PORTS_START_RE)
+        self.assertRegex(fr_value("security.ports.status.done").replace("{open}", "3"), security.PORTS_DONE_RE)
+        self.assertNotRegex(fr_value("security.ports.status.cancelled").replace("{open}", "3"), security.PORTS_DONE_RE)
+        self.assertRegex(fr_value("security.status.review"), security.STATUS_RE)
+        self.assertRegex("•" + fr_value("security.status.review"), security.STATUS_RE)
+
+    def test_no_port_line_and_status(self):
+        self.assertTrue(security.ports_ready(page(
+            "Ports du téléphone", security.PORTS_APP_NONE, "Balayage terminé. Ports ouverts : 2.", "À examiner")))
+
+    def test_running_is_not_ready(self):
+        self.assertFalse(security.ports_ready(page(security.PORTS_APP_NONE, "Balayage : 40 %")))
+
+    def test_check_runs_before_the_lost_phone_guide(self):
+        source = Path(security.__file__).read_text(encoding="utf-8")
+        self.assertLess(source.index('ctx.check("ports_telephone"'), source.index('ctx.check("telephone_perdu"'))
 
 
 class RegistryTest(unittest.TestCase):

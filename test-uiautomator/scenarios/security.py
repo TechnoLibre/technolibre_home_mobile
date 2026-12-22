@@ -25,7 +25,12 @@ Each check starts from the home screen, the Options page opened:
 - ``telephone_perdu``: the tool « Téléphone perdu ou volé » opens its
   guide on its first phase « Avant : préparer le téléphone » and its first
   step « Un code de verrouillage », and its « Sur cette page » lists the
-  last phase, « Après ».
+  last phase, « Après »;
+- ``ports_telephone``: the tool « Ports du téléphone » opens the phone
+  port scan; « Balayer les ports » scans the phone's own TCP ports until
+  the page says « Balayage terminé », then shows the line that ERPLibre
+  opens no port and a status word. The scan contacts nothing outside the
+  phone: the loopback and the phone's own Wi-Fi address.
 
 The buttons that open a screen (Options rows, Android's developer
 options, a finding's « Corriger » or « Vérifier », the lost phone guide's
@@ -89,8 +94,18 @@ LOST_FIRST_STEP = "Un code de verrouillage"  # security.lost.lock.title
 LOST_LAST_PHASE = "Après"  # security.lost.after.title
 #: The « Sur cette page » chip of the last phase.
 LOST_LAST_TOC_RE = re.compile(rf"^\s*{re.escape(LOST_LAST_PHASE)}\s*$")
+#: The phone ports' tool: its title, alone or followed by its line (security.ports.title, security.tools.ports).
+PORTS_TOOL_RE = re.compile(r"^\s*Ports du téléphone(\s|$)")
+#: The scan's start button (security.ports.start, or security.ports.again once a scan ran in this
+#: process); the « › » after the label is aria-hidden.
+PORTS_START_RE = re.compile(r"^\s*Balayer (les ports|de nouveau)\s*›?\s*$")
+#: The status line of a finished scan (security.ports.status.done).
+PORTS_DONE_RE = re.compile(r"^\s*Balayage terminé\b")
+PORTS_APP_NONE = "ERPLibre n'ouvre lui-même aucun port d'écoute."  # security.ports.app_none
+#: Seconds a full phone scan may take: 65535 ports, each on the loopback and the Wi-Fi address.
+PORT_SCAN_WAIT = 180
 #: A status pill: its aria-hidden glyph may or may not reach the dump (security.status.*).
-STATUS_RE = re.compile(r"^\s*[✓⚠?]?\s*(OK|À corriger|Inconnu)\s*$")
+STATUS_RE = re.compile(r"^\s*[✓⚠?•]?\s*(OK|À corriger|Inconnu|À examiner)\s*$")
 WAIT = 15
 
 MANUAL = (
@@ -137,6 +152,14 @@ MANUAL = (
     (
         "sur Android 11 ou moins, « Autoriser la localisation » de la ligne « Wi-Fi courant » demande la permission, puis la ligne donne le type de sécurité",
         "on Android 11 or older, « Allow location » on the « Current Wi-Fi » line asks for the permission, then the line gives the security type",
+    ),
+    (
+        "dans Ports du téléphone, « Arrêter » stoppe le balayage et la page dit « Balayage arrêté »",
+        "in Phone ports, « Stop » stops the scan and the page says « Scan stopped »",
+    ),
+    (
+        "avec le débogage adb sans fil ou adb tcpip actif, le port 5555 sort « À corriger »",
+        "with wireless adb or adb tcpip on, port 5555 shows « To fix »",
     ),
 )
 
@@ -276,6 +299,23 @@ def check_lost(ctx) -> None:
         raise UiError(tr("le guide Téléphone perdu ou volé n'affiche pas ses parties", "the Lost or stolen phone guide lacks its phases"))
 
 
+def ports_ready(nodes: list[Node]) -> bool:
+    """Whether the dump is the finished phone scan: the line that ERPLibre opens no port, and a status word."""
+    return bool(find_all(nodes, text=PORTS_APP_NONE)) and bool(find_all(nodes, regex=STATUS_RE))
+
+
+def check_ports(ctx) -> None:
+    """Opens Ports du téléphone, scans, waits for « Balayage terminé »; asserts the no-port line and a status word."""
+    d = ctx.device
+    nodes = open_security(d)
+    app.tap_in_view(d, nodes=nodes, regex=PORTS_TOOL_RE)
+    nodes = d.wait_dump(timeout=WAIT, regex=PORTS_START_RE)
+    app.tap_in_view(d, nodes=nodes, regex=PORTS_START_RE)
+    nodes = d.wait_dump(timeout=PORT_SCAN_WAIT, regex=PORTS_DONE_RE)
+    if not ports_ready(nodes):
+        raise UiError(tr("Ports du téléphone n'affiche pas sa ligne et ses états", "Phone ports lacks its line and statuses"))
+
+
 def run(ctx) -> None:
     ctx.check("page", lambda: check_page(ctx))
     ctx.check("bonnes_pratiques", lambda: check_guide(ctx))
@@ -284,6 +324,7 @@ def run(ctx) -> None:
     ctx.check("reseau", lambda: check_network(ctx))
     ctx.check("serveurs", lambda: check_servers(ctx))
     ctx.check("appli", lambda: check_app(ctx))
+    ctx.check("ports_telephone", lambda: check_ports(ctx))
     ctx.check("telephone_perdu", lambda: check_lost(ctx))
     for item in MANUAL:
         ctx.manual(tr(*item))

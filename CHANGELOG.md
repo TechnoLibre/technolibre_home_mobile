@@ -1116,6 +1116,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   removes a shortcut of your own and switches a card, reading the home
   page after each, starts the app again on another page, and puts the
   layout back as found
+- **Phone ports** — Options › Security › Phone ports scans, on demand,
+  every TCP port from 1 to 65535 on the phone itself: its local address
+  (127.0.0.1 and ::1) and its own address on the Wi-Fi, so nothing leaves
+  the phone. Each open port says whether it is limited to the phone or
+  reachable from the network. adb, telnet and ftp are to fix wherever they
+  answer; SMB, RDP, VNC, RTSP, MQTT, databases and Odoo over http are to
+  fix when the network reaches them; any other open port is « To review »,
+  outside the score. A stopped, interrupted or failed scan, or a Wi-Fi part
+  that could not run, never reads « no open port ». ERPLibre itself opens
+  no listening port, which a source check keeps true for the app and its
+  plugins. Android 10 and later hide which app opens a port, so the page
+  points to TODO › Mobile [19] with adb on a computer. One scan runs at a
+  time, with its progress and a Stop button, and goes on when the page
+  closes
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared

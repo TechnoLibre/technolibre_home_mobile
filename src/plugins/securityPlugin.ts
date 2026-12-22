@@ -1,4 +1,5 @@
 import { registerPlugin } from "@capacitor/core";
+import type { PluginListenerHandle } from "@capacitor/core";
 
 /**
  * Bridge to the native SecurityPlugin: the phone's security settings, read
@@ -26,6 +27,14 @@ import { registerPlugin } from "@capacitor/core";
  * back; with `packageName`, the unknown sources screen opens on that app's
  * own page when Android has one. It rejects `bad_screen` for a screen it
  * does not know and `no_settings` when no screen opens.
+ *
+ * startPhoneScan begins the scan of the phone's own TCP ports, 1 to 65535
+ * on the loopback and on the phone's Wi-Fi address, and resolves its state
+ * at once; it rejects `busy` while another scan, or the SSH discovery,
+ * runs. The scan goes on when the page closes. getScan reads the last
+ * state of a kind and the kind running now; it rejects `bad_kind`.
+ * cancelScan asks the running scan to stop. Each change of state comes as
+ * the event `scanProgress`, the progress at most four times a second.
  */
 
 /** DevicePolicyManager.getStorageEncryptionStatus as a word. */
@@ -207,12 +216,75 @@ export type SettingsScreen =
     | "location"
     | "device_info";
 
+/** The scans SecurityPlugin runs, one at a time: the phone's own ports, the local network. */
+export type ScanKind = "phone" | "lan_risky" | "lan_all";
+
+/**
+ * running, then the first terminal status: done, cancelled (the user
+ * stopped it), interrupted (the network changed, or the process died),
+ * failed. A terminal status whose `endedAt` is null is still stopping.
+ */
+export type ScanStatus = "running" | "done" | "cancelled" | "interrupted" | "failed";
+
+/** "phone": the port answers on the loopback only; "network": on the phone's Wi-Fi address too. */
+export type PortExposure = "phone" | "network";
+
+/** The risk rule an open port meets; a port without one is listed « To review ». */
+export type ScanRule = "ftp" | "telnet" | "smb" | "rtsp" | "mqtt" | "database" | "rdp" | "adb" | "vnc" | "odoo_http";
+
+/** One open port of the phone. */
+export interface PhonePort {
+    port: number;
+    /** The service usually behind the port; null for a port without a known name. */
+    service: string | null;
+    exposure: PortExposure;
+    rule: ScanRule | null;
+}
+
+/** The result of a phone scan. */
+export interface PhoneScanResult {
+    /** The Wi-Fi part ran on the network it began on. */
+    wifi: boolean;
+    /** The Wi-Fi network or address changed during the scan: no port is reported as network. */
+    wifiLost: boolean;
+    /** Ascending by port. */
+    ports: PhonePort[];
+}
+
+/** The phase of a local network scan: finding the hosts, then their ports. */
+export type ScanPhase = "discovery" | "ports";
+
+/** The state of one scan, as getScan and the scanProgress event give it. */
+export interface ScanState {
+    kind: ScanKind;
+    status: ScanStatus;
+    /** Why it failed or was interrupted (for instance "network_changed"); null otherwise. */
+    failure: string | null;
+    /** The confirmed subnet of a local network scan; null for the phone. */
+    cidr: string | null;
+    phase: ScanPhase | null;
+    /** Epoch milliseconds. */
+    startedAt: number;
+    /** Set once the probes have ended; null while running or stopping. */
+    endedAt: number | null;
+    /** Probes done and their total, in the current phase. */
+    done: number;
+    total: number;
+    /** The result of a phone scan, partial when the scan did not end done. */
+    phone: PhoneScanResult | null;
+    lan: null;
+}
+
 export interface SecurityPluginInterface {
     getDeviceCheck(): Promise<DeviceCheck>;
     getNetworkCheck(): Promise<NetworkCheck>;
     probeServer(o: { url: string; timeoutMs?: number }): Promise<ServerProbe>;
     getAppCheck(): Promise<AppCheck>;
     openSettings(o: { screen: SettingsScreen; packageName?: string }): Promise<void>;
+    startPhoneScan(): Promise<{ scan: ScanState }>;
+    getScan(o: { kind: ScanKind }): Promise<{ scan: ScanState | null; running: ScanKind | null }>;
+    cancelScan(): Promise<void>;
+    addListener(event: "scanProgress", fn: (s: ScanState) => void): Promise<PluginListenerHandle>;
 }
 
 export const SecurityPlugin = registerPlugin<SecurityPluginInterface>("SecurityPlugin");

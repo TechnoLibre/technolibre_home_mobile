@@ -1261,6 +1261,21 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   raccourci, ajoute et retire un raccourci à soi et bascule une carte, en
   relisant l'accueil après chacun, relance l'app sur une autre page, et
   remet la disposition comme trouvée
+- **Ports du téléphone** — Options › Sécurité › Ports du téléphone
+  balaie, sur demande, chaque port TCP de 1 à 65535 sur le téléphone
+  lui-même : son adresse locale (127.0.0.1 et ::1) et sa propre adresse
+  sur le Wi-Fi, si bien que rien ne sort du téléphone. Chaque port ouvert
+  dit s'il est limité au téléphone ou joignable depuis le réseau. adb,
+  telnet et ftp sont à corriger où qu'ils répondent ; SMB, RDP, VNC, RTSP,
+  MQTT, bases de données et Odoo en http le sont quand le réseau les
+  joint ; tout autre port ouvert est « À examiner », hors du bilan chiffré.
+  Un balayage arrêté, interrompu ou échoué, ou une partie Wi-Fi qui n'a pas
+  pu tourner, ne dit jamais « aucun port ouvert ». ERPLibre n'ouvre
+  lui-même aucun port d'écoute, ce qu'un test de source garde vrai pour
+  l'appli et ses greffons. Android 10 et plus cache quelle appli ouvre un
+  port : la page renvoie à TODO › Mobile [19] avec adb sur un ordinateur.
+  Un seul balayage tourne à la fois, avec sa progression et un bouton
+  Arrêter, et il continue quand la page se ferme
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

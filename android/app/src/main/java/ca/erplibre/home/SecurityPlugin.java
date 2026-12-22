@@ -2,6 +2,7 @@ package ca.erplibre.home;
 
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
@@ -55,6 +56,19 @@ import java.util.concurrent.RejectedExecutionException;
  * unknown sources screen opens on that app's page first. It rejects
  * {@code bad_screen} for a screen it does not know and {@code no_settings}
  * when no action resolves, or when Android refuses each of them.
+ *
+ * startPhoneScan begins the scan of the phone's own TCP ports
+ * ({@link PhoneScan}, kind {@code phone}) through {@link SecurityScans},
+ * which runs one scan at a time, and resolves {@code {scan}}, its state,
+ * at once; it rejects {@code busy} while another scan, or the SSH
+ * discovery, holds {@link ScanLock}. getScan({kind}) resolves {@code {scan,
+ * running}}: the last state of that kind (null when none ran in this
+ * process) and the kind of the scan running now (null when none); it
+ * rejects {@code bad_kind}. cancelScan asks the running scan to stop and
+ * resolves at once; the state turns {@code cancelled}, then gets its
+ * {@code endedAt} once the probes have ended. Each state change reaches
+ * the page as the event {@code scanProgress}, the progress at most four
+ * times a second.
  */
 @CapacitorPlugin(name = "SecurityPlugin")
 public class SecurityPlugin extends Plugin {
@@ -115,10 +129,56 @@ public class SecurityPlugin extends Plugin {
         }
     }
 
+    /** Forwards each scan state to the page as the event {@code scanProgress}. */
+    private final SecurityScans.Listener scanListener = s -> notifyListeners("scanProgress", s);
+
+    @Override
+    public void load() {
+        SecurityScans.setListener(scanListener);
+    }
+
+    /**
+     * A plugin destroyed with its bridge clears its own listener, never one
+     * a newer bridge already set, and stops the running scan.
+     */
     @Override
     protected void handleOnDestroy() {
         probes.shutdownNow();
+        SecurityScans.clearListener(scanListener);
+        SecurityScans.cancel();
         super.handleOnDestroy();
+    }
+
+    @PluginMethod
+    public void startPhoneScan(PluginCall call) {
+        if (!SecurityScans.begin("phone", ScanMath.LAST_PORT - ScanMath.FIRST_PORT + 1, null)) {
+            call.reject("a scan is running", "busy");
+            return;
+        }
+        Context ctx = getContext();
+        SecurityScans.runAsync(run -> new PhoneScan(WifiLink.read(ctx), ctx).run(run));
+        JSObject ret = new JSObject();
+        DeviceStatsPlugin.putOrNull(ret, "scan", SecurityScans.state("phone"));
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void getScan(PluginCall call) {
+        String kind = call.getString("kind");
+        if (!SecurityScans.isKind(kind)) {
+            call.reject("unknown scan kind: " + kind, "bad_kind");
+            return;
+        }
+        JSObject ret = new JSObject();
+        DeviceStatsPlugin.putOrNull(ret, "scan", SecurityScans.state(kind));
+        DeviceStatsPlugin.putOrNull(ret, "running", SecurityScans.runningKind());
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void cancelScan(PluginCall call) {
+        SecurityScans.cancel();
+        call.resolve();
     }
 
     @PluginMethod

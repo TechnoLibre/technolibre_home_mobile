@@ -6,8 +6,11 @@ import type { SettingsScreen } from "../../../plugins/securityPlugin";
  * (security_findings_page.ts) renders them the same way whatever the check.
  */
 
-/** OK, to fix, or unknown: the three words a finding shows. */
-export type CheckStatus = "ok" | "fix" | "unknown";
+/**
+ * OK, to fix, unknown, or to review: the four words a finding shows.
+ * « To review » lists what no risk rule covers, outside the score.
+ */
+export type CheckStatus = "ok" | "fix" | "unknown" | "review";
 
 /**
  * One line of a check. Its title is <page prefix>.<id>.title; its text is
@@ -33,8 +36,14 @@ export interface CheckCounts {
     unknown: number;
 }
 
+/** The score of a check: its findings OK, to fix and unknown; « To review » is left out. */
 export function countFindings(findings: readonly Finding[]): CheckCounts {
     const counts: CheckCounts = { ok: 0, fix: 0, unknown: 0 };
-    for (const f of findings) counts[f.status]++;
+    for (const f of findings) if (f.status !== "review") counts[f.status]++;
     return counts;
+}
+
+/** The findings « To review », counted apart from the score. */
+export function countReview(findings: readonly Finding[]): number {
+    return findings.filter((f) => f.status === "review").length;
 }
