@@ -1675,6 +1675,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   refuses a subnet larger than /22, asks first in a dialog that names
   the network, its subnet, its gateway and its address count, and never
   runs beside a security scan
+- **Android rename checks its tools first** — `rename_android.sh` checks
+  every command it calls before changing any file: a missing rsync stopped
+  it after the ids were rewritten, the sources still in the old package
+  directory. In a terminal it offers to run
+  `sudo apt install` and waits for the answer. `--check-tools` makes only
+  this check, for a caller to run before its own changes. A rerun finishes
+  the move of a run stopped halfway and removes the directories it left
+  empty, a new package inside the old one is refused, and a project
+  without `kotlin/` no longer ends the script in error
 
 ### Security
 - **Secrets masked in the history** — before a read or a QR code made
