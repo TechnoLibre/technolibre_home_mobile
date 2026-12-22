@@ -158,6 +158,29 @@
                     puisse partir." />
         </service>
 
+        <!-- Chat calls: the self-managed ConnectionService of the app's
+             PhoneAccount, the foreground service that keeps the process
+             and the microphone during a call, and the receiver of the call
+             notifications' buttons (not exported: only the app's own
+             PendingIntents reach it). -->
+        <service
+            android:name=".call.CallConnectionService"
+            android:permission="android.permission.BIND_TELECOM_CONNECTION_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.telecom.ConnectionService" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".call.CallForegroundService"
+            android:foregroundServiceType="phoneCall|microphone"
+            android:exported="false" />
+
+        <receiver
+            android:name=".call.CallActionReceiver"
+            android:exported="false" />
+
         <!-- Capte les SMS entrants pour honorer automatiquement les STOP. -->
         <!-- ===== Sonde composeur (role DIALER) =====
              Ces composants ne s'activent QUE si l'utilisatrice confie le role

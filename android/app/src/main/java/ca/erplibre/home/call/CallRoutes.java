@@ -12,13 +12,20 @@ import java.util.List;
 
 /**
  * The audio routes of a call as the app lists them, from Telecom's route
- * mask (CallAudioState, API 26 to 33; API 34 has its own CallEndpoint
- * list). Order: earpiece, wired headset, speaker, then one route per
+ * mask (CallAudioState, API 26 to 33) or from its CallEndpoint types (API
+ * 34+). Order: earpiece, wired headset, speaker, then one route per
  * Bluetooth device. Ids are "earpiece", "wired", "speaker" and "bt:<index>"
  * in the device list given; only Bluetooth routes carry a name, the app
  * labels the others by kind.
  */
 public final class CallRoutes {
+
+    // The values of CallEndpoint.TYPE_* (API 34), copied so that the class
+    // runs on a plain JVM and below API 34.
+    static final int ENDPOINT_EARPIECE = 1;
+    static final int ENDPOINT_BLUETOOTH = 2;
+    static final int ENDPOINT_WIRED_HEADSET = 3;
+    static final int ENDPOINT_SPEAKER = 4;
 
     /** The name of a Bluetooth device that cannot be read (BLUETOOTH_CONNECT refused, or no device list). */
     public static final String UNNAMED_BLUETOOTH = "Bluetooth";
@@ -61,6 +68,81 @@ public final class CallRoutes {
             }
         }
         return out;
+    }
+
+    /**
+     * The route id of each CallEndpoint type, in Telecom's order: the ids of
+     * fromMask, "bt:<n>" numbering the Bluetooth endpoints in that order;
+     * null for a type the app does not list (streaming, unknown).
+     */
+    public static String[] endpointIds(int[] types) {
+        String[] out = new String[types.length];
+        int bluetooth = 0;
+        for (int i = 0; i < types.length; i++) {
+            switch (types[i]) {
+                case ENDPOINT_EARPIECE: out[i] = "earpiece"; break;
+                case ENDPOINT_WIRED_HEADSET: out[i] = "wired"; break;
+                case ENDPOINT_SPEAKER: out[i] = "speaker"; break;
+                case ENDPOINT_BLUETOOTH: out[i] = "bt:" + bluetooth++; break;
+                default: out[i] = null; break;
+            }
+        }
+        return out;
+    }
+
+    /**
+     * The routes of Telecom's CallEndpoint list, given as its types and
+     * names in the same order, sorted as fromMask sorts them; a Bluetooth
+     * endpoint without a name is UNNAMED_BLUETOOTH.
+     */
+    public static List<Route> fromEndpoints(int[] types, List<String> names) {
+        String[] ids = endpointIds(types);
+        List<Route> out = new ArrayList<>();
+        for (String kind : new String[] {"earpiece", "wired", "speaker"}) {
+            for (String id : ids) if (kind.equals(id)) out.add(new Route(id, kind, ""));
+        }
+        for (int i = 0; i < ids.length; i++) {
+            if (ids[i] == null || !ids[i].startsWith("bt:")) continue;
+            String name = names == null || i >= names.size() ? null : names.get(i);
+            out.add(new Route(ids[i], "bluetooth", name == null || name.isEmpty() ? UNNAMED_BLUETOOTH : name));
+        }
+        return out;
+    }
+
+    /** The CallAudioState route of an id; 0 for an unknown id. */
+    public static int routeOfId(String id) {
+        if (id == null) return 0;
+        switch (id) {
+            case "earpiece": return CallAudioState.ROUTE_EARPIECE;
+            case "wired": return CallAudioState.ROUTE_WIRED_HEADSET;
+            case "speaker": return CallAudioState.ROUTE_SPEAKER;
+            default: return bluetoothIndex(id) >= 0 ? CallAudioState.ROUTE_BLUETOOTH : 0;
+        }
+    }
+
+    /** n for the id "bt:n", -1 for any other id. */
+    public static int bluetoothIndex(String id) {
+        if (id == null || !id.startsWith("bt:")) return -1;
+        try {
+            int n = Integer.parseInt(id.substring(3));
+            return n >= 0 ? n : -1;
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    /**
+     * The id of a CallAudioState route; Bluetooth is "bt:<btIndex>", "bt:0"
+     * when the active device is unknown (btIndex < 0). null for no route.
+     */
+    public static String idOfRoute(int route, int btIndex) {
+        switch (route) {
+            case CallAudioState.ROUTE_EARPIECE: return "earpiece";
+            case CallAudioState.ROUTE_WIRED_HEADSET: return "wired";
+            case CallAudioState.ROUTE_SPEAKER: return "speaker";
+            case CallAudioState.ROUTE_BLUETOOTH: return "bt:" + Math.max(btIndex, 0);
+            default: return null;
+        }
     }
 
     /** The routes as the JSON array of the "endpoints" event: objects with id, kind and name. */

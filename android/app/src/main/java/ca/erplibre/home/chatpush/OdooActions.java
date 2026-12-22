@@ -166,6 +166,21 @@ final class OdooActions {
         json.call(s, "/discuss/settings/mute", params, allowHttp);
     }
 
+    /**
+     * Leaves the channel's call: Odoo deletes the session's rtc session and tells the other members. The
+     * route is auth="public": on a dead session it runs as the public user and answers NOT_FOUND, so the
+     * caller asks alive() first.
+     */
+    void leaveCall(NativeSession s, long channelId, boolean allowHttp) throws OdooDirectException {
+        JSONObject params = new JSONObject();
+        try {
+            params.put("channel_id", channelId);
+        } catch (JSONException e) {
+            throw new OdooDirectException(OdooDirectException.Kind.PROTOCOL, null);
+        }
+        json.call(s, "/mail/rtc/channel/leave_call", params, allowHttp);
+    }
+
     /** Adds the reaction `content` to the message and returns the Store answer as JSON text. */
     String react(NativeSession s, long messageId, String content, boolean allowHttp) throws OdooDirectException {
         JSONObject params = new JSONObject();

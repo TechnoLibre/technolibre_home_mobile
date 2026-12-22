@@ -38,11 +38,13 @@ export interface CallSession {
  * What native code reports about a call: the user's choice in a
  * notification or the system UI (answer, reject, hangup, mute, hold,
  * unhold, silence), and the audio routes (endpoints: the list; endpoint:
- * the id of the current one).
+ * the id of the current one). A hangup carries cause "busy" when Telecom
+ * refused the call because another one holds the line.
  */
 export type CallNativeEvent = {
     callId: string;
     type: "answer" | "reject" | "hangup" | "mute" | "hold" | "unhold" | "endpoints" | "endpoint" | "silence";
+    cause?: EndCause;
     muted?: boolean;
     endpoints?: CallEndpoint[];
     endpoint?: string;
@@ -54,7 +56,11 @@ export type CallNativeEvent = {
  * Error whose message starts with "ErplibreCall.<method>:".
  */
 export interface CallNative {
-    /** Places the outgoing call; ok false when Telecom refuses it or another call holds the line. */
+    /**
+     * Places the outgoing call; ok false when Telecom refuses it or another
+     * call holds the line. The call already held under the same id answers
+     * ok true and is left as it is, as for a page reloaded mid-call.
+     */
     startOutgoing(o: { callId: string; name: string; labels: CallLabels; session: CallSession }): Promise<{ ok: boolean }>;
     /**
      * Rings for an invitation (silent: a notification without ringing);

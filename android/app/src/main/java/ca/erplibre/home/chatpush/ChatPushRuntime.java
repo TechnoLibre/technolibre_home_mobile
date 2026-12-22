@@ -28,6 +28,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import okhttp3.OkHttpClient;
 import org.json.JSONArray;
@@ -100,6 +101,8 @@ public final class ChatPushRuntime {
     private final PushEngine engine;
     private final ActionStore actions;
     private final ActionRunner runner;
+    /** The Odoo client of the notification actions, shared with the native leave_call of a call. */
+    private final OdooActions odooActions;
     private final AtomicLong beatAt = new AtomicLong();
     /** Whether applyRealtime opened the streams. Guarded by this. */
     private boolean realtimeOn;
@@ -139,7 +142,8 @@ public final class ChatPushRuntime {
         engine.setLocalTime(new ZoneTime());
         actions = new ActionStore(new PrefsKeyValue(context, ACTIONS_FILE), box, clock::now);
         // OdooActions derives its own client from http: no replay of a call, its own timeouts
-        runner = new ActionRunner(actions, sessions, settings, new OdooActions(http), clock::now);
+        odooActions = new OdooActions(http);
+        runner = new ActionRunner(actions, sessions, settings, odooActions, clock::now);
     }
 
     /** The process's runtime, built on the first call. */
@@ -174,6 +178,58 @@ public final class ChatPushRuntime {
 
     ChatNotifier notifier() {
         return notifier;
+    }
+
+    // ---- the native leave_call of a call ----
+
+    /**
+     * Sends leave_call for the channel on a thread of its own, then runs done (when not null) on that
+     * thread, whatever the outcome. live is the session the call keeps in memory; without it, the
+     * account's stored session copy serves, and without either nothing is sent. Used when the app is
+     * swiped away mid-call: the other members see the session end at once instead of after Odoo's 75 s
+     * idle timeout. The log line carries the outcome only, never the session, URL or body.
+     */
+    public void leaveCallAsync(String configId, long channelId, NativeSession live, Runnable done) {
+        Thread t = new Thread(() -> {
+            boolean left = leaveCallThen(() -> {
+                NativeSession stored = live == null && configId != null ? sessions.get(configId) : null;
+                return leaveCall(live, stored, odooActions, settings.allowHttp(), channelId);
+            }, done);
+            Log.i(TAG, "leave_call " + (left ? "sent" : "not sent"));
+        }, "erplibre-call-leave");
+        t.start();
+    }
+
+    /**
+     * Runs leave, then done (when not null) whatever happens: the call service waits on done to stop.
+     * A RuntimeException of leave counts as not sent rather than ending the thread, and the app with
+     * it. Returns leave's answer.
+     */
+    static boolean leaveCallThen(BooleanSupplier leave, Runnable done) {
+        try {
+            return leave.getAsBoolean();
+        } catch (RuntimeException e) {
+            return false;
+        } finally {
+            if (done != null) done.run();
+        }
+    }
+
+    /**
+     * leave_call on live, else on stored, after alive() says the session lives; false when neither
+     * exists, the session is dead or the request fails. Blocks on the network.
+     */
+    static boolean leaveCall(NativeSession live, NativeSession stored, OdooActions actions, boolean allowHttp,
+            long channelId) {
+        NativeSession s = live != null ? live : stored;
+        if (s == null) return false;
+        try {
+            actions.alive(s, allowHttp);
+            actions.leaveCall(s, channelId, allowHttp);
+            return true;
+        } catch (OdooDirectException e) {
+            return false;
+        }
     }
 
     // ---- the notification actions ----

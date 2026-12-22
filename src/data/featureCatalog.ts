@@ -8128,7 +8128,15 @@ export const FEATURE_TREE: FeatureNode[] = [
                                 + "outvotes Telecom's route: CallSpeakerGuard sets the speakerphone flag back to the "
                                 + "route Telecom reports for the live call, a bounded number of times, asks Telecom "
                                 + "again for the route the user chose when it lands on the speaker, and turns the flag "
-                                + "off after the call (CallSpeakerPolicy). MANAGE_OWN_CALLS and the phoneCall and "
+                                + "off after the call (CallSpeakerPolicy). From Android 8 a call is a self-managed "
+                                + "Telecom call (CallTelecomBackend, CallConnectionService): an invitation rings with a "
+                                + "plain notification with Answer and Decline, a muted one shows without ringing; a "
+                                + "foreground service of type phoneCall, plus microphone while it is live, carries the "
+                                + "call with its ongoing notification (CallForegroundService, CallNotifier). The "
+                                + "account session of the call stays in memory (CallSession): swiping the app away "
+                                + "from Recents sends leave_call natively, and Decline with no page left ends the "
+                                + "invitation natively. Telecom knows a call by a random token, never by its account. "
+                                + "MANAGE_OWN_CALLS and the phoneCall and "
                                 + "microphone service types are granted at install; the microphone is asked before a "
                                 + "call.",
                             fr: "Le plugin ErplibreCall (src/plugins/callPlugin.ts) nomme un appel "
@@ -8141,7 +8149,16 @@ export const FEATURE_TREE: FeatureNode[] = [
                                 + "CallSpeakerGuard remet le haut-parleur d'accord avec la route que Telecom donne pour "
                                 + "l'appel en cours, un nombre borné de fois, redemande à Telecom la route choisie quand "
                                 + "il retombe sur le haut-parleur, et coupe le haut-parleur après l'appel "
-                                + "(CallSpeakerPolicy). MANAGE_OWN_CALLS et les types de service phoneCall et microphone "
+                                + "(CallSpeakerPolicy). Dès Android 8, un appel est un appel Telecom autogéré "
+                                + "(CallTelecomBackend, CallConnectionService) : une invitation sonne par une "
+                                + "notification simple avec Répondre et Refuser, une invitation en sourdine s'affiche "
+                                + "sans sonner ; un service de premier plan de type phoneCall, plus microphone tant "
+                                + "qu'il est ouvert, porte l'appel avec sa notification d'appel en cours "
+                                + "(CallForegroundService, CallNotifier). La session du compte reste en mémoire "
+                                + "(CallSession) : balayer l'app des Récents envoie leave_call en natif, et Refuser "
+                                + "sans page restante termine l'invitation en natif. Telecom connaît un appel par un "
+                                + "jeton aléatoire, jamais par son compte. "
+                                + "MANAGE_OWN_CALLS et les types de service phoneCall et microphone "
                                 + "sont accordés à l'installation ; le micro est demandé avant un appel.",
                         },
                         files: [
@@ -8151,6 +8168,23 @@ export const FEATURE_TREE: FeatureNode[] = [
                             "android/app/src/main/java/ca/erplibre/home/call/CallRoutes.java",
                             "android/app/src/main/java/ca/erplibre/home/call/CallSpeakerPolicy.java",
                             "android/app/src/main/java/ca/erplibre/home/call/CallSpeakerGuard.java",
+                            "android/app/src/main/java/ca/erplibre/home/call/CallPlugin.java",
+                            "android/app/src/main/java/ca/erplibre/home/call/CallBackend.java",
+                            "android/app/src/main/java/ca/erplibre/home/call/CallTelecomBackend.java",
+                            "android/app/src/main/java/ca/erplibre/home/call/CallConnectionService.java",
+                            "android/app/src/main/java/ca/erplibre/home/call/CallConnections.java",
+                            "android/app/src/main/java/ca/erplibre/home/call/CallConnection.java",
+                            "android/app/src/main/java/ca/erplibre/home/call/CallAudioEndpoints.java",
+                            "android/app/src/main/java/ca/erplibre/home/call/CallForegroundService.java",
+                            "android/app/src/main/java/ca/erplibre/home/call/CallServiceSlot.java",
+                            "android/app/src/main/java/ca/erplibre/home/call/CallNotifier.java",
+                            "android/app/src/main/java/ca/erplibre/home/call/CallActionReceiver.java",
+                            "android/app/src/main/java/ca/erplibre/home/call/CallSession.java",
+                            "android/app/src/main/java/ca/erplibre/home/call/CallLabels.java",
+                            "android/app/src/main/java/ca/erplibre/home/call/CallSpeakerHost.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/OdooActions.java",
+                            "android/app/src/main/java/ca/erplibre/home/chatpush/ChatPushRuntime.java",
+                            "android/app/src/main/java/ca/erplibre/home/MainActivity.java",
                             "android/app/src/main/AndroidManifest.xml",
                         ],
                         tests: [
@@ -8160,6 +8194,13 @@ export const FEATURE_TREE: FeatureNode[] = [
                             "android/app/src/test/java/ca/erplibre/home/call/CallRoutesTest.java",
                             "android/app/src/test/java/ca/erplibre/home/call/CallSpeakerPolicyTest.java",
                             "android/app/src/test/java/ca/erplibre/home/call/CallSpeakerGuardTest.java",
+                            "android/app/src/test/java/ca/erplibre/home/call/CallTelecomBackendTest.java",
+                            "android/app/src/test/java/ca/erplibre/home/call/CallConnectionsTest.java",
+                            "android/app/src/test/java/ca/erplibre/home/call/CallServiceSlotTest.java",
+                            "android/app/src/test/java/ca/erplibre/home/call/CallNotifierAnswerTest.java",
+                            "android/app/src/test/java/ca/erplibre/home/call/CallSessionTokenTest.java",
+                            "android/app/src/test/java/ca/erplibre/home/chatpush/CallSessionHoldTest.java",
+                            "android/app/src/test/java/ca/erplibre/home/chatpush/OdooActionsTest.java",
                         ],
                     },
                 ],

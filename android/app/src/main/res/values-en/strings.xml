@@ -1,0 +1,8 @@
+<?xml version='1.0' encoding='utf-8' ?>
+<!-- English names of the call notification channels, shown in Android's
+     notification settings; the other native texts exist in French only. -->
+<resources>
+    <string name="call_channel_incoming">Incoming calls</string>
+    <string name="call_channel_silent">Silent incoming calls</string>
+    <string name="call_channel_ongoing">Ongoing call</string>
+</resources>
