@@ -5,6 +5,7 @@ import {
   MIME_VCARD,
   decodeRecord,
   fromWire,
+  mediaTagRecord,
   mimeRecord,
   textRecord,
   uriRecord,
@@ -17,7 +18,8 @@ import { parseWifi, wifiString } from "./wifi";
  * The NDEF record of a content: a vCard or an ERPLibre envelope as a MIME
  * record, a text as a text record, a URI as a URI record, an `ndef` content
  * as its record unchanged, a Wi-Fi network as a text record holding its
- * `WIFI:` string with no language.
+ * `WIFI:` string with no language, a media tag as its external record
+ * (mediaTagRecord).
  */
 export function toNdef(c: CardContent): NdefRecord {
   switch (c.kind) {
@@ -31,6 +33,8 @@ export function toNdef(c: CardContent): NdefRecord {
       return mimeRecord(MIME_ERPLIBRE_JSON, c.text);
     case "wifi":
       return textRecord(wifiString(c.wifi), "");
+    case "media":
+      return mediaTagRecord(c.text);
     case "ndef":
       return fromWire(c.record);
     default:
@@ -40,11 +44,11 @@ export function toNdef(c: CardContent): NdefRecord {
 }
 
 /**
- * The content of a record read: a vCard, ERPLibre JSON, text or URI record
- * gives that kind with its decoded text, except a text record whose `WIFI:`
- * string parseWifi reads as a connectable network, which gives a `wifi`
- * content; any other record (empty, AAR, open-app marker, unknown) stays an
- * `ndef` content holding `w` itself.
+ * The content of a record read: a vCard, ERPLibre JSON, text, URI or media
+ * tag record gives that kind with its decoded text, except a text record
+ * whose `WIFI:` string parseWifi reads as a connectable network, which
+ * gives a `wifi` content; any other record (empty, AAR, open-app marker,
+ * unknown) stays an `ndef` content holding `w` itself.
  */
 export function contentOfRecord(w: WireRecord): CardContent {
   const decoded = decodeRecord(fromWire(w));
@@ -60,6 +64,8 @@ export function contentOfRecord(w: WireRecord): CardContent {
     }
     case "uri":
       return { kind: "uri", uri: decoded.uri };
+    case "media":
+      return { kind: "media", text: decoded.text };
     default:
       return { kind: "ndef", record: w };
   }

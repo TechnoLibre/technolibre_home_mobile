@@ -205,8 +205,9 @@ export class NfcHistoryComponent extends EnhancedComponent {
 
 	/** Kind of the first record and its most telling value: a vCard name,
 	 *  a JSON type, a text, a network name (never its password), a link, a
-	 *  package or a record type. A leading open-app marker gives way to the
-	 *  record after it, when there is one. */
+	 *  media tag's action and album name, a package or a record type. A
+	 *  leading open-app marker gives way to the record after it, when there
+	 *  is one. */
 	firstRecord(records: WireRecord[]): string {
 		const views = recordViews(records.slice(0, 2));
 		const view = views[0]?.kind === "open_app" && views[1] ? views[1] : views[0];
@@ -219,7 +220,10 @@ export class NfcHistoryComponent extends EnhancedComponent {
 		else if (view.kind === "wifi") detail = view.ssid;
 		else if (view.kind === "uri") detail = view.uri;
 		else if (view.kind === "aar") detail = view.pkg;
-		else if (view.kind === "other") detail = view.type;
+		else if (view.kind === "media" && view.ok) {
+			detail = this.t(`media.tag.action.${view.tag.action}`);
+			if (view.tag.action === "album") detail += ` · ${view.tag.name}`;
+		} else if (view.kind === "other") detail = view.type;
 		return detail ? `${kind} · ${detail}` : kind;
 	}
 

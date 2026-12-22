@@ -183,6 +183,10 @@ const asksPassword = (view: RecordView): boolean =>
  * view, the history and the "card received" screen; it renders what
  * recordViews() returns for `props.records`.
  *
+ * A media tag shows its action and, for an album, its name, its track (the
+ * first when it names none) and its mode; a media record that
+ * parseMediaTag refuses shows as unreadable, with its text.
+ *
  * A geographic point shows its coordinates and label, and opens in the map
  * app only when its button is tapped, which names the label when it is
  * sent (openText); the map app receives the view's `uri`, rebuilt from
@@ -326,6 +330,24 @@ export class NfcRecordsViewComponent extends EnhancedComponent {
                 <dd t-esc="view.label" />
               </t>
             </dl>
+          </t>
+          <t t-elif="view.kind === 'media'">
+            <dl class="nfc-records__facts" t-if="view.ok">
+              <dt t-esc="t('media.tag.field.action')" />
+              <dd t-esc="t('media.tag.action.' + view.tag.action)" />
+              <t t-if="view.tag.action === 'album'">
+                <dt t-esc="t('media.tag.field.album')" />
+                <dd t-esc="view.tag.name" />
+                <dt t-esc="t('media.tag.field.track')" />
+                <dd t-esc="view.tag.file or t('media.tag.first_track')" />
+                <dt t-esc="t('media.tag.field.mode')" />
+                <dd t-esc="t('media.tag.mode.' + view.tag.mode)" />
+              </t>
+            </dl>
+            <t t-else="">
+              <p class="nfc-records__error" t-esc="t('media.tag.invalid')" />
+              <pre class="nfc-records__pre" t-esc="view.text" />
+            </t>
           </t>
           <p class="nfc-records__text" t-elif="view.kind === 'aar'" t-esc="view.pkg" />
           <p class="nfc-records__text" t-elif="view.kind === 'open_app'" t-esc="t('nfc.record.open_app')" />

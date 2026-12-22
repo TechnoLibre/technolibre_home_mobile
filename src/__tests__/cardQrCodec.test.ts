@@ -57,6 +57,14 @@ describe("qrRecords / qrTextOf", () => {
     expect(decodeRecord(fromWire(records[0]))).toEqual({ kind: "text", text: "wifi:s:Lab;p:x;t:wpa;;", lang: "" });
   });
 
+  it("a media tag text is a media content, its one record keeps the text", () => {
+    const tag = '{"t":"erplibre.media","v":1,"a":"toggle"}';
+    expect(qrContent(tag)).toEqual({ kind: "media", text: tag });
+    expect(decodeRecord(fromWire(qrRecords(tag)[0]))).toEqual({ kind: "media", text: tag });
+    expect(qrTextOf(qrRecords(tag))).toBe(tag);
+    expect(toQrText([{ kind: "media", text: tag }])).toEqual({ ok: true, text: tag });
+  });
+
   it("qrTextOf is null without a text or URI record", () => {
     expect(qrTextOf([])).toBeNull();
     expect(qrTextOf([raw])).toBeNull();

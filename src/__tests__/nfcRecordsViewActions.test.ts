@@ -16,7 +16,7 @@ import { __clearPluginMocks, __setPluginMock } from "../__mocks__/@capacitor/cor
 import { NfcRecordsViewComponent } from "../components/options/nfc/nfc_records_view_component";
 import { translations as en } from "../i18n/en";
 import { cardActionsAvailable } from "../plugins/cardActionsPlugin";
-import { textRecord, toWire, uriRecord } from "../services/nfc/ndef";
+import { mediaTagRecord, textRecord, toWire, uriRecord } from "../services/nfc/ndef";
 import type { WireRecord } from "../services/nfc/ndef";
 
 const WIFI = "WIFI:T:WPA;S:Atelier-Exemple;P:exemple-secret;;";
@@ -306,5 +306,26 @@ describe("NfcRecordsViewComponent mounted › links, Wi-Fi and text", () => {
     expect(bare).not.toContain("(");
     expect(bare).toContain("abc");
     expect(french).toContain("(fr)");
+  });
+
+  it("a media tag shows its action, album, track and mode, an unreadable one its text", async () => {
+    const album = '{"t":"erplibre.media","v":1,"a":"album","r":"saf-0123456789abcdef","p":"Kids/Album A","n":"Album A","m":"continue"}';
+    const host = await mounted([
+      toWire(mediaTagRecord('{"t":"erplibre.media","v":1,"a":"volume_up"}')),
+      toWire(mediaTagRecord(album)),
+      toWire(mediaTagRecord('{"t":"x"}')),
+    ]);
+    const [control, played, bad] = Array.from(host.querySelectorAll(".nfc-records__item"));
+    const facts = (item: Element) => Array.from(item.querySelectorAll("dd")).map((d) => d.textContent?.trim());
+    expect(control.querySelector(".nfc-records__kind")?.textContent).toBe(en["nfc.kind.media"]);
+    expect(facts(control)).toEqual([en["media.tag.action.volume_up"]]);
+    expect(facts(played)).toEqual([
+      en["media.tag.action.album"],
+      "Album A",
+      en["media.tag.first_track"],
+      en["media.tag.mode.continue"],
+    ]);
+    expect(bad.querySelector(".nfc-records__error")?.textContent).toBe(en["media.tag.invalid"]);
+    expect(bad.querySelector(".nfc-records__pre")?.textContent).toBe('{"t":"x"}');
   });
 });

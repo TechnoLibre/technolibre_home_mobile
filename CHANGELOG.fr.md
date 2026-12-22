@@ -1446,6 +1446,11 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   JSON canonique à liste d'actions fermée et longueurs bornées, sans URI ;
   le lecteur Java et l'appli le lisent selon les mêmes règles et un même
   jeu de cas
+- **Tag média sur cartes et codes QR** — un tag média est porté par un
+  type externe NFC propre, `erplibre.ca:media`, distinct des types de
+  carte que prend l'écran « carte reçue », ou par le texte d'un code QR ;
+  les vues de lecture, l'historique et le lecteur QR montrent son action,
+  son album, sa piste et son mode
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

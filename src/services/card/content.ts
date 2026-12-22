@@ -17,8 +17,9 @@ export interface WifiConfig {
 
 /**
  * One content of a card. `vcard` holds the vCard text, `json` the compact
- * ERPLibre envelope, `text` a text whose `lang` only NDEF writes; `ndef` is
- * a record kept byte for byte, which only NFC carries.
+ * ERPLibre envelope, `text` a text whose `lang` only NDEF writes, `media`
+ * the text of a media tag (mediaTag.ts); `ndef` is a record kept byte for
+ * byte, which only NFC carries.
  */
 export type CardContent =
   | { kind: "vcard"; text: string }
@@ -26,4 +27,5 @@ export type CardContent =
   | { kind: "uri"; uri: string }
   | { kind: "json"; text: string }
   | { kind: "wifi"; wifi: WifiConfig }
+  | { kind: "media"; text: string }
   | { kind: "ndef"; record: WireRecord };

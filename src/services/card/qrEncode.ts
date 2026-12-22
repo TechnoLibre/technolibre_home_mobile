@@ -5,9 +5,9 @@ import { wifiString } from "./wifi";
 
 /**
  * The text of the QR code carrying `contents`, which must hold exactly one
- * content (`too_many` otherwise): a vCard, JSON envelope or text as its
- * text, a URI as is, a Wi-Fi network as its `WIFI:` string. An `ndef`
- * content is `not_for_qr`.
+ * content (`too_many` otherwise): a vCard, JSON envelope, text or media
+ * tag as its text, a URI as is, a Wi-Fi network as its `WIFI:` string. An
+ * `ndef` content is `not_for_qr`.
  */
 export function toQrText(
   contents: CardContent[],
@@ -18,6 +18,7 @@ export function toQrText(
     case "vcard":
     case "json":
     case "text":
+    case "media":
       return { ok: true, text: c.text };
     case "uri":
       return { ok: true, text: c.uri };

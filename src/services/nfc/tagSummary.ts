@@ -3,6 +3,8 @@
 
 import type { NfcWireTag } from "../../plugins/nfcPlugin";
 import type { WifiConfig } from "../card/content";
+import { parseMediaTag } from "../media/mediaTag";
+import type { MediaTag } from "../media/mediaTag";
 import { parseWifi } from "../card/wifi";
 import { parseEnvelope } from "./erplibreJson";
 import { geoUri, parseGeoUri, readMapLink, sendableGeoUri } from "./geo";
@@ -43,7 +45,11 @@ export type RecordView =
       password: string | null;
       connectable: boolean;
     }
-  | Exclude<DecodedRecord, { kind: "vcard" } | { kind: "json" }>;
+  // A media tag record: the tag parseMediaTag reads from `text`, or `ok`
+  // false when it refuses the text.
+  | { kind: "media"; ok: true; tag: MediaTag; text: string }
+  | { kind: "media"; ok: false; text: string }
+  | Exclude<DecodedRecord, { kind: "vcard" } | { kind: "json" } | { kind: "media" }>;
 
 /** Placeholder shown for a UID the plugin did not send. */
 export const NO_UID = "—";
@@ -81,7 +87,8 @@ export const FAILED_TEXT_MAX = 200;
  * writer gives it (readMapLink); a point's `uri` is rebuilt by
  * sendableGeoUri from its lat, lon and label, so a card's other query text
  * and parameters are dropped, and so is a label too long to send; a text
- * that parseWifi reads becomes a Wi-Fi network; every other kind is the
+ * that parseWifi reads becomes a Wi-Fi network; a media tag becomes the tag
+ * parseMediaTag reads, or its text with `ok` false; every other kind is the
  * decoded record unchanged.
  *
  * Each record is decoded on its own: one that throws, from undecodable
@@ -119,6 +126,10 @@ function recordView(d: DecodedRecord): RecordView {
     if (!res.ok) return { kind: "json", ok: false, text: d.text, error: res.error };
     const { type, version, data } = res.envelope;
     return { kind: "json", ok: true, type, version, data: JSON.stringify(data, null, 2) };
+  }
+  if (d.kind === "media") {
+    const res = parseMediaTag(d.text);
+    return res.ok ? { kind: "media", ok: true, tag: res.tag, text: d.text } : { kind: "media", ok: false, text: d.text };
   }
   if (d.kind === "text") {
     const wifi = parseWifi(d.text);

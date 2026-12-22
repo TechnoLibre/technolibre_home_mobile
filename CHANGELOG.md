@@ -1282,6 +1282,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   track and « continue » or « single »), a short canonical JSON text with
   a closed list of actions and bounded lengths, no URI; the Java player
   and the app read it with the same rules and one shared set of cases
+- **Media tag on cards and QR codes** — a media tag is carried as an NFC
+  external type of its own, `erplibre.ca:media`, distinct from the card
+  types the « card received » screen takes, or as the text of a QR code;
+  the read views, the history and the QR reader show its action, album,
+  track and mode
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
