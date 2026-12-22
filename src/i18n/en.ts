@@ -3275,6 +3275,7 @@ export const translations: Record<string, string> = {
   "media.tag.result.ambiguous": "Several albums have this name: open it from the library.",
   "media.tag.result.invalid_arguments": "This media tag cannot be read.",
   "media.tag.result.failed": "Playback could not start.",
+  "media.tag.run": "Run",
   "media.player.title": "Player",
   "media.player.empty": "Nothing playing.",
   "media.player.open_albums": "Choose an album",

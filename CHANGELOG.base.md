@@ -1318,6 +1318,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   then its track (the first by default) and « keep playing » or « just this
   song »; the content goes first on the card, and the gauge shows whether
   it fits a small tag
+- **Media tags read in the app** — scanning a media QR code in the app
+  runs its action at once; a media tag read in the NFC tool, or a row of
+  the history, offers « Run »; both say what happened
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
@@ -3617,6 +3620,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   album choisi dans la bibliothèque, puis sa piste (la première par défaut)
   et « continuer à jouer » ou « juste cette chanson » ; le contenu va en
   premier sur la carte, et la jauge dit s'il tient sur un petit tag
+- **Tags média lus dans l'appli** — scanner un code QR média dans l'appli
+  lance son action tout de suite ; un tag média lu dans l'outil NFC, ou une
+  ligne de l'historique, propose « Lancer » ; les deux disent ce qui s'est
+  passé
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

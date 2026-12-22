@@ -1312,6 +1312,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   then its track (the first by default) and « keep playing » or « just this
   song »; the content goes first on the card, and the gauge shows whether
   it fits a small tag
+- **Media tags read in the app** — scanning a media QR code in the app
+  runs its action at once; a media tag read in the NFC tool, or a row of
+  the history, offers « Run »; both say what happened
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared

@@ -1476,6 +1476,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   album choisi dans la bibliothèque, puis sa piste (la première par défaut)
   et « continuer à jouer » ou « juste cette chanson » ; le contenu va en
   premier sur la carte, et la jauge dit s'il tient sur un petit tag
+- **Tags média lus dans l'appli** — scanner un code QR média dans l'appli
+  lance son action tout de suite ; un tag média lu dans l'outil NFC, ou une
+  ligne de l'historique, propose « Lancer » ; les deux disent ce qui s'est
+  passé
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

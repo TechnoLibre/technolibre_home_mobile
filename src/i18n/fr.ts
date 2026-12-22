@@ -3275,6 +3275,7 @@ export const translations: Record<string, string> = {
   "media.tag.result.ambiguous": "Plusieurs albums portent ce nom : ouvrez-le depuis la bibliothèque.",
   "media.tag.result.invalid_arguments": "Ce tag média n'est pas lisible.",
   "media.tag.result.failed": "La lecture n'a pas pu démarrer.",
+  "media.tag.run": "Lancer",
   "media.player.title": "Lecteur",
   "media.player.empty": "Rien en lecture.",
   "media.player.open_albums": "Choisir un album",

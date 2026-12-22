@@ -12998,6 +12998,22 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
                 dependsOn: ["media.tag-album", "media.tag-controls"],
             },
+            {
+                id: "media.tag-read",
+                label: { en: "Media tags read in the app", fr: "Tags média lus dans l'appli" },
+                description: {
+                    en: "A media QR code scanned in the app runs its action at once; a media tag read in the NFC tool, or a row of the history, offers « Run »; both say what happened, through the same native path as a tag touched outside the app.",
+                    fr: "Un code QR média scanné dans l'appli lance son action tout de suite ; un tag média lu dans l'outil NFC, ou une ligne de l'historique, propose « Lancer » ; les deux disent ce qui s'est passé, par le même chemin natif qu'un tag touché hors de l'appli.",
+                },
+                status: "experimental",
+                files: [
+                    "src/components/options/nfc/nfc_records_view_component.ts",
+                    "src/components/options/qr/qr_read_panel_component.ts",
+                    "src/services/media/mediaPlayerService.ts",
+                ],
+                tests: ["src/__tests__/mediaTagRead.test.ts"],
+                dependsOn: ["media.tag-record", "media.tag-controls", "media.tag-album"],
+            },
         ],
     },
 ];
