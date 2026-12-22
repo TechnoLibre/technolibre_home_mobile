@@ -871,7 +871,8 @@ développeurs d'Android, « Corriger » et « Vérifier » des bilans, « Ouvrir
 du guide Téléphone perdu ou volé) ne sont jamais touchés : les réglages
 d'Android ou le navigateur quitteraient l'appli. « Autoriser
 la localisation » non plus : il accorderait une permission ; ni le
-« Vérifier » d'un serveur, qui le contacterait. Eux, et la
+« Vérifier » d'un serveur, qui le contacterait ; ni « 🔍 Scan »
+d'Applications, qui chercherait les serveurs SSH du Wi-Fi. Eux, et la
 lecture des pages par TalkBack, sortent en lignes `À LA MAIN :`. N'écrit
 rien.
 
@@ -1447,9 +1448,10 @@ Python standard library only, nothing installed on the phone.
   guide on its first phase and step, and its « Sur cette page » lists the
   last phase. The buttons that open a screen or
   the browser (the guides', a finding's « Corriger » or « Vérifier »),
-  « Autoriser la localisation » and a server's « Vérifier », which would
-  contact it, are never touched; they and the reading by TalkBack are
-  MANUAL lines. Writes nothing.
+  « Autoriser la localisation », a server's « Vérifier », which would
+  contact it, and the « 🔍 Scan » of Applications, which would look for
+  the Wi-Fi's SSH servers, are never touched; they and the reading by
+  TalkBack are MANUAL lines. Writes nothing.
 - `nfc_read_actions` (semi-automatic, `UIA_NFC_CARD`, nfc_card's prompts
   and waits): writes a Wi-Fi network `UIA-NFC-<stamp>` with an invented
   password on a test card (the secret warning accepted only when it names

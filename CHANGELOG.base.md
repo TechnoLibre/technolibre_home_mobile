@@ -1654,6 +1654,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Blue text in the dark themes** — links, running states and outlined
   buttons drew the blue of the button fills, under 4.5:1 on a dark page;
   they take the theme's link blue, 4.5:1 or more on the page and a card
+- **SSH discovery on the Wi-Fi subnet only** — « 🔍 Scan » in
+  Applications scanned a /24 on the first network interface up, which
+  could be mobile data or a VPN, without asking. It now covers the
+  phone's own Wi-Fi subnet, every socket bound to the Wi-Fi network,
+  refuses a subnet larger than /22, asks first in a dialog that names
+  the network, its subnet, its gateway and its address count, and never
+  runs beside a security scan
 
 ### Security
 - **Secrets masked in the history** — before a read or a QR code made
@@ -3818,6 +3825,14 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   à contour reprenaient le bleu des boutons pleins, sous 4,5:1 sur une
   page sombre ; ils prennent le bleu de lien du thème, au moins 4,5:1 sur
   la page et sur une carte
+- **Découverte SSH sur le sous-réseau Wi-Fi seulement** — « 🔍 Scan »
+  dans Applications balayait un /24 sur la première interface réseau
+  active, qui pouvait être les données mobiles ou un VPN, sans rien
+  demander. La découverte couvre désormais le propre sous-réseau Wi-Fi
+  du téléphone, chaque socket liée au réseau Wi-Fi, refuse un sous-réseau
+  plus grand qu'un /22, demande d'abord dans un dialogue qui nomme le
+  réseau, son sous-réseau, sa passerelle et son nombre d'adresses, et ne
+  tourne jamais à côté d'un balayage de sécurité
 
 ### Sécurité
 - **Secrets masqués dans l'historique** — avant qu'une lecture ou un QR

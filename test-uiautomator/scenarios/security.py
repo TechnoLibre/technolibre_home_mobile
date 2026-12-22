@@ -206,6 +206,10 @@ MANUAL = (
         "avec un VPN actif, le balayage vise le Wi-Fi, ou s'arrête « bind_failed »",
         "with a VPN on, the scan targets the Wi-Fi, or stops « bind_failed »",
     ),
+    (
+        "dans Applications, « 🔍 Scan » demande confirmation en nommant le sous-réseau Wi-Fi ; sans Wi-Fi il le dit sans balayer",
+        "in Applications, « 🔍 Scan » asks for confirmation naming the Wi-Fi subnet; without Wi-Fi it says so and scans nothing",
+    ),
 )
 
 

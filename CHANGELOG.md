@@ -1648,6 +1648,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Blue text in the dark themes** — links, running states and outlined
   buttons drew the blue of the button fills, under 4.5:1 on a dark page;
   they take the theme's link blue, 4.5:1 or more on the page and a card
+- **SSH discovery on the Wi-Fi subnet only** — « 🔍 Scan » in
+  Applications scanned a /24 on the first network interface up, which
+  could be mobile data or a VPN, without asking. It now covers the
+  phone's own Wi-Fi subnet, every socket bound to the Wi-Fi network,
+  refuses a subnet larger than /22, asks first in a dialog that names
+  the network, its subnet, its gateway and its address count, and never
+  runs beside a security scan
 
 ### Security
 - **Secrets masked in the history** — before a read or a QR code made

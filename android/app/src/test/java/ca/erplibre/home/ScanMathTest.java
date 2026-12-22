@@ -8,9 +8,15 @@ import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+
 /**
  * The pure rules of the security scans: port names, risk rules, exposure,
- * the network a scan uses, subnet maths and estimates. Addresses are
+ * the network a scan uses, subnet maths and estimates, and the source
+ * check that holds the SSH discovery to the same guards. Addresses are
  * invented in TEST-NET-1 (192.0.2.0/24) and 10.0.0.0/8.
  */
 public class ScanMathTest {
@@ -184,5 +190,46 @@ public class ScanMathTest {
         assertEquals(0, ScanMath.estimateMs(0, 32, 300));
         assertEquals(ScanMath.estimateMs(254 * 25, 32, 300) + 8000, ScanMath.riskyEstimateMs(254));
         assertEquals(ScanMath.estimateMs(65535 - 25, 32, 300), ScanMath.allPortsPerHostMs());
+    }
+
+    // ── The SSH discovery ────────────────────────────────────────────────────
+
+    private static String read(String path) throws IOException {
+        return new String(Files.readAllBytes(Paths.get(path)), StandardCharsets.UTF_8);
+    }
+
+    /** The body of the method whose declaration starts with {@code signature}, braces matched. */
+    private static String body(String source, String signature) {
+        int start = source.indexOf(signature);
+        assertTrue(signature, start >= 0);
+        int open = source.indexOf('{', start);
+        int depth = 0;
+        for (int i = open; i < source.length(); i++) {
+            char c = source.charAt(i);
+            if (c == '{') depth++;
+            if (c == '}' && --depth == 0) return source.substring(open, i + 1);
+        }
+        throw new AssertionError("unbalanced " + signature);
+    }
+
+    private static int count(String source, String needle) {
+        int n = 0;
+        for (int i = source.indexOf(needle); i >= 0; i = source.indexOf(needle, i + needle.length())) n++;
+        return n;
+    }
+
+    @Test
+    public void ssh_discovery_uses_the_wifi_link_and_the_lock() throws IOException {
+        String plugin = read("src/main/java/ca/erplibre/home/NetworkScanPlugin.java");
+        for (String needle : new String[] {"WifiLink.read(", "bindSocket(", "\"bind_failed\"",
+            "ScanLock.tryAcquire(\"ssh\")", "awaitTermination(", "FutureTask", "ScanMath.sameTarget(",
+            "link.scanTarget()", "call.getString(\"gateway\")", "call.getString(\"network\")",
+            "\"network_changed\"", "ScanMath.hosts(", "ScanMath.LAN_THREADS"}) {
+            assertTrue(needle, plugin.contains(needle));
+        }
+        assertEquals(1, count(plugin, "ScanLock.release(\"ssh\")"));
+        assertFalse(body(plugin, "public void cancelScan(").contains("ScanLock.release"));
+        assertFalse(plugin.contains("getLocalIpv4"));
+        assertFalse(plugin.contains("substring(0, lastDot)"));
     }
 }

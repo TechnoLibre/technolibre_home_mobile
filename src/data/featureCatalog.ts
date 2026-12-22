@@ -6028,27 +6028,41 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "system.network-scan",
                 label: { en: "LAN network scan", fr: "Scan réseau local" },
                 description: {
-                    en: "Discover hosts on the local subnet.",
-                    fr: "Découvre les hôtes du sous-réseau local.",
+                    en: "Discover SSH servers on the phone's own Wi-Fi subnet, once confirmed.",
+                    fr: "Découvre les serveurs SSH du propre sous-réseau Wi-Fi du téléphone, une fois confirmé.",
                 },
                 permissions: ["internet"],
                 status: "stable",
                 howItWorks: {
-                    en: "NetworkScanPlugin (Java) walks the local /24 subnet via "
-                        + "InetAddress.isReachable on a fixed thread pool. Reports each "
-                        + "reachable host (IP + RTT) back through the Capacitor event bus. "
-                        + "Cancellable mid-scan; the plugin shuts the pool down on disconnect.",
-                    fr: "NetworkScanPlugin (Java) parcourt le sous-réseau /24 local via "
-                        + "InetAddress.isReachable sur un pool de threads fixe. Reporte chaque "
-                        + "hôte joignable (IP + RTT) via l'event bus Capacitor. Annulable en "
-                        + "cours; le plugin shutdown le pool à la déconnexion.",
+                    en: "Applications › « 🔍 Scan » reads the Wi-Fi target (SecurityPlugin.getWifiTarget) "
+                        + "and asks a confirmation naming the network, its subnet, its gateway and its "
+                        + "address count; no Wi-Fi, a subnet larger than /22 or without hosts is explained "
+                        + "without asking. NetworkScanPlugin (Java) then tries TCP 22 on every address of "
+                        + "that subnet (ScanMath.hosts) on 32 threads, each socket bound to the Wi-Fi "
+                        + "network (never mobile data or a VPN), reads the SSH banner and reports each host "
+                        + "through the hostFound event. It refuses a subnet other than the confirmed one "
+                        + "(network_changed), stops on a failed bind (bind_failed), and shares one lock "
+                        + "with the security scans (ScanLock, busy), released once every probe has ended.",
+                    fr: "Applications › « 🔍 Scan » lit la cible Wi-Fi (SecurityPlugin.getWifiTarget) "
+                        + "et demande une confirmation qui nomme le réseau, son sous-réseau, sa passerelle "
+                        + "et son nombre d'adresses ; sans Wi-Fi, ou sur un sous-réseau plus grand qu'un /22 "
+                        + "ou sans hôte, elle l'explique sans demander. NetworkScanPlugin (Java) essaie "
+                        + "ensuite TCP 22 sur chaque adresse de ce sous-réseau (ScanMath.hosts) avec 32 "
+                        + "threads, chaque socket liée au réseau Wi-Fi (jamais les données mobiles ni un "
+                        + "VPN), lit la bannière SSH et signale chaque hôte par l'événement hostFound. Il "
+                        + "refuse un autre sous-réseau que celui confirmé (network_changed), s'arrête sur une "
+                        + "liaison ratée (bind_failed) et partage un verrou avec les balayages de sécurité "
+                        + "(ScanLock, busy), libéré une fois chaque sonde terminée.",
                 },
                 demo: NONE_BG,
                 files: [
                     "android/app/src/main/java/ca/erplibre/home/NetworkScanPlugin.java",
+                    "android/app/src/main/java/ca/erplibre/home/ScanMath.java",
+                    "android/app/src/main/java/ca/erplibre/home/WifiLink.java",
+                    "android/app/src/main/java/ca/erplibre/home/ScanLock.java",
                     "src/plugins/networkScanPlugin.ts",
                 ],
-                tests: ["src/__tests__/networkScanPlugin.test.ts"],
+                tests: ["src/__tests__/networkScanPlugin.test.ts", "src/__tests__/applicationsScanConfirm.test.ts"],
             },
             {
                 id: "system.permissions",

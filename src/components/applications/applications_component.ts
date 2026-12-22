@@ -14,6 +14,9 @@ import {Events} from "../../constants/events";
 import {openOdooApplication} from "../../utils/openOdooApplication";
 import {NetworkScanPlugin} from "../../plugins/networkScanPlugin";
 import type {ScannedHost} from "../../plugins/networkScanPlugin";
+import {SecurityPlugin} from "../../plugins/securityPlugin";
+import type {WifiTarget} from "../../plugins/securityPlugin";
+import {confirmedNetwork} from "../options/security/lan_check";
 import {unsentChat, unsentChatLines} from "../../services/chat/unsentChat";
 import type {UnsentChat} from "../../services/chat/unsentChat";
 
@@ -24,6 +27,17 @@ import {HeadingComponent} from "../heading/heading_component";
 interface ScanResult extends ScannedHost {
     added: boolean;
     alreadyExists: boolean;
+}
+
+/** The refusals of the SSH discovery that the page explains, each under applications.scan.error.<code>. */
+const SCAN_ERRORS: readonly string[] = [
+    "no_wifi", "subnet_too_large", "no_hosts", "network_changed", "busy", "bind_failed",
+];
+
+/** The error code of a plugin rejection; null when it carries none. */
+function rejectionCode(error: unknown): string | null {
+    if (typeof error !== "object" || error === null || !("code" in error)) return null;
+    return typeof error.code === "string" ? error.code : null;
 }
 
 const ENV = {
@@ -110,6 +124,7 @@ export class ApplicationsComponent extends EnhancedComponent {
               t-esc="t('button.add_server')"
             />
           </div>
+          <p t-if="state.scanError" class="scan-error" role="status" t-esc="t(state.scanError)"/>
 
           <!-- ── Scan results panel ── -->
           <div t-if="state.scannedHosts.length > 0" id="servers-scan-results">
@@ -177,6 +192,8 @@ export class ApplicationsComponent extends EnhancedComponent {
     static components = {HeadingComponent, ApplicationsItemComponent, ServersItemComponent};
 
     private _scanListener: PluginListenerHandle | null = null;
+    /** True from the click until the scan starts or is given up: the target read and the confirmation. */
+    private _preparing = false;
 
     async setup() {
         this.state = useState({
@@ -185,6 +202,7 @@ export class ApplicationsComponent extends EnhancedComponent {
             showApps:      false,
             showServers:   false,
             isScanning:    false,
+            scanError:     "",
             scannedHosts:  [] as ScanResult[],
         });
 
@@ -208,8 +226,31 @@ export class ApplicationsComponent extends EnhancedComponent {
 
     // ── Scan ──────────────────────────────────────────────────────────────────
 
+    /**
+     * The SSH discovery covers the phone's own Wi-Fi subnet only, and only
+     * once the user confirms it: the dialog names the network, its subnet,
+     * its gateway and its address count. A refused target (no Wi-Fi, a
+     * subnet too large or without hosts) is explained without asking, and
+     * the plugin receives the confirmed network (subnet, gateway and network
+     * handle), which it compares with the network the phone is on when the
+     * scan starts, so that a network changed while the dialog is open is
+     * refused even on the same subnet. A known rejection code shows under
+     * the buttons.
+     */
     async onScanClick() {
-        if (this.state.isScanning) return;
+        if (this.state.isScanning || this._preparing) return;
+        this._preparing = true;
+        this.state.scanError = "";
+        let target: WifiTarget | null;
+        let confirmed: boolean;
+        try {
+            target = await this.scanTarget();
+            confirmed = target !== null && await this.confirmScan(target);
+        } finally {
+            this._preparing = false;
+        }
+        const network = target ? confirmedNetwork(target) : null;
+        if (!network || !confirmed) return;
 
         this.state.isScanning   = true;
         this.state.scannedHosts = [];
@@ -228,9 +269,11 @@ export class ApplicationsComponent extends EnhancedComponent {
         });
 
         try {
-            await NetworkScanPlugin.scan({ timeoutMs: 500 });
-        } catch {
-            // Cancelled or network error — results already accumulated
+            await NetworkScanPlugin.scan({ timeoutMs: 500, ...network });
+        } catch (error: unknown) {
+            // A refusal is explained; anything else keeps the hosts already found
+            const code = rejectionCode(error);
+            if (code && SCAN_ERRORS.includes(code)) this.state.scanError = `applications.scan.error.${code}`;
         } finally {
             if (this._scanListener) {
                 await this._scanListener.remove();
@@ -238,6 +281,42 @@ export class ApplicationsComponent extends EnhancedComponent {
             }
             this.state.isScanning = false;
         }
+    }
+
+    /**
+     * The Wi-Fi subnet the scan would cover; null, with the reason shown,
+     * when the target is refused or cannot be read.
+     */
+    private async scanTarget(): Promise<WifiTarget | null> {
+        let target: WifiTarget;
+        try {
+            target = await SecurityPlugin.getWifiTarget();
+        } catch {
+            this.state.scanError = "applications.scan.error.no_wifi";
+            return null;
+        }
+        if (target.refusal || !target.cidr) {
+            const code = target.refusal ?? "no_wifi";
+            this.state.scanError = `applications.scan.error.${code}`;
+            return null;
+        }
+        return target;
+    }
+
+    /** Asks the user to confirm the subnet; true when accepted, false when declined or when the dialog fails. */
+    private async confirmScan(target: WifiTarget): Promise<boolean> {
+        const answer = await Dialog.confirm({
+            title: this.t("applications.scan.confirm.title"),
+            message: this.t("applications.scan.confirm.message", {
+                network: target.ssid ?? this.t("security.lan.target.no_name"),
+                cidr: target.cidr ?? "?",
+                gateway: target.gateway ?? "?",
+                count: target.addressCount === null ? "?" : Math.max(0, target.addressCount - 2),
+            }),
+            okButtonTitle: this.t("security.lan.confirm.ok"),
+            cancelButtonTitle: this.t("button.cancel"),
+        }).catch(() => ({value: false}));
+        return answer.value;
     }
 
     async onScanCancel() {

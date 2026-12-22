@@ -1,5 +1,6 @@
 import { registerPlugin } from "@capacitor/core";
 import type { PluginListenerHandle } from "@capacitor/core";
+import type { ConfirmedNetwork } from "./securityPlugin";
 
 /** A host discovered during a network scan. */
 export interface ScannedHost {
@@ -30,11 +31,18 @@ export interface NetworkInterfaceInfo {
 
 interface NetworkScanPlugin {
     /**
-     * Scan the local /24 subnet for SSH services.
-     * Fires "hostFound" events for each discovered host.
-     * Resolves with the full list when the scan completes.
+     * Looks for SSH services (TCP 22) on the phone's own Wi-Fi subnet,
+     * never mobile data or a VPN; every socket is bound to the Wi-Fi
+     * network. `cidr`, `gateway` and `network` name the network the user
+     * confirmed, as `SecurityPlugin.getWifiTarget()` gave them; another
+     * current network is refused, even one on the same subnet. Fires
+     * "hostFound" for each host found and resolves with
+     * the full list when the scan ends. Rejects, with the code also as
+     * the message: `no_wifi`, `subnet_too_large`, `no_hosts`,
+     * `network_changed`, `busy` (another scan holds the shared lock) and
+     * `bind_failed` (a socket could not be bound to the Wi-Fi network).
      */
-    scan(opts?: { timeoutMs?: number }): Promise<{ hosts: ScannedHost[] }>;
+    scan(opts: { timeoutMs?: number } & ConfirmedNetwork): Promise<{ hosts: ScannedHost[] }>;
     /** Cancel an in-progress scan. */
     cancelScan(): Promise<void>;
     /** Enumerate every network interface on the device with its IPs. */
