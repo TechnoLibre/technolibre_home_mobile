@@ -25,8 +25,5 @@
 -keep class com.google.mlkit.** { *; }
 -dontwarn com.google.mlkit.**
 
-# --- ExoPlayer / Cast ---
--dontwarn com.google.android.exoplayer2.**
-
 # --- AndroidX ---
 -dontwarn androidx.**

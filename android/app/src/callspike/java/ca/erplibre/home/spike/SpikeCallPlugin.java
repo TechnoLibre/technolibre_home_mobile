@@ -29,6 +29,7 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
+import ca.erplibre.home.PipAspect;
 import ca.erplibre.home.R;
 
 import java.util.Collections;

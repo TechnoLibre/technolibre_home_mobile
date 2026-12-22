@@ -22,6 +22,7 @@ sys.path.insert(0, str(ROOT))
 os.environ["UIA_LANG"] = "fr"
 
 from test_bench_setup import RecordingDevice, Scrolling, dump, node  # noqa: E402
+from test_domdump import el, page_nodes, text  # noqa: E402
 
 from scenarios import DEFAULT, SCENARIOS  # noqa: E402
 from scenarios import media_library as scenario  # noqa: E402
@@ -103,20 +104,59 @@ class AlbumDirTest(unittest.TestCase):
         self.assertFalse(media_library.is_own_album_dir("/sdcard/Music/UIA media 20260101-120000\n"))
 
 
+def track_button(i: int, title: str, length: str = "0:01") -> dict:
+    """A DOM snapshot of the album page's track button i, shaped as its template renders it."""
+    base = f"media-track-{i}"
+    return el(
+        "button",
+        el("span", text("🎵"), attrs={"role": "img", "id": f"{base}-kind", "aria-label": "Audio"}, display="inline"),
+        el(
+            "span",
+            el("span", text(title), attrs={"id": base}, display="inline"),
+            el("span", text("Example Artist"), attrs={"id": f"{base}-artist"}, display="inline"),
+            display="block",
+        ),
+        el("span", text(length), attrs={"id": f"{base}-length"}, display="inline"),
+        attrs={
+            "id": f"media-track-btn-{i}",
+            "type": "button",
+            "aria-labelledby": base,
+            "aria-describedby": f"{base}-kind {base}-artist {base}-length",
+        },
+        lb=title,
+        fo=1,
+        display="flex",
+    )
+
+
 class DumpTest(unittest.TestCase):
     def test_track_labels_in_index_order(self):
+        button = "android.widget.Button"
         nodes = parse_dump(
             dump(
-                node("10 - Dix", rid="media-track-1"),
-                node("2 - Deux", rid="media-track-0"),
+                node(rid="media-track-btn-1", desc="10 - Dix", cls=button),
+                node(rid="media-track-btn-0", desc="2 - Deux", cls=button),
                 node("Example Artist", rid=""),
             )
         )
         self.assertEqual(media_library.track_labels(nodes), ["2 - Deux", "10 - Dix"])
 
     def test_track_labels_past_ten_by_value(self):
-        nodes = parse_dump(dump(node("b", rid="media-track-10"), node("a", rid="media-track-9")))
+        nodes = parse_dump(dump(node(rid="media-track-btn-10", desc="b"), node(rid="media-track-btn-9", desc="a")))
         self.assertEqual(media_library.track_labels(nodes), ["a", "b"])
+
+    def test_track_labels_read_a_name_given_as_text(self):
+        nodes = parse_dump(dump(node("2 - Deux", rid="media-track-btn-0")))
+        self.assertEqual(media_library.track_labels(nodes), ["2 - Deux"])
+
+    def test_track_labels_from_the_album_page_as_the_dom_read_dumps_it(self):
+        # A button keeps no child: the title span media-track-<i> leaves the dump, the button's name stays
+        rows = el("ol", el("li", track_button(0, "2 - Deux")), el("li", track_button(1, "10 - Dix")))
+        nodes = page_nodes(el("body", rows))
+        self.assertFalse([n for n in nodes if n.resource_id == "media-track-0"])
+        buttons = [n for n in nodes if n.resource_id.startswith("media-track-btn-")]
+        self.assertEqual([n.class_name for n in buttons], ["android.widget.Button"] * 2)
+        self.assertEqual(media_library.track_labels(nodes), ["2 - Deux", "10 - Dix"])
 
     def test_play_disabled(self):
         play = 'enabled="false"'

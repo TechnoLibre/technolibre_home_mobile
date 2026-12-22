@@ -12,10 +12,9 @@ import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
-import com.google.android.gms.cast.framework.CastContext;
-
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginHandle;
 
 import android.util.Log;
 
@@ -24,6 +23,7 @@ import ca.erplibre.home.card.CardActionsPlugin;
 import ca.erplibre.home.map.CompassPlugin;
 import ca.erplibre.home.map.MapTilesPlugin;
 import ca.erplibre.home.media.MediaLibraryPlugin;
+import ca.erplibre.home.media.MediaPlayerPlugin;
 import ca.erplibre.home.nfc.NfcPlugin;
 import ca.erplibre.home.notefile.NoteFilePlugin;
 import ca.erplibre.home.share.NoteSharePlugin;
@@ -86,6 +86,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(HardwarePlugin.class);
         registerPlugin(SecurityPlugin.class);
         registerPlugin(MediaLibraryPlugin.class);
+        registerPlugin(MediaPlayerPlugin.class);
         // A shared vCard goes to the NFC plugin only; see claimSharedContact.
         NfcPlugin.claimSharedContact(getIntent());
         // An activity rebuilt from saved state gets its original intent
@@ -99,7 +100,6 @@ public class MainActivity extends BridgeActivity {
         if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
             getBridge().getWebView().setWebChromeClient(new ConsoleLogChromeClient(getBridge()));
         }
-        CastContext.getSharedInstance(this);
     }
 
     @Override
@@ -115,15 +115,38 @@ public class MainActivity extends BridgeActivity {
     }
 
     /**
-     * Tells the call probe each picture-in-picture entry and exit: its page
-     * then shows the remote video alone in the PiP window. Only the probe's
-     * manifest lets the activity enter PiP, so a build without it never
-     * gets here. Called by the system from API 26 only.
+     * Tells each user of picture-in-picture its entry and exit: the media
+     * player, whose video then fills the PiP window, and, in a -PcallSpike
+     * build, the call probe, whose page then shows the remote video alone.
+     * Called by the system from API 26 only.
      */
     @Override
     public void onPictureInPictureModeChanged(boolean isInPictureInPictureMode, Configuration newConfig) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
+        MediaPlayerPlugin player = mediaPlayer();
+        if (player != null) player.onPipModeChanged(isInPictureInPictureMode);
         if (callProbe != null) callProbe.onPipModeChanged(isInPictureInPictureMode);
+    }
+
+    /**
+     * The person leaves the app (Home, another app): the media player
+     * enters picture-in-picture there on API 26 to 30 while a video plays;
+     * from API 31 its PiP params let Android enter it alone.
+     */
+    @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        MediaPlayerPlugin player = mediaPlayer();
+        if (player != null) player.onUserLeaveHint();
+    }
+
+    /** The loaded media player plugin; null before the bridge exists or without it. */
+    private MediaPlayerPlugin mediaPlayer() {
+        if (getBridge() == null) return null;
+        PluginHandle handle = getBridge().getPlugin("MediaPlayer");
+        if (handle == null) return null;
+        Plugin plugin = handle.getInstance();
+        return plugin instanceof MediaPlayerPlugin ? (MediaPlayerPlugin) plugin : null;
     }
 
     /**

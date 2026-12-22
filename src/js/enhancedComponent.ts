@@ -26,6 +26,7 @@ import type { ScanJournal } from "../services/security/scanJournal";
 import type { AppEventLog } from "../services/security/appEvents";
 import { MediaLibraryService } from "../services/media/mediaLibraryService";
 import { MediaLibraryStore } from "../services/media/mediaLibraryStore";
+import { MediaPlayerService } from "../services/media/mediaPlayerService";
 import { Events } from "../constants/events";
 
 export abstract class EnhancedComponent extends Component {
@@ -140,6 +141,10 @@ export abstract class EnhancedComponent extends Component {
 
 	public get mediaLibraryStore(): MediaLibraryStore {
 		return this.env.mediaLibraryStore;
+	}
+
+	public get mediaPlayer(): MediaPlayerService {
+		return this.env.mediaPlayer;
 	}
 
 	/** Translation function — call as `t("key")` in templates and code. */

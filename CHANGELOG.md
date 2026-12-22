@@ -1226,7 +1226,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `folder.jpg` or the one embedded in a file), track count and length,
   searched by folder, artist or album as you type. An album lists its
   tracks in natural order (« 2 » before « 10 ») with their title, artist
-  and length; « Play » stays disabled until playback comes
+  and length
 - **Media library: all phone media** — an optional source, « All phone
   media », makes every folder of the phone that holds audio or video an
   album, Download included, through Android's media index. Android asks
@@ -1239,8 +1239,44 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `test-uiautomator` opens the folders page from Options and reads
   Android's limits, opens the albums from the home shortcut, and, when
   « All phone media » is on, pushes two silent WAV files, finds their
-  album, reads « 2 » before « 10 » and a disabled « Play », then removes
+  album, reads « 2 » before « 10 » and an enabled « Play », then removes
   them
+- **Media library: playback** — « Play » on an album, or a touch on one
+  of its tracks, plays the album in the order shown, in the background
+  too, with a notification and lock-screen controls that include
+  « Stop »; the player screen seeks, skips, shuffles, repeats the album or
+  the track and sets the music volume. A call or unplugged headphones
+  pause it; an unreadable file is said and skipped
+- **Media library: mini-player** — while an album plays, a bar above the
+  navigation shows the track and its album on every page, with
+  play/pause and next; a touch opens the player
+- **Media library: resume from a headset** — the player keeps each
+  album's track and second, and the last queue, on the phone; with the
+  app closed, a headset's Play button or Android's media card resumes
+  where it stopped
+- **Media library: resume in the app** — « Play » on an album resumes at
+  its track and second, said under the button, and « From the start »
+  sits beside it; after the app was closed, the mini-player comes back
+  paused on the last queue, and its ✕ puts it away. Removing a folder
+  stops its album and forgets its positions
+- **Media library: calls in the app** — a call in the app, which Android
+  does not announce to players, pauses the music too; it resumes at the
+  end of the call unless it was paused or changed meanwhile, and a play
+  during the call keeps playing until the call ends
+- **Media library: video** — a video track shows in the player screen and
+  full screen; elsewhere in the app it opens a small window that the
+  finger moves, which sticks to the nearer edge, shrinks with its button,
+  opens full screen when touched and leaves only the sound when closed;
+  TalkBack can open, move and shrink it. It never goes full screen by
+  itself
+- **Media library: picture-in-picture** — leaving the app while a video
+  plays keeps it in Android's floating picture (Android 8 and later;
+  automatic from Android 12); closing that picture leaves the sound
+- **UI check of the media player** — the `media_player` scenario of
+  `test-uiautomator` plays an album of two silent WAV files from its
+  page, reads the playing session and its notification, pauses from the
+  mini-player, then stops the app and checks the mini-player comes back
+  paused without playing
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
@@ -1758,6 +1794,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the move of a run stopped halfway and removes the directories it left
   empty, a new package inside the old one is refused, and a project
   without `kotlin/` no longer ends the script in error
+
+### Removed
+- **Unused video player** — the `@chrismclarke/capacitor-video-player`
+  plugin, never called by the app, leaves the APK with the deprecated
+  ExoPlayer 2 it carried and its Google Cast setup; the media library's
+  player (Media3) replaces it
 
 ### Security
 - **Secrets masked in the history** — before a read or a QR code made

@@ -1,5 +1,5 @@
 // One album of the media library (/media/album/:id), in theme variables
-// only. The buttons and every track row are at least 48 px high.
+// only. The buttons and every track button are at least 48 px high.
 
 .media-album {
 	display: flex;
@@ -85,13 +85,33 @@
 		list-style: none;
 	}
 
+	&__hint {
+		margin: 0;
+		color: var(--text-greyed-out);
+		font-size: 0.9rem;
+		overflow-wrap: anywhere;
+	}
+
+	&__status {
+		margin: 0;
+		color: var(--status-error-text);
+		font-size: 0.9rem;
+	}
+
 	&__track {
 		display: flex;
 		align-items: center;
 		gap: 0.75rem;
+		width: 100%;
 		min-height: 48px;
 		padding: 0.25rem 0;
+		border: 0;
 		border-bottom: 1px solid var(--section-border-color);
+		background: transparent;
+		color: var(--text);
+		cursor: pointer;
+		font: inherit;
+		text-align: left;
 	}
 
 	&__kind {

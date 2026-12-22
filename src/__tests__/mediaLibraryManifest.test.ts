@@ -31,6 +31,5 @@ describe("media library manifest", () => {
     it("never a broad storage or image permission", () => {
         expect(manifest).not.toContain("MANAGE_EXTERNAL_STORAGE");
         expect(manifest).not.toContain("READ_MEDIA_IMAGES");
-        expect(manifest).not.toContain("FOREGROUND_SERVICE_MEDIA_PLAYBACK");
     });
 });

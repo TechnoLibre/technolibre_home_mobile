@@ -166,6 +166,8 @@ added to the app or to a plugin belongs in this table.
 | `FOREGROUND_SERVICE` | foreground services | kept |
 | `FOREGROUND_SERVICE_DATA_SYNC` | speech model download | kept |
 | `FOREGROUND_SERVICE_SPECIAL_USE` | `SmsGatewayService`; `SecurityScanService` (user-started security scan); `ChatPushService` in a realtime build | kept for `SecurityScanService`, with its justification; in a `-PnoScanService` build, removed unless levels 1 and 2 stay |
+| `FOREGROUND_SERVICE_SPECIAL_USE` | `SmsGatewayService`; `ChatPushService` in a realtime build | removed unless levels 1 and 2 stay |
+| `FOREGROUND_SERVICE_MEDIA_PLAYBACK` | the media library's player (`MediaPlaybackService`) | kept |
 | `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | levels 1 and 2 (the direct dialog) | removed without realtime |
 | `SCHEDULE_EXACT_ALARM` | the SMS gateway's polling | removed |
 | `SEND_SMS` | the SMS gateway | removed |
@@ -184,8 +186,8 @@ added to the app or to a plugin belongs in this table.
 | `ACCESS_FINE_LOCATION` | geolocation of notes | kept |
 | `READ_MEDIA_AUDIO` | media library « All phone media », Android 13 and later, asked when turned on | to review |
 | `READ_MEDIA_VIDEO` | media library « All phone media », Android 13 and later, asked when turned on | to review |
-| `READ_EXTERNAL_STORAGE` | media library « All phone media » and the video player, Android 12 and earlier (`maxSdkVersion` 32) | kept |
-| `WRITE_EXTERNAL_STORAGE` | video player, Android 12 and earlier (`maxSdkVersion` 32) | kept |
+| `READ_EXTERNAL_STORAGE` | media library « All phone media », Android 12 and earlier (`maxSdkVersion` 32) | kept |
+| `WRITE_EXTERNAL_STORAGE` | `@capacitor/filesystem` and `@capacitor/camera`, public folders on Android 12 and earlier (`maxSdkVersion` 32) | kept |
 | `USE_BIOMETRIC` | biometric unlock (plugin) | kept |
 | `USE_FINGERPRINT` | biometric unlock on older Android (plugin) | kept |
 | `QUERY_ALL_PACKAGES` | unknown sources (Device check), App audit, Resources rankings | removed (`-PnoQueryAllPackages`) |

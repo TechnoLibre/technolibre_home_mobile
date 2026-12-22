@@ -1,0 +1,91 @@
+// The mini-player bar, in the shell's `mini` grid row above the navigation,
+// in theme variables only. Every button is at least 48 px square; the
+// title and the album name are cut with an ellipsis, so the bar keeps one
+// row on a narrow screen.
+
+.media-mini {
+	grid-area: mini;
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	width: 100%;
+	max-width: 48rem;
+	justify-self: center;
+	box-sizing: border-box;
+	padding: 0.25rem 1rem;
+	border-top: 2px solid var(--section-border-color);
+	background: var(--card-bg);
+	color: var(--text);
+
+	&__open {
+		display: flex;
+		flex: 1;
+		align-items: center;
+		gap: 0.75rem;
+		min-width: 0;
+		min-height: 48px;
+		padding: 0.25rem;
+		border: 0;
+		border-radius: 0.75rem;
+		background: transparent;
+		color: var(--text);
+		cursor: pointer;
+		text-align: left;
+	}
+
+	&__cover {
+		flex: none;
+		width: 40px;
+		height: 40px;
+		border-radius: 0.5rem;
+		object-fit: cover;
+
+		&--none {
+			display: flex;
+			align-items: center;
+			justify-content: center;
+			border: 1px solid var(--section-border-color);
+			font-size: 1.25rem;
+		}
+	}
+
+	&__text {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+	}
+
+	&__title,
+	&__album {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	&__title {
+		font-weight: 600;
+	}
+
+	&__album {
+		color: var(--text-greyed-out);
+		font-size: 0.85rem;
+	}
+
+	&__btn {
+		flex: none;
+		min-width: 48px;
+		min-height: 48px;
+		padding: 0 0.75rem;
+		border: 1px solid var(--section-border-color);
+		border-radius: 0.75rem;
+		background: var(--surface-btn);
+		color: var(--text);
+		cursor: pointer;
+		font-size: 1.1rem;
+
+		&:disabled {
+			opacity: 0.4;
+			cursor: not-allowed;
+		}
+	}
+}

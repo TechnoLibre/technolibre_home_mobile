@@ -975,3 +975,147 @@ The library reads a root refused this way as `denied`.
   complete. An image with transparency is laid on white; the EXIF
   orientation turns it upright. The folder's image is taken by rank:
   `cover`, `folder`, `front`, each `.jpg`, `.jpeg`, `.png`, case ignored.
+
+## MediaPlayerPlugin
+
+**Files:**
+- TS bridge: `src/plugins/mediaPlayerPlugin.ts`
+- Java implementation: `android/app/src/main/java/ca/erplibre/home/media/MediaPlayerPlugin.java`
+- Pure, testable volume step: `android/app/src/main/java/ca/erplibre/home/media/VolumeStep.java`
+- The service it drives: `MediaPlaybackService.java`, in the same folder
+- Resume, pure and testable: `ResumePolicy.java`, `ResumeStore.java`, `LastSession.java`, `IsoTime.java`; the media button receiver `PlayerButtonReceiver.java`, same folder
+- Video: `VideoOverlay.java`, with `FloatSnap.java` and `OverlayRect.java` pure and testable, same folder; the window's aspect `android/app/src/main/java/ca/erplibre/home/PipAspect.java`; the placement `src/services/media/videoPlacement.ts`
+- Picture-in-picture: `PipControl.java`, `PipExit.java` (pure and testable), same folder; `MainActivity.java` hands it Home and each PiP change
+- Caller: `src/services/media/mediaPlayerService.ts` (`env.mediaPlayer`)
+
+**Registration name:** `MediaPlayer`.
+
+Drives the media library's player, `MediaPlaybackService` (Media3, a
+foreground service of type `mediaPlayback` with its media notification),
+through a Media3 `MediaController`.
+
+### API
+
+| Method | Description |
+|--------|-------------|
+| `state()` | Resolves `{ active, playing, buffering, album, index, count, item, positionMs, at, shuffle, repeat }`. `active` is true while a queue plays or is about to (items, buffering or ready): false after Stop, at the end of an album and with no service. `album` is `{ albumId, albumName, rootId, rootKind, rootUri, relPath }` or `null`; `item` is `{ fileName, title, artist, kind, durationMs }` (`title` the tag, else the file name without extension; `durationMs` `null` while unknown) or `null`; `positionMs` was read at `at` (Unix ms); `repeat` is `off`, `all` or `one`. With no service running and no controller, resolves an inactive state without binding the service. |
+| `playAlbum({ album, startFile, positionMs, tags, strings })` | Sends the request as one JSON string to the service, which lists the album's folder again (root + `relPath`), queues it in file order and plays from `startFile` at `positionMs` (the first file at 0 when `startFile` is `null` or gone). `tags` maps a file name to `{ title, artist }`; `strings` holds the texts shown outside the web view (the notification's `channel` and `stop`, the resume notice, the video window's labels). Resolves once queued; rejects with the service's code: `invalid_arguments`, `not_found`, `denied`, `uri_not_allowed`, `empty`, `superseded` (a Stop, a pause or another album came while it loaded), `failed`. |
+| `play()`, `pause()` | Plays or pauses the queue. |
+| `next()`, `previous()` | The next file (the first again with repeat `all`); the start of the file after its first seconds, else the previous file. |
+| `seekTo({ positionMs })` | Moves in the current file. Rejects `invalid_arguments` for a missing or negative position. |
+| `setShuffle({ on })` | Shuffles the play order only; the queue keeps the album's order. Rejects `invalid_arguments` without `on`. |
+| `setRepeat({ mode })` | `off`, `all` (the album) or `one` (the file). Rejects `invalid_arguments` for another name. |
+| `stop()` | Sends the service's STOP: the sound and the notification stop, the queue stays in the service, inactive. Resolves at once when no service runs. |
+| `volume()` | Resolves `{ level, max }` of Android's music stream. Needs no service. |
+| `adjustVolume({ direction })` | One step `up` or `down` on the music stream, Android's volume panel shown, and resolves the new `{ level, max }`. Rejects `invalid_arguments` for another direction. |
+| `positions()` | Resolves `{ positions: [{ albumId, rootId, fileName, positionMs, updatedAt }] }`, the positions the service saved, by album id; `fileName` `null` for an album played to its end. Reads the player's storage and never binds the service. |
+| `lastSession()` | Resolves `{ session }`: `{ album, fileName, positionMs, shuffle, repeat, title }` of the last queue (`title` the file's tag, else its name without extension), or `null`. Reads the player's storage, binds nothing and starts nothing. |
+| `resumeLast({ strings })` | Plays the last queue from its file and position, with its shuffle and repeat, through the service's `RESUME_LAST`; the album is listed again like `playAlbum`. Rejects `no_session` at once without a last queue, else with the `playAlbum` codes. |
+| `forgetRoot({ rootId })` | For a removed root: the service's `FORGET_ROOT` stops its album if it is queued; its positions and the last queue when it is that root's are forgotten, directly in the player's storage when no service runs. Rejects `invalid_arguments` without `rootId`. |
+| `dismiss()` | Puts the last queue away: the service's `DISMISS` saves where it was, stops and clears the queue; the last queue is forgotten (directly in the storage when no service runs); the positions stay. |
+| Event `state` | The `state()` object after each change of the player or of the album. `{ active: false, … }` when the service goes away. |
+| Event `trackSkipped` | `{ fileName, code }`: a file the service could not play and skipped (`denied`, `not_found`, `uri_not_allowed`, `failed`); `fileName` `null` and `code` `all_unreadable` when no file of the album plays. |
+| `setVideoMode({ mode, rect })` | Places the current video: `none` (sound only), `inline` (over `rect`, `{ x, y, width, height }` in CSS px from the web view's corner), `full` or `floating`. Rejects `invalid_arguments` for another mode, or `inline` without a `rect` of positive size. With no service running and no controller, hides the video and binds nothing. |
+| Event `positionSaved` | One entry of `positions()`, each time the service saves it while the app is connected to it; `positions()` reads the ones saved with the app closed. |
+| Event `videoMode` | `{ mode, by }`: a mode the video window entered on a person's gesture: `full` by `tap` (a touch on the floating window, or TalkBack's full-screen action), `none` by `close` (its close button), the mode before full screen by `exit_full` (Back or the controls' full-screen button). |
+
+The methods that reach the service (all but `volume`, `adjustVolume`, `positions` and `lastSession`) reject `unavailable` when it cannot be reached within 5 s.
+
+### Session
+
+- The plugin binds the service only for a command, or at `load()` and on
+  resume when the service already runs (started by a headset's Play or
+  Android's media card while the web view stayed alive); binding a
+  running service starts nothing. Nothing in the plugin plays without
+  `playAlbum` or `play`.
+- `playAlbum` and `stop` go through the session's custom commands
+  `PLAY_ALBUM` and `STOP`, whose argument is one JSON string under the key
+  `json`; a failure carries its code under `code`. The service offers
+  `PLAY_ALBUM` to the app's own uid only, and `STOP` to every controller
+  Media3 trusts (the notification, the lock screen); it rejects the
+  others. No controller may set the queue itself.
+- The controller is built for the main looper (`setApplicationLooper`) and
+  every call on it runs there. A command waits for the connection without
+  blocking that looper (a callback on the connection's future), with a
+  5 s timeout after which a connection still pending is dropped. A
+  disconnection releases the controller and sends `state` inactive; the
+  next command or resume connects again. `handleOnDestroy` releases it.
+
+### Resume
+
+- The service keeps, in its own SharedPreferences `erplibre_media_player`
+  (private, readable without the web view), the key `strings` (the
+  mirrored texts), `last` (the last queue: album, file, position, shuffle,
+  repeat, tags) and one `pos.<albumId>` per album (`{ rootId, file,
+  positionMs, updatedAt }`). Nothing else: no token, server or note.
+  `updatedAt` is the ISO time `Date.toISOString()` writes, so the app
+  compares two saves as strings.
+- Where an album resumes (`ResumePolicy`): in a file's first 3 s, its
+  start; in its last 5 s, the start of the file the player plays next
+  (in shuffle order when shuffle is on); when no file follows, nowhere:
+  the album leaves a tombstone (`file` `null`, dated) and starts over,
+  and the last queue points to its first file. An album that
+  ends on its unreadable last file ends the same way.
+- Saved on a pause, a change of file, every 10 s while playing, Stop,
+  `dismiss`, a new album and the end of the service; each save is sent as
+  `positionSaved` to the app only.
+- With the app closed, a headset's Play (`PlayerButtonReceiver`, Media3's
+  media button receiver) or Android's media card (the service also
+  declares `android.media.browse.MediaBrowserService`) makes Media3 ask
+  the service for the last queue (`onPlaybackResumption`): it is listed
+  again through the library's URI guard, like `playAlbum`, so a stored
+  queue never opens a file the guard refuses. These are the only starts
+  without the app, and each is a gesture. The card resumes while Android
+  still shows it once playback ends; after a reboot Android shows no card,
+  as it asks one only of a `MediaLibraryService`, which this service is
+  not.
+- A headset's Play starts nothing without a last queue, nor when its
+  root is no longer granted (then the notice below says so). A resume
+  that fails once started (the folder moved or emptied) says so with the
+  same notice; when a headset started the service, the notice is its
+  foreground notification for a moment, then the service stops.
+- When Android 12 or later refuses the foreground start of a resume (the
+  app long in the background), a notice under id 9402, on the player's
+  channel and in the app's language, says so; a tap opens the app.
+
+### Video
+
+- A video file shows in a Media3 `PlayerView` above the web view, which
+  reads `content://` files of any size in place. Its host is kept at the
+  web view's position and size, so it never covers the system bars or
+  the cutout.
+- Modes: `inline` over the player screen's 16:9 box, which the page sends
+  at mount, after each render and on a scroll or a resize, so the video
+  follows the box; `full` over the whole web view, with the player's
+  controls, left by Back or the full-screen button; `floating`, a window
+  45% of the short edge wide (25% once shrunk by its button, never under
+  its two buttons' width), at the video's aspect, its close and shrink
+  buttons in a bar above the video so the whole picture takes the finger,
+  that starts at the top right (the bottom holds the mini-player), that
+  the finger moves and that sticks to the nearer side on release; `none`,
+  sound only.
+- The app asks `floating` when a video plays away from the player screen,
+  and never `full` by itself: only « Full screen » or a touch on the
+  floating window opens it. The window's close button leaves only the
+  sound for that item; the next video opens the window again.
+- The video track is disabled while the mode is `none`, and while the app
+  is stopped outside picture-in-picture, so a closed or hidden video plays
+  as sound only. TalkBack reads the window as « Video window », with the
+  actions full screen, move left, move right and shrink or enlarge; the
+  labels follow the app's language, mirrored like the notification's.
+  Over the player screen TalkBack reads the page's box and its button,
+  not the native view; full screen hides the page beneath from it.
+- Only the app's own controllers may set the video surface or the track
+  selection: another app's controller, even a trusted one, cannot take
+  the picture or turn a closed video's track back on.
+- Picture-in-picture: while a video plays in a mode other than `none`,
+  leaving the app keeps it in Android's floating picture, at the video's
+  aspect (clamped to Android's 2.39:1 bounds), without controls or
+  buttons. Android 12 and later enter it themselves from the activity's
+  params, updated at each change of the player or of the mode; Android 8
+  to 11 enter it from Home; below Android 8 there is none. The picture
+  is not offered for a sound, a paused video or a closed window.
+  Closing the picture (the PiP ends and the app stops, in either order)
+  leaves the sound, as the window's close button does: the app hears
+  `videoMode {mode: "none", by: "close"}` and keeps that item as sound
+  when it comes back. Expanding the picture returns to the mode before.

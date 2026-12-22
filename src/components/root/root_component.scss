@@ -45,15 +45,11 @@
 
 main#main {
 	display: grid;
-	grid-template-areas: "router" "nav";
-	grid-template-rows: 1fr auto;
+	grid-template-areas: "router" "mini" "nav";
+	grid-template-rows: 1fr auto auto;
 	height: 100%;
 	width: 100%;
 	&.hidden {
 		visibility: hidden;
 	}
-}
-
-#main #video-player__wrapper {
-	display: none;
 }

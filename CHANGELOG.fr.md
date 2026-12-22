@@ -1384,8 +1384,7 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (`cover.jpg`, `folder.jpg` ou celle intégrée à un fichier), son nombre
   de pistes et sa durée, cherchés par dossier, artiste ou album pendant la
   frappe. Un album liste ses pistes en ordre naturel (« 2 » avant « 10 »)
-  avec leur titre, leur artiste et leur durée ; « Lire » reste désactivé
-  jusqu'à l'arrivée de la lecture
+  avec leur titre, leur artiste et leur durée
 - **Bibliothèque média : tous les médias du téléphone** — une source
   facultative, « Tous les médias du téléphone », fait de chaque dossier du
   téléphone qui contient de l'audio ou de la vidéo un album,
@@ -1401,7 +1400,46 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   les Options et y lit les limites d'Android, ouvre les albums par le
   raccourci de l'accueil et, quand « Tous les médias du téléphone » est
   activé, pousse deux fichiers WAV silencieux, trouve leur album, y lit
-  « 2 » avant « 10 » et « Lire » désactivé, puis les retire
+  « 2 » avant « 10 » et « Lire » actif, puis les retire
+- **Bibliothèque média : lecture** — « Lire » sur un album, ou le toucher
+  d'une de ses pistes, joue l'album dans l'ordre affiché, en arrière-plan
+  aussi, avec une notification et des commandes sur l'écran verrouillé
+  dont « Arrêter » ; l'écran du lecteur avance, saute, mélange, répète
+  l'album ou la piste et règle le volume de la musique. Un appel ou un
+  casque débranché le met en pause ; un fichier illisible est dit et
+  sauté
+- **Bibliothèque média : mini-lecteur** — pendant qu'un album joue, une
+  barre au-dessus de la navigation montre la piste et son album sur
+  toutes les pages, avec lecture/pause et suivant ; un toucher ouvre le
+  lecteur
+- **Bibliothèque média : reprise depuis un casque** — le lecteur garde la
+  piste et la seconde de chaque album, et la dernière file, sur le
+  téléphone ; appli fermée, le bouton Lecture d'un casque ou la carte
+  média d'Android reprend là où la lecture s'était arrêtée
+- **Bibliothèque média : reprise dans l'appli** — « Lire » sur un album
+  reprend à sa piste et à sa seconde, dites sous le bouton, et « Depuis le
+  début » est à côté ; après la fermeture de l'appli, le mini-lecteur
+  revient en pause sur la dernière file, et son ✕ le range. Retirer un
+  dossier arrête son album et oublie ses positions
+- **Bibliothèque média : appels dans l'appli** — un appel dans l'appli,
+  qu'Android n'annonce pas aux lecteurs, met aussi la musique en pause ;
+  elle reprend à la fin de l'appel, sauf si elle a été mise en pause ou
+  changée entre-temps, et une lecture lancée pendant l'appel continue
+  jusqu'à sa fin
+- **Bibliothèque média : vidéo** — une piste vidéo s'affiche dans l'écran
+  du lecteur et en plein écran ; ailleurs dans l'appli elle ouvre une
+  petite fenêtre que le doigt déplace, qui se colle au bord le plus
+  proche, se réduit avec son bouton, s'ouvre en plein écran au toucher et
+  ne laisse que le son une fois fermée ; TalkBack peut l'ouvrir, la
+  déplacer et la réduire. Elle ne passe jamais en plein écran d'elle-même
+- **Bibliothèque média : image dans l'image** — quitter l'appli pendant
+  qu'une vidéo joue la garde dans l'image flottante d'Android (Android 8
+  et plus ; automatique dès Android 12) ; fermer cette image laisse le son
+- **Vérification UI du lecteur média** — le scénario `media_player` de
+  `test-uiautomator` joue un album de deux fichiers WAV silencieux depuis
+  sa page, lit la session qui joue et sa notification, met en pause
+  depuis le mini-lecteur, puis arrête l'appli et vérifie que le
+  mini-lecteur revient en pause sans jouer
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un
@@ -1989,6 +2027,13 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   déplacement d'une exécution arrêtée en chemin et retire les dossiers
   qu'elle a laissés vides, un nouveau paquet à l'intérieur de l'ancien est
   refusé, et un projet sans `kotlin/` ne termine plus le script en erreur
+
+### Retiré
+- **Lecteur vidéo inutilisé** — le greffon
+  `@chrismclarke/capacitor-video-player`, que l'appli n'appelait jamais,
+  quitte l'APK avec l'ExoPlayer 2 déprécié qu'il apportait et sa mise en
+  place de Google Cast ; le lecteur de la bibliothèque média (Media3) le
+  remplace
 
 ### Sécurité
 - **Secrets masqués dans l'historique** — avant qu'une lecture ou un QR

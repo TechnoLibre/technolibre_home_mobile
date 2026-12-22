@@ -171,6 +171,8 @@ added to the app or to a plugin belongs in this table.
 | `FOREGROUND_SERVICE` | foreground services | kept |
 | `FOREGROUND_SERVICE_DATA_SYNC` | speech model download | kept |
 | `FOREGROUND_SERVICE_SPECIAL_USE` | `SmsGatewayService`; `SecurityScanService` (user-started security scan); `ChatPushService` in a realtime build | kept for `SecurityScanService`, with its justification; in a `-PnoScanService` build, removed unless levels 1 and 2 stay |
+| `FOREGROUND_SERVICE_SPECIAL_USE` | `SmsGatewayService`; `ChatPushService` in a realtime build | removed unless levels 1 and 2 stay |
+| `FOREGROUND_SERVICE_MEDIA_PLAYBACK` | the media library's player (`MediaPlaybackService`) | kept |
 | `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | levels 1 and 2 (the direct dialog) | removed without realtime |
 | `SCHEDULE_EXACT_ALARM` | the SMS gateway's polling | removed |
 | `SEND_SMS` | the SMS gateway | removed |
@@ -189,8 +191,8 @@ added to the app or to a plugin belongs in this table.
 | `ACCESS_FINE_LOCATION` | geolocation of notes | kept |
 | `READ_MEDIA_AUDIO` | media library « All phone media », Android 13 and later, asked when turned on | to review |
 | `READ_MEDIA_VIDEO` | media library « All phone media », Android 13 and later, asked when turned on | to review |
-| `READ_EXTERNAL_STORAGE` | media library « All phone media » and the video player, Android 12 and earlier (`maxSdkVersion` 32) | kept |
-| `WRITE_EXTERNAL_STORAGE` | video player, Android 12 and earlier (`maxSdkVersion` 32) | kept |
+| `READ_EXTERNAL_STORAGE` | media library « All phone media », Android 12 and earlier (`maxSdkVersion` 32) | kept |
+| `WRITE_EXTERNAL_STORAGE` | `@capacitor/filesystem` and `@capacitor/camera`, public folders on Android 12 and earlier (`maxSdkVersion` 32) | kept |
 | `USE_BIOMETRIC` | biometric unlock (plugin) | kept |
 | `USE_FINGERPRINT` | biometric unlock on older Android (plugin) | kept |
 | `QUERY_ALL_PACKAGES` | unknown sources (Device check), App audit, Resources rankings | removed (`-PnoQueryAllPackages`) |
@@ -390,6 +392,8 @@ ajoutée à l'app ou à un plugin a sa place dans ce tableau.
 | `FOREGROUND_SERVICE` | services de premier plan | gardée |
 | `FOREGROUND_SERVICE_DATA_SYNC` | téléchargement du modèle de parole | gardée |
 | `FOREGROUND_SERVICE_SPECIAL_USE` | `SmsGatewayService` ; `SecurityScanService` (balayage de sécurité lancé par l'utilisateur) ; `ChatPushService` dans une construction temps réel | gardée pour `SecurityScanService`, avec sa justification ; dans une construction `-PnoScanService`, retirée sauf si les niveaux 1 et 2 restent |
+| `FOREGROUND_SERVICE_SPECIAL_USE` | `SmsGatewayService` ; `ChatPushService` dans une construction temps réel | retirée sauf si les niveaux 1 et 2 restent |
+| `FOREGROUND_SERVICE_MEDIA_PLAYBACK` | le lecteur de la bibliothèque média (`MediaPlaybackService`) | gardée |
 | `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | niveaux 1 et 2 (la boîte de dialogue directe) | retirée sans temps réel |
 | `SCHEDULE_EXACT_ALARM` | cadence de la passerelle SMS | retirée |
 | `SEND_SMS` | la passerelle SMS | retirée |
@@ -408,8 +412,8 @@ ajoutée à l'app ou à un plugin a sa place dans ce tableau.
 | `ACCESS_FINE_LOCATION` | géolocalisation des notes | gardée |
 | `READ_MEDIA_AUDIO` | bibliothèque média « Tous les médias du téléphone », Android 13 et plus, demandée à l'activation | à revoir |
 | `READ_MEDIA_VIDEO` | bibliothèque média « Tous les médias du téléphone », Android 13 et plus, demandée à l'activation | à revoir |
-| `READ_EXTERNAL_STORAGE` | bibliothèque média « Tous les médias du téléphone » et lecteur vidéo, Android 12 et avant (`maxSdkVersion` 32) | gardée |
-| `WRITE_EXTERNAL_STORAGE` | lecteur vidéo, Android 12 et avant (`maxSdkVersion` 32) | gardée |
+| `READ_EXTERNAL_STORAGE` | bibliothèque média « Tous les médias du téléphone », Android 12 et avant (`maxSdkVersion` 32) | gardée |
+| `WRITE_EXTERNAL_STORAGE` | `@capacitor/filesystem` et `@capacitor/camera`, dossiers publics sur Android 12 et avant (`maxSdkVersion` 32) | gardée |
 | `USE_BIOMETRIC` | déverrouillage biométrique (plugin) | gardée |
 | `USE_FINGERPRINT` | déverrouillage biométrique sur un Android ancien (plugin) | gardée |
 | `QUERY_ALL_PACKAGES` | sources inconnues (Bilan de l'appareil), Audit des applis, classements des Ressources | retirée (`-PnoQueryAllPackages`) |

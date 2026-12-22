@@ -21,6 +21,7 @@
         <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density"
             android:name=".MainActivity"
+            android:supportsPictureInPicture="true"
             android:label="${mainLabel}"
             android:theme="@style/AppTheme.NoActionBarLaunch"
             android:launchMode="singleTask"
@@ -138,6 +139,32 @@
             android:name=".track.TrackRecorderService"
             android:foregroundServiceType="location"
             android:exported="false" />
+
+        <!-- Media library player: Media3 starts and stops its foreground
+             itself. Exported because the system's controllers (media
+             notification, lock screen, Bluetooth, media card) bind it;
+             onConnect rejects every controller Media3 does not trust. The
+             MediaBrowserService action lets Android's media card find the
+             session to resume the last queue. -->
+        <service
+            android:name=".media.MediaPlaybackService"
+            android:foregroundServiceType="mediaPlayback"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+                <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
+        <!-- A headset's Play with the app closed: Media3's media button
+             receiver starts the player, which resumes the last queue; this
+             subclass says a foreground start Android refuses. -->
+        <receiver
+            android:name=".media.PlayerButtonReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
 
         <!-- Passerelle SMS.
 
@@ -353,10 +380,6 @@
             android:exported="false"
             android:theme="@style/AppTheme.NoActionBar" />
 
-        <meta-data
-            android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
-            android:value="com.google.android.exoplayer2.ext.cast.DefaultCastOptionsProvider" />
-
         <!-- No module downloaded by Google Play. io.ionic.libs:ioncamera-android
              (pulled by @capacitor/camera) declares this service with the
              metadata photopicker_activity:0:required, which makes Google Play
@@ -468,6 +491,8 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <!-- API 34+: foreground service of type location (track recorder). -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <!-- API 34+: foreground service of type mediaPlayback (media library player). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
     <uses-feature android:name="android.hardware.sensor.compass" android:required="false" />
     <!-- Stream Deck USB Host -->
@@ -541,9 +566,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
 
-    <!-- Media library « All phone media » and the video player, Android 12 and earlier -->
+    <!-- Media library « All phone media », Android 12 and earlier -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
-    <!-- CapacitorVideoPlayer Plugin (legacy, no-op on API 33+) -->
+    <!-- @capacitor/filesystem and @capacitor/camera, public folders on Android 12 and earlier -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 
     <!-- Passerelle SMS -->
