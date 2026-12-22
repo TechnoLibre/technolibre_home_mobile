@@ -20,6 +20,7 @@ import { isHttpAllowed } from "../../../services/odoo/httpPolicy";
 import { defaultOfferDeps, offerPwnedCheck } from "../../../services/security/pwnedOffer";
 
 import { HeadingComponent } from "../../heading/heading_component";
+import { PasswordFieldComponent } from "../../password_field/password_field_component";
 
 /** `scan` and `login` are entered from the route; the others follow a scan. */
 type PairStep = "scan" | "claiming" | "chat_password" | "login";
@@ -51,7 +52,9 @@ const SHORT_ROUTE = "/applications/pair/:mode";
  * option (httpPolicy) gets nothing, and the step says so; one it allows gets
  * a password only once the user ticks the cleartext box for that very host,
  * on this step and on the login step alike. Every secret field is emptied when its step is
- * left, and the claimed record is dropped when the screen is.
+ * left, and the claimed record is dropped when the screen is. Both password
+ * fields are PasswordFieldComponent: masked when their step shows, their
+ * eye shows the typed password, and a submit masks it again.
  */
 export class ApplicationsPairComponent extends EnhancedComponent {
 	static template = xml`
@@ -115,9 +118,9 @@ export class ApplicationsPairComponent extends EnhancedComponent {
           </t>
           <div class="app-pair__form-group">
             <label for="app-pair__chat_password"><t t-esc="t('label.password')"/></label>
-            <input type="password" id="app-pair__chat_password" autocomplete="off"
-                   t-att-placeholder="t('placeholder.password')" t-model="state.password"
-                   t-att-disabled="state.busy"/>
+            <PasswordFieldComponent id="'app-pair__chat_password'" placeholder="t('placeholder.password')"
+                                    value="state.password" disabled="state.busy"
+                                    onInput.bind="onChatPasswordInput"/>
             <p class="app-pair__warning" t-esc="t('pairing.password_warning')"/>
           </div>
           <p t-if="state.busy" class="app-pair__status" role="status" t-esc="t('pairing.chat_password.checking')"/>
@@ -159,8 +162,9 @@ export class ApplicationsPairComponent extends EnhancedComponent {
           </div>
           <div class="app-pair__form-group">
             <label for="app-pair__password"><t t-esc="t('label.password')"/></label>
-            <input type="password" id="app-pair__password" autocomplete="off" required="true"
-                   t-att-placeholder="t('placeholder.password')" t-model="state.login.password"/>
+            <PasswordFieldComponent id="'app-pair__password'" required="true"
+                                    placeholder="t('placeholder.password')" value="state.login.password"
+                                    onInput.bind="onLoginPasswordInput"/>
             <p class="app-pair__warning" t-esc="t('pairing.password_warning')"/>
           </div>
           <div class="app-pair__form-group">
@@ -191,7 +195,7 @@ export class ApplicationsPairComponent extends EnhancedComponent {
     </div>
   `;
 
-	static components = { HeadingComponent };
+	static components = { HeadingComponent, PasswordFieldComponent };
 
 	/** The record the scan created; kept out of the reactive state. */
 	private claimed: Application | null = null;
@@ -307,6 +311,16 @@ export class ApplicationsPairComponent extends EnhancedComponent {
 		} finally {
 			this.state.busy = false;
 		}
+	}
+
+	/** Keeps the typed password of the `chat_password` step. */
+	onChatPasswordInput(value: string): void {
+		this.state.password = value;
+	}
+
+	/** Keeps the typed password of the `login` step. */
+	onLoginPasswordInput(value: string): void {
+		this.state.login.password = value;
 	}
 
 	/** Leaves the record without a password; the chat asks for it later. */

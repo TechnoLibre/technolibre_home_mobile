@@ -110,7 +110,7 @@ describe("ApplicationsAddComponent layout", () => {
     it("the eye shows and hides the password", async () => {
         await mountPage();
         const input = $<HTMLInputElement>("#app-add__password")!;
-        const eye = $<HTMLButtonElement>("button.app-add__eye")!;
+        const eye = $<HTMLButtonElement>("button.password-field__eye")!;
         expect(input.getAttribute("type")).toBe("password");
         expect(eye.getAttribute("type")).toBe("button");
         expect(eye.getAttribute("aria-pressed")).toBe("false");
@@ -123,8 +123,8 @@ describe("ApplicationsAddComponent layout", () => {
         eye.click();
         await settle();
         expect(input.getAttribute("type")).toBe("password");
-        const css = sheet(PAGE_SCSS);
-        expect(declsOf(css, "#applications-add-component .app-add__eye")).toMatchObject({ height: "2.75rem", width: "2.75rem" });
+        const css = sheet("components/password_field/password_field_component.scss");
+        expect(declsOf(css, ".password-field__eye")).toMatchObject({ height: "3rem", width: "3rem" });
     });
 
     it("the password keeps a short line, its long warning behind the help", async () => {
