@@ -1,11 +1,13 @@
 package ca.erplibre.home.call;
 
+import android.annotation.SuppressLint;
 import android.content.Context;
 import android.os.Build;
 
 /**
  * What the platform does for the app's one call: Telecom on API 26+
- * (CallTelecomBackend). The call's name, texts and session are in
+ * (CallTelecomBackend), the app's own audio and notifications below
+ * (CallLegacyBackend). The call's name, texts and session are in
  * CallSession before startOutgoing and reportIncoming run, and its slot is
  * claimed in CallRegistry. Methods for a call id that is not the app's
  * call do nothing.
@@ -33,9 +35,20 @@ public interface CallBackend {
     /** Ends the call with an end cause of CallCauses, removes its notifications and forgets it. */
     void end(String callId, String cause);
 
-    /** The process's backend, made at the first call; null below API 26. */
+    /** The process's backend, made at the first call for the device's API level. */
     static CallBackend shared(Context c) {
         return Shared.get(c);
+    }
+
+    /**
+     * The backend for API level sdk: CallTelecomBackend from 26,
+     * CallLegacyBackend below. Neither constructor calls Android, so c may
+     * be null until the backend's first call.
+     */
+    // sdk is Build.VERSION.SDK_INT outside the tests: CallTelecomBackend is made from API 26 only.
+    @SuppressLint("NewApi")
+    static CallBackend forSdk(int sdk, Context c) {
+        return sdk >= Build.VERSION_CODES.O ? new CallTelecomBackend(c) : new CallLegacyBackend(c);
     }
 
     /** Holds the process's backend. */
@@ -45,9 +58,7 @@ public interface CallBackend {
         private Shared() {}
 
         static synchronized CallBackend get(Context c) {
-            if (instance == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                instance = new CallTelecomBackend(c.getApplicationContext());
-            }
+            if (instance == null) instance = forSdk(Build.VERSION.SDK_INT, c.getApplicationContext());
             return instance;
         }
     }

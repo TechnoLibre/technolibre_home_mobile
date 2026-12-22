@@ -24,8 +24,9 @@ import java.util.List;
  * The platform work is the backend's (CallBackend.shared): this class names
  * no Android class newer than API 24 in a member or a lambda, since
  * Capacitor resolves every member signature at registration
- * (PluginApiLevelTest). Below API 26 there is no backend yet: every call is
- * refused (ok false).
+ * (PluginApiLevelTest). Telecom carries the call from API 26
+ * (CallTelecomBackend); below, the app's own audio and notifications do
+ * (CallLegacyBackend), without hold.
  *
  * Events: "callEvent" {callId, type, ...} (CallNativeEvent). An event of the
  * user's choice (answer, reject, hangup, hold, unhold) is kept until the

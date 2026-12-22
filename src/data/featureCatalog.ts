@@ -8132,7 +8132,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                                 + "Telecom call (CallTelecomBackend, CallConnectionService): an invitation rings with a "
                                 + "plain notification with Answer and Decline, a muted one shows without ringing; a "
                                 + "foreground service of type phoneCall, plus microphone while it is live, carries the "
-                                + "call with its ongoing notification (CallForegroundService, CallNotifier). The "
+                                + "call with its ongoing notification (CallForegroundService, CallNotifier). Below "
+                                + "Android 8 there is no Telecom (CallLegacyBackend): the same notifications and "
+                                + "service carry the call, the app takes the communication audio mode and the audio "
+                                + "focus itself, offers the earpiece and the speaker, and has no hold. The "
                                 + "account session of the call stays in memory (CallSession): swiping the app away "
                                 + "from Recents sends leave_call natively, and Decline with no page left ends the "
                                 + "invitation natively. Telecom knows a call by a random token, never by its account. "
@@ -8157,7 +8160,11 @@ export const FEATURE_TREE: FeatureNode[] = [
                                 + "notification simple avec Répondre et Refuser, une invitation en sourdine s'affiche "
                                 + "sans sonner ; un service de premier plan de type phoneCall, plus microphone tant "
                                 + "qu'il est ouvert, porte l'appel avec sa notification d'appel en cours "
-                                + "(CallForegroundService, CallNotifier). La session du compte reste en mémoire "
+                                + "(CallForegroundService, CallNotifier). Avant Android 8, sans Telecom "
+                                + "(CallLegacyBackend), les mêmes notifications et le même service portent l'appel, "
+                                + "l'app prend elle-même le mode audio de communication et le focus audio, offre "
+                                + "l'écouteur et le haut-parleur, sans mise en attente. "
+                                + "La session du compte reste en mémoire "
                                 + "(CallSession) : balayer l'app des Récents envoie leave_call en natif, et Refuser "
                                 + "sans page restante termine l'invitation en natif. Telecom connaît un appel par un "
                                 + "jeton aléatoire, jamais par son compte. Dès Android 12, BLUETOOTH_CONNECT est "
@@ -8177,6 +8184,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                             "android/app/src/main/java/ca/erplibre/home/call/CallPlugin.java",
                             "android/app/src/main/java/ca/erplibre/home/call/CallBackend.java",
                             "android/app/src/main/java/ca/erplibre/home/call/CallTelecomBackend.java",
+                            "android/app/src/main/java/ca/erplibre/home/call/CallLegacyBackend.java",
                             "android/app/src/main/java/ca/erplibre/home/call/CallConnectionService.java",
                             "android/app/src/main/java/ca/erplibre/home/call/CallConnections.java",
                             "android/app/src/main/java/ca/erplibre/home/call/CallConnection.java",
@@ -8205,6 +8213,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                             "android/app/src/test/java/ca/erplibre/home/call/CallServiceSlotTest.java",
                             "android/app/src/test/java/ca/erplibre/home/call/CallNotifierAnswerTest.java",
                             "android/app/src/test/java/ca/erplibre/home/call/CallSessionTokenTest.java",
+                            "android/app/src/test/java/ca/erplibre/home/call/CallLegacyBackendTest.java",
                             "android/app/src/test/java/ca/erplibre/home/chatpush/CallSessionHoldTest.java",
                             "android/app/src/test/java/ca/erplibre/home/chatpush/OdooActionsTest.java",
                         ],
