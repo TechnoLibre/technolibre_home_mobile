@@ -1681,6 +1681,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   refuses a subnet larger than /22, asks first in a dialog that names
   the network, its subnet, its gateway and its address count, and never
   runs beside a security scan
+- **Android rename checks its tools first** — `rename_android.sh` checks
+  every command it calls before changing any file: a missing rsync stopped
+  it after the ids were rewritten, the sources still in the old package
+  directory. In a terminal it offers to run
+  `sudo apt install` and waits for the answer. `--check-tools` makes only
+  this check, for a caller to run before its own changes. A rerun finishes
+  the move of a run stopped halfway and removes the directories it left
+  empty, a new package inside the old one is refused, and a project
+  without `kotlin/` no longer ends the script in error
 
 ### Security
 - **Secrets masked in the history** — before a read or a QR code made
@@ -3877,6 +3886,16 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   plus grand qu'un /22, demande d'abord dans un dialogue qui nomme le
   réseau, son sous-réseau, sa passerelle et son nombre d'adresses, et ne
   tourne jamais à côté d'un balayage de sécurité
+- **Le renommage Android vérifie d'abord ses outils** — `rename_android.sh`
+  vérifie chaque commande qu'il appelle avant de modifier un fichier : un
+  rsync absent arrêtait le script après la réécriture des identifiants, les
+  sources encore dans l'ancien dossier de paquet. Dans un terminal, il
+  propose de lancer `sudo apt install` et attend la réponse.
+  `--check-tools` ne fait que cette vérification, qu'un appelant lance
+  avant ses propres modifications. Une nouvelle exécution termine le
+  déplacement d'une exécution arrêtée en chemin et retire les dossiers
+  qu'elle a laissés vides, un nouveau paquet à l'intérieur de l'ancien est
+  refusé, et un projet sans `kotlin/` ne termine plus le script en erreur
 
 ### Sécurité
 - **Secrets masqués dans l'historique** — avant qu'une lecture ou un QR
