@@ -8124,22 +8124,33 @@ export const FEATURE_TREE: FeatureNode[] = [
                                 + "(CallRegistry), reports each end cause of the call lifecycle to Telecom as its "
                                 + "disconnect cause (CallCauses, an unknown cause is an error), and lists the audio "
                                 + "routes from Telecom's route mask as earpiece, wired, speaker, then one route per "
-                                + "Bluetooth device (CallRoutes). MANAGE_OWN_CALLS and the phoneCall and microphone "
-                                + "service types are granted at install; the microphone is asked before a call.",
+                                + "Bluetooth device (CallRoutes). Below Android 12 the WebView's speakerphone request "
+                                + "outvotes Telecom's route: CallSpeakerGuard sets the speakerphone flag back to the "
+                                + "route Telecom reports for the live call, a bounded number of times, asks Telecom "
+                                + "again for the route the user chose when it lands on the speaker, and turns the flag "
+                                + "off after the call (CallSpeakerPolicy). MANAGE_OWN_CALLS and the phoneCall and "
+                                + "microphone service types are granted at install; the microphone is asked before a "
+                                + "call.",
                             fr: "Le plugin ErplibreCall (src/plugins/callPlugin.ts) nomme un appel "
                                 + "« <compte>/<canal> ». Le code natif ne tient qu'un appel à la fois, tous comptes "
                                 + "confondus (CallRegistry), transmet à Telecom chaque cause de fin du cycle de vie "
                                 + "comme cause de déconnexion (CallCauses, une cause inconnue est une erreur), et "
                                 + "liste les routes audio depuis le masque de routes de Telecom : écouteur, filaire, "
-                                + "haut-parleur, puis une route par appareil Bluetooth (CallRoutes). "
-                                + "MANAGE_OWN_CALLS et les types de service phoneCall et microphone sont accordés à "
-                                + "l'installation ; le micro est demandé avant un appel.",
+                                + "haut-parleur, puis une route par appareil Bluetooth (CallRoutes). Avant Android 12, "
+                                + "la demande de haut-parleur de la WebView l'emporte sur la route de Telecom : "
+                                + "CallSpeakerGuard remet le haut-parleur d'accord avec la route que Telecom donne pour "
+                                + "l'appel en cours, un nombre borné de fois, redemande à Telecom la route choisie quand "
+                                + "il retombe sur le haut-parleur, et coupe le haut-parleur après l'appel "
+                                + "(CallSpeakerPolicy). MANAGE_OWN_CALLS et les types de service phoneCall et microphone "
+                                + "sont accordés à l'installation ; le micro est demandé avant un appel.",
                         },
                         files: [
                             "src/plugins/callPlugin.ts",
                             "android/app/src/main/java/ca/erplibre/home/call/CallCauses.java",
                             "android/app/src/main/java/ca/erplibre/home/call/CallRegistry.java",
                             "android/app/src/main/java/ca/erplibre/home/call/CallRoutes.java",
+                            "android/app/src/main/java/ca/erplibre/home/call/CallSpeakerPolicy.java",
+                            "android/app/src/main/java/ca/erplibre/home/call/CallSpeakerGuard.java",
                             "android/app/src/main/AndroidManifest.xml",
                         ],
                         tests: [
@@ -8147,6 +8158,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                             "android/app/src/test/java/ca/erplibre/home/call/CallCausesTest.java",
                             "android/app/src/test/java/ca/erplibre/home/call/CallRegistryTest.java",
                             "android/app/src/test/java/ca/erplibre/home/call/CallRoutesTest.java",
+                            "android/app/src/test/java/ca/erplibre/home/call/CallSpeakerPolicyTest.java",
+                            "android/app/src/test/java/ca/erplibre/home/call/CallSpeakerGuardTest.java",
                         ],
                     },
                 ],
