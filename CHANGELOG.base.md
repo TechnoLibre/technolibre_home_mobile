@@ -1265,6 +1265,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   sits beside it; after the app was closed, the mini-player comes back
   paused on the last queue, and its ✕ puts it away. Removing a folder
   stops its album and forgets its positions
+- **Media library: calls in the app** — a call in the app, which Android
+  does not announce to players, pauses the music too; it resumes at the
+  end of the call unless it was paused or changed meanwhile, and a play
+  during the call keeps playing until the call ends
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
@@ -3509,6 +3513,11 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   début » est à côté ; après la fermeture de l'appli, le mini-lecteur
   revient en pause sur la dernière file, et son ✕ le range. Retirer un
   dossier arrête son album et oublie ses positions
+- **Bibliothèque média : appels dans l'appli** — un appel dans l'appli,
+  qu'Android n'annonce pas aux lecteurs, met aussi la musique en pause ;
+  elle reprend à la fin de l'appel, sauf si elle a été mise en pause ou
+  changée entre-temps, et une lecture lancée pendant l'appel continue
+  jusqu'à sa fin
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

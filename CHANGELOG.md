@@ -1259,6 +1259,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   sits beside it; after the app was closed, the mini-player comes back
   paused on the last queue, and its ✕ puts it away. Removing a folder
   stops its album and forgets its positions
+- **Media library: calls in the app** — a call in the app, which Android
+  does not announce to players, pauses the music too; it resumes at the
+  end of the call unless it was paused or changed meanwhile, and a play
+  during the call keeps playing until the call ends
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared

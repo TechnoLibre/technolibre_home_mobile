@@ -12732,6 +12732,22 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
                 dependsOn: ["media.player"],
             },
+            {
+                id: "media.call-pause",
+                label: { en: "Pause during calls", fr: "Pause pendant les appels" },
+                description: {
+                    en: "Pauses during a call that takes no audio focus, such as a call in the app, and resumes after unless the person acted; a gesture during the call holds until it ends.",
+                    fr: "Met en pause pendant un appel qui ne prend pas le focus audio, comme un appel dans l'appli, et reprend après sauf geste de la personne ; un geste pendant l'appel tient jusqu'à sa fin.",
+                },
+                status: "experimental",
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/media/CallPause.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/ModeChanges.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/MediaPlaybackService.java",
+                ],
+                tests: ["android/app/src/test/java/ca/erplibre/home/media/CallPauseTest.java"],
+                dependsOn: ["media.player"],
+            },
         ],
     },
 ];

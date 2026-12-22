@@ -30,7 +30,11 @@ import java.util.regex.Pattern;
  * forgotten root stops its album; a foreground start Android refuses is
  * said by a notice; a headset starts nothing without a last session it
  * can reach, and a resume that fails after such a start reaches the
- * foreground with its notice, then stops.
+ * foreground with its notice, then stops. The audio mode is polled while
+ * playing or while CallPause watches, and heard at once on API 31+; a
+ * command of the person cancels the resume that follows the call and
+ * stands until the call ends; headphones gone or the audio focus lost for
+ * good cancel that resume too.
  */
 public class MediaPlaybackServiceSourceTest {
 
@@ -48,6 +52,8 @@ public class MediaPlaybackServiceSourceTest {
         Paths.get("src/main/java/ca/erplibre/home/media/PlayerButtonReceiver.java");
 
     private static final Path NOTICE = Paths.get("src/main/java/ca/erplibre/home/media/PlayerNotice.java");
+
+    private static final Path MODES = Paths.get("src/main/java/ca/erplibre/home/media/ModeChanges.java");
 
     private static int count(String src, String needle) {
         int n = 0;
@@ -381,6 +387,66 @@ public class MediaPlaybackServiceSourceTest {
         assertTrue(resume.contains("playAlbum("));
         String play = body(SERVICE, "private ListenableFuture<SessionResult> playAlbum(");
         assertTrue(play.contains("AlbumLoader.load("));
+    }
+
+    @Test
+    public void the_mode_is_polled_while_it_matters() throws IOException {
+        String src = read(SERVICE);
+        assertTrue(src.contains("CallPause.POLL_MS"));
+        assertTrue(src.contains("getMode()"));
+        assertTrue(src.contains("callPause.onMode("));
+        String watch = body(SERVICE, "private final Runnable modeWatch");
+        assertTrue(watch.contains("player.isPlaying() || callPause.watching()"));
+        int own = watch.indexOf("pausingForCall = true;");
+        assertTrue(own >= 0);
+        assertTrue(watch.indexOf("player.pause()") > own);
+        assertTrue(body(SERVICE, "private final class Calls").contains("watchMode()"));
+        assertTrue(body(SERVICE, "private void watchMode()").contains("main.post(modeWatch)"));
+        assertTrue(body(SERVICE, "public void onCreate()").contains("player.addListener(new Calls())"));
+        assertTrue(body(SERVICE, "public void onDestroy()").contains("main.removeCallbacks(modeWatch)"));
+    }
+
+    @Test
+    public void the_mode_change_is_heard_at_once_from_api_31() throws IOException {
+        String create = body(SERVICE, "public void onCreate()");
+        int guard = create.indexOf("Build.VERSION.SDK_INT >= 31");
+        assertTrue(guard >= 0);
+        assertTrue(create.indexOf("new ModeChanges(") > guard);
+        assertTrue(body(SERVICE, "public void onDestroy()").contains("modeChanges.stop()"));
+        String helper = read(MODES);
+        assertTrue(helper.contains("@RequiresApi(31)"));
+        assertTrue(helper.contains("addOnModeChangedListener("));
+        assertTrue(helper.contains("removeOnModeChangedListener("));
+        assertFalse(read(SERVICE).contains("OnModeChangedListener"));
+    }
+
+    @Test
+    public void a_command_of_the_person_cancels_the_resume_after_a_call() throws IOException {
+        String custom = body(SERVICE, "public ListenableFuture<SessionResult> onCustomCommand(");
+        assertTrue(custom.indexOf("personActed()") > custom.indexOf("PlayerCommands.allowed("));
+        String gesture = body(SERVICE, "public void onPlayWhenReadyChanged(");
+        int user = gesture.indexOf("Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST");
+        int own = gesture.indexOf("pausingForCall");
+        assertTrue(user >= 0 && own > user);
+        assertTrue(gesture.indexOf("personActed()") > own);
+        assertTrue(gesture.indexOf("generation++") > own);
+        assertTrue(body(SERVICE, "public void onPlayerInteractionFinished(").contains("personActed()"));
+        String acted = body(SERVICE, "private void personActed()");
+        assertTrue(acted.contains("callPause.onCommand(audio.getMode())"));
+        assertTrue(acted.indexOf("watchMode()") > acted.indexOf("callPause.watching()"));
+        assertTrue(body(SERVICE, "private static boolean isGesture(").contains("Player.COMMAND_SEEK_TO_NEXT"));
+    }
+
+    @Test
+    public void headphones_unplugged_during_the_call_resume_nothing() throws IOException {
+        String gesture = body(SERVICE, "public void onPlayWhenReadyChanged(");
+        int noisy = gesture.indexOf("Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY");
+        int lost = gesture.indexOf("Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS");
+        int cancel = gesture.indexOf("callPause.cancelResume();");
+        assertTrue(noisy >= 0 && lost >= 0);
+        assertTrue(gesture.indexOf("!playWhenReady") < noisy);
+        assertTrue(cancel > noisy && cancel > lost);
+        assertTrue(cancel < gesture.indexOf("Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST"));
     }
 
     @Test

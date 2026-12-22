@@ -4,7 +4,9 @@ import android.annotation.SuppressLint;
 import android.app.PendingIntent;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.media.AudioManager;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -14,6 +16,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.OptIn;
 import androidx.annotation.RequiresApi;
 import androidx.core.app.ServiceCompat;
+import androidx.core.content.ContextCompat;
 import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
@@ -114,6 +117,19 @@ import java.util.concurrent.RejectedExecutionException;
  * supersede an album still loading. A foreground start Android refuses
  * while the service runs is said by PlayerNotice.resumeFailed.
  *
+ * Calls: Media3's audio focus pauses for a call that takes the focus. A
+ * call that takes none (a WebRTC call in the WebView) shows only in the
+ * audio mode, read every CallPause.POLL_MS while the player plays or
+ * CallPause watches, and at once on API 31+ when the mode changes
+ * (ModeChanges): CallPause pauses the player when such a call starts and
+ * resumes it when the call ends, unless a command of the person came
+ * between (onCustomCommand, a play or pause asked through any controller,
+ * a seek or a change of file). That command stands for the rest of the
+ * call: a play during the call keeps playing, a pause stays paused. A
+ * pause Media3 makes for « headphones unplugged » or a permanent loss of
+ * the audio focus also drops the resume (CallPause.cancelResume), so the
+ * end of the call never plays on the loudspeaker or over another app.
+ *
  * running() is true from onCreate to onDestroy; any thread may read it.
  */
 @OptIn(markerClass = UnstableApi.class)
@@ -157,6 +173,16 @@ public class MediaPlaybackService extends MediaSessionService {
      * looper.
      */
     private boolean owesForeground;
+    private final CallPause callPause = new CallPause();
+    private AudioManager audio;
+    /** The audio mode listener on API 31+, null below. */
+    private ModeChanges modeChanges;
+    /**
+     * Set while modeWatch pauses or resumes the player itself: Media3
+     * reports that change as a request of the person, which it is not.
+     * Main looper.
+     */
+    private boolean pausingForCall;
     /** Saves the position, then again every SAVE_EVERY_MS while the player plays. */
     private final Runnable saver = new Runnable() {
         @Override
@@ -164,6 +190,31 @@ public class MediaPlaybackService extends MediaSessionService {
             if (destroyed) return;
             savePosition();
             if (player.isPlaying()) main.postDelayed(this, ResumePolicy.SAVE_EVERY_MS);
+        }
+    };
+
+    /**
+     * Reads the audio mode and pauses or resumes the player as CallPause
+     * says, then again every POLL_MS while the player plays or CallPause
+     * watches.
+     */
+    private final Runnable modeWatch = new Runnable() {
+        @Override
+        public void run() {
+            if (destroyed) return;
+            CallPause.Action action = callPause.onMode(audio.getMode(), player.isPlaying());
+            if (action == CallPause.Action.PAUSE || (action == CallPause.Action.RESUME
+                && player.getMediaItemCount() > 0)) {
+                pausingForCall = true;
+                try {
+                    if (action == CallPause.Action.PAUSE) player.pause();
+                    else player.play();
+                } finally {
+                    pausingForCall = false;
+                }
+            }
+            main.removeCallbacks(this);
+            if (player.isPlaying() || callPause.watching()) main.postDelayed(this, CallPause.POLL_MS);
         }
     };
 
@@ -178,6 +229,10 @@ public class MediaPlaybackService extends MediaSessionService {
         prefs = PlayerPrefs.of(this);
         store = new ResumeStore(prefs);
         strings = PlayerStrings.read(prefs);
+        audio = (AudioManager) getSystemService(AUDIO_SERVICE);
+        if (Build.VERSION.SDK_INT >= 31) {
+            modeChanges = new ModeChanges(audio, ContextCompat.getMainExecutor(this), this::watchMode);
+        }
         ForegroundNotice.ensureChannel(this, PlayerNotice.channel(strings.get("channel")));
         player = new ExoPlayer.Builder(this)
             .setAudioAttributes(new AudioAttributes.Builder()
@@ -198,6 +253,7 @@ public class MediaPlaybackService extends MediaSessionService {
         player.addListener(new Errors());
         player.addListener(new Gestures());
         player.addListener(new Positions());
+        player.addListener(new Calls());
         setListener(new MediaSessionService.Listener() {
             @RequiresApi(31)
             @Override
@@ -226,6 +282,8 @@ public class MediaPlaybackService extends MediaSessionService {
         running = false;
         savePosition();
         main.removeCallbacks(saver);
+        main.removeCallbacks(modeWatch);
+        if (Build.VERSION.SDK_INT >= 31 && modeChanges != null) modeChanges.stop();
         clearListener();
         destroyed = true;
         session.release();
@@ -504,6 +562,7 @@ public class MediaPlaybackService extends MediaSessionService {
     private SessionResult forgetRoot(String rootId) {
         generation++;
         if (album != null && album.rootId.equals(rootId)) {
+            personActed();
             current(null, Collections.<String, String[]>emptyMap());
             player.stop();
             player.clearMediaItems();
@@ -532,6 +591,30 @@ public class MediaPlaybackService extends MediaSessionService {
         PlayerStrings.write(prefs, sent);
         strings = PlayerStrings.read(prefs);
         session.setMediaButtonPreferences(ImmutableList.of(stopButton()));
+    }
+
+    /** Reads the audio mode on the next turn of the main looper, then as modeWatch goes on. */
+    private void watchMode() {
+        main.removeCallbacks(modeWatch);
+        main.post(modeWatch);
+    }
+
+    /**
+     * A command of the person: CallPause drops the resume after a call and,
+     * during a call, keeps reading the mode until that call ends. Main looper.
+     */
+    private void personActed() {
+        callPause.onCommand(audio.getMode());
+        if (callPause.watching()) watchMode();
+    }
+
+    /** Whether commands, those of one controller interaction, hold a play, pause, stop, seek or change of file. */
+    private static boolean isGesture(Player.Commands commands) {
+        return commands.containsAny(Player.COMMAND_PLAY_PAUSE, Player.COMMAND_STOP,
+            Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM, Player.COMMAND_SEEK_TO_DEFAULT_POSITION,
+            Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM, Player.COMMAND_SEEK_TO_PREVIOUS,
+            Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, Player.COMMAND_SEEK_TO_NEXT,
+            Player.COMMAND_SEEK_TO_MEDIA_ITEM, Player.COMMAND_SEEK_BACK, Player.COMMAND_SEEK_FORWARD);
     }
 
     /** The JSON object under KEY_JSON, an empty one when absent; null when it does not parse. */
@@ -580,6 +663,9 @@ public class MediaPlaybackService extends MediaSessionService {
             if (!PlayerCommands.allowed(action, ownApp, controller.isTrusted())) {
                 return Futures.immediateFuture(new SessionResult(SessionError.ERROR_PERMISSION_DENIED));
             }
+            // FORGET_ROOT follows the removal of a folder: it cancels the
+            // resume after a call only for the album it stops.
+            if (!PlayerCommands.FORGET_ROOT.equals(action)) personActed();
             if (PlayerCommands.STOP.equals(action)) {
                 generation++;
                 savePosition();
@@ -679,6 +765,14 @@ public class MediaPlaybackService extends MediaSessionService {
             return result;
         }
 
+        /** A play, pause, seek or change of file of any controller cancels the resume after a call. */
+        @Override
+        public void onPlayerInteractionFinished(@NonNull MediaSession session,
+                                                @NonNull MediaSession.ControllerInfo controller,
+                                                @NonNull Player.Commands playerCommands) {
+            if (isGesture(playerCommands)) personActed();
+        }
+
         /** Refuses every item a controller sends: the queue comes from PLAY_ALBUM alone. */
         @Override
         public ListenableFuture<List<MediaItem>> onAddMediaItems(@NonNull MediaSession session,
@@ -699,12 +793,37 @@ public class MediaPlaybackService extends MediaSessionService {
         }
     }
 
-    /** A pause the person asks for, from any controller, supersedes an album still loading. */
+    /**
+     * A play or pause the person asks for, from any controller, cancels
+     * the resume after a call; a pause also supersedes an album still
+     * loading. The service's own pause and resume for a call count as
+     * neither. Media3's pause for « headphones unplugged » or a permanent
+     * loss of the audio focus cancels the resume after a call too: ExoPlayer
+     * reports it even on a player the call already paused, since the
+     * reason changes.
+     */
     private final class Gestures implements Player.Listener {
 
         @Override
         public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
-            if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) generation++;
+            if (!playWhenReady && (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY
+                || reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS)) {
+                callPause.cancelResume();
+                return;
+            }
+            if (reason != Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST || pausingForCall) return;
+            personActed();
+            if (!playWhenReady) generation++;
+        }
+    }
+
+    /** Playing starts reading the audio mode at once, for a call already under way. */
+    private final class Calls implements Player.Listener {
+
+        @Override
+        public void onIsPlayingChanged(boolean isPlaying) {
+            if (!isPlaying) return;
+            watchMode();
         }
     }
 

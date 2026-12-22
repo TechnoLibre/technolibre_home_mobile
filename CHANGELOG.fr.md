@@ -1421,6 +1421,11 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   début » est à côté ; après la fermeture de l'appli, le mini-lecteur
   revient en pause sur la dernière file, et son ✕ le range. Retirer un
   dossier arrête son album et oublie ses positions
+- **Bibliothèque média : appels dans l'appli** — un appel dans l'appli,
+  qu'Android n'annonce pas aux lecteurs, met aussi la musique en pause ;
+  elle reprend à la fin de l'appel, sauf si elle a été mise en pause ou
+  changée entre-temps, et une lecture lancée pendant l'appel continue
+  jusqu'à sa fin
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un
