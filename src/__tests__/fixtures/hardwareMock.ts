@@ -272,6 +272,7 @@ export function makeHardwareMock(): HardwareMock {
         playTestSound: vi.fn(async () => ({ run: 1 })),
         startLoopback: vi.fn(async () => ({ run: 1 })),
         stopSpeakerTest: vi.fn(async () => undefined),
+        setImmersive: vi.fn(async () => undefined),
         checkPermissions: vi.fn(async () => ({ camera: "granted", microphone: "granted" })),
         requestPermissions: vi.fn(async () => ({ camera: "granted", microphone: "granted" })),
         addListener: vi.fn(async (name: string, fn: (e: unknown) => void) => {

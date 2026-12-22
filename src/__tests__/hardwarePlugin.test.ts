@@ -44,6 +44,7 @@ const native = vi.hoisted(() => ({
     playTestSound: vi.fn(),
     startLoopback: vi.fn(),
     stopSpeakerTest: vi.fn(),
+    setImmersive: vi.fn(),
     addListener: vi.fn(),
 }));
 
@@ -298,5 +299,14 @@ describe("HardwarePlugin TS bridge", () => {
         native.stopSpeakerTest.mockResolvedValue(undefined);
         await HardwarePlugin.stopSpeakerTest();
         expect(native.stopSpeakerTest).toHaveBeenCalled();
+    });
+
+    it("passes setImmersive's switch to native and lets missing_value through", async () => {
+        native.setImmersive.mockResolvedValue(undefined);
+        await HardwarePlugin.setImmersive({ on: true });
+        await HardwarePlugin.setImmersive({ on: false });
+        expect(native.setImmersive.mock.calls).toEqual([[{ on: true }], [{ on: false }]]);
+        native.setImmersive.mockRejectedValue({ code: "missing_value" });
+        await expect(HardwarePlugin.setImmersive({ on: true })).rejects.toEqual({ code: "missing_value" });
     });
 });

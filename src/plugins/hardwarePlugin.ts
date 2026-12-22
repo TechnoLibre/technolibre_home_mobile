@@ -86,6 +86,11 @@ import type { BatteryPlugged } from "./deviceStatsPlugin";
  * page asks; startLoopback never asks and rejects `mic_denied` without it,
  * and `mic_busy` while a level meter runs. The recording stays in memory
  * and is cleared after its playback.
+ *
+ * setImmersive hides the status and navigation bars ({on: true}), a swipe
+ * from an edge showing them for a moment, or shows them again; it resolves
+ * once applied. Nothing native shows them back by itself: the page that
+ * hides them shows them again when it closes.
  */
 
 export type TorchState = "on" | "off" | "unavailable";
@@ -803,6 +808,8 @@ export interface HardwarePluginInterface {
     startLoopback(): Promise<{ run: number }>;
     /** Stops the running speaker test, without an event; resolves when none runs. */
     stopSpeakerTest(): Promise<void>;
+    /** Hides the system bars (`on`) or shows them; rejects `missing_value` without a boolean. */
+    setImmersive(o: { on: boolean }): Promise<void>;
     /** Capacitor's: the state of RECORD_AUDIO under `microphone`, of CAMERA under `camera`. */
     checkPermissions(): Promise<Record<HardwarePermission, PermissionState>>;
     /** Capacitor's: asks the aliased permissions Android still asks for, then resolves their state. */

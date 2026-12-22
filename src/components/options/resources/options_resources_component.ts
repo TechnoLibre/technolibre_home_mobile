@@ -21,6 +21,7 @@ import { readGpuRenderer } from "./gpu_renderer";
 import { ResourceRowComponent } from "./resource_row_component";
 import { HardwareSectionComponent } from "./hardware_section_component";
 import { ScreenSettingsComponent } from "./screen_settings_component";
+import { ScreenTestComponent } from "./screen_test_component";
 import { SoundSettingsComponent } from "./sound_settings_component";
 import { MicrophonesComponent } from "./microphones_component";
 import { SpeakerTestComponent } from "./speaker_test_component";
@@ -87,7 +88,9 @@ const ROW_SECTIONS: SectionId[] = ["battery", "networks", "storage", "sensors", 
  * Sensors and GNSS run only while their section is open. A section holding
  * HardwarePlugin cards mounts a HardwareSectionComponent for its part only
  * while open, which reads at mount and watches only while `state.active`;
- * Écran mounts a ScreenSettingsComponent the same way, above it, Son et
+ * Écran mounts a ScreenSettingsComponent the same way, above it, and a
+ * ScreenTestComponent, whose full-screen layer stays open while
+ * `state.active` is false and follows the app's pause itself; Son et
  * micros a SoundSettingsComponent, a SpeakerTestComponent and a
  * MicrophonesComponent, Boutons et vibreur a ButtonsComponent, and Port
  * USB a UsbPortComponent, which reads the port again at the page's
@@ -308,6 +311,7 @@ export class OptionsResourcesComponent extends EnhancedComponent {
                                     </t>
                                 </div>
                                 <ScreenSettingsComponent t-if="id === 'display'" active="state.active"/>
+                                <ScreenTestComponent t-if="id === 'display'" active="state.active"/>
                                 <SoundSettingsComponent t-if="id === 'audio'" active="state.active"/>
                                 <SpeakerTestComponent t-if="id === 'audio'" active="state.active"/>
                                 <MicrophonesComponent t-if="id === 'audio'" active="state.active"/>
@@ -329,6 +333,7 @@ export class OptionsResourcesComponent extends EnhancedComponent {
         HardwareSectionComponent,
         ResourceIconComponent,
         ScreenSettingsComponent,
+        ScreenTestComponent,
         SoundSettingsComponent,
         SpeakerTestComponent,
         MicrophonesComponent,

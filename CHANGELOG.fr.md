@@ -294,6 +294,12 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   demande si chacun a été entendu ; une boucle micro enregistre 3 s au
   toucher et les rejoue, sans rien garder. Un rappel de baisser le volume
   s'affiche toujours, un avertissement au-dessus de la moitié du volume
+- **Test de l'écran** — Options › Ressources système › Écran montre des
+  couleurs unies sur tout l'écran pour trouver les pixels morts, une
+  grille à colorier du doigt qui liste les cases jamais touchées, un gris
+  uniforme pour le marquage OLED, et chaque doigt posé numéroté jusqu'à
+  dix. Chaque test est immersif à pleine luminosité, et retour en sort à
+  toute étape
 - **Vérifications uiautomator des familles et des tests de Ressources** —
   le scénario `resources` vérifie les quatre familles, qu'aucun des deux
   guides n'y figure plus, « Tout ouvrir », « Sur cette page », qui amène

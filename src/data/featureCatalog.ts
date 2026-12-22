@@ -5545,6 +5545,52 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
             },
             {
+                id: "system.device-screen-test",
+                label: { en: "Screen test", fr: "Test de l'écran" },
+                description: {
+                    en: "Options › Resources › Display: solid colours over the whole screen to find dead pixels, a grid to colour with a finger that lists the cells never touched, a uniform grey for OLED burn-in, and every finger on the screen numbered up to ten. Each test is immersive at full brightness, and back leaves it at any step.",
+                    fr: "Options › Ressources › Écran : des couleurs unies sur tout l'écran pour trouver les pixels morts, une grille à colorier du doigt qui liste les cases jamais touchées, un gris uniforme pour le marquage OLED, et chaque doigt posé numéroté jusqu'à dix. Chaque test est immersif à pleine luminosité, et retour en sort à toute étape.",
+                },
+                dependsOn: ["system.hardware-measures", "system.device-resources"],
+                status: "experimental",
+                howItWorks: {
+                    en: "Écran mounts a ScreenTestComponent only while the section is open. Each test opens a "
+                        + "ScreenTestLayerComponent fixed over the whole page, above the header and the "
+                        + "navigation: HardwarePlugin.setImmersive hides the system bars through ImmersiveMode "
+                        + "(WindowInsetsControllerCompat, bars shown for a moment by an edge swipe), a "
+                        + "ScreenHold keeps the screen on at full brightness, and a BackEntry gives the layer "
+                        + "its own history entry, so Android's back ends the test with its result so far. "
+                        + "The grid has cells of 60 px, at least 3 × 3, rebuilt at each resize until the "
+                        + "first touch; each pointer colours every cell its path crosses since its previous "
+                        + "position. Multi-touch numbers up to ten fingers, a new one taking the smallest "
+                        + "free number. Every way out shows the bars and gives the brightness back; the "
+                        + "app's pause releases the screen and the resume takes it again.",
+                    fr: "Écran monte un ScreenTestComponent seulement tant que la section est ouverte. Chaque "
+                        + "test ouvre un ScreenTestLayerComponent fixé sur toute la page, au-dessus de "
+                        + "l'en-tête et de la navigation : HardwarePlugin.setImmersive cache les barres "
+                        + "système par ImmersiveMode (WindowInsetsControllerCompat, barres montrées un moment "
+                        + "par un glissement depuis un bord), un ScreenHold garde l'écran allumé à pleine "
+                        + "luminosité, et un BackEntry donne au calque sa propre entrée d'historique, si bien "
+                        + "que le retour d'Android termine le test avec son résultat jusque-là. La grille a "
+                        + "des cases de 60 px, au moins 3 × 3, reconstruite à chaque redimensionnement "
+                        + "jusqu'au premier toucher ; chaque pointeur colorie toutes les cases que son trajet "
+                        + "traverse depuis sa position précédente. Le multi-touch numérote jusqu'à dix doigts, "
+                        + "un nouveau prenant le plus petit numéro libre. Chaque sortie rend les barres et la "
+                        + "luminosité ; la pause de l'appli libère l'écran et la reprise le reprend.",
+                },
+                demo: { kind: "route", url: "/options/resources" },
+                files: [
+                    "src/components/options/resources/screen_test_component.ts",
+                    "src/components/options/resources/screen_test_layer_component.ts",
+                    "src/components/options/resources/screen_test_view.ts",
+                    "src/components/options/resources/screen_test_component.scss",
+                    "android/app/src/main/java/ca/erplibre/home/ImmersiveMode.java",
+                ],
+                tests: [
+                    "src/__tests__/screenTest.test.ts",
+                ],
+            },
+            {
                 id: "system.repair-guide",
                 label: { en: "Repair guide", fr: "Guide de réparation" },
                 description: {

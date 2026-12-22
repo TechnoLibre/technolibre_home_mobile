@@ -267,6 +267,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   was heard; a microphone loop records 3 s at the touch and plays them
   back, kept nowhere. A reminder to turn the volume down shows always, a
   warning above half volume
+- **Screen test** — Options › System resources › Display shows solid
+  colours over the whole screen to find dead pixels, a grid to colour with
+  a finger that lists the cells never touched, a uniform grey for OLED
+  burn-in, and every finger on the screen numbered up to ten. Each test is
+  immersive at full brightness, and back leaves it at any step
 - **uiautomator checks of the Resources families and tests** — the
   `resources` scenario checks the four families, that neither guide is
   listed there any more, « Open all », « On this page », which brings a
@@ -2198,6 +2203,12 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   demande si chacun a été entendu ; une boucle micro enregistre 3 s au
   toucher et les rejoue, sans rien garder. Un rappel de baisser le volume
   s'affiche toujours, un avertissement au-dessus de la moitié du volume
+- **Test de l'écran** — Options › Ressources système › Écran montre des
+  couleurs unies sur tout l'écran pour trouver les pixels morts, une
+  grille à colorier du doigt qui liste les cases jamais touchées, un gris
+  uniforme pour le marquage OLED, et chaque doigt posé numéroté jusqu'à
+  dix. Chaque test est immersif à pleine luminosité, et retour en sort à
+  toute étape
 - **Vérifications uiautomator des familles et des tests de Ressources** —
   le scénario `resources` vérifie les quatre familles, qu'aucun des deux
   guides n'y figure plus, « Tout ouvrir », « Sur cette page », qui amène

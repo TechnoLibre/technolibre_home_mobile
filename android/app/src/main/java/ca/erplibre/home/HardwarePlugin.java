@@ -172,6 +172,13 @@ import java.util.function.Supplier;
  * read_failed, write_failed or route_failed). stopSpeakerTest, the pause
  * and the destruction stop it without an event. The recording lives in
  * memory only and is zero-filled after its playback.
+ *
+ * Immersive: setImmersive({on}) hides the status and navigation bars
+ * through {@link ImmersiveMode} on the UI thread, a swipe from an edge
+ * showing them for a moment, or shows them again; it resolves once
+ * applied and rejects {@code missing_value} without a boolean {@code on}.
+ * The page that hides them shows them again when it closes; nothing here
+ * follows the pause.
  */
 @CapacitorPlugin(
         name = "HardwarePlugin",
@@ -1024,6 +1031,24 @@ public class HardwarePlugin extends Plugin {
         ev.put("phase", phase);
         DeviceStatsPlugin.putOrNull(ev, "reason", reason);
         return ev;
+    }
+
+    // ── Immersive ────────────────────────────────────────────────────────────
+
+    /** Hides the system bars ({@code on: true}) or shows them, on the UI thread, then resolves. */
+    @PluginMethod
+    public void setImmersive(PluginCall call) {
+        Object raw = call.getData().opt("on");
+        if (!(raw instanceof Boolean)) {
+            call.reject("on is true or false", "missing_value");
+            return;
+        }
+        boolean on = (Boolean) raw;
+        Activity activity = getActivity();
+        activity.runOnUiThread(() -> {
+            ImmersiveMode.apply(activity.getWindow(), on);
+            call.resolve();
+        });
     }
 
     // ── Lifecycle ────────────────────────────────────────────────────────────

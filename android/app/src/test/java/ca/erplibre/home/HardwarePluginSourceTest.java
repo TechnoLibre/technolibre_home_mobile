@@ -730,4 +730,22 @@ public class HardwarePluginSourceTest {
         assertTrue(route.contains("Build.VERSION.SDK_INT >= 31"));
         assertFalse(read(PLUGIN).contains("setCommunicationDevice"));
     }
+
+    // ── Immersive ────────────────────────────────────────────────────────────
+
+    private static final Path IMMERSIVE =
+        Paths.get("src/main/java/ca/erplibre/home/ImmersiveMode.java");
+
+    @Test
+    public void set_immersive_runs_on_the_ui_thread_through_the_compat_controller() throws IOException {
+        String set = body(PLUGIN, "public void setImmersive(PluginCall call)");
+        assertTrue(set.contains("runOnUiThread"));
+        assertTrue(set.contains("ImmersiveMode.apply"));
+        assertTrue(set.contains("\"missing_value\""));
+        String mode = read(IMMERSIVE);
+        assertTrue(mode.contains("WindowCompat.getInsetsController"));
+        assertTrue(mode.contains("BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE"));
+        assertTrue(mode.contains("hide(WindowInsetsCompat.Type.systemBars())"));
+        assertTrue(mode.contains("show(WindowInsetsCompat.Type.systemBars())"));
+    }
 }

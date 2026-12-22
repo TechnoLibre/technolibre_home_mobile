@@ -605,6 +605,15 @@ describe("Options › Ressources page", () => {
         expect(hardware.hw.listCameras).toHaveBeenCalledTimes(1);
     });
 
+    it("Écran mounts the screen test while open", async () => {
+        await mountPage();
+        expect(host.querySelector(".devres__screen-test")).toBeNull();
+        await toggle("resources.section.display");
+        expect(section("resources.section.display").querySelectorAll(".devres__screen-test")).toHaveLength(1);
+        await toggle("resources.section.display");
+        expect(host.querySelector(".devres__screen-test")).toBeNull();
+    });
+
     it("Son et micros mounts the speaker test while open", async () => {
         await mountPage();
         expect(host.querySelector(".devres__speaker")).toBeNull();

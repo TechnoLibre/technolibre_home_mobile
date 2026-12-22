@@ -744,6 +744,22 @@ entendu du côté nommé, l'écouteur d'appel entendu à l'oreille seulement,
 la boucle qui demande le micro une fois et rejoue 3 s, et TalkBack qui
 lit chaque étape sortent en lignes `À LA MAIN :`. N'écrit rien.
 
+### `screen_test` — le test de l'écran, quitté par retour
+
+| Vérification | Ce qui est prouvé |
+|--------------|-------------------|
+| `pixels_morts` | Options › 📊 Ressources système, section Écran ouverte si elle est repliée, la page défilée jusqu'à la carte « Test de l'écran » : « Pixels morts » ouvre le plein écran sur « Couleur 1 sur 5 : noir… », un toucher au milieu de l'écran passe à « Couleur 2 sur 5 : blanc… », et la touche retour rend la carte, qui lit « Arrêté à la couleur 2 sur 5. » |
+| `grille` | « Grille tactile » montre sa consigne ; après retour, la carte lit « N cases jamais touchées sur N : … », toutes les cases restées blanches |
+| `multitouch` | « Multi-touch » montre sa consigne ; après retour, la carte lit « Jusqu'à 0 doigts à la fois. » |
+
+Chaque vérification appuie sur retour dans son propre `finally` tant
+qu'une consigne du plein écran se lit encore : aucune ne laisse l'écran
+couvert. Les pixels morts cherchés sur chaque couleur, la grille
+coloriée d'un doigt, dix doigts comptés, les images fantômes sur le gris,
+les barres qui reviennent après retour, TalkBack qui lit chaque étape,
+les bords en navigation par gestes et la rangée du haut sous une encoche
+sortent en lignes `À LA MAIN :`. N'écrit rien.
+
 ### `keep_awake` — « Empêcher la mise en veille » : case et drapeau d'écran
 
 Options, la recherche « ecran », la ligne « Mise en veille » ouverte. La
@@ -1309,6 +1325,18 @@ Python standard library only, nothing installed on the phone.
   microphone and record. Each sound heard on its side, the earpiece heard
   only at the ear, the loop asking once and replaying 3 s, and TalkBack
   reading each step are MANUAL lines. Writes nothing.
+- `screen_test`: the « Test de l'écran » card of Options › System
+  resources › Display, the section opened when folded. « Pixels morts »
+  opens the full screen on colour 1 of 5 (black), a touch in the middle
+  goes to colour 2 (white), and back gives the card back, reading
+  « Arrêté à la couleur 2 sur 5. »; « Grille tactile » shows its step and
+  back leaves every cell untouched in the card's result; « Multi-touch »
+  shows its step and back leaves « Jusqu'à 0 doigts à la fois. ». Each
+  check presses back in its own `finally` while a step is still read, so
+  none leaves the screen covered. Dead pixels on each colour, the grid
+  coloured with a finger, ten fingers counted, OLED ghosts, the bars back
+  after back, TalkBack, the edges in gesture navigation and the top row
+  under a notch are MANUAL lines. Writes nothing.
 - `keep_awake`: Options, the search « ecran », the row « Mise en
   veille » opened. The box and `KEEP_SCREEN_ON` on the app's window
   (`dumpsys window windows`) agree on opening and after each of six
