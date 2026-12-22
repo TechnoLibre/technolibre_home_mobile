@@ -45,6 +45,10 @@ Each check starts from the home screen, the Options page opened:
   which shows its first section « Accès puissants » and its score line.
   No « Corriger › » is touched: each would leave the app for the
   settings.
+- ``journal_securite``: the tool « Journal de sécurité » opens the
+  security log, which shows its line on the 90 days kept. Neither
+  « Exporter » nor « Vider le journal » is touched: the first opens
+  Android's share sheet, the second erases the log.
 
 The buttons that open a screen (Options rows, Android's developer
 options, a finding's « Corriger » or « Vérifier », the lost phone guide's
@@ -52,8 +56,9 @@ options, a finding's « Corriger » or « Vérifier », the lost phone guide's
 the app; nor is « Autoriser la localisation »,
 which would grant a permission, nor a server's « Vérifier », which would
 contact the server. They, and the reading of the pages by
-TalkBack, are MANUAL lines. Writes nothing: no note, no setting, nothing
-sent to a server.
+TalkBack, are MANUAL lines. Writes nothing but what the app itself logs:
+the security log keeps the phone scan and the audit the checks read; no
+note, no setting, nothing sent to a server.
 """
 
 from __future__ import annotations
@@ -131,6 +136,12 @@ WAIT = 15
 #: The app audit's tool: its title, alone or followed by its line (security.audit.title, security.tools.audit).
 AUDIT_TOOL_RE = re.compile(r"^\s*Audit des applis(\s|$)")
 AUDIT_FIRST_SECTION = "Accès puissants"  # security.audit.access.title
+
+#: The security log's tool: its title, alone or followed by its line (security.log.title, security.tools.log).
+LOG_TOOL_RE = re.compile(r"^\s*Journal de sécurité(\s|$)")
+LOG_RETENTION = (  # security.log.retention
+    "Les entrées de plus de 90 jours sont effacées automatiquement ; exportez-les avant si vous voulez les garder."
+)
 
 PERMISSIONS_ROW = "Permissions"  # button.permissions: the fold's title on the Options page
 ALL_APPS_LABEL = "Voir toutes les applis installées"  # permissions.all_packages.label
@@ -247,6 +258,18 @@ MANUAL = (
     (
         "dans Audit des applis, « Applis système (n) » s'ouvre au toucher et liste les applis système qui ont une permission sensible",
         "in App audit, « Applis système (n) » opens when touched and lists the system apps holding a sensitive permission",
+    ),
+    (
+        "après un balayage des ports, le Journal de sécurité le liste avec son nombre « à corriger » ; un second balayage dit ce qui est nouveau",
+        "after a port scan, the Security log lists it with its « to fix » count; a second scan says what is new",
+    ),
+    (
+        "« Exporter (JSON) » partage un fichier sans nom de compte ni adresse d'hôte",
+        "« Export (JSON) » shares a file with no account name nor host address",
+    ),
+    (
+        "« Vider le journal » demande confirmation",
+        "« Clear the log » asks first",
     ),
 )
 
@@ -438,6 +461,18 @@ def check_lan(ctx) -> None:
         raise UiError(tr("Réseau local n'affiche pas ses deux modes", "Local network lacks its two modes"))
 
 
+def check_log(ctx) -> None:
+    """Opens Journal de sécurité from its tool; waits for its retention line.
+
+    Neither « Exporter » nor « Vider le journal » is touched: the first
+    opens Android's share sheet, the second erases the log.
+    """
+    d = ctx.device
+    nodes = open_security(d)
+    app.tap_in_view(d, nodes=nodes, regex=LOG_TOOL_RE)
+    d.wait_dump(timeout=WAIT, text=LOG_RETENTION)
+
+
 def audit_ready(nodes: list[Node]) -> bool:
     """Whether the dump is the app audit read: its first section and its score line."""
     return bool(find_all(nodes, text=AUDIT_FIRST_SECTION)) and bool(find_all(nodes, regex=SCORE_RE))
@@ -476,6 +511,7 @@ def run(ctx) -> None:
     ctx.check("reseau_local", lambda: check_lan(ctx))
     ctx.check("option_applis", lambda: check_all_apps_option(ctx))
     ctx.check("audit_applis", lambda: check_audit(ctx))
+    ctx.check("journal_securite", lambda: check_log(ctx))
     ctx.check("telephone_perdu", lambda: check_lost(ctx))
     for item in MANUAL:
         ctx.manual(tr(*item))

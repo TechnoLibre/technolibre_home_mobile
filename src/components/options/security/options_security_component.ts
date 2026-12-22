@@ -36,6 +36,9 @@ export const SECURITY_LAN_ROUTE = "/options/security/lan";
 /** The audit of the installed apps and their powerful access, opened from the tool list. */
 export const SECURITY_AUDIT_ROUTE = "/options/security/audit";
 
+/** The security log of the scans, the phone's changes and the app's events, opened from the tool list. */
+export const SECURITY_LOG_ROUTE = "/options/security/log";
+
 /** The lost or stolen phone guide, opened from the tool list and from the best practices. */
 export const SECURITY_LOST_ROUTE = "/options/security/lost";
 
@@ -108,6 +111,13 @@ export const SECURITY_TOOLS: readonly SecurityTool[] = [
         icon: "list",
         titleKey: "security.audit.title",
         textKey: "security.tools.audit",
+    },
+    {
+        id: "log",
+        url: SECURITY_LOG_ROUTE,
+        icon: "history",
+        titleKey: "security.log.title",
+        textKey: "security.tools.log",
     },
     {
         id: "lost",

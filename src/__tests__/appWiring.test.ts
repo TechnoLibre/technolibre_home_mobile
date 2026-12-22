@@ -1,0 +1,38 @@
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+
+const APP = readFileSync("src/js/app.ts", "utf8");
+
+/** The body of the first `App.addListener("resume", …)` call that holds `needle`, or "" without one. */
+function resumeListenerWith(needle: string): string {
+    let from = 0;
+    for (;;) {
+        const at = APP.indexOf('App.addListener("resume"', from);
+        if (at < 0) return "";
+        const end = APP.indexOf("});", at);
+        const body = APP.slice(at, end < 0 ? undefined : end);
+        if (body.includes(needle)) return body;
+        from = at + 1;
+    }
+}
+
+describe("app.ts wiring of the security log", () => {
+    it("builds the log and the scan journal", () => {
+        expect(APP).toContain("new SecurityLogService(db)");
+        expect(APP).toContain("new ScanJournal(");
+    });
+
+    it("watches the scans and reads them again at boot and at each resume", () => {
+        expect(APP).toContain("scanJournal.watch()");
+        expect(APP).toContain("scanJournal.reconcile()");
+        expect(resumeListenerWith("scanJournal.reconcile()")).not.toBe("");
+    });
+
+    it("puts both in the env", () => {
+        const env = /const env = \{([^}]*)\}/.exec(APP);
+        expect(env).not.toBeNull();
+        const names = env![1].split(",").map((s) => s.trim());
+        expect(names).toContain("securityLog");
+        expect(names).toContain("scanJournal");
+    });
+});

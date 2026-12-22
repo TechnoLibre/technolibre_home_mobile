@@ -1167,6 +1167,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the Android settings. Without usage access the rarely used apps read
   « Unknown », with a button to that access; a partial list (« See every
   installed app » off, or the permission removed) says so and never reads OK
+- **Security log** — Options › Security › Security log keeps, for 90 days
+  in the encrypted database, each phone port scan, local network scan and
+  app audit, dated when it ended: its « to fix » count and what is new or
+  gone since the last done one of the same type on the same network (the
+  same Wi-Fi state for the phone). A scan that ends while the app is closed
+  is logged at the next opening; a public subnet keeps no address, and no
+  network or device name is ever kept. Entries are grouped by day,
+  filtered by kind, each with its detail. « Export (text) » and « Export
+  (JSON) » share the log with accounts, servers and device addresses
+  replaced by numbers; « Clear the log » asks first. Older entries are
+  erased automatically
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared

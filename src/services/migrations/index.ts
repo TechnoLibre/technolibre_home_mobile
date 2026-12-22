@@ -52,6 +52,7 @@ import { addSyncHistoryTable } from "./addSyncHistoryTable";
 import { enableApplicationAutoSync } from "./enableApplicationAutoSync";
 import { addApplicationServerSync } from "./addApplicationServerSync";
 import { addNoteDates } from "./addNoteDates";
+import { addSecurityLogTable } from "./addSecurityLogTable";
 
 /**
  * The app's database migrations, in version order: runMigrations runs at
@@ -327,5 +328,10 @@ export const APP_MIGRATIONS: Migration[] = [
 		version: 2026122101,
 		description: "Notes : dates de création et de modification",
 		run: addNoteDates,
+	},
+	{
+		version: 2026122201,
+		description: "Table security_log du journal de sécurité",
+		run: addSecurityLogTable,
 	},
 ];

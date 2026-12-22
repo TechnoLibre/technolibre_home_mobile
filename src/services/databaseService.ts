@@ -20,6 +20,8 @@ import type { TrackHold } from "./map/trackOdoo";
 import type { PulledChanges } from "./note/pullChanges";
 import { SYNC_HISTORY_DAYS, SYNC_HISTORY_MAX } from "./syncHistory";
 import type { NewSyncHistoryEntry, SyncHistoryEntry } from "./syncHistory";
+import { SECURITY_LOG_DAYS } from "./security/securityLog";
+import type { NewSecurityLogEntry, SecurityLogEntry, SecurityLogKind, SecurityLogSeverity } from "./security/securityLog";
 import { v4 as uuidv4 } from "uuid";
 
 export type SyncStatus = "local" | "pending" | "synced" | "conflict" | "error";
@@ -3449,6 +3451,127 @@ export class DatabaseService {
       before: note(r.before_json),
       after: note(r.after_json),
       sourceId: r.source_id ?? null,
+    };
+  }
+
+  /**
+   * The security log (see SecurityLogEntry), with an index on at for the
+   * purge and a unique index on dedupe_key, which SQLite lets hold any
+   * number of NULLs. detail is the JSON of the entry's own fields.
+   */
+  async createSecurityLogTable(): Promise<void> {
+    await this.db.execute(
+      "CREATE TABLE IF NOT EXISTS security_log (id TEXT PRIMARY KEY NOT NULL, at TEXT NOT NULL, kind TEXT NOT NULL, type TEXT NOT NULL, severity TEXT NOT NULL, dedupe_key TEXT, account TEXT, subnet TEXT, fix_count INTEGER, detail TEXT NOT NULL)"
+    );
+    await this.db.execute("CREATE INDEX IF NOT EXISTS security_log_at ON security_log (at)");
+    await this.db.execute("CREATE UNIQUE INDEX IF NOT EXISTS security_log_dedupe ON security_log (dedupe_key)");
+  }
+
+  /** Whether security_log exists (the 2026122201 migration ran). */
+  private async hasSecurityLog(): Promise<boolean> {
+    return ((await this.db.query("PRAGMA table_info(security_log)")).values ?? []).length > 0;
+  }
+
+  /**
+   * Writes an entry (id a new uuid) dated e.at capped at now, or now
+   * without one. Writes nothing and returns null while security_log does
+   * not exist, when that date is older than SECURITY_LOG_DAYS before now,
+   * or when an entry already holds e.dedupeKey: the key is looked up
+   * before the insert, so a caller that writes one entry at a time never
+   * meets the unique index. Does not prune (see pruneSecurityLog).
+   */
+  async addSecurityLog(e: NewSecurityLogEntry, now: Date): Promise<SecurityLogEntry | null> {
+    if (!(await this.hasSecurityLog())) return null;
+    const asked = e.at === undefined ? NaN : Date.parse(e.at);
+    const atMs = Number.isNaN(asked) ? now.getTime() : Math.min(asked, now.getTime());
+    if (atMs < now.getTime() - SECURITY_LOG_DAYS * 86_400_000) return null;
+    const dedupeKey = e.dedupeKey ?? null;
+    if (dedupeKey !== null) {
+      const found = (await this.db.query("SELECT id FROM security_log WHERE dedupe_key = ?", [dedupeKey])).values ?? [];
+      if (found.length) return null;
+    }
+    const row: SecurityLogEntry = {
+      id: uuidv4(),
+      at: new Date(atMs).toISOString(),
+      kind: e.kind,
+      type: e.type,
+      severity: e.severity,
+      dedupeKey,
+      account: e.account ?? null,
+      subnet: e.subnet ?? null,
+      fixCount: e.fixCount ?? null,
+      detail: e.detail ?? {},
+    };
+    await this.db.run(
+      "INSERT INTO security_log (id, at, kind, type, severity, dedupe_key, account, subnet, fix_count, detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      [row.id, row.at, row.kind, row.type, row.severity, row.dedupeKey, row.account, row.subnet, row.fixCount, JSON.stringify(row.detail)]
+    );
+    return row;
+  }
+
+  /** Every entry, newest first (by at, then insertion order); none while security_log does not exist. */
+  async getSecurityLog(): Promise<SecurityLogEntry[]> {
+    if (!(await this.hasSecurityLog())) return [];
+    const rows: Array<Record<string, unknown>> =
+      (await this.db.query("SELECT * FROM security_log ORDER BY at DESC, rowid DESC")).values ?? [];
+    return rows.map((r) => this.rowToSecurityLog(r));
+  }
+
+  /** The entries of one type, newest first; none while security_log does not exist. */
+  async getSecurityLogByType(type: string): Promise<SecurityLogEntry[]> {
+    if (!(await this.hasSecurityLog())) return [];
+    const rows: Array<Record<string, unknown>> =
+      (await this.db.query("SELECT * FROM security_log WHERE type = ? ORDER BY at DESC, rowid DESC", [type])).values ?? [];
+    return rows.map((r) => this.rowToSecurityLog(r));
+  }
+
+  /**
+   * Deletes every entry older than SECURITY_LOG_DAYS before now and
+   * returns how many went. The rows are picked here and deleted by id, in
+   * chunks of 400 bound values.
+   */
+  async pruneSecurityLog(now: Date): Promise<number> {
+    if (!(await this.hasSecurityLog())) return 0;
+    const cutoff = new Date(now.getTime() - SECURITY_LOG_DAYS * 86_400_000).toISOString();
+    const rows: Array<{ id: string; at: string }> =
+      (await this.db.query("SELECT id, at FROM security_log ORDER BY at DESC, rowid DESC")).values ?? [];
+    const drop = rows.filter((r) => r.at < cutoff).map((r) => r.id);
+    for (let i = 0; i < drop.length; i += 400) {
+      const chunk = drop.slice(i, i + 400);
+      await this.db.run(`DELETE FROM security_log WHERE id IN (${chunk.map(() => "?").join(", ")})`, chunk);
+    }
+    return drop.length;
+  }
+
+  /** Deletes every entry; nothing while security_log does not exist. */
+  async clearSecurityLog(): Promise<void> {
+    if (!(await this.hasSecurityLog())) return;
+    await this.db.run("DELETE FROM security_log");
+  }
+
+  /** A security_log row as a SecurityLogEntry; a detail that is not a JSON object reads `{}`. */
+  private rowToSecurityLog(r: Record<string, unknown>): SecurityLogEntry {
+    let detail: Record<string, unknown> = {};
+    if (typeof r.detail === "string") {
+      try {
+        const parsed: unknown = JSON.parse(r.detail);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) detail = parsed as Record<string, unknown>;
+      } catch {
+        // An unparsable detail reads as empty
+      }
+    }
+    const text = (v: unknown): string | null => (typeof v === "string" ? v : null);
+    return {
+      id: String(r.id),
+      at: String(r.at),
+      kind: r.kind as SecurityLogKind,
+      type: String(r.type),
+      severity: r.severity as SecurityLogSeverity,
+      dedupeKey: text(r.dedupe_key),
+      account: text(r.account),
+      subnet: text(r.subnet),
+      fixCount: r.fix_count === null || r.fix_count === undefined ? null : Number(r.fix_count),
+      detail,
     };
   }
 

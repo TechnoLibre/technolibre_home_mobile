@@ -279,6 +279,27 @@ class AuditReadyTest(unittest.TestCase):
         self.assertIn("regex=AUDIT_TOOL_RE", body)
 
 
+class LogReadyTest(unittest.TestCase):
+    def test_constants_follow_the_dictionary(self):
+        title = fr_value("security.log.title")
+        self.assertRegex(title, security.LOG_TOOL_RE)
+        self.assertRegex(f"{title} {fr_value('security.tools.log')}", security.LOG_TOOL_RE)
+        self.assertEqual(security.LOG_RETENTION, fr_value("security.log.retention"))
+
+    def test_check_runs_after_the_audit_and_before_the_lost_phone_guide(self):
+        source = Path(security.__file__).read_text(encoding="utf-8")
+        at = source.index('ctx.check("journal_securite"')
+        self.assertLess(source.index('ctx.check("audit_applis"'), at)
+        self.assertLess(at, source.index('ctx.check("telephone_perdu"'))
+
+    def test_check_touches_only_the_tool(self):
+        source = Path(security.__file__).read_text(encoding="utf-8")
+        body = source[source.index("def check_log("):source.index("def audit_ready(")]
+        self.assertEqual(body.count("app.tap_in_view("), 1)
+        self.assertIn("regex=LOG_TOOL_RE", body)
+        self.assertIn("text=LOG_RETENTION", body)
+
+
 class RegistryTest(unittest.TestCase):
     def test_registered_and_default(self):
         self.assertIs(SCENARIOS["security"], security)

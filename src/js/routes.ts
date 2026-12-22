@@ -50,6 +50,7 @@ import { OptionsSecurityAppComponent } from "../components/options/security/opti
 import { OptionsSecurityPortsComponent } from "../components/options/security/options_security_ports_component";
 import { OptionsSecurityLanComponent } from "../components/options/security/options_security_lan_component";
 import { OptionsSecurityAuditComponent } from "../components/options/security/options_security_audit_component";
+import { OptionsSecurityLogComponent } from "../components/options/security/options_security_log_component";
 import { OptionsSecurityLostComponent } from "../components/options/security/options_security_lost_component";
 import { ApplicationsGalleryComponent } from "../components/applications/gallery/applications_gallery_component";
 import { OptionsSmsGatewayComponent } from "../components/options/sms_gateway/options_sms_gateway_component";
@@ -144,6 +145,7 @@ export const routes: Route[] = gateDeveloperRoutes([
 	{ pathname: "/options/security/ports", component: OptionsSecurityPortsComponent },
 	{ pathname: "/options/security/lan", component: OptionsSecurityLanComponent },
 	{ pathname: "/options/security/audit", component: OptionsSecurityAuditComponent },
+	{ pathname: "/options/security/log", component: OptionsSecurityLogComponent },
 	{ pathname: "/options/security/lost", component: OptionsSecurityLostComponent },
 	{ pathname: "/options/code", component: OptionsCodeComponent },
 	{ pathname: "/options/features", component: OptionsFeaturesComponent },

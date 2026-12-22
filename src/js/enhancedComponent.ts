@@ -21,6 +21,8 @@ import { KeyRenewalService } from "../services/pairing/keyRenewalService";
 import { PairingService } from "../services/pairing/pairingService";
 import { TrackStore } from "../services/map/trackStore";
 import { MapStore } from "../services/map/mapStore";
+import type { SecurityLogService } from "../services/security/securityLogService";
+import type { ScanJournal } from "../services/security/scanJournal";
 import { Events } from "../constants/events";
 
 export abstract class EnhancedComponent extends Component {
@@ -112,6 +114,16 @@ export abstract class EnhancedComponent extends Component {
 
 	public get mapStore(): MapStore {
 		return this.env.mapStore;
+	}
+
+	/** The security log; undefined off a native platform, where the app has no database. */
+	public get securityLog(): SecurityLogService | undefined {
+		return this.env.securityLog;
+	}
+
+	/** The writer of the scans and audits into the security log; undefined off a native platform. */
+	public get scanJournal(): ScanJournal | undefined {
+		return this.env.scanJournal;
 	}
 
 	/** Translation function — call as `t("key")` in templates and code. */

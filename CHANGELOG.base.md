@@ -1173,6 +1173,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the Android settings. Without usage access the rarely used apps read
   « Unknown », with a button to that access; a partial list (« See every
   installed app » off, or the permission removed) says so and never reads OK
+- **Security log** — Options › Security › Security log keeps, for 90 days
+  in the encrypted database, each phone port scan, local network scan and
+  app audit, dated when it ended: its « to fix » count and what is new or
+  gone since the last done one of the same type on the same network (the
+  same Wi-Fi state for the phone). A scan that ends while the app is closed
+  is logged at the next opening; a public subnet keeps no address, and no
+  network or device name is ever kept. Entries are grouped by day,
+  filtered by kind, each with its detail. « Export (text) » and « Export
+  (JSON) » share the log with accounts, servers and device addresses
+  replaced by numbers; « Clear the log » asks first. Older entries are
+  erased automatically
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
@@ -3309,6 +3320,18 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   aux données d'usage, les applis rarement utilisées sont « Inconnu », avec
   un bouton vers cet accès ; une liste partielle (« Voir toutes les applis
   installées » décochée, ou permission retirée) le dit et ne se lit jamais OK
+- **Journal de sécurité** — Options › Sécurité › Journal de sécurité garde
+  90 jours, dans la base chiffrée, chaque balayage des ports du téléphone,
+  balayage du réseau local et audit des applis, daté de sa fin : son nombre
+  « à corriger » et ce qui est nouveau ou disparu depuis le dernier terminé
+  du même type sur le même réseau (au même état du Wi-Fi pour le
+  téléphone). Un balayage fini appli fermée est noté à l'ouverture suivante ;
+  un sous-réseau public ne garde aucune adresse, et aucun nom de réseau ni
+  d'appareil n'est jamais gardé. Les entrées sont groupées par jour,
+  filtrées par genre, chacune avec son détail. « Exporter (texte) » et
+  « Exporter (JSON) » partagent le journal, comptes, serveurs et adresses
+  des appareils remplacés par des numéros ; « Vider le journal » demande
+  d'abord. Les entrées plus anciennes s'effacent d'elles-mêmes
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

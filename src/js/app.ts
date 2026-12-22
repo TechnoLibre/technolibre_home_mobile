@@ -51,6 +51,9 @@ import { nativePairingHttp } from "../services/pairing/pairingHttp";
 import { KeyRenewalService } from "../services/pairing/keyRenewalService";
 import { getDeviceFacts } from "../services/pairing/deviceFacts";
 import { PairingService } from "../services/pairing/pairingService";
+import { SecurityLogService } from "../services/security/securityLogService";
+import { ScanJournal } from "../services/security/scanJournal";
+import { SecurityPlugin } from "../plugins/securityPlugin";
 import { applyGraphicPrefs, readGraphicPrefs } from "../models/graphicPrefs";
 import { loadHomePrefs } from "../models/homePrefs";
 import { launchPathOf, openOnStartPage } from "./startPage";
@@ -256,6 +259,9 @@ async function startApp() {
 	};
 	const trackStore = new TrackStore(db);
 	const mapStore = new MapStore(db);
+	// The security log lives in the phone's database: absent off a native platform
+	const securityLog = isNative ? new SecurityLogService(db) : undefined;
+	const scanJournal = securityLog ? new ScanJournal(securityLog, SecurityPlugin, t) : undefined;
 
 	// The transcription service fires SET_ENTRY_TRANSCRIPTION when a job
 	// ends; this listener lives as long as the app, so the text of an
@@ -390,7 +396,7 @@ async function startApp() {
 		}).catch(() => {});
 	}
 
-	const env = { eventBus, router, appService, tagService, noteService, intentService, databaseService: db, syncService, notificationService, serverService, deploymentService, transcriptionService, translationService, marianService, processService, promptService, pairingClient, keyRenewalService, pairingService, repoExtractorService, repoEditService, codeStyleService, streamDeckController, streamDeckCameraStreamer, streamDeckLcdTextRenderer, trackStore, mapStore };
+	const env = { eventBus, router, appService, tagService, noteService, intentService, databaseService: db, syncService, notificationService, serverService, deploymentService, transcriptionService, translationService, marianService, processService, promptService, pairingClient, keyRenewalService, pairingService, repoExtractorService, repoEditService, codeStyleService, streamDeckController, streamDeckCameraStreamer, streamDeckLcdTextRenderer, trackStore, mapStore, securityLog, scanJournal };
 
 	if (import.meta.env.MODE === "development") {
 		// ERPLibre's device tests set the app up through it; absent from a production build
@@ -414,6 +420,14 @@ async function startApp() {
 		void syncCardAlias(getNfcSettings().tool);
 	}
 	hideBootScreen();
+	// The scans that end from now on, those that ended while the app was closed, and again at each return
+	if (scanJournal) {
+		void scanJournal.watch();
+		void scanJournal.reconcile();
+		App.addListener("resume", () => void scanJournal.reconcile()).catch((e) =>
+			console.warn("[boot] security log resume not watched:", e instanceof Error ? e.name : typeof e),
+		);
+	}
 	// After mount, so a code prompt has its modal to show in.
 	void keyRenewalService.checkAll({ interactive: true }).catch((e) =>
 		console.warn("[boot] key renewal check failed:", e instanceof Error ? e.name : typeof e),

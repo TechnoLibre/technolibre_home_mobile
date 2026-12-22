@@ -866,6 +866,7 @@ regardent à l'œil : le scénario ne lit pas les couleurs.
 | `reseau_local` | l'outil « Réseau local » ouvre le balayage du réseau local, qui montre ses deux modes « Appareils et services à risque » et « Appareils et tous les ports » ; aucun n'est touché, rien ne contacte le réseau |
 | `option_applis` | la ligne « Permissions » des Options s'ouvre sur la case « Voir toutes les applis installées » ; la case n'est jamais touchée, rien n'est écrit |
 | `audit_applis` | l'outil « Audit des applis » ouvre l'audit des applis installées, qui montre son premier volet « Accès puissants » et sa ligne « OK : n · À corriger : n · Inconnu : n » ; aucun « Corriger › » n'est touché |
+| `journal_securite` | l'outil « Journal de sécurité » ouvre le journal de sécurité, qui montre sa ligne sur les 90 jours gardés ; ni « Exporter » ni « Vider le journal » ne sont touchés |
 | `telephone_perdu` | l'outil « Téléphone perdu ou volé » ouvre son guide sur sa première partie, « Avant : préparer le téléphone », et sa première étape, « Un code de verrouillage » ; « Sur cette page » liste la dernière partie, « Après » |
 
 Les boutons qui ouvrent un écran (lignes d'Options, options pour les
@@ -875,8 +876,11 @@ d'Android ou le navigateur quitteraient l'appli. « Autoriser
 la localisation » non plus : il accorderait une permission ; ni le
 « Vérifier » d'un serveur, qui le contacterait ; ni « 🔍 Scan »
 d'Applications, qui chercherait les serveurs SSH du Wi-Fi. Eux, et la
-lecture des pages par TalkBack, sortent en lignes `À LA MAIN :`. N'écrit
-rien.
+lecture des pages par TalkBack, sortent en lignes `À LA MAIN :`, comme
+l'export du Journal de sécurité, qui ouvrirait la feuille de partage, et
+« Vider le journal », qui l'effacerait. N'écrit rien d'autre que ce que
+l'appli note elle-même : le journal de sécurité garde le balayage des
+ports et l'audit que lisent les vérifications.
 
 ### Ce que les tests ne touchent jamais
 
@@ -1449,14 +1453,18 @@ Python standard library only, nothing installed on the phone.
   the network; the Options row « Permissions » opens on its switch « Voir
   toutes les applis installées », never touched; the « Audit des applis »
   tool opens the app audit, which shows its first section « Accès
-  puissants » and its score line; the « Téléphone perdu ou volé » tool opens its
+  puissants » and its score line; the « Journal de sécurité » tool opens
+  the security log, which shows its line on the 90 days kept, neither
+  « Exporter » nor « Vider le journal » touched; the « Téléphone perdu ou volé » tool opens its
   guide on its first phase and step, and its « Sur cette page » lists the
   last phase. The buttons that open a screen or
   the browser (the guides', a finding's « Corriger » or « Vérifier »),
   « Autoriser la localisation », a server's « Vérifier », which would
   contact it, and the « 🔍 Scan » of Applications, which would look for
   the Wi-Fi's SSH servers, are never touched; they and the reading by
-  TalkBack are MANUAL lines. Writes nothing.
+  TalkBack are MANUAL lines. Writes nothing but what the app logs
+  itself: the security log keeps the port scan and the audit the checks
+  read.
 - `nfc_read_actions` (semi-automatic, `UIA_NFC_CARD`, nfc_card's prompts
   and waits): writes a Wi-Fi network `UIA-NFC-<stamp>` with an invented
   password on a test card (the secret warning accepted only when it names

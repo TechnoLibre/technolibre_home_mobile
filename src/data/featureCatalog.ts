@@ -4647,6 +4647,59 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
             },
             {
+                id: "security.log",
+                label: { en: "Security log", fr: "Journal de sécurité" },
+                description: {
+                    en: "Options › Security › Security log: each phone port scan, local network scan and app audit of the last 90 days, kept in the encrypted database, with its « to fix » count and what is new or gone since the previous done one of the same type on the same network (the same Wi-Fi state for the phone). Grouped by day, filtered by kind, each entry opens on its detail. « Export (text) » and « Export (JSON) » share it with accounts, servers, certificate issuers and device addresses replaced by numbers; « Clear the log » asks first. A public subnet keeps no address; no network or device name is ever kept.",
+                    fr: "Options › Sécurité › Journal de sécurité : chaque balayage des ports du téléphone, balayage du réseau local et audit des applis des 90 derniers jours, gardé dans la base chiffrée, avec son nombre « à corriger » et ce qui est nouveau ou disparu depuis le précédent terminé du même type sur le même réseau (au même état du Wi-Fi pour le téléphone). Groupé par jour, filtré par genre, chaque entrée s'ouvre sur son détail. « Exporter (texte) » et « Exporter (JSON) » le partagent, comptes, serveurs, émetteurs de certificats et adresses des appareils remplacés par des numéros ; « Vider le journal » demande d'abord. Un sous-réseau public ne garde aucune adresse ; aucun nom de réseau ni d'appareil n'est jamais gardé.",
+                },
+                dependsOn: ["security.page", "security.ports"],
+                status: "experimental",
+                howItWorks: {
+                    en: "The table security_log (migration 2026122201) holds one row per entry, its detail as "
+                        + "JSON, with a unique index on its dedupe key. SecurityLogService writes it on one "
+                        + "promise chain and first deletes the rows past 90 days, at every write and every "
+                        + "read. ScanJournal records each scan whose scanProgress event says it ended, and "
+                        + "again from getScan at boot and at each resume; the dedupe key "
+                        + "scan:<kind>:<startedAt> writes it once, and a scan ended before the last clear "
+                        + "is skipped. scanKeys turns a scan into port and host keys, compared with the "
+                        + "newest earlier done entry of the same type and subnet; the audit page calls "
+                        + "recordAudit, which writes at most once a day when nothing changed. "
+                        + "securityLogExport.ts builds the text and the JSON from anonymize(), then shares "
+                        + "the file through the share sheet.",
+                    fr: "La table security_log (migration 2026122201) tient une ligne par entrée, son détail "
+                        + "en JSON, avec un index unique sur sa clé de dédoublonnage. SecurityLogService "
+                        + "l'écrit sur une seule chaîne de promesses et efface d'abord les lignes de plus "
+                        + "de 90 jours, à chaque écriture et à chaque lecture. ScanJournal note chaque "
+                        + "balayage dont l'événement scanProgress dit qu'il a fini, et de nouveau par "
+                        + "getScan au démarrage et à chaque retour ; la clé scan:<genre>:<startedAt> "
+                        + "l'écrit une fois, et un balayage fini avant le dernier vidage est sauté. "
+                        + "scanKeys fait d'un balayage des clés de ports et d'hôtes, comparées au précédent "
+                        + "terminé du même type et du même sous-réseau ; la page d'audit appelle "
+                        + "recordAudit, qui écrit au plus une fois par jour quand rien ne change. "
+                        + "securityLogExport.ts fait le texte et le JSON à partir d'anonymize(), puis "
+                        + "partage le fichier par la feuille de partage.",
+                },
+                demo: { kind: "route", url: "/options/security/log" },
+                files: [
+                    "src/services/security/securityLog.ts",
+                    "src/services/security/securityLogService.ts",
+                    "src/services/security/scanJournal.ts",
+                    "src/services/security/securityLogExport.ts",
+                    "src/services/migrations/addSecurityLogTable.ts",
+                    "src/components/options/security/log_view.ts",
+                    "src/components/options/security/options_security_log_component.ts",
+                ],
+                tests: [
+                    "src/__tests__/securityLogDb.test.ts",
+                    "src/__tests__/scanJournal.test.ts",
+                    "src/__tests__/securityLogExport.test.ts",
+                    "src/__tests__/securityLogPage.test.ts",
+                    "src/__tests__/appWiring.test.ts",
+                    "test-uiautomator/scenarios/security.py",
+                ],
+            },
+            {
                 id: "security.lost",
                 label: { en: "Lost or stolen phone guide", fr: "Guide « Téléphone perdu ou volé »" },
                 description: {
