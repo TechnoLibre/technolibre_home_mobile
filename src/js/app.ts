@@ -12,6 +12,8 @@ import { releaseUnusedGrants } from "../services/note/noteFileGrants";
 import { MediaLibraryStore } from "../services/media/mediaLibraryStore";
 import { MediaLibraryService } from "../services/media/mediaLibraryService";
 import { MediaLibrary } from "../plugins/mediaLibraryPlugin";
+import { MediaPlayer, mediaPlayerAvailable } from "../plugins/mediaPlayerPlugin";
+import { MediaPlayerService } from "../services/media/mediaPlayerService";
 import { NoteFile, noteFileAvailable } from "../plugins/noteFilePlugin";
 import { DatabaseService } from "../services/databaseService";
 import { runMigrations } from "../services/migrationService";
@@ -278,6 +280,11 @@ async function startApp() {
 		void securityEvents.flushBiometry();
 	}
 	const mediaLibrary = new MediaLibraryService(mediaLibraryStore, MediaLibrary);
+	// The player's snapshot: start() reads the native state and plays nothing.
+	const mediaPlayer = new MediaPlayerService(MediaPlayer, mediaLibraryStore);
+	if (isNative && mediaPlayerAvailable()) {
+		void mediaPlayer.start().catch((e) => console.warn("[boot] media player not started:", e));
+	}
 
 	// The transcription service fires SET_ENTRY_TRANSCRIPTION when a job
 	// ends; this listener lives as long as the app, so the text of an
@@ -403,6 +410,11 @@ async function startApp() {
 		}
 		noteService.crud.onBeforeDelete((note) => discardNoteTracks(note, trackDeps));
 		App.addListener("resume", () => {
+			// A service started by a headset or the media card while the app
+			// was in the background shows in the player on return.
+			if (mediaPlayerAvailable()) {
+				void mediaPlayer.refresh().catch((e) => console.warn("[media] player refresh failed:", e));
+			}
 			reconcileTracks(trackDeps)
 				.then((changes) => {
 					for (const c of changes) eventBus.trigger(Events.SET_TRACK_PARAMS, c);
@@ -412,7 +424,7 @@ async function startApp() {
 		}).catch(() => {});
 	}
 
-	const env = { eventBus, router, appService, tagService, noteService, intentService, databaseService: db, syncService, notificationService, serverService, deploymentService, transcriptionService, translationService, marianService, processService, promptService, pairingClient, keyRenewalService, pairingService, repoExtractorService, repoEditService, codeStyleService, streamDeckController, streamDeckCameraStreamer, streamDeckLcdTextRenderer, trackStore, mapStore, securityLog, scanJournal, securityEvents, mediaLibrary, mediaLibraryStore };
+	const env = { eventBus, router, appService, tagService, noteService, intentService, databaseService: db, syncService, notificationService, serverService, deploymentService, transcriptionService, translationService, marianService, processService, promptService, pairingClient, keyRenewalService, pairingService, repoExtractorService, repoEditService, codeStyleService, streamDeckController, streamDeckCameraStreamer, streamDeckLcdTextRenderer, trackStore, mapStore, securityLog, scanJournal, securityEvents, mediaLibrary, mediaLibraryStore, mediaPlayer };
 
 	if (import.meta.env.MODE === "development") {
 		// ERPLibre's device tests set the app up through it; absent from a production build

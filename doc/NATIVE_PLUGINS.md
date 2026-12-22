@@ -975,3 +975,57 @@ The library reads a root refused this way as `denied`.
   complete. An image with transparency is laid on white; the EXIF
   orientation turns it upright. The folder's image is taken by rank:
   `cover`, `folder`, `front`, each `.jpg`, `.jpeg`, `.png`, case ignored.
+
+## MediaPlayerPlugin
+
+**Files:**
+- TS bridge: `src/plugins/mediaPlayerPlugin.ts`
+- Java implementation: `android/app/src/main/java/ca/erplibre/home/media/MediaPlayerPlugin.java`
+- Pure, testable volume step: `android/app/src/main/java/ca/erplibre/home/media/VolumeStep.java`
+- The service it drives: `MediaPlaybackService.java`, in the same folder
+- Caller: `src/services/media/mediaPlayerService.ts` (`env.mediaPlayer`)
+
+**Registration name:** `MediaPlayer`.
+
+Drives the media library's player, `MediaPlaybackService` (Media3, a
+foreground service of type `mediaPlayback` with its media notification),
+through a Media3 `MediaController`.
+
+### API
+
+| Method | Description |
+|--------|-------------|
+| `state()` | Resolves `{ active, playing, buffering, album, index, count, item, positionMs, at, shuffle, repeat }`. `active` is true while a queue plays or is about to (items, buffering or ready): false after Stop, at the end of an album and with no service. `album` is `{ albumId, albumName, rootId, rootKind, rootUri, relPath }` or `null`; `item` is `{ fileName, title, artist, kind, durationMs }` (`title` the tag, else the file name without extension; `durationMs` `null` while unknown) or `null`; `positionMs` was read at `at` (Unix ms); `repeat` is `off`, `all` or `one`. With no service running and no controller, resolves an inactive state without binding the service. |
+| `playAlbum({ album, startFile, positionMs, tags, strings })` | Sends the request as one JSON string to the service, which lists the album's folder again (root + `relPath`), queues it in file order and plays from `startFile` at `positionMs` (the first file at 0 when `startFile` is `null` or gone). `tags` maps a file name to `{ title, artist }`; `strings` holds the notification's texts (`channel`, `stop`). Resolves once queued; rejects with the service's code: `invalid_arguments`, `not_found`, `denied`, `uri_not_allowed`, `empty`, `superseded` (a Stop, a pause or another album came while it loaded), `failed`. |
+| `play()`, `pause()` | Plays or pauses the queue. |
+| `next()`, `previous()` | The next file (the first again with repeat `all`); the start of the file after its first seconds, else the previous file. |
+| `seekTo({ positionMs })` | Moves in the current file. Rejects `invalid_arguments` for a missing or negative position. |
+| `setShuffle({ on })` | Shuffles the play order only; the queue keeps the album's order. Rejects `invalid_arguments` without `on`. |
+| `setRepeat({ mode })` | `off`, `all` (the album) or `one` (the file). Rejects `invalid_arguments` for another name. |
+| `stop()` | Sends the service's STOP: the sound and the notification stop, the queue stays in the service, inactive. Resolves at once when no service runs. |
+| `volume()` | Resolves `{ level, max }` of Android's music stream. Needs no service. |
+| `adjustVolume({ direction })` | One step `up` or `down` on the music stream, Android's volume panel shown, and resolves the new `{ level, max }`. Rejects `invalid_arguments` for another direction. |
+| Event `state` | The `state()` object after each change of the player or of the album. `{ active: false, … }` when the service goes away. |
+| Event `trackSkipped` | `{ fileName, code }`: a file the service could not play and skipped (`denied`, `not_found`, `uri_not_allowed`, `failed`); `fileName` `null` and `code` `all_unreadable` when no file of the album plays. |
+
+The methods that reach the service (all but `volume` and `adjustVolume`) reject `unavailable` when it cannot be reached within 5 s.
+
+### Session
+
+- The plugin binds the service only for a command, or at `load()` and on
+  resume when the service already runs (started by a headset's Play or
+  Android's media card while the web view stayed alive); binding a
+  running service starts nothing. Nothing in the plugin plays without
+  `playAlbum` or `play`.
+- `playAlbum` and `stop` go through the session's custom commands
+  `PLAY_ALBUM` and `STOP`, whose argument is one JSON string under the key
+  `json`; a failure carries its code under `code`. The service offers
+  `PLAY_ALBUM` to the app's own uid only, and `STOP` to every controller
+  Media3 trusts (the notification, the lock screen); it rejects the
+  others. No controller may set the queue itself.
+- The controller is built for the main looper (`setApplicationLooper`) and
+  every call on it runs there. A command waits for the connection without
+  blocking that looper (a callback on the connection's future), with a
+  5 s timeout after which a connection still pending is dropped. A
+  disconnection releases the controller and sends `state` inactive; the
+  next command or resume connects again. `handleOnDestroy` releases it.

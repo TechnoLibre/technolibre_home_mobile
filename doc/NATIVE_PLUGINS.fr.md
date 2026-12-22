@@ -1019,3 +1019,58 @@ tenu, une requête ou un fragment, et toute autorité du paquet de l'appli
   EXIF la redresse. L'image du dossier est prise par rang :
   `cover`, `folder`, `front`, chacun en `.jpg`, `.jpeg`, `.png`, casse
   ignorée.
+
+## MediaPlayerPlugin
+
+**Fichiers :**
+- Pont TS : `src/plugins/mediaPlayerPlugin.ts`
+- Implémentation Java : `android/app/src/main/java/ca/erplibre/home/media/MediaPlayerPlugin.java`
+- Pas du volume, pur et testable : `android/app/src/main/java/ca/erplibre/home/media/VolumeStep.java`
+- Le service qu'il pilote : `MediaPlaybackService.java`, dans le même dossier
+- Appelant : `src/services/media/mediaPlayerService.ts` (`env.mediaPlayer`)
+
+**Nom d'enregistrement :** `MediaPlayer`.
+
+Pilote le lecteur de la bibliothèque média, `MediaPlaybackService`
+(Media3, un service de premier plan de type `mediaPlayback` avec sa
+notification média), par un `MediaController` de Media3.
+
+### API
+
+| Méthode | Description |
+|---------|-------------|
+| `state()` | Résout `{ active, playing, buffering, album, index, count, item, positionMs, at, shuffle, repeat }`. `active` est vrai tant qu'une file joue ou va jouer (des éléments, en chargement ou prête) : faux après Arrêter, à la fin d'un album et sans service. `album` vaut `{ albumId, albumName, rootId, rootKind, rootUri, relPath }` ou `null` ; `item` vaut `{ fileName, title, artist, kind, durationMs }` (`title` le tag, sinon le nom du fichier sans extension ; `durationMs` `null` tant qu'elle est inconnue) ou `null` ; `positionMs` a été lue à `at` (ms Unix) ; `repeat` vaut `off`, `all` ou `one`. Sans service en marche ni contrôleur, résout un état inactif sans lier le service. |
+| `playAlbum({ album, startFile, positionMs, tags, strings })` | Envoie la demande en une chaîne JSON au service, qui liste de nouveau le dossier de l'album (racine + `relPath`), le met en file dans l'ordre des fichiers et joue depuis `startFile` à `positionMs` (le premier fichier à 0 quand `startFile` est `null` ou absent). `tags` associe un nom de fichier à `{ title, artist }` ; `strings` porte les textes de la notification (`channel`, `stop`). Résout une fois la file posée ; rejette avec le code du service : `invalid_arguments`, `not_found`, `denied`, `uri_not_allowed`, `empty`, `superseded` (un Arrêter, une pause ou un autre album est venu pendant le chargement), `failed`. |
+| `play()`, `pause()` | Joue ou met en pause la file. |
+| `next()`, `previous()` | Le fichier suivant (le premier de nouveau avec la répétition `all`) ; le début du fichier après ses premières secondes, sinon le fichier précédent. |
+| `seekTo({ positionMs })` | Se déplace dans le fichier en cours. Rejette `invalid_arguments` pour une position absente ou négative. |
+| `setShuffle({ on })` | Mélange l'ordre de lecture seulement ; la file garde l'ordre de l'album. Rejette `invalid_arguments` sans `on`. |
+| `setRepeat({ mode })` | `off`, `all` (l'album) ou `one` (le fichier). Rejette `invalid_arguments` pour un autre nom. |
+| `stop()` | Envoie le STOP du service : le son et la notification s'arrêtent, la file reste dans le service, inactive. Résout tout de suite quand aucun service ne tourne. |
+| `volume()` | Résout `{ level, max }` du flux musique d'Android. Sans besoin du service. |
+| `adjustVolume({ direction })` | Un pas `up` ou `down` sur le flux musique, le panneau de volume d'Android affiché, et résout le nouveau `{ level, max }`. Rejette `invalid_arguments` pour une autre direction. |
+| Événement `state` | L'objet de `state()` après chaque changement du lecteur ou de l'album. `{ active: false, … }` quand le service disparaît. |
+| Événement `trackSkipped` | `{ fileName, code }` : un fichier que le service n'a pas pu lire et a sauté (`denied`, `not_found`, `uri_not_allowed`, `failed`) ; `fileName` `null` et `code` `all_unreadable` quand aucun fichier de l'album ne se lit. |
+
+Les méthodes qui passent par le service (toutes sauf `volume` et `adjustVolume`) rejettent `unavailable` quand il ne répond pas en 5 s.
+
+### Session
+
+- Le greffon ne lie le service que pour une commande, ou à `load()` et au
+  retour dans l'appli quand le service tourne déjà (démarré par la touche
+  Lecture d'un casque ou par la carte média d'Android pendant que la vue
+  web restait vivante) ; lier un service en marche ne démarre rien. Rien
+  dans le greffon ne joue sans `playAlbum` ou `play`.
+- `playAlbum` et `stop` passent par les commandes personnalisées de la
+  session `PLAY_ALBUM` et `STOP`, dont l'argument est une chaîne JSON sous
+  la clé `json` ; un échec porte son code sous `code`. Le service n'offre
+  `PLAY_ALBUM` qu'à l'uid de l'appli, et `STOP` à tout contrôleur auquel
+  Media3 fait confiance (la notification, l'écran verrouillé) ; il refuse
+  les autres. Aucun contrôleur ne fixe la file lui-même.
+- Le contrôleur est construit pour le fil principal
+  (`setApplicationLooper`) et chaque appel sur lui s'y exécute. Une
+  commande attend la connexion sans bloquer ce fil (un rappel sur le futur
+  de la connexion), avec un délai de 5 s après lequel une connexion encore
+  en attente est abandonnée. Une déconnexion libère le contrôleur et envoie
+  `state` inactif ; la commande suivante ou le retour dans l'appli se
+  reconnecte. `handleOnDestroy` le libère.

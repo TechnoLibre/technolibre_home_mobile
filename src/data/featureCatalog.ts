@@ -12645,6 +12645,27 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
                 dependsOn: ["media.scan"],
             },
+            {
+                id: "media.player-bridge",
+                label: { en: "Player bridge", fr: "Pont du lecteur" },
+                description: {
+                    en: "Capacitor plugin and app service that start an album and drive the playback service.",
+                    fr: "Greffon Capacitor et service de l'appli qui lancent un album et pilotent le service de lecture.",
+                },
+                status: "experimental",
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/media/MediaPlayerPlugin.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/VolumeStep.java",
+                    "src/plugins/mediaPlayerPlugin.ts",
+                    "src/services/media/mediaPlayerService.ts",
+                ],
+                tests: [
+                    "android/app/src/test/java/ca/erplibre/home/media/VolumeStepTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/media/MediaPlayerPluginSourceTest.java",
+                    "src/__tests__/mediaPlayerService.test.ts",
+                ],
+                dependsOn: ["media.player", "media.index"],
+            },
         ],
     },
 ];

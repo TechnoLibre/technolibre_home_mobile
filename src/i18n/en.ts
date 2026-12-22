@@ -3223,6 +3223,8 @@ export const translations: Record<string, string> = {
   "media.album.unreadable": "unreadable",
   "media.album.kind_audio": "Audio",
   "media.album.kind_video": "Video",
+  "media.native.channel": "Media playback",
+  "media.native.stop": "Stop",
   // Options › Resources
   "resources.native_only": "The resource monitor is only available in the Android mobile app.",
   "resources.error": "Error: {message}",
