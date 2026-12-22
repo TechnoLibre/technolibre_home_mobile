@@ -890,6 +890,35 @@ note elle-même : le journal de sécurité garde le balayage des ports et
 l'audit que lisent les vérifications, et l'appli garde les réglages du
 téléphone qu'elle compare au bilan suivant.
 
+### `media_library` — Bibliothèque média : dossiers, albums, détail
+
+Chaque vérification part de l'accueil et peut échouer seule :
+
+| Vérification | Ce qui est prouvé |
+|--------------|-------------------|
+| `ligne_options` | Options cherchée sur « musique » montre la ligne « Bibliothèque média », qui ouvre la page des dossiers : elle dit les limites d'Android (« Depuis Android 11… »), offre « Ajouter un dossier » et la case « Tous les médias du téléphone » |
+| `raccourci` | la carte « Médias » de l'accueil ouvre la page des albums, qui se charge : son champ de recherche dès qu'un album est listé, sinon la phrase qui dit la bibliothèque vide |
+| `album_telephone` | seulement quand « Tous les médias du téléphone » se lit cochée : deux WAV silencieux, « 2 - Deux » et « 10 - Dix », poussés dans un dossier à eux et signalés à l'index des médias d'Android, puis « Rebalayer » ; l'album de ce dossier, cherché par son nom (60 s au plus), montre « 2 - Deux » avant « 10 - Dix » et « Lire » désactivé |
+
+La case se lit une fois la page des dossiers chargée (sa liste
+`#media-roots-list` ou sa phrase vide `#media-roots-empty` affichée) :
+avant, elle se montre décochée quel que soit l'état gardé.
+`album_telephone` est ignorée quand la case est décochée, une ligne
+`À LA MAIN :` demandant de l'activer une fois, à la main, ou quand la
+lecture n'en donne pas l'état (un `uiautomator dump` ; la lecture DOM d'un
+APK de débogage le donne), une ligne `À LA MAIN :` demandant de relancer
+avec la lecture DOM ou de voir à la main si la case est cochée. Écrit : un
+dossier `Music/UIA media <horodatage>/` de deux WAV silencieux, retiré à
+la fin (`adb shell rm -rf` sur ce seul chemin, refusé pour tout autre),
+puis signalé à l'index et rebalayé ; rien d'autre. N'accorde aucune
+permission, ne choisit aucun dossier : le sélecteur de dossiers d'Android
+ne s'ouvre jamais et aucun dialogue de permission n'est répondu. Rien ne
+joue. Un retrait qui échoue laisse une ligne `À LA MAIN :` qui nomme le
+dossier ; un retrait fait dont le rebalayage échoue en laisse une qui
+demande seulement « Rebalayer ». Le chemin des dossiers choisis
+(sélecteur, autorisation gardée au redémarrage, pochette, dossier renommé)
+se vérifie à la main.
+
 ### Ce que les tests ne touchent jamais
 
 Supprimer, archiver, désinstaller, `pm clear`, « Réinitialiser
@@ -898,8 +927,10 @@ positif d'un dialogue inconnu, ni le dialogue d'exemption de batterie
 d'Android. Seule exception à « Supprimer » : le modèle et la note que
 `nfc_ui`, `nfc_card`, `note_share` et `data_map` viennent de créer sous un nom
 `uia`/`UIA` unique, après avoir lu que le dialogue de confirmation est
-bien le leur, et les deux notes de `maps` : la sienne, `UIA trace …`, et
-celle que son enregistrement depuis Cartes vient de nommer « Trajet … »,
+bien le leur, le dossier `Music/UIA media <horodatage>/` que
+`media_library` vient de pousser, retiré par adb sur ce seul chemin, et
+les deux notes de `maps` : la sienne, `UIA trace …`, et celle que son
+enregistrement depuis Cartes vient de nommer « Trajet … »,
 supprimée seulement si une seule note porte ce nom, ainsi que sa zone
 `UIA zone …`, sur une confirmation qui la nomme. Ni
 verrouiller, ni effacer une carte, ni vider l'historique NFC. Un dialogue natif se
@@ -1481,6 +1512,17 @@ Python standard library only, nothing installed on the phone.
   `-PnoHibp` APK), which contact a third party. Writes nothing but what the app logs itself: the security log keeps
   the port scan and the audit the checks read, and the app keeps the
   phone's settings it compares at the next check.
+- `media_library`: Options searched for « musique », the row
+  « Bibliothèque média » opens the folders page, which says Android's
+  limits and offers « Ajouter un dossier » and « Tous les médias du
+  téléphone »; the home card « Médias » opens the albums page; when the
+  phone source reads on, two silent WAV files pushed into
+  `Music/UIA media <stamp>/` make an album that lists « 2 - Deux » before
+  « 10 - Dix » with « Lire » disabled, then the folder is removed (else
+  skipped, with a MANUAL line: turn the source on when the box reads
+  unticked, use the DOM read or look by hand when the dump gives the box
+  no state). The box is read once the folders page has loaded its roots.
+  Grants no permission, picks no folder, plays nothing.
 - `nfc_read_actions` (semi-automatic, `UIA_NFC_CARD`, nfc_card's prompts
   and waits): writes a Wi-Fi network `UIA-NFC-<stamp>` with an invented
   password on a test card (the secret warning accepted only when it names

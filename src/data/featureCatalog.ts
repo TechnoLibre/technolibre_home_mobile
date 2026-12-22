@@ -505,9 +505,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                                 + "NoteEntryMissingComponent, with « Link again… » (RELINK_ENTRY). "
                                 + "Without a probe (web, iOS, a rejected probe) entries display as before. "
                                 + "At app start, releaseUnusedGrants reads the persistable read "
-                                + "permissions held (NoteFile.persisted), then every note, and gives "
-                                + "back (NoteFile.release) each one no entry references as path or "
-                                + "originalUri: Android keeps a bounded number of them and drops the "
+                                + "permissions held (NoteFile.persisted), then every note and the "
+                                + "library's folder roots, and gives back (NoteFile.release) each one "
+                                + "no entry references as path or originalUri and no library root "
+                                + "holds: Android keeps a bounded number of them and drops the "
                                 + "oldest silently. A read that fails releases nothing.",
                             fr: "Une entrée `file` garde l'URI content:// du fichier choisi comme path, "
                                 + "avec son nom, son type MIME et sa taille. NoteEntryFileComponent "
@@ -520,9 +521,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                                 + "« Relier de nouveau… » (RELINK_ENTRY). Sans sonde (web, iOS, sonde "
                                 + "rejetée), les entrées s'affichent comme avant. Au démarrage de "
                                 + "l'app, releaseUnusedGrants lit les permissions de lecture "
-                                + "persistantes détenues (NoteFile.persisted), puis toutes les notes, "
-                                + "et rend (NoteFile.release) chacune qu'aucune entrée ne référence "
-                                + "comme path ou originalUri : Android en garde un nombre borné et "
+                                + "persistantes détenues (NoteFile.persisted), puis toutes les notes "
+                                + "et les racines de la bibliothèque, et rend (NoteFile.release) "
+                                + "chacune qu'aucune entrée ne référence comme path ou originalUri et "
+                                + "qu'aucune racine ne tient : Android en garde un nombre borné et "
                                 + "retire les plus anciennes sans prévenir. Une lecture qui échoue "
                                 + "ne rend rien.",
                         },
@@ -12462,6 +12464,148 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "android/app/src/test/java/ca/erplibre/home/map/CompassMathTest.java",
                     "android/app/src/test/java/ca/erplibre/home/map/CompassPluginSourceTest.java",
                 ],
+            },
+        ],
+    },
+    {
+        id: "media",
+        label: { en: "Media library", fr: "Bibliothèque média" },
+        description: {
+            en: "Music and videos read in place from folders of the phone.",
+            fr: "Musique et vidéos lues en place depuis des dossiers du téléphone.",
+        },
+        status: "experimental",
+        demo: { kind: "route", url: "/media" },
+        files: [
+            "src/services/media/naturalOrder.ts",
+            "src/services/media/mediaIds.ts",
+        ],
+        tests: [
+            "src/__tests__/mediaNaturalOrder.test.ts",
+            "src/__tests__/mediaIds.test.ts",
+            "test-uiautomator/tests/test_media_library.py",
+            "test-uiautomator/scenarios/media_library.py",
+            "test-uiautomator/uia/media_library.py",
+        ],
+        children: [
+            {
+                id: "media.index",
+                label: { en: "Library index", fr: "Index de la bibliothèque" },
+                description: {
+                    en: "Roots, albums, tracks and per-album resume positions in SQLite.",
+                    fr: "Racines, albums, pistes et positions de reprise par album en SQLite.",
+                },
+                files: [
+                    "src/services/media/mediaLibraryStore.ts",
+                    "src/services/migrations/addMediaLibraryTables.ts",
+                ],
+                tests: [
+                    "src/__tests__/mediaLibraryStore.test.ts",
+                ],
+            },
+            {
+                id: "media.roots",
+                label: { en: "Library folders", fr: "Dossiers de la bibliothèque" },
+                description: {
+                    en: "Folders chosen in Android's folder picker, kept by a persistable read and write grant.",
+                    fr: "Dossiers choisis dans le sélecteur d'Android, gardés par une autorisation persistante en lecture et écriture.",
+                },
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/media/MediaLibraryPlugin.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/TreeGrant.java",
+                    "src/plugins/mediaLibraryPlugin.ts",
+                    "src/services/note/noteFileGrants.ts",
+                    "src/components/media/roots/media_roots_component.ts",
+                    "src/components/media/roots/media_roots_component.scss",
+                ],
+                tests: [
+                    "src/__tests__/noteFileGrants.test.ts",
+                    "src/__tests__/mediaRoots.test.ts",
+                    "android/app/src/test/java/ca/erplibre/home/media/TreeGrantTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/media/MediaLibraryPluginSourceTest.java",
+                ],
+                demo: { kind: "route", url: "/options/media" },
+                dependsOn: ["media.index"],
+            },
+            {
+                id: "media.scan",
+                label: { en: "Folder scan", fr: "Balayage des dossiers" },
+                description: {
+                    en: "One native walk of a folder tree: the folders holding audio or video, their files in natural order, then their tags and covers.",
+                    fr: "Un parcours natif d'une arborescence : les dossiers qui contiennent de l'audio ou de la vidéo, leurs fichiers en ordre naturel, puis leurs tags et pochettes.",
+                },
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/media/NaturalOrder.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/MediaKinds.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/TreeWalk.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/DocumentsChildren.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/MediaTags.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/MediaCovers.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/MediaUris.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/MediaLibraryPlugin.java",
+                    "src/services/media/mediaIndex.ts",
+                    "src/services/media/mediaLibraryService.ts",
+                ],
+                tests: [
+                    "src/__tests__/mediaIndex.test.ts",
+                    "src/__tests__/mediaLibraryService.test.ts",
+                    "android/app/src/test/java/ca/erplibre/home/media/NaturalOrderTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/media/MediaKindsTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/media/TreeWalkTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/media/MediaTagsTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/media/MediaCoversTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/media/MediaUrisTest.java",
+                ],
+                dependsOn: ["media.roots"],
+            },
+            {
+                id: "media.albums",
+                label: { en: "Albums", fr: "Albums" },
+                description: {
+                    en: "The albums from the home shortcut, searched as you type, each listing its tracks in natural order.",
+                    fr: "Les albums depuis le raccourci de l'accueil, cherchés pendant la frappe, chacun listant ses pistes en ordre naturel.",
+                },
+                files: [
+                    "src/components/media/albums/media_albums_component.ts",
+                    "src/components/media/albums/media_albums_component.scss",
+                    "src/components/media/album/media_album_component.ts",
+                    "src/components/media/album/media_album_component.scss",
+                    "src/services/media/mediaFormat.ts",
+                    "src/models/homePrefs.ts",
+                    "src/components/home/home_shortcuts.ts",
+                ],
+                tests: [
+                    "src/__tests__/mediaAlbums.test.ts",
+                    "src/__tests__/mediaFormat.test.ts",
+                    "src/__tests__/homePrefs.test.ts",
+                ],
+                demo: { kind: "route", url: "/media" },
+                dependsOn: ["media.scan"],
+            },
+            {
+                id: "media.phone-source",
+                label: { en: "All phone media", fr: "Tous les médias du téléphone" },
+                description: {
+                    en: "An optional source reading Android's media index: every folder of the phone holding audio or video is an album, Download included. Its audio and video permissions are asked only when it is turned on.",
+                    fr: "Une source facultative qui lit l'index des médias d'Android : chaque dossier du téléphone qui contient de l'audio ou de la vidéo est un album, Téléchargements compris. Ses permissions audio et vidéo ne sont demandées qu'à son activation.",
+                },
+                permissions: ["media_files"],
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/media/MediaAccess.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/MediaStoreFolders.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/MediaStoreQuery.java",
+                    "src/services/media/mediaLibraryService.ts",
+                    "src/plugins/mediaLibraryPlugin.ts",
+                ],
+                tests: [
+                    "src/__tests__/mediaLibraryService.test.ts",
+                    "src/__tests__/mediaLibraryManifest.test.ts",
+                    "src/__tests__/mediaRoots.test.ts",
+                    "android/app/src/test/java/ca/erplibre/home/media/MediaAccessTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/media/MediaStoreFoldersTest.java",
+                ],
+                demo: { kind: "route", url: "/options/media" },
+                dependsOn: ["media.scan"],
             },
         ],
     },

@@ -117,6 +117,7 @@ export const OPTIONS_ROWS: OptionsRow[] = [
 	{ id: "streamdeck", section: "tools", titleKey: "options.streamdeck", keywordsKey: kw("streamdeck"), icon: "deck", kind: "panel", component: OptionsStreamDeckComponent },
 	{ id: "camera-stream", section: "tools", titleKey: "section.camera_to_deck", keywordsKey: kw("camera-stream"), icon: "camera", kind: "panel", component: OptionsCameraStreamComponent },
 	{ id: "torch", section: "tools", titleKey: "options.torch", keywordsKey: kw("torch"), icon: "torch", kind: "route", url: "/options/torch" },
+	{ id: "media-library", section: "tools", titleKey: "options.media_library", keywordsKey: kw("media-library"), icon: "music", kind: "route", url: "/options/media" },
 
 	{ id: "sync", section: "sync-odoo", titleKey: "button.odoo_sync", keywordsKey: kw("sync"), icon: "sync", kind: "panel", component: OptionsSyncComponent, status: lastSyncStatus },
 	{ id: "sync-data", section: "sync-odoo", titleKey: "options.sync_data", keywordsKey: kw("sync-data"), icon: "where", kind: "route", url: "/options/sync_data" },

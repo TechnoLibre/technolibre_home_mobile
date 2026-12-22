@@ -201,12 +201,19 @@ ajoutée à l'app ou à un plugin a sa place dans ce tableau.
 | `CAMERA` | photos, code QR du lien ntfy (plugins) | gardée |
 | `ACCESS_COARSE_LOCATION` | géolocalisation des notes | gardée |
 | `ACCESS_FINE_LOCATION` | géolocalisation des notes | gardée |
-| `READ_EXTERNAL_STORAGE` | lecteur vidéo, Android 12 et avant (`maxSdkVersion` 32) | gardée |
+| `READ_MEDIA_AUDIO` | bibliothèque média « Tous les médias du téléphone », Android 13 et plus, demandée à l'activation | à revoir |
+| `READ_MEDIA_VIDEO` | bibliothèque média « Tous les médias du téléphone », Android 13 et plus, demandée à l'activation | à revoir |
+| `READ_EXTERNAL_STORAGE` | bibliothèque média « Tous les médias du téléphone » et lecteur vidéo, Android 12 et avant (`maxSdkVersion` 32) | gardée |
 | `WRITE_EXTERNAL_STORAGE` | lecteur vidéo, Android 12 et avant (`maxSdkVersion` 32) | gardée |
 | `USE_BIOMETRIC` | déverrouillage biométrique (plugin) | gardée |
 | `USE_FINGERPRINT` | déverrouillage biométrique sur un Android ancien (plugin) | gardée |
 | `QUERY_ALL_PACKAGES` | sources inconnues (Bilan de l'appareil), Audit des applis, classements des Ressources | retirée (`-PnoQueryAllPackages`) |
 | `ca.erplibre.home.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | androidx.core : protège les récepteurs dynamiques non exportés de l'app ; niveau signature, aucune déclaration Play | gardée |
+
+La politique de Play sur les permissions photo et vidéo admet
+`READ_MEDIA_VIDEO` pour une app dont l'usage principal est de lire les
+vidéos de la personne ; sinon une construction Play retire la source « Tous
+les médias du téléphone » et garde les dossiers choisis dans le sélecteur.
 
 Les commentaires de la passerelle SMS qui disent que la justification de Play
 « ne s'applique pas » restent : ils décrivent la passerelle, qui est hors de

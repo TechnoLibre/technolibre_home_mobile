@@ -14,7 +14,7 @@ import type { GraphicPrefsStore } from "./graphicPrefs";
  */
 
 /** The shortcuts of the home page, in their default order. */
-export const HOME_SHORTCUT_IDS = ["notes", "new", "calendar", "map", "servers", "chat", "odoo", "phone"] as const;
+export const HOME_SHORTCUT_IDS = ["notes", "new", "calendar", "map", "servers", "chat", "odoo", "phone", "media"] as const;
 export type HomeShortcutId = (typeof HOME_SHORTCUT_IDS)[number];
 
 /** The shortcuts hidden until the user shows them; every other one shows by default. */
@@ -30,6 +30,7 @@ export const HOME_SHORTCUT_ICONS: Readonly<Record<HomeShortcutId, string>> = {
 	chat: "💬",
 	odoo: "🔗",
 	phone: "📞",
+	media: "🎵",
 };
 
 /** The sections of the home page under its shortcuts, in their order on the page. */

@@ -182,12 +182,18 @@ added to the app or to a plugin belongs in this table.
 | `CAMERA` | photos, QR code of the ntfy link (plugins) | kept |
 | `ACCESS_COARSE_LOCATION` | geolocation of notes | kept |
 | `ACCESS_FINE_LOCATION` | geolocation of notes | kept |
-| `READ_EXTERNAL_STORAGE` | video player, Android 12 and earlier (`maxSdkVersion` 32) | kept |
+| `READ_MEDIA_AUDIO` | media library « All phone media », Android 13 and later, asked when turned on | to review |
+| `READ_MEDIA_VIDEO` | media library « All phone media », Android 13 and later, asked when turned on | to review |
+| `READ_EXTERNAL_STORAGE` | media library « All phone media » and the video player, Android 12 and earlier (`maxSdkVersion` 32) | kept |
 | `WRITE_EXTERNAL_STORAGE` | video player, Android 12 and earlier (`maxSdkVersion` 32) | kept |
 | `USE_BIOMETRIC` | biometric unlock (plugin) | kept |
 | `USE_FINGERPRINT` | biometric unlock on older Android (plugin) | kept |
 | `QUERY_ALL_PACKAGES` | unknown sources (Device check), App audit, Resources rankings | removed (`-PnoQueryAllPackages`) |
 | `ca.erplibre.home.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | androidx.core: protects the app's non-exported dynamic receivers; signature level, no Play declaration | kept |
+
+Play's photo and video permissions policy admits `READ_MEDIA_VIDEO` for an
+app whose core use plays the person's videos; otherwise a Play build drops
+the « All phone media » source and keeps the folders chosen in the picker.
 
 The comments of the SMS gateway saying that Play's justification « does not
 apply » stay: they describe the gateway, which is outside any Play build.

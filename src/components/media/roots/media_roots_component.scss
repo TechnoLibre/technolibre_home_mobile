@@ -1,0 +1,178 @@
+// Options › Outils › Bibliothèque média, in theme variables only. Every
+// button is at least 48 × 48 px, and so is the phone source's label, which
+// carries its box; the primary button is filled with --accent-color, its
+// text in --on-accent.
+
+.media-roots {
+	display: flex;
+	flex-direction: column;
+	gap: 0.75rem;
+	padding: 0 1rem 1.5rem;
+	color: var(--text);
+
+	&__note {
+		margin: 0;
+		color: var(--text-greyed-out);
+	}
+
+	&__limits {
+		padding: 0.75rem 1rem;
+		border: 1px solid var(--section-border-color);
+		border-radius: 0.75rem;
+		background: var(--card-bg);
+	}
+
+	&__limits-title {
+		margin: 0 0 0.4rem;
+		font-size: 1rem;
+		font-weight: 600;
+	}
+
+	&__limits-text {
+		margin: 0;
+		font-size: 0.9rem;
+		line-height: 1.4;
+	}
+
+	&__source {
+		display: flex;
+		flex-direction: column;
+		gap: 0.25rem;
+		padding: 0.75rem 1rem;
+		border: 1px solid var(--section-border-color);
+		border-radius: 0.75rem;
+		background: var(--card-bg);
+	}
+
+	&__phone {
+		display: flex;
+		align-items: center;
+		gap: 0.75rem;
+		min-height: 48px;
+		cursor: pointer;
+		font-weight: 600;
+	}
+
+	&__phone-box {
+		flex: none;
+		width: 24px;
+		height: 24px;
+		margin: 0;
+		accent-color: var(--accent-color);
+		cursor: pointer;
+
+		&[aria-disabled="true"] {
+			opacity: 0.4;
+			cursor: not-allowed;
+		}
+	}
+
+	&__hint {
+		margin: 0;
+		color: var(--text-greyed-out);
+		font-size: 0.9rem;
+		line-height: 1.4;
+	}
+
+	&__list {
+		display: flex;
+		flex-direction: column;
+		gap: 0.5rem;
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+
+	&__root {
+		display: flex;
+		flex-direction: column;
+		gap: 0.25rem;
+		padding: 0.75rem 1rem;
+		border: 1px solid var(--section-border-color);
+		border-radius: 0.75rem;
+		background: var(--card-bg);
+	}
+
+	&__head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.4rem;
+	}
+
+	&__name {
+		overflow-wrap: anywhere;
+	}
+
+	&__badge {
+		padding: 0.05rem 0.5rem;
+		border: 1px solid var(--section-border-color);
+		border-radius: 999px;
+		color: var(--text-greyed-out);
+		font-size: 0.8rem;
+	}
+
+	&__line {
+		margin: 0;
+		color: var(--text-greyed-out);
+		font-size: 0.9rem;
+
+		&--error {
+			color: var(--status-error-text);
+		}
+	}
+
+	&__actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem;
+		margin-top: 0.25rem;
+	}
+
+	&__btn {
+		min-width: 48px;
+		min-height: 48px;
+		padding: 0 1rem;
+		border: 1px solid var(--section-border-color);
+		border-radius: 0.75rem;
+		background: var(--surface-btn);
+		color: var(--text);
+		cursor: pointer;
+		font-size: 1rem;
+
+		&:not(:disabled):active {
+			background: var(--surface-btn-active);
+		}
+
+		&:disabled,
+		&[aria-disabled="true"] {
+			opacity: 0.4;
+			cursor: not-allowed;
+		}
+
+		&--primary {
+			border-color: var(--accent-color);
+			background: var(--accent-color);
+			color: var(--on-accent);
+
+			&:not(:disabled):active {
+				background: var(--accent-color);
+				opacity: 0.85;
+			}
+		}
+	}
+
+	&__status {
+		display: flex;
+		flex-direction: column;
+		gap: 0.25rem;
+		margin: 0;
+		min-height: 1.4em;
+		font-size: 0.9rem;
+	}
+
+	&__progress {
+		margin: 0;
+		font-size: 0.9rem;
+	}
+}

@@ -1219,6 +1219,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   option, in Options › Security › Settings, is on by default; a
   `-PnoHibp` build removes the call to the service and says « Removed
   from this build »
+- **Media library: folders** — Options › Tools › Media library chooses
+  folders in Android's folder picker, kept by a read and write
+  permission, and lists them with their album count; a folder whose
+  permission was lost or that moved says so and offers to choose it
+  again, and keeps its albums meanwhile. The page explains which folders
+  Android 11 and later refuse. Any folder holding audio or video, at any
+  depth, becomes an album; a scan runs when the page opens after 5
+  minutes, and on « Rescan »
+- **Media library: albums** — a « Media » shortcut on the home page,
+  shown by default, opens the albums, each with its cover (`cover.jpg`,
+  `folder.jpg` or the one embedded in a file), track count and length,
+  searched by folder, artist or album as you type. An album lists its
+  tracks in natural order (« 2 » before « 10 ») with their title, artist
+  and length; « Play » stays disabled until playback comes
+- **Media library: all phone media** — an optional source, « All phone
+  media », makes every folder of the phone that holds audio or video an
+  album, Download included, through Android's media index. Android asks
+  for access to audio and video files (storage below Android 13) only
+  when the source is turned on; one of the two allowed reads that kind
+  only, a refusal of both leaves it off and says how to allow it. An
+  access withdrawn later, of one kind or both, keeps the albums as they
+  were, marked, with « Allow again »
+- **UI check of the media library** — the `media_library` scenario of
+  `test-uiautomator` opens the folders page from Options and reads
+  Android's limits, opens the albums from the home shortcut, and, when
+  « All phone media » is on, pushes two silent WAV files, finds their
+  album, reads « 2 » before « 10 » and a disabled « Play », then removes
+  them
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
@@ -3406,6 +3434,38 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   liste publique. L'option, dans Options › Sécurité › Réglages, est active par
   défaut ; une construction `-PnoHibp` retire l'appel au service et dit
   « Retiré de cette version »
+- **Bibliothèque média : dossiers** — Options › Outils › Bibliothèque
+  média choisit des dossiers dans le sélecteur de dossiers d'Android,
+  gardés par une autorisation de lecture et d'écriture, et les liste avec
+  leur nombre d'albums ; un dossier dont l'autorisation est perdue ou qui
+  a été déplacé le dit et propose de le choisir de nouveau, et garde ses
+  albums entre-temps. La page explique quels dossiers Android 11 et
+  suivants refusent. Tout dossier qui contient de l'audio ou de la vidéo,
+  à n'importe quelle profondeur, devient un album ; un balayage se lance
+  quand la page s'ouvre après 5 minutes, et sur « Rebalayer »
+- **Bibliothèque média : albums** — un raccourci « Médias » sur l'accueil,
+  affiché par défaut, ouvre les albums, chacun avec sa pochette
+  (`cover.jpg`, `folder.jpg` ou celle intégrée à un fichier), son nombre
+  de pistes et sa durée, cherchés par dossier, artiste ou album pendant la
+  frappe. Un album liste ses pistes en ordre naturel (« 2 » avant « 10 »)
+  avec leur titre, leur artiste et leur durée ; « Lire » reste désactivé
+  jusqu'à l'arrivée de la lecture
+- **Bibliothèque média : tous les médias du téléphone** — une source
+  facultative, « Tous les médias du téléphone », fait de chaque dossier du
+  téléphone qui contient de l'audio ou de la vidéo un album,
+  Téléchargements compris, par l'index des médias d'Android. Android
+  demande l'accès aux fichiers audio et vidéo (au stockage avant
+  Android 13) seulement quand la source est activée ; un seul des deux
+  autorisé lit ce genre seulement, un refus des deux la laisse éteinte et
+  dit comment l'autoriser. Un accès retiré ensuite, d'un genre ou des
+  deux, garde les albums tels quels, marqués, avec « Autoriser de
+  nouveau »
+- **Vérification UI de la bibliothèque média** — le scénario
+  `media_library` de `test-uiautomator` ouvre la page des dossiers depuis
+  les Options et y lit les limites d'Android, ouvre les albums par le
+  raccourci de l'accueil et, quand « Tous les médias du téléphone » est
+  activé, pousse deux fichiers WAV silencieux, trouve leur album, y lit
+  « 2 » avant « 10 » et « Lire » désactivé, puis les retire
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

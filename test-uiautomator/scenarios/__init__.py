@@ -3,6 +3,10 @@
 A module with ``SEMI_AUTOMATIC = True`` needs a person during the run
 (nfc_card: a card held to the phone): run.py runs it only when it is
 named (DEFAULT leaves it out).
+
+graphic stays last: it switches the app's theme, accent and font and puts
+them back in a ``finally``, so a put-back that fails changes no screen a
+later scenario of the run reads. A new scenario goes before it.
 """
 
 from . import (
@@ -17,6 +21,7 @@ from . import (
     home_custom,
     keep_awake,
     maps,
+    media_library,
     migration_history,
     nfc_card,
     nfc_read_actions,
@@ -57,6 +62,7 @@ SCENARIOS = {
         hardware_report,
         keep_awake,
         home_custom,
+        media_library,
         security,
         graphic,
     )

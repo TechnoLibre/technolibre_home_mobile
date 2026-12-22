@@ -884,3 +884,94 @@ hundred MB never goes through the web view, neither whole nor in base64.
   before the dialog destroys it at once. `handleOnDestroy` releases the ones
   still held.
 - `handleOnDestroy` stops the worker (`shutdownNow`).
+
+## MediaLibraryPlugin
+
+**Files:**
+- TS bridge: `src/plugins/mediaLibraryPlugin.ts`
+- Java implementation: `android/app/src/main/java/ca/erplibre/home/media/MediaLibraryPlugin.java`
+- Pure, testable grant flags: `android/app/src/main/java/ca/erplibre/home/media/TreeGrant.java`
+- Pure, testable scan rules: `NaturalOrder.java` (file order), `MediaKinds.java`
+  (audio, video or neither), `TreeWalk.java` (the walk), `MediaTags.java`,
+  `MediaCovers.java`, in the same folder; `DocumentsChildren.java` lists a
+  folder through `DocumentsContract`
+- Pure, testable guard of the URIs opened: `MediaUris.java`
+- « All phone media » source: `MediaAccess.java` (permission aliases per
+  Android version), `MediaStoreFolders.java` (rows grouped into folders,
+  pure and testable), `MediaStoreQuery.java` (the media index query)
+
+**Registration name:** `MediaLibrary`.
+
+Holds the folder roots of the media library: trees chosen in Android's
+folder picker, read in place, never copied.
+
+### API
+
+| Method | Description |
+|--------|-------------|
+| `pickRoot()` | Opens `ACTION_OPEN_DOCUMENT_TREE`, local folders only (`EXTRA_LOCAL_ONLY`: the phone's storage, an SD card, USB storage), and resolves `{ root: { uri, name, writable } }`, or `{ root: null }` when the picker is closed. `uri` is the tree URI as the grant holds it; `name` is the folder's display name. Rejects with code `no_picker` when no picker exists, `not_persisted` when no read grant can be kept. |
+| `releaseRoot({ uri })` | Gives the tree's grant back, read and write. A grant not held is no error; a missing `uri` is rejected (« uri is required »). |
+| `scan({ scanId, source: "saf", uri })` | Walks the tree once and resolves `{ folders: [{ relPath, name, coverUri, coverModified, files: [{ name, uri, kind, mime, size, lastModified, tags: null }] }], skipped }`: the folders holding audio or video, in natural order of `relPath` (display names joined by `/`, `""` for the root), their files in file order, `coverUri` the folder's best-ranked image. `skipped` counts the subfolders and the twice-listed names left out. Rejects with code `denied` (grant withdrawn), `gone` (tree moved or deleted, volume unplugged), also when the root is lost during the walk, `cancelled`, `busy` (another scan runs), `invalid_arguments`, `uri_not_allowed` (`uri` is not a tree the app holds a grant for), `failed` (anything else, a listing still loading included). |
+| `scan({ scanId, source: "mediastore" })` | Reads Android's media index, the audio collection when its kind is granted, then the video one, and resolves `{ folders, skipped, kinds }`, `kinds` being `{ audio, video }`, the collections read: every folder of the phone holding audio or video, Download included, each file with its `tags` (`{ durationMs, title, artist, album }`, MediaStore's `<unknown>` read as `null`) and `uri` a `content://media/` item; `coverUri` is always `null` (no image permission), `skipped` is 0. A folder's `relPath` is `RELATIVE_PATH` (Android 10 and later), prefixed by the volume off the primary storage, else the folder of `DATA` under the primary storage. Rejects `denied` when neither kind is granted or the query is refused, `failed` when the provider answers no cursor: the index is then kept. The library keeps the stored tracks of a kind not read and marks the source `denied`, so a single permission withdrawn empties no album. |
+| `mediaAccess()` | Resolves `{ audio, video }`: the state (`granted`, `denied`, `prompt`, `prompt-with-rationale`) of the permission that reads each kind, `READ_MEDIA_AUDIO` and `READ_MEDIA_VIDEO` from Android 13, `READ_EXTERNAL_STORAGE` for both below. Asks nothing. |
+| `requestMediaAccess()` | Asks those permissions in one request (two dialogs from Android 13, one below), then resolves as `mediaAccess()`. Called only when the person turns « All phone media » on. |
+| `cancelScan({ scanId })` | The running scan rejects `cancelled` before its next folder (before its next row of the media index for `mediastore`). An unknown `scanId` is no error. |
+| `readTags({ uris })` | Resolves `{ tags: [{ uri, ok, durationMs, title, artist, album }] }`, one per URI in order, read by `MediaMetadataRetriever` (artist, else album artist); blank tags read `null`, an unreadable file `ok: false`, a refused URI `ok: false` with `error: "uri_not_allowed"`. |
+| `makeCover({ albumId, coverUri, trackUris })` | Writes the album's cover from `coverUri`, else from the embedded picture of the first of the first three `trackUris` that has one, and resolves `{ uri }` (its `file://` URL), or `{ uri: null }` when no picture decodes, a former cover of the album then deleted. A source that cannot be read, or a failed write, keeps the former cover and answers it (`null` when there is none). The URL is the same at each rewrite, so a display that must show a new cover adds a version of its own (for example `?v=` and the album's `updatedAt`). Rejects with code `invalid_id` for an id that is not 24 lower-case hex, `uri_not_allowed` when `coverUri` or one of `trackUris` is refused, « no storage » without an external files folder. |
+| `deleteCovers({ keep })` | Deletes every cover file (and any `.part` left by a write cut short) whose album id is not in `keep` and resolves `{ deleted }`. A missing `keep` is rejected rather than read as an empty list. |
+| Event `scanProgress` | `{ scanId, folders, files }`: folders listed and files seen, at most every 250 ms. |
+
+### Grants
+
+- The picker is asked `TreeGrant.ASK`: read, write, persistable and prefix
+  (195). The answer's read and write modes are taken persistably; a
+  provider that refuses write leaves a read-only root (`writable: false`),
+  one that refuses read rejects `not_persisted`.
+- The name is read on a thread of its own; a failure after the grant gives
+  it back, so the web layer never receives a URI the app does not keep.
+- `releaseUnusedGrants`, at start, gives back every persistable grant no
+  note references, except the library's roots, read from the index
+  (`MediaLibraryStore.safRootUris`); a root list that cannot be read
+  releases nothing.
+- `handleOnDestroy` sets every scan's cancel flag and stops the threads
+  (`shutdownNow`).
+
+### URIs opened
+
+The plugin reads with the app's identity, so it opens a URI from the web
+layer only when the person's grant already covers it (`MediaUris`):
+
+- a tree held by a persisted read grant, for `scan`, or a document of that
+  tree (`content://<authority>/tree/<id>/document/<id>`) for `readTags` and
+  `makeCover`; that the document lies under the tree is checked by the
+  provider itself (`isChildDocument`), on every tree URI;
+- an item of Android's media index (`content://media/external/audio/media/<n>`,
+  or `video`), only for a kind whose permission is granted.
+
+Anything else is refused with `uri_not_allowed`: `file:`, `http(s):`,
+`android.resource:`, a single-document grant, a tree not held, a query or
+fragment, and every authority of the app's own package (its FileProvider).
+The library reads a root refused this way as `denied`.
+
+### Limits
+
+- Folders deeper than 24 levels under the root are not entered; each one
+  counts in `skipped`, as does a subfolder that cannot be listed. Only the
+  root's own listing decides `denied` or `gone`, and an unreadable
+  subfolder costs only itself. After a subfolder failed, the root is
+  listed once more at the end: a volume unplugged or a grant withdrawn
+  during the walk fails it rather than answering an emptied root.
+- A name a folder lists twice keeps its first entry (folders and files
+  apart); the others count in `skipped`.
+- Names starting with a dot (files and folders) are never read. Playlists
+  (`m3u`, `m3u8`, `pls`, `cue`) are not media.
+- A listing the provider marks as still loading (`EXTRA_LOADING`) is never
+  taken as complete: a subfolder is skipped, a root fails.
+- One scan at a time, on a thread of its own; tags and covers on two
+  others.
+- Covers are JPEG, quality 80, long edge 512 px, written to
+  `media_covers/<albumId>.jpg` under `getExternalFilesDir(null)` through
+  `NoteFilePaths.copyTarget`, through `<albumId>.jpg.part` renamed once
+  complete. An image with transparency is laid on white; the EXIF
+  orientation turns it upright. The folder's image is taken by rank:
+  `cover`, `folder`, `front`, each `.jpg`, `.jpeg`, `.png`, case ignored.

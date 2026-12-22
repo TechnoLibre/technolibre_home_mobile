@@ -1213,6 +1213,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   option, in Options › Security › Settings, is on by default; a
   `-PnoHibp` build removes the call to the service and says « Removed
   from this build »
+- **Media library: folders** — Options › Tools › Media library chooses
+  folders in Android's folder picker, kept by a read and write
+  permission, and lists them with their album count; a folder whose
+  permission was lost or that moved says so and offers to choose it
+  again, and keeps its albums meanwhile. The page explains which folders
+  Android 11 and later refuse. Any folder holding audio or video, at any
+  depth, becomes an album; a scan runs when the page opens after 5
+  minutes, and on « Rescan »
+- **Media library: albums** — a « Media » shortcut on the home page,
+  shown by default, opens the albums, each with its cover (`cover.jpg`,
+  `folder.jpg` or the one embedded in a file), track count and length,
+  searched by folder, artist or album as you type. An album lists its
+  tracks in natural order (« 2 » before « 10 ») with their title, artist
+  and length; « Play » stays disabled until playback comes
+- **Media library: all phone media** — an optional source, « All phone
+  media », makes every folder of the phone that holds audio or video an
+  album, Download included, through Android's media index. Android asks
+  for access to audio and video files (storage below Android 13) only
+  when the source is turned on; one of the two allowed reads that kind
+  only, a refusal of both leaves it off and says how to allow it. An
+  access withdrawn later, of one kind or both, keeps the albums as they
+  were, marked, with « Allow again »
+- **UI check of the media library** — the `media_library` scenario of
+  `test-uiautomator` opens the folders page from Options and reads
+  Android's limits, opens the albums from the home shortcut, and, when
+  « All phone media » is on, pushes two silent WAV files, finds their
+  album, reads « 2 » before « 10 » and a disabled « Play », then removes
+  them
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared

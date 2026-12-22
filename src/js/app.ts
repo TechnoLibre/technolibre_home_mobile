@@ -9,6 +9,9 @@ import { AppService } from "../services/appService";
 import { IntentService } from "../services/intentService";
 import { NoteService } from "../services/note/noteService";
 import { releaseUnusedGrants } from "../services/note/noteFileGrants";
+import { MediaLibraryStore } from "../services/media/mediaLibraryStore";
+import { MediaLibraryService } from "../services/media/mediaLibraryService";
+import { MediaLibrary } from "../plugins/mediaLibraryPlugin";
 import { NoteFile, noteFileAvailable } from "../plugins/noteFilePlugin";
 import { DatabaseService } from "../services/databaseService";
 import { runMigrations } from "../services/migrationService";
@@ -196,11 +199,13 @@ async function startApp() {
 	const appService = new AppService(db);
 	const tagService = new TagService(db);
 	const noteService = new NoteService(eventBus, db);
-	// Gives back the link permissions no note references, off the boot path
+	const mediaLibraryStore = new MediaLibraryStore(db);
+	// Gives back the link permissions no note references and no library root holds, off the boot path
 	if (noteFileAvailable()) {
 		releaseUnusedGrants({
 			persisted: () => NoteFile.persisted(),
 			notes: () => db.getAllNotes(),
+			kept: () => mediaLibraryStore.safRootUris(),
 			release: (o) => NoteFile.release(o),
 		}).catch((e) => console.warn("[boot] releaseUnusedGrants failed:", e));
 	}
@@ -272,6 +277,7 @@ async function startApp() {
 		setBiometryFlusher(() => void securityEvents.flushBiometry());
 		void securityEvents.flushBiometry();
 	}
+	const mediaLibrary = new MediaLibraryService(mediaLibraryStore, MediaLibrary);
 
 	// The transcription service fires SET_ENTRY_TRANSCRIPTION when a job
 	// ends; this listener lives as long as the app, so the text of an
@@ -406,7 +412,7 @@ async function startApp() {
 		}).catch(() => {});
 	}
 
-	const env = { eventBus, router, appService, tagService, noteService, intentService, databaseService: db, syncService, notificationService, serverService, deploymentService, transcriptionService, translationService, marianService, processService, promptService, pairingClient, keyRenewalService, pairingService, repoExtractorService, repoEditService, codeStyleService, streamDeckController, streamDeckCameraStreamer, streamDeckLcdTextRenderer, trackStore, mapStore, securityLog, scanJournal, securityEvents };
+	const env = { eventBus, router, appService, tagService, noteService, intentService, databaseService: db, syncService, notificationService, serverService, deploymentService, transcriptionService, translationService, marianService, processService, promptService, pairingClient, keyRenewalService, pairingService, repoExtractorService, repoEditService, codeStyleService, streamDeckController, streamDeckCameraStreamer, streamDeckLcdTextRenderer, trackStore, mapStore, securityLog, scanJournal, securityEvents, mediaLibrary, mediaLibraryStore };
 
 	if (import.meta.env.MODE === "development") {
 		// ERPLibre's device tests set the app up through it; absent from a production build

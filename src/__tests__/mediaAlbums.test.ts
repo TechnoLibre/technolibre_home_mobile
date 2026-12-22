@@ -1,0 +1,329 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+// The suite's Owl stub renders nothing: this file mounts the media pages on the real Owl
+vi.mock("@odoo/owl", async () => await import("../testing/realOwl"));
+vi.mock("../components/heading/heading_component", async () => {
+    const { Component, xml } = await import("@odoo/owl");
+    class HeadingComponent extends Component {
+        static template = xml`<div class="heading-stub"/>`;
+    }
+    return { HeadingComponent };
+});
+
+import { EventBus, mount } from "@odoo/owl";
+import { Capacitor } from "@capacitor/core";
+import { MediaAlbumsComponent } from "../components/media/albums/media_albums_component";
+import { MediaAlbumComponent } from "../components/media/album/media_album_component";
+import { Events } from "../constants/events";
+import { t } from "../i18n";
+import type { ScanState, ScanSummary } from "../services/media/mediaLibraryService";
+import type { MediaAlbum, MediaRoot, MediaTrack } from "../services/media/mediaLibraryStore";
+
+const NOW = "2026-01-01T00:00:00.000Z";
+const IDLE: ScanState = { phase: "idle", rootName: null, folders: 0, files: 0, tagsDone: 0, tagsTotal: 0 };
+const SUMMARY: ScanSummary = { roots: 0, albums: 0, failed: [] };
+
+const DISC = "0123456789abcdef01234567";
+const FILMS = "89abcdef0123456789abcdef";
+
+const R: MediaRoot = {
+    id: "saf-aaaaaaaaaaaaaaaa",
+    kind: "saf",
+    uri: "content://com.example.docs/tree/R",
+    name: "R",
+    writable: true,
+    addedAt: NOW,
+    scannedAt: NOW,
+    scanError: null,
+};
+
+function album(id: string, name: string, over: Partial<MediaAlbum> = {}): MediaAlbum {
+    return {
+        id,
+        rootId: R.id,
+        relPath: name,
+        name,
+        trackCount: 1,
+        audioCount: 1,
+        videoCount: 0,
+        durationMs: 0,
+        artist: null,
+        coverUri: null,
+        signature: "s",
+        searchText: name.toLowerCase(),
+        updatedAt: NOW,
+        ...over,
+    };
+}
+
+function track(fileName: string, over: Partial<MediaTrack> = {}): MediaTrack {
+    return {
+        albumId: DISC,
+        fileName,
+        rootId: R.id,
+        uri: `content://com.example.docs/tree/R/document/${encodeURIComponent(fileName)}`,
+        kind: "audio",
+        mime: "audio/flac",
+        size: 10,
+        lastModified: 1,
+        durationMs: 61_000,
+        title: null,
+        artist: null,
+        album: null,
+        tags: "done",
+        ...over,
+    };
+}
+
+const DISC_2 = album(DISC, "Disc 2", {
+    trackCount: 2,
+    audioCount: 2,
+    artist: "Example Artist",
+    searchText: "disc 2 r example artist",
+});
+const FILMS_ALBUM = album(FILMS, "Films", {
+    audioCount: 0,
+    videoCount: 1,
+    coverUri: `file:///x/media_covers/${FILMS}.jpg`,
+    searchText: "films r",
+});
+
+/** The library the pages read: roots, albums and tracks held in memory, a subscriber kept. */
+function fakeLibrary(roots: MediaRoot[], albums: MediaAlbum[], tracks: MediaTrack[] = []) {
+    const subscribers: ((s: ScanState) => void)[] = [];
+    const unsubscribe = vi.fn((): void => {});
+    const store = {
+        listRoots: vi.fn(async (): Promise<MediaRoot[]> => [...roots]),
+        listAlbums: vi.fn(async (): Promise<MediaAlbum[]> => [...albums]),
+        getAlbum: vi.fn(async (id: string): Promise<MediaAlbum | null> => albums.find((a) => a.id === id) ?? null),
+        listTracks: vi.fn(async (id: string): Promise<MediaTrack[]> => tracks.filter((x) => x.albumId === id)),
+        getRoot: vi.fn(async (id: string): Promise<MediaRoot | null> => roots.find((r) => r.id === id) ?? null),
+    };
+    const library = {
+        store,
+        state: vi.fn((): ScanState => IDLE),
+        subscribe: vi.fn((fn: (s: ScanState) => void): (() => void) => {
+            subscribers.push(fn);
+            return unsubscribe;
+        }),
+        rescanAll: vi.fn(async (): Promise<ScanSummary> => SUMMARY),
+        rescanIfStale: vi.fn(async (): Promise<ScanSummary | null> => null),
+    };
+    const push = (s: ScanState): void => {
+        for (const fn of subscribers) fn(s);
+    };
+    return { library, push, unsubscribe };
+}
+
+type Fake = ReturnType<typeof fakeLibrary>;
+
+interface FakeRouter {
+    getRouteParams(path: string): Map<string, string>;
+}
+
+interface MediaEnv {
+    mediaLibrary: Fake["library"];
+    mediaLibraryStore: Fake["library"]["store"];
+    eventBus: EventBus;
+    router: FakeRouter;
+}
+
+let host: HTMLElement;
+let app: { destroy(): void } | null;
+let navigations: string[];
+let router: { getRouteParams: ReturnType<typeof vi.fn<(path: string) => Map<string, string>>> };
+
+/** Owl renders on the next animation frame. */
+const flush = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+const settle = async () => {
+    for (let i = 0; i < 3; i++) await flush();
+};
+
+function envOf(fake: Fake): MediaEnv {
+    const eventBus = new EventBus();
+    eventBus.addEventListener(Events.ROUTER_NAVIGATION, (e: Event) => {
+        if (e instanceof CustomEvent) navigations.push(String(e.detail.url));
+    });
+    return { mediaLibrary: fake.library, mediaLibraryStore: fake.library.store, eventBus, router };
+}
+
+async function mountAlbums(fake: Fake): Promise<void> {
+    const c = await mount(MediaAlbumsComponent, host, { env: envOf(fake), props: {} });
+    app = { destroy: () => c.__owl__.app.destroy() };
+    await settle();
+}
+
+async function mountAlbum(fake: Fake): Promise<void> {
+    const c = await mount(MediaAlbumComponent, host, { env: envOf(fake), props: {} });
+    app = { destroy: () => c.__owl__.app.destroy() };
+    await settle();
+}
+
+const itemNames = () =>
+    [...host.querySelectorAll(".media-albums__item .media-albums__name")].map((el) => el.textContent);
+const item = (id: string) => host.querySelector<HTMLButtonElement>(`[data-album-id="${id}"]`);
+
+async function search(term: string): Promise<void> {
+    const input = host.querySelector<HTMLInputElement>("#media-search")!;
+    input.value = term;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await settle();
+}
+
+beforeEach(() => {
+    vi.stubGlobal("localStorage", {
+        getItem: (k: string) => (k === "app_lang" ? "fr" : null),
+        setItem: () => {},
+        removeItem: () => {},
+    });
+    vi.spyOn(Capacitor, "getPlatform").mockReturnValue("android");
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    app = null;
+    navigations = [];
+    router = { getRouteParams: vi.fn((_path: string) => new Map([["id", DISC]])) };
+});
+
+afterEach(() => {
+    app?.destroy();
+    host.remove();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+});
+
+describe("media albums page", () => {
+    it("lists the albums in the store's order with their meta and kind", async () => {
+        await mountAlbums(fakeLibrary([R], [DISC_2, FILMS_ALBUM]));
+        expect(host.querySelector("#media-albums")).not.toBeNull();
+        expect(itemNames()).toEqual(["Disc 2", "Films"]);
+        const films = item(FILMS)!;
+        const cover = films.querySelector<HTMLImageElement>("img.media-albums__cover")!;
+        expect(cover.getAttribute("src")).toBe(`file:///x/media_covers/${FILMS}.jpg`);
+        expect(cover.getAttribute("alt")).toBe("");
+        expect(films.querySelector(".media-albums__badge")!.textContent).toBe(t("media.albums.video"));
+        const disc = item(DISC)!;
+        expect(disc.querySelector("img")).toBeNull();
+        expect(disc.querySelector(".media-albums__icon")!.getAttribute("aria-hidden")).toBe("true");
+        expect(disc.querySelector(".media-albums__badge")).toBeNull();
+        expect(disc.textContent).toContain(t("media.albums.tracks_other", { count: 2 }));
+        expect(disc.textContent).toContain("Example Artist");
+    });
+
+    it("search filters as you type, words in any order, accents folded", async () => {
+        await mountAlbums(fakeLibrary([R], [DISC_2, FILMS_ALBUM]));
+        const input = host.querySelector<HTMLInputElement>("#media-search")!;
+        expect(input.type).toBe("search");
+        expect(input.getAttribute("aria-label")).toBe(t("media.search"));
+        expect(input.getAttribute("placeholder")).toBe(t("media.search"));
+        await search("ÉXAMPLE disc");
+        expect(itemNames()).toEqual(["Disc 2"]);
+        await search("zzz");
+        expect(itemNames()).toEqual([]);
+        expect(host.textContent).toContain(t("media.albums.no_match", { term: "zzz" }));
+        await search("");
+        expect(itemNames()).toEqual(["Disc 2", "Films"]);
+    });
+
+    it("no root: says so and opens the folders page", async () => {
+        await mountAlbums(fakeLibrary([], []));
+        expect(host.textContent).toContain(t("media.albums.empty_roots"));
+        expect(host.textContent).not.toContain(t("media.albums.empty"));
+        host.querySelector<HTMLButtonElement>("#media-open-roots")!.click();
+        expect(navigations).toEqual(["/options/media"]);
+    });
+
+    it("roots without media say that no album was found", async () => {
+        await mountAlbums(fakeLibrary([R], []));
+        expect(host.textContent).toContain(t("media.albums.empty"));
+    });
+
+    it("a touch on an album opens its page", async () => {
+        await mountAlbums(fakeLibrary([R], [DISC_2, FILMS_ALBUM]));
+        item(DISC)!.click();
+        expect(navigations).toEqual([`/media/album/${DISC}`]);
+    });
+
+    it("rescans at mount when stale, and reads the albums again when a run ends", async () => {
+        const fake = fakeLibrary([R], [DISC_2]);
+        await mountAlbums(fake);
+        expect(fake.library.rescanIfStale).toHaveBeenCalledTimes(1);
+        expect(fake.library.rescanAll).not.toHaveBeenCalled();
+        fake.push({ ...IDLE, phase: "listing", rootName: "R", folders: 3, files: 7 });
+        await settle();
+        expect(host.querySelector(".media-albums__status")!.textContent)
+            .toBe(t("media.scan.listing", { folders: 3, files: 7 }));
+        expect(host.querySelector("[role=status]")!.textContent).toBe(t("media.scan.phase_listing"));
+        expect(host.querySelector<HTMLButtonElement>("#media-rescan")!.disabled).toBe(true);
+        fake.push({ ...IDLE, phase: "listing", rootName: "R", folders: 9, files: 40 });
+        await settle();
+        expect(host.querySelector("[role=status]")!.textContent).toBe(t("media.scan.phase_listing"));
+        fake.push(IDLE);
+        await settle();
+        expect(host.querySelector("[role=status]")!.textContent).toBe(t("media.scan.done_one", { count: 1 }));
+        expect(fake.library.store.listAlbums).toHaveBeenCalledTimes(2);
+        expect(host.querySelector<HTMLButtonElement>("#media-rescan")!.disabled).toBe(false);
+        host.querySelector<HTMLButtonElement>("#media-rescan")!.click();
+        expect(fake.library.rescanAll).toHaveBeenCalledTimes(1);
+        app?.destroy();
+        app = null;
+        expect(fake.unsubscribe).toHaveBeenCalledTimes(1);
+    });
+
+    it("off Android says so and calls nothing", async () => {
+        vi.spyOn(Capacitor, "getPlatform").mockReturnValue("web");
+        const fake = fakeLibrary([R], [DISC_2]);
+        await mountAlbums(fake);
+        expect(host.textContent).toContain(t("media.android_only"));
+        expect(fake.library.rescanIfStale).not.toHaveBeenCalled();
+        expect(fake.library.store.listAlbums).not.toHaveBeenCalled();
+    });
+});
+
+describe("media album page", () => {
+    it("album page: tracks in the store's order, Play disabled until playback exists", async () => {
+        window.history.pushState({}, "", `/media/album/${DISC}`);
+        const tracks = [
+            track("2 b.flac"),
+            track("10 a.flac", { title: "Dix", tags: "failed", durationMs: null, kind: "video" }),
+        ];
+        await mountAlbum(fakeLibrary([R], [DISC_2], tracks));
+        expect(router.getRouteParams).toHaveBeenCalledWith(`/media/album/${DISC}`);
+        expect(host.querySelector("#media-album")).not.toBeNull();
+        expect(host.querySelector("#media-track-0")!.textContent).toBe("2 b");
+        expect(host.querySelector("#media-track-1")!.textContent).toBe("Dix");
+        const rows = host.querySelectorAll(".media-album__tracks > li");
+        expect(rows).toHaveLength(2);
+        expect(rows[0].textContent).toContain("1:01");
+        expect(rows[0].textContent).not.toContain(t("media.album.unreadable"));
+        expect(rows[1].textContent).toContain(t("media.album.unreadable"));
+        expect(rows[0].querySelector("[aria-label]")!.getAttribute("aria-label")).toBe(t("media.album.kind_audio"));
+        expect(rows[1].querySelector("[aria-label]")!.getAttribute("aria-label")).toBe(t("media.album.kind_video"));
+        const play = host.querySelector<HTMLButtonElement>("#media-play")!;
+        expect(play.disabled).toBe(true);
+        expect(play.getAttribute("aria-describedby")).toBe("media-play-soon");
+        expect(play.textContent).toBe(t("media.album.play"));
+        expect(host.querySelector("#media-play-soon")!.textContent).toBe(t("media.album.play_soon"));
+    });
+
+    it("album page: an unknown id says so", async () => {
+        window.history.pushState({}, "", "/media/album/ffffffffffffffffffffffff");
+        router.getRouteParams.mockReturnValue(new Map([["id", "ffffffffffffffffffffffff"]]));
+        await mountAlbum(fakeLibrary([R], [DISC_2]));
+        expect(host.textContent).toContain(t("media.album.not_found"));
+        expect(host.querySelector("#media-play")).toBeNull();
+    });
+});
+
+describe("media pages' styles", () => {
+    it("targets are 48 px", () => {
+        const here = dirname(fileURLToPath(import.meta.url));
+        for (const [dir, file] of [["albums", "media_albums_component.scss"], ["album", "media_album_component.scss"]]) {
+            const scss = readFileSync(resolve(here, "..", "components", "media", dir, file), "utf-8");
+            expect(scss).toMatch(/min-height:\s*48px/);
+        }
+    });
+});
