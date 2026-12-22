@@ -1,5 +1,8 @@
 package ca.erplibre.home;
 
+import android.content.Context;
+import android.net.ConnectivityManager;
+import android.net.Network;
 import android.util.Log;
 
 import com.getcapacitor.JSArray;
@@ -9,6 +12,7 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
+import java.io.IOException;
 import java.io.InputStream;
 import java.net.Inet4Address;
 import java.net.InetAddress;
@@ -20,151 +24,272 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.List;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Capacitor plugin that scans the local /24 subnet for open SSH (port 22)
- * services and reports each discovered host in real time.
+ * Capacitor plugin that looks for SSH services (TCP 22) on the phone's own
+ * Wi-Fi subnet and reports each host found as it answers.
+ *
+ * The guards are those of the local network scan: the subnet is the one
+ * of the Wi-Fi network ({@link WifiLink}), never mobile data or a VPN;
+ * a subnet larger than /{@value ScanMath#MIN_PREFIX} or without any other
+ * host is refused; the caller passes the network the user confirmed, as
+ * SecurityPlugin.getWifiTarget named it (subnet, gateway and Network
+ * handle), and another current network is refused even when its subnet is
+ * the same ({@link ScanMath#sameTarget}). Every socket is bound to the Wi-Fi
+ * network before it connects, and a failed bind ends the scan rather than
+ * going through another network. One scan runs at a time across this
+ * plugin and the security scans ({@link ScanLock}, owner {@code "ssh"}).
  *
  * JavaScript surface:
- *   scan({ timeoutMs? })  → { hosts: [{ host, port, banner }] }
- *   cancelScan()          → void
+ *   scan({ cidr, gateway, network, timeoutMs? }) → { hosts: [{ host, port, banner, hostname? }] }
+ *     rejects no_wifi, subnet_too_large, no_hosts, network_changed, busy
+ *     or bind_failed, each code also as the message
+ *   cancelScan()               → void
+ *   listInterfaces()           → { interfaces: [...] }
  *
  * Events:
- *   "hostFound" → { host, port, banner }
+ *   "hostFound" → { host, port, banner, hostname? }
  */
 @CapacitorPlugin(name = "NetworkScanPlugin")
 public class NetworkScanPlugin extends Plugin {
 
-    private static final String TAG        = "NetworkScanPlugin";
-    private static final int    SSH_PORT   = 22;
-    private static final int    THREADS    = 50;
+    private static final String TAG      = "NetworkScanPlugin";
+    private static final int    SSH_PORT = 22;
 
-    private final AtomicBoolean isScanning = new AtomicBoolean(false);
-    private volatile ExecutorService executor;
+    /**
+     * The longest wait for the reverse DNS name of a host found. The
+     * lookup has no timeout of its own; past this one the host keeps its
+     * address as its name.
+     */
+    static final int DNS_TIMEOUT_MS = 1000;
+
+    /** The scan in progress, which cancelScan stops; null between scans. */
+    private volatile Job current;
+
+    /** One scan: its probe pool and whether it was asked to stop. */
+    private static final class Job {
+        final ExecutorService pool = Executors.newFixedThreadPool(ScanMath.LAN_THREADS);
+        final AtomicBoolean cancelled = new AtomicBoolean(false);
+    }
 
     // ─────────────────────────────────────────────────────────────────────────
 
     @PluginMethod
     public void scan(PluginCall call) {
-        if (isScanning.getAndSet(true)) {
-            call.reject("Scan already in progress");
-            return;
-        }
-
         final int timeoutMs = call.getInt("timeoutMs", 500);
-
-        // Determine the local IPv4 address and derive the /24 base (e.g. "192.168.1")
-        final String localIp = getLocalIpv4();
-        if (localIp == null) {
-            isScanning.set(false);
-            call.reject("No active WiFi/LAN connection found. Connect to a network and retry.");
+        final ScanMath.Target confirmed = new ScanMath.Target(call.getString("cidr"), call.getString("gateway"),
+            call.getString("network"));
+        final WifiLink link = WifiLink.read(getContext());
+        if (link == null) {
+            reject(call, "no_wifi");
             return;
         }
-
-        final int lastDot = localIp.lastIndexOf('.');
-        if (lastDot < 0) {
-            isScanning.set(false);
-            call.reject("Invalid IP: " + localIp);
+        final String refusal = ScanMath.refusal(link.prefix);
+        if (refusal != null) {
+            reject(call, refusal);
             return;
         }
-        final String base = localIp.substring(0, lastDot);
-        Log.i(TAG, "Scanning " + base + ".1–254 on port " + SSH_PORT + " (timeout=" + timeoutMs + " ms)");
-
-        executor = Executors.newFixedThreadPool(THREADS);
-        final List<JSObject> results = Collections.synchronizedList(new ArrayList<>());
-        final CountDownLatch latch   = new CountDownLatch(254);
-
-        for (int i = 1; i <= 254; i++) {
-            final String host = base + "." + i;
-            executor.submit(() -> {
-                try {
-                    if (!isScanning.get()) return;
-                    final String banner = probeSsh(host, SSH_PORT, timeoutMs);
-                    if (banner != null && isScanning.get()) {
-                        // Reverse DNS — only for confirmed SSH hosts, so overhead is minimal.
-                        String hostname = null;
-                        try {
-                            String canonical = InetAddress.getByName(host).getCanonicalHostName();
-                            if (canonical != null && !canonical.equals(host)) {
-                                hostname = canonical;
-                            }
-                        } catch (Exception ignored) {}
-
-                        JSObject found = new JSObject();
-                        found.put("host",   host);
-                        found.put("port",   SSH_PORT);
-                        found.put("banner", banner);
-                        if (hostname != null) found.put("hostname", hostname);
-                        results.add(found);
-                        notifyListeners("hostFound", found);
-                        Log.i(TAG, "SSH found: " + host
-                                + (hostname != null ? " (" + hostname + ")" : "")
-                                + "  [" + banner + "]");
-                    }
-                } catch (Exception ignored) {
-                    // unreachable host — expected
-                } finally {
-                    latch.countDown();
-                }
-            });
+        if (!ScanMath.sameTarget(confirmed, link.scanTarget())) {
+            reject(call, "network_changed");
+            return;
         }
-
-        // Wait for all probes, then resolve
-        new Thread(() -> {
-            try {
-                latch.await(30, TimeUnit.SECONDS);
-            } catch (InterruptedException ignored) {}
-
-            executor.shutdownNow();
-            isScanning.set(false);
-
-            JSArray arr = new JSArray();
-            for (JSObject o : results) arr.put(o);
-
-            JSObject result = new JSObject();
-            result.put("hosts", arr);
-            call.resolve(result);
-
-            Log.i(TAG, "Scan complete — " + results.size() + " SSH host(s) found");
-        }).start();
+        if (!ScanLock.tryAcquire("ssh")) {
+            reject(call, "busy");
+            return;
+        }
+        final int[] hosts = ScanMath.hosts(link.addressInt(), link.prefix);
+        Log.i(TAG, "Scanning " + hosts.length + " addresses of the Wi-Fi subnet on port " + SSH_PORT);
+        final Job job = new Job();
+        current = job;
+        new Thread(() -> runScan(call, job, link, hosts, timeoutMs), "ssh-discovery").start();
     }
 
     @PluginMethod
     public void cancelScan(PluginCall call) {
-        isScanning.set(false);
-        final ExecutorService ex = executor;
-        if (ex != null) ex.shutdownNow();
+        final Job job = current;
+        if (job != null) {
+            job.cancelled.set(true);
+            job.pool.shutdownNow();
+        }
         call.resolve();
     }
 
     // ── Private helpers ───────────────────────────────────────────────────────
 
+    private static void reject(PluginCall call, String code) {
+        call.reject(code, code);
+    }
+
     /**
-     * Try to connect to host:port and read the SSH banner.
-     * Returns the banner string if the service responds with "SSH-...", null otherwise.
+     * Probes every host on {@link ScanMath#LAN_THREADS} threads, then
+     * resolves the hosts found, or rejects {@code bind_failed}. One host
+     * costs up to the connect timeout, the banner read and the reverse
+     * DNS, which bounds the wait. Once the wait expires, the scan is
+     * cancelled or a bind failed, the queued probes are dropped
+     * (shutdownNow does not interrupt a blocking connect), and the lock is
+     * released only after every probe thread has ended.
      */
-    private String probeSsh(String host, int port, int timeoutMs) {
-        try (Socket socket = new Socket()) {
-            socket.connect(new InetSocketAddress(host, port), timeoutMs);
-            socket.setSoTimeout(timeoutMs);
-            try (InputStream in = socket.getInputStream()) {
+    private void runScan(PluginCall call, Job job, WifiLink link, int[] hosts, int timeoutMs) {
+        final List<JSObject> results = Collections.synchronizedList(new ArrayList<>());
+        final AtomicBoolean bindFailed = new AtomicBoolean(false);
+        final boolean reverseDns = isDefaultNetwork(link.network);
+        try {
+            for (int address : hosts) {
+                if (job.cancelled.get() || bindFailed.get()) break;
+                job.pool.submit(() -> {
+                    if (job.cancelled.get() || bindFailed.get()) return;
+                    try {
+                        JSObject found = probeHost(link.network, address, timeoutMs, reverseDns);
+                        if (found != null && !job.cancelled.get()) {
+                            results.add(found);
+                            notifyListeners("hostFound", found);
+                        }
+                    } catch (IOException e) {
+                        bindFailed.set(true);
+                    }
+                });
+            }
+        } catch (RejectedExecutionException e) {
+            // cancelScan shut the pool down while probes were being queued
+        } finally {
+            long budget = ScanMath.estimateMs(hosts.length, ScanMath.LAN_THREADS, 2 * timeoutMs + DNS_TIMEOUT_MS) + 1000;
+            awaitEnd(job, bindFailed, System.currentTimeMillis() + budget);
+            current = null;
+            ScanLock.release("ssh");
+        }
+
+        if (bindFailed.get()) {
+            Log.w(TAG, "Scan stopped: a socket could not be bound to the Wi-Fi network");
+            reject(call, "bind_failed");
+            return;
+        }
+        JSArray arr = new JSArray();
+        synchronized (results) {
+            for (JSObject o : results) arr.put(o);
+        }
+        JSObject result = new JSObject();
+        result.put("hosts", arr);
+        call.resolve(result);
+        Log.i(TAG, "Scan complete — " + arr.length() + " SSH host(s) found");
+    }
+
+    /**
+     * Lets the queued probes run until {@code deadline}, drops them with
+     * shutdownNow once the deadline passes, the scan is cancelled or a
+     * bind failed, and waits until every probe thread has ended. Each
+     * probe ends within two timeouts and {@link #DNS_TIMEOUT_MS}, so the
+     * wait is bounded. An interrupt of the calling thread drops the queue
+     * too and the wait goes on; the interrupt is restored afterwards.
+     */
+    private static void awaitEnd(Job job, AtomicBoolean bindFailed, long deadline) {
+        job.pool.shutdown();
+        boolean interrupted = false;
+        while (true) {
+            if (job.cancelled.get() || bindFailed.get() || interrupted || System.currentTimeMillis() >= deadline) {
+                job.pool.shutdownNow();
+            }
+            try {
+                if (job.pool.awaitTermination(ScanMath.PROGRESS_EVERY_MS, TimeUnit.MILLISECONDS)) break;
+            } catch (InterruptedException e) {
+                interrupted = true;
+            }
+        }
+        if (interrupted) Thread.currentThread().interrupt();
+    }
+
+    /**
+     * The host found at {@code address}, or null when no SSH service
+     * answers. A failed bind to {@code network} throws its IOException.
+     * The reverse DNS name is looked up only when {@code reverseDns} is
+     * true, since the lookup goes through the default network.
+     */
+    private static JSObject probeHost(Network network, int address, int timeoutMs, boolean reverseDns)
+            throws IOException {
+        InetAddress addr = InetAddress.getByAddress(ScanMath.toBytes(address));
+        String banner = probeSsh(network, addr, timeoutMs);
+        if (banner == null) return null;
+        String host = ScanMath.dotted(address);
+        JSObject found = new JSObject();
+        found.put("host",   host);
+        found.put("port",   SSH_PORT);
+        found.put("banner", banner);
+        String hostname = reverseDns ? reverseName(addr, host) : null;
+        if (hostname != null) found.put("hostname", hostname);
+        return found;
+    }
+
+    /**
+     * Connects to {@code addr}:22 through {@code network} and reads the SSH
+     * banner. Returns the banner, cut to 64 characters, when the service
+     * answers with "SSH-", null otherwise. The bind happens before the
+     * connect; its IOException reaches the caller.
+     */
+    private static String probeSsh(Network network, InetAddress addr, int timeoutMs) throws IOException {
+        Socket socket = new Socket();
+        try {
+            network.bindSocket(socket);
+            try {
+                socket.connect(new InetSocketAddress(addr, SSH_PORT), timeoutMs);
+                socket.setSoTimeout(timeoutMs);
+                InputStream in = socket.getInputStream();
                 byte[] buf = new byte[256];
                 int n = in.read(buf);
                 if (n > 0) {
                     String banner = new String(buf, 0, n, StandardCharsets.UTF_8).trim();
                     if (banner.startsWith("SSH-")) {
-                        // Truncate long banners
                         return banner.length() > 64 ? banner.substring(0, 64) : banner;
                     }
                 }
+            } catch (IOException e) {
+                // no answer, a refusal or a read timeout: no SSH service there
             }
-        } catch (Exception ignored) {}
-        return null;
+            return null;
+        } finally {
+            try {
+                socket.close();
+            } catch (IOException ignored) {
+                // closing a socket that never connected has nothing to release
+            }
+        }
+    }
+
+    /**
+     * The reverse DNS name of {@code addr}, within {@link #DNS_TIMEOUT_MS};
+     * null when there is none, when it is the address itself, or past the
+     * wait. The lookup runs on a daemon thread that a late answer ends.
+     */
+    private static String reverseName(InetAddress addr, String host) {
+        FutureTask<String> lookup = new FutureTask<>(addr::getCanonicalHostName);
+        Thread thread = new Thread(lookup, "ssh-discovery-lookup");
+        thread.setDaemon(true);
+        thread.start();
+        try {
+            String name = lookup.get(DNS_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+            return name == null || name.equals(host) ? null : name;
+        } catch (InterruptedException e) {
+            lookup.cancel(true);
+            Thread.currentThread().interrupt();
+            return null;
+        } catch (Exception e) {
+            lookup.cancel(true);
+            return null;
+        }
+    }
+
+    /** Whether {@code network} is the app's default network, which the reverse DNS goes through. */
+    private boolean isDefaultNetwork(Network network) {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getContext().getSystemService(Context.CONNECTIVITY_SERVICE);
+            return cm != null && network.equals(cm.getActiveNetwork());
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     /**
@@ -234,30 +359,5 @@ public class NetworkScanPlugin extends Plugin {
         JSObject r = new JSObject();
         r.put("interfaces", out);
         call.resolve(r);
-    }
-
-    /**
-     * Returns the first non-loopback IPv4 address of an active network interface
-     * (works for WiFi, Ethernet, USB-tethering — no special permission required).
-     */
-    private String getLocalIpv4() {
-        try {
-            Enumeration<NetworkInterface> ifaces = NetworkInterface.getNetworkInterfaces();
-            if (ifaces == null) return null;
-            while (ifaces.hasMoreElements()) {
-                NetworkInterface iface = ifaces.nextElement();
-                if (!iface.isUp() || iface.isLoopback() || iface.isVirtual()) continue;
-                Enumeration<InetAddress> addrs = iface.getInetAddresses();
-                while (addrs.hasMoreElements()) {
-                    InetAddress addr = addrs.nextElement();
-                    if (addr instanceof Inet4Address && !addr.isLoopbackAddress()) {
-                        return addr.getHostAddress();
-                    }
-                }
-            }
-        } catch (Exception e) {
-            Log.e(TAG, "getLocalIpv4 failed", e);
-        }
-        return null;
     }
 }

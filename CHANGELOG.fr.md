@@ -1261,6 +1261,64 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   raccourci, ajoute et retire un raccourci à soi et bascule une carte, en
   relisant l'accueil après chacun, relance l'app sur une autre page, et
   remet la disposition comme trouvée
+- **Ports du téléphone** — Options › Sécurité › Ports du téléphone
+  balaie, sur demande, chaque port TCP de 1 à 65535 sur le téléphone
+  lui-même : son adresse locale (127.0.0.1 et ::1) et sa propre adresse
+  sur le Wi-Fi, si bien que rien ne sort du téléphone. Chaque port ouvert
+  dit s'il est limité au téléphone ou joignable depuis le réseau. adb,
+  telnet et ftp sont à corriger où qu'ils répondent ; SMB, RDP, VNC, RTSP,
+  MQTT, bases de données et Odoo en http le sont quand le réseau les
+  joint ; tout autre port ouvert est « À examiner », hors du bilan chiffré.
+  Un balayage arrêté, interrompu ou échoué, ou une partie Wi-Fi qui n'a pas
+  pu tourner, ne dit jamais « aucun port ouvert ». ERPLibre n'ouvre
+  lui-même aucun port d'écoute, ce qu'un test de source garde vrai pour
+  l'appli et ses greffons. Android 10 et plus cache quelle appli ouvre un
+  port : la page renvoie à TODO › Mobile [19] avec adb sur un ordinateur.
+  Un seul balayage tourne à la fois, avec sa progression et un bouton
+  Arrêter, et il continue quand la page se ferme
+- **Balayage du réseau local** — Options › Sécurité › Réseau local montre
+  les appareils du propre réseau Wi-Fi du téléphone et ce qu'ils exposent.
+  « Appareils et services à risque » essaie 25 ports révélateurs sur
+  chaque adresse et écoute les noms que les appareils annoncent (mDNS) ;
+  « Appareils et tous les ports » essaie ensuite chaque port de chaque
+  appareil trouvé, son estimation affichée d'abord. Chaque balayage ne
+  démarre qu'après une confirmation qui nomme le réseau, son sous-réseau,
+  sa passerelle et son nombre d'adresses. Wi-Fi seulement, jamais les
+  données mobiles ni un VPN, au plus un /22, un balayage à la fois ; un
+  réseau qui a changé depuis la confirmation n'est pas balayé, même sur le
+  même sous-réseau. Les
+  balayages, ports du téléphone compris, tournent dans un service de
+  premier plan avec une notification « Balayage en cours », sa progression
+  et « Arrêter », et continuent quand l'appli quitte l'écran ; le résultat
+  se relit en rouvrant la page, avec sa date. Un balayage écourté par un
+  réseau perdu ou une appli arrêtée se lit « interrompu », jamais « rien
+  d'exposé ». Rien ne sort du réseau local. `-PnoScanService` construit
+  sans le service : un balayage ne tourne alors que tant que sa page est
+  ouverte, et se lit « interrompu » dès qu'on quitte la page ou l'écran
+- **Voir toutes les applis installées** — l'appli déclare
+  QUERY_ALL_PACKAGES : la ligne des sources inconnues du Bilan de
+  l'appareil et les classements des Ressources voient toutes les applis
+  installées, pas seulement celles qui ont une icône d'accueil. Options ›
+  Permissions, désormais dépliable, porte la case « Voir toutes les applis
+  installées », cochée par défaut : décochée, l'appli ne voit plus que les
+  applis de l'écran d'accueil et elle-même, et les deux pages disent leur
+  liste partielle avec un bouton vers la case. `-PnoQueryAllPackages`
+  construit sans la permission : la case est alors grisée et dit « Retiré
+  de cette version »
+- **Audit des applis** — Options › Sécurité › Audit des applis liste, en
+  quatre volets, les applis installées qui détiennent un accès puissant
+  (accessibilité, lecture des notifications, administration de l'appareil,
+  superposition, appli SMS ou téléphone par défaut, VPN), celles installées
+  hors d'un magasin connu, celles qui gardent une permission sensible (micro,
+  caméra, localisation, contacts, SMS…), et celles qui, inutilisées depuis
+  90 jours, en gardent encore une ; les applis système qui détiennent une
+  permission sensible sont à part, dans un volet replié. Seule une appli hors
+  magasin avec accessibilité, lecture des notifications, administration ou
+  superposition est « À corriger » ; le reste est « À examiner ». « Corriger
+  › » de chaque appli ouvre sa page dans les réglages d'Android. Sans l'accès
+  aux données d'usage, les applis rarement utilisées sont « Inconnu », avec
+  un bouton vers cet accès ; une liste partielle (« Voir toutes les applis
+  installées » décochée, ou permission retirée) le dit et ne se lit jamais OK
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un
@@ -1830,6 +1888,14 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   à contour reprenaient le bleu des boutons pleins, sous 4,5:1 sur une
   page sombre ; ils prennent le bleu de lien du thème, au moins 4,5:1 sur
   la page et sur une carte
+- **Découverte SSH sur le sous-réseau Wi-Fi seulement** — « 🔍 Scan »
+  dans Applications balayait un /24 sur la première interface réseau
+  active, qui pouvait être les données mobiles ou un VPN, sans rien
+  demander. La découverte couvre désormais le propre sous-réseau Wi-Fi
+  du téléphone, chaque socket liée au réseau Wi-Fi, refuse un sous-réseau
+  plus grand qu'un /22, demande d'abord dans un dialogue qui nomme le
+  réseau, son sous-réseau, sa passerelle et son nombre d'adresses, et ne
+  tourne jamais à côté d'un balayage de sécurité
 
 ### Sécurité
 - **Secrets masqués dans l'historique** — avant qu'une lecture ou un QR

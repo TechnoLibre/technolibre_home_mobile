@@ -1,5 +1,6 @@
 import { registerPlugin } from "@capacitor/core";
 import type { PermissionState, PluginListenerHandle } from "@capacitor/core";
+import type { PackageVisibilityMode } from "./securityPlugin";
 
 export interface DeviceStats {
     /** Total physical RAM in bytes. */
@@ -173,6 +174,8 @@ export interface TopNetworkResult {
     untilMs: number;
     mobile: MobileQuery;
     apps: AppNetworkUsage[];
+    /** What native sees of the installed apps: outside `full`, the apps it hides read unnamed. */
+    visibility: PackageVisibilityMode;
 }
 
 export interface AppScreenTime {
@@ -187,6 +190,8 @@ export interface TopScreenTimeResult {
     sinceMs: number;
     untilMs: number;
     apps: AppScreenTime[];
+    /** What native sees of the installed apps: outside `full`, the apps it hides read unlabelled. */
+    visibility: PackageVisibilityMode;
 }
 
 export interface OwnProcess {

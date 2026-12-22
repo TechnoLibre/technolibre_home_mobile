@@ -4456,6 +4456,197 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
             },
             {
+                id: "security.ports",
+                label: { en: "Phone ports", fr: "Ports du téléphone" },
+                description: {
+                    en: "Options › Security › Phone ports: the TCP ports open on the phone itself, scanned on demand from 1 to 65535 on the local address and on the Wi-Fi address; each open port limited to the phone or reachable from the network, to fix when a risk rule applies (adb, telnet, ftp, and on the network SMB, RDP, VNC, databases, Odoo over http…), to review otherwise.",
+                    fr: "Options › Sécurité › Ports du téléphone : les ports TCP ouverts sur le téléphone lui-même, balayés sur demande de 1 à 65535 sur l'adresse locale et sur l'adresse Wi-Fi ; chaque port ouvert limité au téléphone ou joignable depuis le réseau, à corriger quand une règle de risque s'applique (adb, telnet, ftp, et sur le réseau SMB, RDP, VNC, bases de données, Odoo en http…), à examiner sinon.",
+                },
+                dependsOn: ["security.page"],
+                status: "experimental",
+                howItWorks: {
+                    en: "SecurityPlugin.startPhoneScan begins a scan through SecurityScans, which allows one "
+                        + "scan at a time (ScanLock) and keeps the last state of each kind. PhoneScan probes "
+                        + "each port with a TCP connect (PortScanner, 200 ms, 64 threads) on 127.0.0.1, on ::1 "
+                        + "when 127.0.0.1 does not accept, and on the phone's Wi-Fi address through a socket "
+                        + "bound to the Wi-Fi network (WifiLink: Wi-Fi without VPN or cellular). A port "
+                        + "answering on the Wi-Fi address is exposed to the network; ScanMath names it and "
+                        + "gives its risk rule. The first terminal status wins (cancelled, interrupted, "
+                        + "failed) and the lock is released only once every probe thread has ended. The "
+                        + "state reaches the page as scanProgress events and through getScan; the scan goes "
+                        + "on when the page closes. ports_check.ts turns it into findings, a partial scan "
+                        + "never reading « nothing open ». A JUnit source check keeps the app and its "
+                        + "plugins free of any listening socket.",
+                    fr: "SecurityPlugin.startPhoneScan commence un balayage par SecurityScans, qui n'en "
+                        + "permet qu'un à la fois (ScanLock) et garde le dernier état de chaque sorte. "
+                        + "PhoneScan sonde chaque port par une connexion TCP (PortScanner, 200 ms, 64 fils) "
+                        + "sur 127.0.0.1, sur ::1 quand 127.0.0.1 refuse, et sur l'adresse Wi-Fi du "
+                        + "téléphone par une socket liée au réseau Wi-Fi (WifiLink : Wi-Fi sans VPN ni "
+                        + "données mobiles). Un port qui répond sur l'adresse Wi-Fi est exposé au réseau ; "
+                        + "ScanMath le nomme et donne sa règle de risque. Le premier état final l'emporte "
+                        + "(arrêté, interrompu, échoué) et le verrou n'est rendu qu'une fois chaque fil de "
+                        + "sonde terminé. L'état arrive à la page par les événements scanProgress et par "
+                        + "getScan ; le balayage continue quand la page se ferme. ports_check.ts en fait des "
+                        + "constats, un balayage partiel ne disant jamais « rien d'ouvert ». Un test JUnit "
+                        + "de source garde l'appli et ses greffons sans aucune socket d'écoute.",
+                },
+                demo: { kind: "route", url: "/options/security/ports" },
+                files: [
+                    "src/components/options/security/options_security_ports_component.ts",
+                    "src/components/options/security/ports_check.ts",
+                    "src/components/options/security/findings.ts",
+                    "src/components/options/security/security_finding_card.ts",
+                    "src/plugins/securityPlugin.ts",
+                    "android/app/src/main/java/ca/erplibre/home/ScanMath.java",
+                    "android/app/src/main/java/ca/erplibre/home/PortScanner.java",
+                    "android/app/src/main/java/ca/erplibre/home/ScanLock.java",
+                    "android/app/src/main/java/ca/erplibre/home/WifiLink.java",
+                    "android/app/src/main/java/ca/erplibre/home/PhoneScan.java",
+                    "android/app/src/main/java/ca/erplibre/home/SecurityScans.java",
+                    "android/app/src/main/java/ca/erplibre/home/SecurityPlugin.java",
+                ],
+                tests: [
+                    "src/__tests__/securityPorts.test.ts",
+                    "android/app/src/test/java/ca/erplibre/home/ScanMathTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/PortScannerTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/ScanLockTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/SecurityScansTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/SecurityMathTest.java",
+                    "test-uiautomator/scenarios/security.py",
+                ],
+            },
+            {
+                id: "security.lan",
+                label: { en: "Local network scan", fr: "Balayage du réseau local" },
+                description: {
+                    en: "Options › Security › Local network: the devices of the phone's own Wi-Fi network and what they expose, scanned on demand after a confirmation that names the network, its subnet, its gateway and its address count. Mode « Devices and risky services » tries 25 telling ports on each address and listens for mDNS names; mode « Devices and every port » then tries every port of each device found. A device is to fix when one of its open ports meets a risk rule (telnet, SMB, RDP, VNC, databases, Odoo over http…), to review otherwise. Wi-Fi only, at most a /22, one scan at a time; the scan goes on in a foreground service with its notification, and a scan cut short reads « interrupted », never « nothing exposed ».",
+                    fr: "Options › Sécurité › Réseau local : les appareils du propre réseau Wi-Fi du téléphone et ce qu'ils exposent, balayés sur demande après une confirmation qui nomme le réseau, son sous-réseau, sa passerelle et son nombre d'adresses. Le mode « Appareils et services à risque » essaie 25 ports révélateurs sur chaque adresse et écoute les noms mDNS ; le mode « Appareils et tous les ports » essaie ensuite chaque port de chaque appareil trouvé. Un appareil est à corriger quand l'un de ses ports ouverts répond à une règle de risque (telnet, SMB, RDP, VNC, bases de données, Odoo en http…), à examiner sinon. Wi-Fi seulement, au plus un /22, un balayage à la fois ; le balayage continue dans un service de premier plan avec sa notification, et un balayage écourté se lit « interrompu », jamais « rien d'exposé ».",
+                },
+                dependsOn: ["security.ports"],
+                status: "experimental",
+                howItWorks: {
+                    en: "SecurityPlugin.getWifiTarget reads the Wi-Fi network through WifiLink (Wi-Fi without VPN "
+                        + "or cellular): its subnet from its LinkProperties, its gateway, and its name when "
+                        + "location is granted. ScanMath refuses a prefix below /22 (subnet_too_large) or above "
+                        + "/30 (no_hosts) and lists the addresses, the network, the broadcast and the phone left "
+                        + "out. After Dialog.confirm, startLanScan sends the confirmed cidr; the plugin refuses "
+                        + "network_changed when the subnet is no longer that one, then begins the scan through "
+                        + "SecurityScans (one at a time, ScanLock) and starts SecurityScanService, a specialUse "
+                        + "foreground service with a notification, a partial wake lock and a Wi-Fi lock. "
+                        + "LanScan probes the 25 ports of each address with sockets bound to the Wi-Fi network "
+                        + "(PortScanner, 300 ms, 32 threads; a failed bind ends bind_failed), while MdnsBrowser "
+                        + "discovers 12 mDNS types through NsdManager; a host is present when it accepts or "
+                        + "refuses a connection, or when a name resolves to it. Mode all then probes every "
+                        + "other port of each present host. A network callback interrupts the scan "
+                        + "(network_changed) when the Wi-Fi network is lost or its subnet changes. The state of "
+                        + "each kind is kept in a file of the no-backup folder: a scan the system killed reads "
+                        + "interrupted / process_killed. -PnoScanService removes the service: the plugin then "
+                        + "runs the scan while the app is on screen and interrupts it when the app leaves the "
+                        + "screen (left_screen) or the page closes (leaveScan, left_page). lan_check.ts turns the state into findings, a partial scan or a "
+                        + "network where nothing answered never reading as safe.",
+                    fr: "SecurityPlugin.getWifiTarget lit le réseau Wi-Fi par WifiLink (Wi-Fi sans VPN ni "
+                        + "données mobiles) : son sous-réseau tiré de ses LinkProperties, sa passerelle, et son "
+                        + "nom quand la localisation est accordée. ScanMath refuse un préfixe sous /22 "
+                        + "(subnet_too_large) ou au-delà de /30 (no_hosts) et liste les adresses, sans le "
+                        + "réseau, la diffusion ni le téléphone. Après Dialog.confirm, startLanScan envoie le "
+                        + "cidr confirmé ; le plugin refuse network_changed quand le sous-réseau n'est plus "
+                        + "celui-là, puis commence le balayage par SecurityScans (un à la fois, ScanLock) et "
+                        + "démarre SecurityScanService, un service de premier plan specialUse avec une "
+                        + "notification, un verrou de veille partiel et un verrou Wi-Fi. LanScan sonde les 25 "
+                        + "ports de chaque adresse par des sockets liées au réseau Wi-Fi (PortScanner, 300 ms, "
+                        + "32 fils ; une liaison ratée finit bind_failed), pendant que MdnsBrowser découvre 12 "
+                        + "types mDNS par NsdManager ; un hôte est présent quand il accepte ou refuse une "
+                        + "connexion, ou quand un nom se résout vers lui. Le mode tous les ports sonde ensuite "
+                        + "chaque autre port de chaque hôte présent. Un rappel réseau interrompt le balayage "
+                        + "(network_changed) quand le réseau Wi-Fi est perdu ou que son sous-réseau change. "
+                        + "L'état de chaque sorte est gardé dans un fichier du dossier sans sauvegarde : un "
+                        + "balayage que le système a tué se lit interrompu / process_killed. -PnoScanService "
+                        + "retire le service : le plugin balaie alors tant que l'appli est à l'écran et "
+                        + "interrompt le balayage quand elle le quitte (left_screen) ou que la page se ferme "
+                        + "(leaveScan, left_page). lan_check.ts fait de "
+                        + "l'état des constats, un balayage partiel ou un réseau où rien n'a répondu ne se "
+                        + "lisant jamais comme sûr.",
+                },
+                demo: { kind: "route", url: "/options/security/lan" },
+                files: [
+                    "src/components/options/security/options_security_lan_component.ts",
+                    "src/components/options/security/lan_check.ts",
+                    "src/plugins/securityPlugin.ts",
+                    "android/app/src/main/java/ca/erplibre/home/LanScan.java",
+                    "android/app/src/main/java/ca/erplibre/home/MdnsBrowser.java",
+                    "android/app/src/main/java/ca/erplibre/home/SecurityScanService.java",
+                    "android/app/src/main/java/ca/erplibre/home/WifiLink.java",
+                    "android/app/src/main/java/ca/erplibre/home/ScanMath.java",
+                    "android/app/src/main/java/ca/erplibre/home/SecurityScans.java",
+                    "android/app/src/main/java/ca/erplibre/home/SecurityPlugin.java",
+                    "android/app/src/noscanservice/AndroidManifest.xml",
+                ],
+                tests: [
+                    "src/__tests__/securityLan.test.ts",
+                    "android/app/src/test/java/ca/erplibre/home/ScanMathTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/SecurityScansTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/SecurityMathTest.java",
+                    "test-uiautomator/scenarios/security.py",
+                ],
+            },
+            {
+                id: "security.audit",
+                label: { en: "App audit", fr: "Audit des applis" },
+                description: {
+                    en: "Options › Security › App audit: the installed apps that hold a powerful access (accessibility service, notification access, device admin, display over other apps, default SMS or phone app, VPN), where each comes from, the sensitive permissions each keeps, and those unused for 90 days that still keep one. Only an app installed from outside a known store with accessibility, notification access, device admin or overlay is to fix; every other app listed is to review. The system apps holding a sensitive permission or a powerful access sit in a fold of their own. « Fix › » opens the app's page in the Android settings. A partial list (option off, permission removed or refused) says so and never reads OK.",
+                    fr: "Options › Sécurité › Audit des applis : les applis installées qui détiennent un accès puissant (service d'accessibilité, lecture des notifications, administration de l'appareil, superposition, appli SMS ou téléphone par défaut, VPN), d'où vient chacune, les permissions sensibles que chacune garde, et celles qui, inutilisées depuis 90 jours, en gardent encore une. Seule une appli installée hors d'un magasin connu avec accessibilité, lecture des notifications, administration ou superposition est à corriger ; toute autre appli listée est à examiner. Les applis système qui détiennent une permission sensible ou un accès puissant ont leur propre volet replié. « Corriger › » ouvre la page de l'appli dans les réglages d'Android. Une liste partielle (option coupée, permission retirée ou refusée) le dit et ne se lit jamais OK.",
+                },
+                dependsOn: ["security.page", "system.all-packages"],
+                permissions: ["all_packages", "usage_stats"],
+                status: "experimental",
+                howItWorks: {
+                    en: "SecurityPlugin.getAppAudit runs AppAuditReader on a thread of its own. The reader lists "
+                        + "the apps through PackageVisibility, whose mode it reports, and reads the accesses "
+                        + "without any permission: Settings.Secure for the accessibility services and the "
+                        + "notification listeners, DevicePolicyManager.getActiveAdmins, AppOps "
+                        + "SYSTEM_ALERT_WINDOW per app, the default SMS app and dialer, and the services bound "
+                        + "by BIND_VPN_SERVICE; a list Android refuses is reported unread. AppAuditMath gives "
+                        + "the groups of the granted sensitive permissions, the install source "
+                        + "(getInstallSourceInfo from Android 11, getInstallerPackageName below; a known "
+                        + "store, a package installer, the system, unknown, or hidden by the gate), the 90 "
+                        + "days of disuse read by queryUsageStats (an app without an entry counts from its "
+                        + "install, no entry at all means unreadable) and the one risk rule, "
+                        + "sideload_powerful. audit_check.ts turns the audit into the findings of four "
+                        + "sections and of the system apps; « Corriger › » opens the app_details screen with "
+                        + "a package: URI, started on a system app only.",
+                    fr: "SecurityPlugin.getAppAudit lance AppAuditReader sur un fil à part. Le lecteur liste les "
+                        + "applis par PackageVisibility, dont il donne le mode, et lit les accès sans aucune "
+                        + "permission : Settings.Secure pour les services d'accessibilité et les lecteurs de "
+                        + "notifications, DevicePolicyManager.getActiveAdmins, AppOps SYSTEM_ALERT_WINDOW par "
+                        + "appli, l'appli SMS et le téléphone par défaut, et les services liés par "
+                        + "BIND_VPN_SERVICE ; une liste qu'Android refuse est dite illisible. AppAuditMath "
+                        + "donne les groupes des permissions sensibles accordées, la source d'installation "
+                        + "(getInstallSourceInfo depuis Android 11, getInstallerPackageName avant ; magasin "
+                        + "connu, installateur de paquets, système, inconnue, ou cachée par le filtre), les 90 "
+                        + "jours d'inactivité lus par queryUsageStats (une appli sans entrée compte depuis son "
+                        + "installation, aucune entrée du tout veut dire illisible) et l'unique règle de "
+                        + "risque, sideload_powerful. audit_check.ts fait de l'audit les constats de quatre "
+                        + "volets et des applis système ; « Corriger › » ouvre l'écran app_details avec une URI "
+                        + "package:, lancé par une appli système seulement.",
+                },
+                demo: { kind: "route", url: "/options/security/audit" },
+                files: [
+                    "src/components/options/security/options_security_audit_component.ts",
+                    "src/components/options/security/audit_check.ts",
+                    "src/plugins/securityPlugin.ts",
+                    "android/app/src/main/java/ca/erplibre/home/AppAuditReader.java",
+                    "android/app/src/main/java/ca/erplibre/home/AppAuditMath.java",
+                    "android/app/src/main/java/ca/erplibre/home/SecurityMath.java",
+                    "android/app/src/main/java/ca/erplibre/home/SecurityPlugin.java",
+                ],
+                tests: [
+                    "src/__tests__/securityAudit.test.ts",
+                    "android/app/src/test/java/ca/erplibre/home/AppAuditMathTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/SecurityMathTest.java",
+                    "test-uiautomator/scenarios/security.py",
+                ],
+            },
+            {
                 id: "security.lost",
                 label: { en: "Lost or stolen phone guide", fr: "Guide « Téléphone perdu ou volé »" },
                 description: {
@@ -5894,27 +6085,41 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "system.network-scan",
                 label: { en: "LAN network scan", fr: "Scan réseau local" },
                 description: {
-                    en: "Discover hosts on the local subnet.",
-                    fr: "Découvre les hôtes du sous-réseau local.",
+                    en: "Discover SSH servers on the phone's own Wi-Fi subnet, once confirmed.",
+                    fr: "Découvre les serveurs SSH du propre sous-réseau Wi-Fi du téléphone, une fois confirmé.",
                 },
                 permissions: ["internet"],
                 status: "stable",
                 howItWorks: {
-                    en: "NetworkScanPlugin (Java) walks the local /24 subnet via "
-                        + "InetAddress.isReachable on a fixed thread pool. Reports each "
-                        + "reachable host (IP + RTT) back through the Capacitor event bus. "
-                        + "Cancellable mid-scan; the plugin shuts the pool down on disconnect.",
-                    fr: "NetworkScanPlugin (Java) parcourt le sous-réseau /24 local via "
-                        + "InetAddress.isReachable sur un pool de threads fixe. Reporte chaque "
-                        + "hôte joignable (IP + RTT) via l'event bus Capacitor. Annulable en "
-                        + "cours; le plugin shutdown le pool à la déconnexion.",
+                    en: "Applications › « 🔍 Scan » reads the Wi-Fi target (SecurityPlugin.getWifiTarget) "
+                        + "and asks a confirmation naming the network, its subnet, its gateway and its "
+                        + "address count; no Wi-Fi, a subnet larger than /22 or without hosts is explained "
+                        + "without asking. NetworkScanPlugin (Java) then tries TCP 22 on every address of "
+                        + "that subnet (ScanMath.hosts) on 32 threads, each socket bound to the Wi-Fi "
+                        + "network (never mobile data or a VPN), reads the SSH banner and reports each host "
+                        + "through the hostFound event. It refuses a subnet other than the confirmed one "
+                        + "(network_changed), stops on a failed bind (bind_failed), and shares one lock "
+                        + "with the security scans (ScanLock, busy), released once every probe has ended.",
+                    fr: "Applications › « 🔍 Scan » lit la cible Wi-Fi (SecurityPlugin.getWifiTarget) "
+                        + "et demande une confirmation qui nomme le réseau, son sous-réseau, sa passerelle "
+                        + "et son nombre d'adresses ; sans Wi-Fi, ou sur un sous-réseau plus grand qu'un /22 "
+                        + "ou sans hôte, elle l'explique sans demander. NetworkScanPlugin (Java) essaie "
+                        + "ensuite TCP 22 sur chaque adresse de ce sous-réseau (ScanMath.hosts) avec 32 "
+                        + "threads, chaque socket liée au réseau Wi-Fi (jamais les données mobiles ni un "
+                        + "VPN), lit la bannière SSH et signale chaque hôte par l'événement hostFound. Il "
+                        + "refuse un autre sous-réseau que celui confirmé (network_changed), s'arrête sur une "
+                        + "liaison ratée (bind_failed) et partage un verrou avec les balayages de sécurité "
+                        + "(ScanLock, busy), libéré une fois chaque sonde terminée.",
                 },
                 demo: NONE_BG,
                 files: [
                     "android/app/src/main/java/ca/erplibre/home/NetworkScanPlugin.java",
+                    "android/app/src/main/java/ca/erplibre/home/ScanMath.java",
+                    "android/app/src/main/java/ca/erplibre/home/WifiLink.java",
+                    "android/app/src/main/java/ca/erplibre/home/ScanLock.java",
                     "src/plugins/networkScanPlugin.ts",
                 ],
-                tests: ["src/__tests__/networkScanPlugin.test.ts"],
+                tests: ["src/__tests__/networkScanPlugin.test.ts", "src/__tests__/applicationsScanConfirm.test.ts"],
             },
             {
                 id: "system.permissions",
@@ -5944,6 +6149,54 @@ export const FEATURE_TREE: FeatureNode[] = [
                 },
                 demo: { kind: "options", sectionId: "permissions" },
                 files: ["src/components/options/permissions/options_permissions_component.ts"],
+            },
+            {
+                id: "system.all-packages",
+                label: { en: "See every installed app", fr: "Voir toutes les applis installées" },
+                description: {
+                    en: "QUERY_ALL_PACKAGES, a build flag that removes it and an option that stops its use.",
+                    fr: "QUERY_ALL_PACKAGES, un drapeau qui la retire et une option qui en arrête l'usage.",
+                },
+                permissions: ["all_packages"],
+                status: "stable",
+                howItWorks: {
+                    en: "The manifest declares QUERY_ALL_PACKAGES, so the Device check, the App "
+                        + "audit and the Resources rankings see every installed app, not only the "
+                        + "launcher ones. "
+                        + "Every reader goes through PackageVisibility, the only caller of "
+                        + "getInstalledPackages: its mode is full, partial (Android refused the "
+                        + "permission), option_off (the switch of Options › Permissions is off, "
+                        + "stored in SharedPreferences) or removed (a -PnoQueryAllPackages build, "
+                        + "whose extra manifest drops the permission and sets "
+                        + "BuildConfig.QUERY_ALL_PACKAGES false). Outside full it shows the launcher "
+                        + "apps and the app itself, and answers null to any lookup of another "
+                        + "package; each reader reports the mode, and the pages say their list is "
+                        + "partial with a link to the switch.",
+                    fr: "Le manifeste déclare QUERY_ALL_PACKAGES : le Bilan de l'appareil, l'Audit "
+                        + "des applis et les classements des Ressources voient toutes les applis "
+                        + "installées, pas "
+                        + "seulement celles de l'écran d'accueil. Chaque lecteur passe par "
+                        + "PackageVisibility, seul appelant de getInstalledPackages : son mode est "
+                        + "full, partial (Android a refusé la permission), option_off (la case "
+                        + "d'Options › Permissions est décochée, gardée dans SharedPreferences) ou "
+                        + "removed (construction -PnoQueryAllPackages, dont le manifeste de plus "
+                        + "retire la permission et met BuildConfig.QUERY_ALL_PACKAGES à false). Hors "
+                        + "full, il montre les applis de l'écran d'accueil et l'appli elle-même, et "
+                        + "répond null à toute recherche d'un autre paquet ; chaque lecteur donne le "
+                        + "mode, et les pages disent leur liste partielle avec un lien vers la case.",
+                },
+                demo: { kind: "options", sectionId: "permissions" },
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/PackageVisibility.java",
+                    "android/app/src/main/java/ca/erplibre/home/SecurityPlugin.java",
+                    "src/components/options/permissions/options_permissions_component.ts",
+                    "android/app/src/noallpackages/AndroidManifest.xml",
+                ],
+                tests: [
+                    "android/app/src/test/java/ca/erplibre/home/SecurityMathTest.java",
+                    "src/__tests__/optionsPermissionsComponent.test.ts",
+                    "src/__tests__/permissionsAudit.test.ts",
+                ],
             },
             {
                 id: "system.resources",

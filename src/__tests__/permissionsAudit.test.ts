@@ -6,6 +6,8 @@ import { CALL_PROBE_FEATURE, FEATURE_TREE, type FeatureNode } from "../data/feat
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const MANIFEST = resolve(ROOT, "android/app/src/main/AndroidManifest.xml");
+/** The manifest a -PnoQueryAllPackages build merges in: it removes QUERY_ALL_PACKAGES. */
+const NO_ALL_PACKAGES_MANIFEST = resolve(ROOT, "android/app/src/noallpackages/AndroidManifest.xml");
 /** The manifest a -PcallSpike build merges in: the call probe's. */
 const PROBE_MANIFEST = resolve(ROOT, "android/app/src/callspike/AndroidManifest.xml");
 
@@ -86,6 +88,10 @@ const LOGICAL_TO_ANDROID: Record<string, string[]> = {
     // paraître l'appli dans la liste de cet accès, que l'utilisateur
     // accorde ; il change ce qui sonne sur tout l'appareil, il se réclame.
     dnd_access:    ["android.permission.ACCESS_NOTIFICATION_POLICY"],
+    // Voir toutes les applis installées : elle révèle chaque appli du
+    // téléphone, au-delà de celles qui ont une icône d'accueil ; elle se
+    // réclame. -PnoQueryAllPackages la retire.
+    all_packages:  ["android.permission.QUERY_ALL_PACKAGES"],
 };
 
 // Android perms not expected to map to any catalog logical name —
@@ -204,5 +210,12 @@ describe("permissions audit of the call probe (-PcallSpike)", () => {
         const declared = new Set(manifestPerms());
         const gaps = [...claimed].filter((p) => !(LOGICAL_TO_ANDROID[p] ?? []).some((a) => declared.has(a)));
         expect(gaps).toEqual([]);
+    });
+});
+
+describe("permissions audit of -PnoQueryAllPackages", () => {
+    it("removes exactly QUERY_ALL_PACKAGES", () => {
+        expect(manifestPerms(NO_ALL_PACKAGES_MANIFEST)).toEqual(["android.permission.QUERY_ALL_PACKAGES"]);
+        expect(readFileSync(NO_ALL_PACKAGES_MANIFEST, "utf8")).toContain('tools:node="remove"');
     });
 });

@@ -30,6 +30,7 @@ import {
     countFindings,
     FINDING_IDS,
     FREE_OS_ROUTE,
+    PERMISSIONS_OPTIONS_ROUTE,
     patchAgeDays,
     PATCH_ALERT_DAYS,
     PATCH_WARN_DAYS,
@@ -70,7 +71,7 @@ function check(over: Partial<DeviceCheck> = {}): DeviceCheck {
         developerOptions: false,
         usbDebugging: false,
         wirelessDebugging: false,
-        unknownSources: { scope: "per_app", allowed: null, apps: [], complete: true, readable: true },
+        unknownSources: { scope: "per_app", allowed: null, apps: [], complete: true, visibility: "full", readable: true },
         root: { suPaths: [], testKeys: false },
         ...over,
     };
@@ -105,7 +106,7 @@ describe("buildFindings", () => {
         const fs = build(check({
             securityPatch: null, screenLock: null, encryption: null, developerOptions: null,
             usbDebugging: null, wirelessDebugging: null,
-            unknownSources: { scope: "per_app", allowed: null, apps: [], complete: false, readable: false },
+            unknownSources: { scope: "per_app", allowed: null, apps: [], complete: false, visibility: "partial", readable: false },
         }), null);
         expect(fs.filter((f) => f.status !== "unknown").map((f) => f.id)).toEqual(["root"]);
     });
@@ -176,7 +177,7 @@ describe("buildFindings", () => {
         const one = { packageName: "org.example.files", label: "Fichiers exemple" };
         const two = { packageName: "org.example.browser", label: "" };
         const u = (o: Partial<DeviceCheck["unknownSources"]>) =>
-            find(build(check({ unknownSources: { scope: "per_app", allowed: null, apps: [], complete: true, readable: true, ...o } })), "unknown_sources");
+            find(build(check({ unknownSources: { scope: "per_app", allowed: null, apps: [], complete: true, visibility: "full", readable: true, ...o } })), "unknown_sources");
         expect(u({ apps: [one] })).toMatchObject({
             status: "fix", textKey: "security.device.unknown_sources.apps",
             textParams: { apps: "Fichiers exemple" }, fix: { screen: "unknown_sources", packageName: one.packageName },
@@ -188,9 +189,26 @@ describe("buildFindings", () => {
         expect(u({ readable: false }).status).toBe("unknown");
     });
 
+    it("option off says so and links to the switch", () => {
+        const u = (apps: DeviceCheck["unknownSources"]["apps"]) => find(build(check({
+            unknownSources: { scope: "per_app", allowed: null, apps, complete: false, visibility: "option_off", readable: true },
+        })), "unknown_sources");
+        const none = u([]);
+        expect(none).toMatchObject({
+            status: "unknown", textKey: "security.device.unknown_sources.option_off",
+            link: { url: "/options#permissions", labelKey: "security.device.unknown_sources.open_option" },
+        });
+        expect(PERMISSIONS_OPTIONS_ROUTE).toBe("/options#permissions");
+        const one = u([{ packageName: "org.example.files", label: "Fichiers exemple" }]);
+        expect(one).toMatchObject({
+            status: "fix", textKey: "security.device.unknown_sources.apps_option_off",
+            textParams: { apps: "Fichiers exemple" }, link: { url: PERMISSIONS_OPTIONS_ROUTE },
+        });
+    });
+
     it("reads the global switch below Android 8", () => {
         const g = (allowed: boolean | null) =>
-            find(build(check({ sdk: 25, unknownSources: { scope: "global", allowed, apps: [], complete: true, readable: allowed !== null } })), "unknown_sources");
+            find(build(check({ sdk: 25, unknownSources: { scope: "global", allowed, apps: [], complete: true, visibility: "full", readable: allowed !== null } })), "unknown_sources");
         expect(g(true)).toMatchObject({ status: "fix", fix: { screen: "unknown_sources" } });
         expect(g(false).status).toBe("ok");
         expect(g(null).status).toBe("unknown");
@@ -225,14 +243,16 @@ describe("device check texts", () => {
         const boots = [LOCKED, null, ...["yellow", "orange"].map((v) => bootState({ "ro.boot.verifiedbootstate": v })), bootState({ "ro.boot.verifiedbootstate": null }), bootState({ "ro.boot.verifiedbootstate": null, "ro.boot.flash.locked": null })];
         const encs = ["per_user", "active", "default_key", "inactive", "activating", "unsupported", null] as const;
         const sources: DeviceCheck["unknownSources"][] = [
-            { scope: "per_app", allowed: null, apps: [], complete: true, readable: true },
-            { scope: "per_app", allowed: null, apps: [], complete: false, readable: true },
-            { scope: "per_app", allowed: null, apps: [{ packageName: "a.b", label: "A" }], complete: true, readable: true },
-            { scope: "per_app", allowed: null, apps: [{ packageName: "a.b", label: "A" }], complete: false, readable: true },
-            { scope: "per_app", allowed: null, apps: [], complete: false, readable: false },
-            { scope: "global", allowed: true, apps: [], complete: true, readable: true },
-            { scope: "global", allowed: false, apps: [], complete: true, readable: true },
-            { scope: "global", allowed: null, apps: [], complete: true, readable: true },
+            { scope: "per_app", allowed: null, apps: [], complete: true, visibility: "full", readable: true },
+            { scope: "per_app", allowed: null, apps: [], complete: false, visibility: "partial", readable: true },
+            { scope: "per_app", allowed: null, apps: [{ packageName: "a.b", label: "A" }], complete: true, visibility: "full", readable: true },
+            { scope: "per_app", allowed: null, apps: [{ packageName: "a.b", label: "A" }], complete: false, visibility: "partial", readable: true },
+            { scope: "per_app", allowed: null, apps: [], complete: false, visibility: "partial", readable: false },
+            { scope: "per_app", allowed: null, apps: [], complete: false, visibility: "option_off", readable: true },
+            { scope: "per_app", allowed: null, apps: [{ packageName: "a.b", label: "A" }], complete: false, visibility: "option_off", readable: true },
+            { scope: "global", allowed: true, apps: [], complete: true, visibility: "full", readable: true },
+            { scope: "global", allowed: false, apps: [], complete: true, visibility: "full", readable: true },
+            { scope: "global", allowed: null, apps: [], complete: true, visibility: "full", readable: true },
         ];
         for (const b of bools) for (const sdk of [25, 34]) for (const patch of [null, "2026-06-01", "2026-01-01", "2024-01-01"]) {
             for (const [i, enc] of encs.entries()) {
@@ -338,7 +358,7 @@ describe("OptionsSecurityDeviceComponent", () => {
 
     it("offers « Vérifier » on an unknown finding that has a screen", async () => {
         sec.getDeviceCheck.mockResolvedValue(check({
-            unknownSources: { scope: "per_app", allowed: null, apps: [], complete: false, readable: true },
+            unknownSources: { scope: "per_app", allowed: null, apps: [], complete: false, visibility: "partial", readable: true },
         }));
         await mountPage(OptionsSecurityDeviceComponent);
         const b = host.querySelector<HTMLElement>('[data-fix="unknown_sources"]')!;

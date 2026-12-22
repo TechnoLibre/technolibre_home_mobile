@@ -97,7 +97,9 @@ import java.util.Set;
  * Rejection codes: {@code bad_period} for another period,
  * {@code no_usage_access} without access, {@code read_failed} when the
  * system service fails, {@code no_settings} when no settings screen opens.
- * getOwnProcesses lists the app's own processes only: since Android 7 the
+ * Each ranking carries {@code visibility}, the mode of
+ * {@link PackageVisibility}: outside {@code full} the apps it hides read
+ * unnamed. getOwnProcesses lists the app's own processes only: since Android 7 the
  * memory and CPU of other apps' processes are not readable.
  */
 @CapacitorPlugin(
@@ -773,7 +775,8 @@ public class DeviceStatsPlugin extends Plugin {
     /**
      * Apps ranked by network bytes over {@code period} ({@code "1h"},
      * {@code "24h"} or {@code "7d"}), at most {@code limit} (default 20,
-     * clamped 1..50): {@code {period, sinceMs, untilMs, mobile, apps}}, as
+     * clamped 1..50): {@code {period, sinceMs, untilMs, mobile, apps,
+     * visibility}}, as
      * documented on {@link AppUsageReader#topNetwork}. Below Android 10 the
      * mobile bytes need READ_PHONE_STATE; without it {@code mobile} is
      * {@code "needs_permission"} and each {@code mobileBytes} null.
@@ -801,6 +804,7 @@ public class DeviceStatsPlugin extends Plugin {
             ret.put("period", period);
             ret.put("sinceMs", since);
             ret.put("untilMs", until);
+            ret.put("visibility", PackageVisibility.mode(getContext()));
             call.resolve(ret);
         } catch (SecurityException e) {
             call.reject("no_usage_access", "no_usage_access");
@@ -812,7 +816,7 @@ public class DeviceStatsPlugin extends Plugin {
     /**
      * Apps ranked by foreground time over {@code period}, with the guards,
      * limit and rejection codes of getTopNetwork:
-     * {@code {period, sinceMs, untilMs, apps}}, as documented on
+     * {@code {period, sinceMs, untilMs, apps, visibility}}, as documented on
      * {@link AppUsageReader#topScreenTime}.
      */
     @PluginMethod
@@ -838,6 +842,7 @@ public class DeviceStatsPlugin extends Plugin {
             ret.put("sinceMs", since);
             ret.put("untilMs", until);
             ret.put("apps", apps);
+            ret.put("visibility", PackageVisibility.mode(getContext()));
             call.resolve(ret);
         } catch (SecurityException e) {
             call.reject("no_usage_access", "no_usage_access");

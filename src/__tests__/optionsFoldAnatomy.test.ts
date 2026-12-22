@@ -25,7 +25,7 @@ function sourceOf(className: string): string {
     return found[1];
 }
 
-/** The ten expandable rows of the page and the source of each one's component. */
+/** The eleven expandable rows of the page and the source of each one's component. */
 const PANELS: Array<[string, string]> = OPTIONS_ROWS.filter((r) => r.kind === "panel").map((r) => [
     r.id,
     sourceOf(r.component.name),
@@ -40,7 +40,7 @@ const PROBE_PANELS: Array<[string, string]> = CALL_PROBE_OPTIONS_ROWS.filter((r)
 /** The panels whose body already opens on its one-line intro. */
 const INTRO_DONE = [
     "sync", "chat", "chat-notifications", "reminders", "graphic", "code-style", "keep-awake",
-    "licenses", "streamdeck", "camera-stream",
+    "licenses", "streamdeck", "camera-stream", "permissions",
 ];
 
 /** The intro key of a panel: `options.intro.<id>`, except the licences' own older key. */
@@ -51,10 +51,10 @@ const source = (id: string): string => PANELS.find(([p]) => p === id)![1];
 const CSS = sheet("components/options/options_component.scss");
 
 describe("Options expandable rows", () => {
-    it("counts the ten panel rows", () => {
+    it("counts the eleven panel rows", () => {
         expect(PANELS.map(([id]) => id)).toEqual([
             "streamdeck", "camera-stream", "sync", "chat", "chat-notifications",
-            "reminders", "graphic", "code-style", "keep-awake", "licenses",
+            "reminders", "graphic", "code-style", "keep-awake", "permissions", "licenses",
         ]);
     });
 

@@ -16,6 +16,7 @@ import type {
     TopPeriod,
     TopScreenTimeResult,
 } from "../../../plugins/deviceStatsPlugin";
+import { PERMISSIONS_OPTIONS_ROUTE } from "../security/device_check";
 import { ResourceRowComponent } from "./resource_row_component";
 import type { ResourceRow } from "./resource_row_component";
 import { fmtBytes, fmtPct } from "./resources_view";
@@ -83,7 +84,9 @@ class UsageAccessCard extends Component {
  * the setting reads again, only while access is missing. Each read carries
  * a sequence number: an answer of an older read, such as the previous
  * period's, is dropped. Below Android 10 the mobile bytes need
- * READ_PHONE_STATE, asked from a line of the network ranking.
+ * READ_PHONE_STATE, asked from a line of the network ranking. When a
+ * ranking was read with « See every installed app » off, a line says the
+ * lists are partial and opens that option.
  */
 export class OptionsResourcesTopComponent extends EnhancedComponent {
     static template = xml`
@@ -108,6 +111,12 @@ export class OptionsResourcesTopComponent extends EnhancedComponent {
                                 t-esc="t('resources.top.refresh')"/>
                         <span class="devres__updated" t-if="state.updatedAt" t-esc="state.updatedAt"/>
                     </div>
+
+                    <p t-if="optionOff" class="devtop__partial devres__note">
+                        <t t-esc="t('resources.top.option_off')"/>
+                        <button type="button" class="devres__grant" t-on-click="() => this.navigate(permissionsRoute)"
+                                t-esc="t('resources.top.open_option')"/>
+                    </p>
 
                     <!-- ── Network data by app ─────────────────────── -->
                     <section class="devtop__section devres__card">
@@ -365,6 +374,15 @@ export class OptionsResourcesTopComponent extends EnhancedComponent {
     noGrant(): void {}
 
     // ── Template helpers ──────────────────────────────────────────────────────
+
+    /** Either ranking was read with « See every installed app » off: the lists are partial. */
+    get optionOff(): boolean {
+        const net: TopNetworkResult | null = this.state.network.data;
+        const screen: TopScreenTimeResult | null = this.state.screen.data;
+        return net?.visibility === "option_off" || screen?.visibility === "option_off";
+    }
+
+    readonly permissionsRoute = PERMISSIONS_OPTIONS_ROUTE;
 
     listError(list: TopList<unknown>): string {
         return this.t("resources.top.error", { message: list.message });

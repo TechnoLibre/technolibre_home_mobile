@@ -1,4 +1,5 @@
 import { registerPlugin } from "@capacitor/core";
+import type { PluginListenerHandle } from "@capacitor/core";
 
 /**
  * Bridge to the native SecurityPlugin: the phone's security settings, read
@@ -23,9 +24,41 @@ import { registerPlugin } from "@capacitor/core";
  *
  * openSettings starts the first settings screen that opens for `screen`
  * and resolves once it is started, without waiting for the user to come
- * back; with `packageName`, the unknown sources screen opens on that app's
- * own page when Android has one. It rejects `bad_screen` for a screen it
+ * back; with `packageName`, the unknown sources screen and an app's
+ * settings page (`app_details`) open on that app's own page when Android
+ * has one. It rejects `bad_screen` for a screen it
  * does not know and `no_settings` when no screen opens.
+ *
+ * startPhoneScan begins the scan of the phone's own TCP ports, 1 to 65535
+ * on the loopback and on the phone's Wi-Fi address, and resolves its state
+ * at once; it rejects `busy` while another scan, or the SSH discovery,
+ * runs. getWifiTarget reads the Wi-Fi network a local network scan would
+ * cover; startLanScan begins that scan on the network the user confirmed,
+ * given back as the target's `cidr`, `gateway` and `network`, and rejects
+ * `bad_mode`, `no_wifi`, `subnet_too_large`, `no_hosts`, `network_changed`
+ * (the phone is on another network now, even one with the same subnet) or
+ * `busy`.
+ * Both reject `not_started` when Android refuses the scan service.
+ *
+ * A scan runs in a foreground service and goes on when the page closes or
+ * the app leaves the screen; getScanCapabilities says `scanService: false`
+ * for a build without that service, where a scan runs only while the app
+ * is on screen. getScan reads the last state of a kind, kept across
+ * restarts of the app, and the kind running now; it rejects `bad_kind`.
+ * cancelScan asks the running scan to stop. leaveScan tells that the page
+ * showing the scan closes: without the scan service the scan then ends
+ * interrupted (`left_page`); with it, nothing changes. Each change of
+ * state comes as the event `scanProgress`, the progress at most four times
+ * a second.
+ *
+ * getAppAudit reads the installed apps the visibility gate shows, with
+ * their powerful access, their sensitive permissions, where they come from
+ * and when they were last used; it rejects `read_failed`.
+ *
+ * getAllPackages reads whether the build declares QUERY_ALL_PACKAGES, the
+ * option « See every installed app » that stops its use, and the visibility
+ * that results; setAllPackages stores the option and answers the same, or
+ * rejects `bad_value`.
  */
 
 /** DevicePolicyManager.getStorageEncryptionStatus as a word. */
@@ -33,7 +66,25 @@ export type EncryptionState = "per_user" | "active" | "default_key" | "inactive"
 
 export interface InstallerApp {
     packageName: string;
-    label: string;
+    /** Null when Android gives the app no label. */
+    label: string | null;
+}
+
+/**
+ * How much of the installed apps native sees: `full` (every app), or only
+ * the launcher apps because Android refused QUERY_ALL_PACKAGES (`partial`),
+ * the user turned « See every installed app » off (`option_off`) or the
+ * build left the permission out (`removed`).
+ */
+export type PackageVisibilityMode = "full" | "partial" | "option_off" | "removed";
+
+/** The QUERY_ALL_PACKAGES permission, the option that stops its use, and what native sees. */
+export interface AllPackages {
+    /** False in a -PnoQueryAllPackages build. */
+    inBuild: boolean;
+    /** « See every installed app », on by default. */
+    option: boolean;
+    visibility: PackageVisibilityMode;
 }
 
 export interface UnknownSources {
@@ -45,6 +96,7 @@ export interface UnknownSources {
     apps: InstallerApp[];
     /** False when package visibility hid part of the apps (Android 11 and later). */
     complete: boolean;
+    visibility: PackageVisibilityMode;
     /** False when the read threw: nothing is known. */
     readable: boolean;
 }
@@ -205,7 +257,194 @@ export type SettingsScreen =
     | "private_dns"
     | "user_credentials"
     | "location"
-    | "device_info";
+    | "device_info"
+    | "app_details"
+    | "usage_access";
+
+/** The scans SecurityPlugin runs, one at a time: the phone's own ports, the local network. */
+export type ScanKind = "phone" | "lan_risky" | "lan_all";
+
+/**
+ * running, then the first terminal status: done, cancelled (the user
+ * stopped it), interrupted (the network changed, or the process died),
+ * failed. A terminal status whose `endedAt` is null is still stopping.
+ */
+export type ScanStatus = "running" | "done" | "cancelled" | "interrupted" | "failed";
+
+/** "phone": the port answers on the loopback only; "network": on the phone's Wi-Fi address too. */
+export type PortExposure = "phone" | "network";
+
+/** The risk rule an open port meets; a port without one is listed « To review ». */
+export type ScanRule = "ftp" | "telnet" | "smb" | "rtsp" | "mqtt" | "database" | "rdp" | "adb" | "vnc" | "odoo_http";
+
+/** One open port of the phone. */
+export interface PhonePort {
+    port: number;
+    /** The service usually behind the port; null for a port without a known name. */
+    service: string | null;
+    exposure: PortExposure;
+    rule: ScanRule | null;
+}
+
+/** The result of a phone scan. */
+export interface PhoneScanResult {
+    /** The Wi-Fi part ran on the network it began on. */
+    wifi: boolean;
+    /** The Wi-Fi network or address changed during the scan: no port is reported as network. */
+    wifiLost: boolean;
+    /** Ascending by port. */
+    ports: PhonePort[];
+}
+
+/** One open port of a host of the local network, with the risk rule it meets. */
+export interface LanPort {
+    port: number;
+    service: string | null;
+    rule: ScanRule | null;
+}
+
+/** A host of the local network that answered, or announced a name over mDNS. */
+export interface LanHost {
+    /** Dotted IPv4. */
+    address: string;
+    /** The names it announced over mDNS. */
+    names: string[];
+    /** It is the network's gateway. */
+    gateway: boolean;
+    /** Its open ports, ascending. */
+    ports: LanPort[];
+}
+
+/** The result of a local network scan. */
+export interface LanResult {
+    cidr: string;
+    gateway: string | null;
+    ssid: string | null;
+    /** The hosts found, ascending by address. */
+    hosts: LanHost[];
+    /** Names announced over mDNS without an address in the subnet. */
+    otherNames: string[];
+}
+
+/** Why a local network scan cannot run on the current network. */
+export type LanRefusal = "no_wifi" | "subnet_too_large" | "no_hosts";
+
+/** The two local network scans: the risky services of each address, or every port of each host found. */
+export type LanMode = "risky" | "all";
+
+/** What a local network scan would cover, read before the user confirms it. */
+export interface WifiTarget {
+    /** A Wi-Fi network without VPN or cellular is up, with an IPv4 address. */
+    wifi: boolean;
+    /** The subnet, "192.0.2.0/24". */
+    cidr: string | null;
+    /** The phone's address on it. */
+    address: string | null;
+    prefix: number | null;
+    gateway: string | null;
+    /**
+     * The handle of the Android network, which each connection gets anew:
+     * a start gives it back so that another network on the same subnet is
+     * refused. Null without Wi-Fi.
+     */
+    network: string | null;
+    /** The network's name; null without the location permission. */
+    ssid: string | null;
+    /** The location permission the name needs is not granted. */
+    needsPermission: boolean;
+    locationOff: boolean | null;
+    /** The addresses of the subnet, network and broadcast included. */
+    addressCount: number | null;
+    /** The addresses the scan probes: all but the network, the broadcast and the phone. */
+    hostCount: number | null;
+    refusal: LanRefusal | null;
+    /** The longest times, in milliseconds: the risky scan, and the every-port phase per host found. */
+    estimates: { riskyMs: number; perHostAllMs: number } | null;
+}
+
+/** The network the user confirmed, as getWifiTarget named it: what a scan start gives back. */
+export interface ConfirmedNetwork {
+    cidr: string;
+    gateway: string | null;
+    network: string;
+}
+
+/** The phase of a local network scan: finding the hosts, then their ports. */
+export type ScanPhase = "discovery" | "ports";
+
+/** The state of one scan, as getScan and the scanProgress event give it. */
+export interface ScanState {
+    kind: ScanKind;
+    status: ScanStatus;
+    /** Why it failed or was interrupted (for instance "network_changed"); null otherwise. */
+    failure: string | null;
+    /** The confirmed subnet of a local network scan; null for the phone. */
+    cidr: string | null;
+    phase: ScanPhase | null;
+    /** Epoch milliseconds. */
+    startedAt: number;
+    /** Set once the probes have ended; null while running or stopping. */
+    endedAt: number | null;
+    /** Probes done and their total, in the current phase. */
+    done: number;
+    total: number;
+    /** The result of a phone scan, partial when the scan did not end done. */
+    phone: PhoneScanResult | null;
+    /** The result of a local network scan: the hosts found so far while it runs. */
+    lan: LanResult | null;
+}
+
+/**
+ * A powerful access an app holds: an accessibility service, notification
+ * access, device admin, drawing over the other apps, the default SMS app or
+ * dialer, a VPN service.
+ */
+export type AuditAccess =
+    | "accessibility"
+    | "notifications"
+    | "device_admin"
+    | "overlay"
+    | "default_sms"
+    | "default_dialer"
+    | "vpn";
+
+/**
+ * Where an app comes from: a known store, a package installer or another
+ * app (`sideload`), the system image, a source the app does not know, or
+ * `hidden` when the visibility gate hides the app, its source then unread.
+ */
+export type AuditSource = "store" | "sideload" | "system" | "unknown" | "hidden";
+
+/** One installed app of the audit. */
+export interface AuditApp {
+    packageName: string;
+    /** Null when Android gives no label, or the gate hides the app. */
+    label: string | null;
+    system: boolean;
+    source: AuditSource;
+    /** The package that installed it, and the one that asked for the install; null when unknown. */
+    installer: string | null;
+    initiator: string | null;
+    accesses: AuditAccess[];
+    /** The groups of its granted sensitive permissions: microphone, camera, location… */
+    sensitive: string[];
+    /** Epoch milliseconds of its last use over the last 90 days, 0 when unused; null when usage is unread. */
+    lastUsedMs: number | null;
+    /** Epoch milliseconds of its first install; null when the gate hides it. */
+    firstInstallMs: number | null;
+}
+
+/** The installed apps and their powerful access, as getAppAudit reads them. */
+export interface AppAudit {
+    visibility: PackageVisibilityMode;
+    /** The user granted usage access. */
+    usageAccess: boolean;
+    /** Usage access is granted and Android gave usage entries. */
+    usageRead: boolean;
+    /** The accesses whose list Android refused to give. */
+    unreadAccesses: AuditAccess[];
+    apps: AuditApp[];
+}
 
 export interface SecurityPluginInterface {
     getDeviceCheck(): Promise<DeviceCheck>;
@@ -213,6 +452,17 @@ export interface SecurityPluginInterface {
     probeServer(o: { url: string; timeoutMs?: number }): Promise<ServerProbe>;
     getAppCheck(): Promise<AppCheck>;
     openSettings(o: { screen: SettingsScreen; packageName?: string }): Promise<void>;
+    startPhoneScan(): Promise<{ scan: ScanState }>;
+    getWifiTarget(): Promise<WifiTarget>;
+    startLanScan(o: { mode: LanMode } & ConfirmedNetwork): Promise<{ scan: ScanState }>;
+    getScanCapabilities(): Promise<{ scanService: boolean }>;
+    getScan(o: { kind: ScanKind }): Promise<{ scan: ScanState | null; running: ScanKind | null }>;
+    cancelScan(): Promise<void>;
+    leaveScan(): Promise<void>;
+    getAllPackages(): Promise<AllPackages>;
+    setAllPackages(o: { on: boolean }): Promise<AllPackages>;
+    getAppAudit(): Promise<AppAudit>;
+    addListener(event: "scanProgress", fn: (s: ScanState) => void): Promise<PluginListenerHandle>;
 }
 
 export const SecurityPlugin = registerPlugin<SecurityPluginInterface>("SecurityPlugin");

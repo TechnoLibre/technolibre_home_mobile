@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Merged only into a -PnoQueryAllPackages build (app/build.gradle): the
+     APK then does not declare QUERY_ALL_PACKAGES, and PackageVisibility
+     shows the launcher apps only (BuildConfig.QUERY_ALL_PACKAGES false). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission
+        android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:node="remove" />
+</manifest>

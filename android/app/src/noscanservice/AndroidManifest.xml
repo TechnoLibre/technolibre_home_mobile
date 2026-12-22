@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Merged only into a -PnoScanService build (app/build.gradle): the APK
+     then declares no security scan service, and SecurityPlugin runs a scan
+     itself while the app is on screen (BuildConfig.SCAN_SERVICE false).
+
+     FOREGROUND_SERVICE and FOREGROUND_SERVICE_SPECIAL_USE stay: the SMS
+     gateway's specialUse service and the other foreground services of the
+     main manifest need them in every build. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <application>
+        <service
+            android:name="ca.erplibre.home.SecurityScanService"
+            tools:node="remove" />
+    </application>
+</manifest>

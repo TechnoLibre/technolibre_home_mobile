@@ -34,6 +34,7 @@ import type {
     TopScreenTimeResult,
 } from "../plugins/deviceStatsPlugin";
 import { t } from "../i18n";
+import { Events } from "../constants/events";
 
 /** Owl renders on the next animation frame. */
 const flush = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
@@ -53,13 +54,15 @@ function netApp(over: Partial<AppNetworkUsage> = {}): AppNetworkUsage {
 }
 
 function network(period: TopPeriod, apps: AppNetworkUsage[] = [netApp()], over: Partial<TopNetworkResult> = {}): TopNetworkResult {
-    return { period, sinceMs: 0, untilMs: 3_600_000, mobile: "all", apps, ...over };
+    return { period, sinceMs: 0, untilMs: 3_600_000, mobile: "all", apps, visibility: "full", ...over };
 }
 
-function screen(period: TopPeriod): TopScreenTimeResult {
+function screen(period: TopPeriod, over: Partial<TopScreenTimeResult> = {}): TopScreenTimeResult {
     return {
         period, sinceMs: 0, untilMs: 3_600_000,
         apps: [{ packageName: "org.example.maps", label: "Cartes", icon: null, foregroundMs: 720_000 }],
+        visibility: "full",
+        ...over,
     };
 }
 
@@ -317,6 +320,23 @@ describe("Options › Ressources › Classements page", () => {
         app = null;
         await settle();
         expect(appListeners.size).toBe(0);
+    });
+
+    it("says the list is partial when the option is off", async () => {
+        await mountPage();
+        expect(host.querySelector(".devtop__partial")).toBeNull();
+        expect(host.textContent).not.toContain(t("resources.top.option_off"));
+        app?.destroy();
+
+        native.getTopScreenTime.mockImplementation(async (o: { period: TopPeriod }) => screen(o.period, { visibility: "option_off" }));
+        const bus = new EventTarget();
+        const urls: string[] = [];
+        bus.addEventListener(Events.ROUTER_NAVIGATION, (e) => { urls.push((e as CustomEvent<{ url: string }>).detail.url); });
+        await mountPage({ eventBus: bus });
+        const line = host.querySelector<HTMLElement>(".devtop__partial");
+        expect(line?.textContent).toContain(t("resources.top.option_off"));
+        line!.querySelector("button")!.click();
+        expect(urls).toEqual(["/options#permissions"]);
     });
 
     it("web shows the native-only notice and calls nothing", async () => {

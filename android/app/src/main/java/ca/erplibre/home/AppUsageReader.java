@@ -49,9 +49,10 @@ import java.util.Map;
  * valid ranking: the plugin calls {@link #hasUsageAccess()} before any
  * query.
  *
- * <p>Labels and icons of other apps are visible only for packages the
- * manifest's {@code <queries>} lets the app see (launcher apps); any other
- * package reads with a null label and icon.
+ * <p>Other packages are named through {@link PackageVisibility}: a package
+ * the gate hides reads with a null package name, label and icon, as one
+ * that is not installed. Outside its mode {@code full} the gate shows the
+ * launcher apps only; the plugin reports that mode beside each ranking.
  *
  * <p>Since Android 7 getRunningAppProcesses lists the caller's processes
  * only, so {@link #ownProcesses()} covers the app's UID and nothing else.
@@ -185,21 +186,11 @@ final class AppUsageReader {
         }
     }
 
-    /** First package of the UID this app can see, or null (system UID, hidden or removed). */
+    /** First package of the UID the visibility gate shows, or null (system UID, hidden or removed). */
     private String packageOf(int uid) {
         if (uid < 0) return null;
-        PackageManager pm = ctx.getPackageManager();
-        String[] pkgs = pm.getPackagesForUid(uid);
-        if (pkgs == null) return null;
-        for (String pkg : pkgs) {
-            try {
-                pm.getApplicationInfo(pkg, 0);
-                return pkg;
-            } catch (PackageManager.NameNotFoundException ignored) {
-                // Not visible to this app: try the next package of the UID.
-            }
-        }
-        return null;
+        List<String> pkgs = PackageVisibility.packagesForUid(ctx, uid);
+        return pkgs.isEmpty() ? null : pkgs.get(0);
     }
 
     // ── Screen-time ranking ──────────────────────────────────────────────────
@@ -320,20 +311,14 @@ final class AppUsageReader {
 
     // ── Labels and icons ─────────────────────────────────────────────────────
 
-    /** Writes {@code label} and {@code icon} of {@code pkg}, both null when it is null or not visible. */
+    /** Writes {@code label} and {@code icon} of {@code pkg}, both null when it is null, hidden or removed. */
     private void appInfo(JSObject into, String pkg) {
         String label = null;
         String icon = null;
-        if (pkg != null) {
-            PackageManager pm = ctx.getPackageManager();
-            try {
-                ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
-                CharSequence l = pm.getApplicationLabel(ai);
-                label = l == null ? null : l.toString();
-                icon = iconDataUrl(pm.getApplicationIcon(ai), ICON_PX);
-            } catch (PackageManager.NameNotFoundException ignored) {
-                // Hidden or removed package: label and icon stay null.
-            }
+        ApplicationInfo ai = pkg == null ? null : PackageVisibility.app(ctx, pkg);
+        if (ai != null) {
+            label = PackageVisibility.label(ctx, pkg);
+            icon = iconDataUrl(ctx.getPackageManager().getApplicationIcon(ai), ICON_PX);
         }
         DeviceStatsPlugin.putOrNull(into, "label", label);
         DeviceStatsPlugin.putOrNull(into, "icon", icon);

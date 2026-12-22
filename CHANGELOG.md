@@ -1116,6 +1116,57 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   removes a shortcut of your own and switches a card, reading the home
   page after each, starts the app again on another page, and puts the
   layout back as found
+- **Phone ports** — Options › Security › Phone ports scans, on demand,
+  every TCP port from 1 to 65535 on the phone itself: its local address
+  (127.0.0.1 and ::1) and its own address on the Wi-Fi, so nothing leaves
+  the phone. Each open port says whether it is limited to the phone or
+  reachable from the network. adb, telnet and ftp are to fix wherever they
+  answer; SMB, RDP, VNC, RTSP, MQTT, databases and Odoo over http are to
+  fix when the network reaches them; any other open port is « To review »,
+  outside the score. A stopped, interrupted or failed scan, or a Wi-Fi part
+  that could not run, never reads « no open port ». ERPLibre itself opens
+  no listening port, which a source check keeps true for the app and its
+  plugins. Android 10 and later hide which app opens a port, so the page
+  points to TODO › Mobile [19] with adb on a computer. One scan runs at a
+  time, with its progress and a Stop button, and goes on when the page
+  closes
+- **Local network scan** — Options › Security › Local network shows the
+  devices of the phone's own Wi-Fi network and what they expose. « Devices
+  and risky services » tries 25 telling ports on each address and listens
+  for the names devices announce (mDNS); « Devices and every port » then
+  tries every port of each device found, with its estimate shown first.
+  Each scan starts only after a confirmation naming the network, its
+  subnet, its gateway and its address count. Wi-Fi only, never mobile data
+  or a VPN, at most a /22, one scan at a time; a network that changed since
+  the confirmation is not scanned, even one on the same subnet. Scans, the
+  phone ports included, run in
+  a foreground service with a « Balayage en cours » notification, its
+  progress and « Arrêter », and go on when the app leaves the screen; the
+  result is read again when the page reopens, with its date. A scan cut
+  short by a lost network or a stopped app reads « interrupted », never
+  « nothing exposed ». Nothing leaves the local network. `-PnoScanService`
+  builds without the service: a scan then runs only while its page is
+  open, and reads « interrupted » once the page or the screen is left
+- **See every installed app** — the app declares QUERY_ALL_PACKAGES, so the
+  unknown sources line of the Device check and the Resources rankings see
+  every installed app, not only those with a home screen icon. Options ›
+  Permissions, now a fold, holds the switch « See every installed app », on
+  by default: off, the app sees the launcher apps and itself only, and both
+  pages say their list is partial with a button to the switch.
+  `-PnoQueryAllPackages` builds without the permission: the switch is then
+  disabled and reads « Removed from this build »
+- **App audit** — Options › Security › App audit lists, in four sections,
+  the installed apps that hold a powerful access (accessibility, notification
+  access, device admin, display over other apps, default SMS or phone app,
+  VPN), those installed from outside a known store, those keeping a
+  sensitive permission (microphone, camera, location, contacts, SMS…), and
+  those unused for 90 days that still keep one; the system apps holding a
+  sensitive permission sit apart in a fold. Only an app from outside a store
+  with accessibility, notification access, device admin or overlay is « To
+  fix »; the rest is « To review ». Each app's « Fix › » opens its page in
+  the Android settings. Without usage access the rarely used apps read
+  « Unknown », with a button to that access; a partial list (« See every
+  installed app » off, or the permission removed) says so and never reads OK
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
@@ -1617,6 +1668,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Blue text in the dark themes** — links, running states and outlined
   buttons drew the blue of the button fills, under 4.5:1 on a dark page;
   they take the theme's link blue, 4.5:1 or more on the page and a card
+- **SSH discovery on the Wi-Fi subnet only** — « 🔍 Scan » in
+  Applications scanned a /24 on the first network interface up, which
+  could be mobile data or a VPN, without asking. It now covers the
+  phone's own Wi-Fi subnet, every socket bound to the Wi-Fi network,
+  refuses a subnet larger than /22, asks first in a dialog that names
+  the network, its subnet, its gateway and its address count, and never
+  runs beside a security scan
 
 ### Security
 - **Secrets masked in the history** — before a read or a QR code made

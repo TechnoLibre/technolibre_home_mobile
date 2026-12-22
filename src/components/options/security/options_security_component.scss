@@ -61,9 +61,10 @@
 // The score line, then one card per finding (guide__check). A status is a
 // framed pill holding an icon and a word: the word carries the meaning,
 // the frame only sets it apart — a thicker solid frame in the theme's
-// alert colour for « À corriger », a dashed frame for « Inconnu », the
-// plain frame for « OK ». A rule on one side only would follow the
-// pill's rounded corners and show as a detached crescent.
+// alert colour for « À corriger », a dashed frame for « Inconnu », a
+// dotted frame for « À examiner », the plain frame for « OK ». A rule on
+// one side only would follow the pill's rounded corners and show as a
+// detached crescent.
 
 .security__score {
 	font-weight: 600;
@@ -85,6 +86,10 @@
 
 .security__status[data-status="unknown"] {
 	border-style: dashed;
+}
+
+.security__status[data-status="review"] {
+	border-style: dotted;
 }
 
 .security__status-icon {
@@ -146,4 +151,39 @@
 .security__device-line {
 	color: var(--text-greyed-out);
 	font-size: 0.9375em;
+}
+
+// ─── The phone ports ────────────────────────────────────────────────────
+//
+// While a scan runs: a progress bar the width of the column, its
+// percentage under it, and « Arrêter ». Once it ended: the status line,
+// then the score and the findings, as the device check.
+
+.security__progress {
+	inline-size: 100%;
+}
+
+.security__scan-status {
+	margin: 0;
+}
+
+.security__scan[disabled] {
+	cursor: progress;
+}
+
+// ─── The app audit ──────────────────────────────────────────────────────
+//
+// The system apps sit in a fold under the four sections: its summary holds
+// the section's heading, inline beside the disclosure marker, and is a
+// 48 px touch target.
+
+.security__system > summary {
+	cursor: pointer;
+	min-height: 48px;
+	padding-block: 0.75rem;
+}
+
+.security__system > summary h2 {
+	display: inline;
+	margin: 0;
 }

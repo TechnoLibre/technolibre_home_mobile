@@ -51,7 +51,7 @@ class TextsTest(unittest.TestCase):
         score = fr_value("security.score").replace("{ok}", "7").replace("{fix}", "2").replace("{unknown}", "1")
         self.assertRegex(score, security.SCORE_RE)
         self.assertEqual(security.FIRST_NETWORK_FINDING, fr_value("security.network.wifi.title"))
-        for key in ("security.status.ok", "security.status.fix", "security.status.unknown"):
+        for key in ("security.status.ok", "security.status.fix", "security.status.unknown", "security.status.review"):
             self.assertRegex(fr_value(key), security.STATUS_RE)
             self.assertRegex("⚠" + fr_value(key), security.STATUS_RE)
 
@@ -154,6 +154,129 @@ class LostReadyTest(unittest.TestCase):
 
     def test_last_phase_needed(self):
         self.assertFalse(security.lost_ready(page("Avant : préparer le téléphone", "Un code de verrouillage")))
+
+
+class PortsReadyTest(unittest.TestCase):
+    def test_constants_follow_the_dictionary(self):
+        self.assertEqual(security.PORTS_APP_NONE, fr_value("security.ports.app_none"))
+        title = fr_value("security.ports.title")
+        self.assertRegex(title, security.PORTS_TOOL_RE)
+        self.assertRegex(f"{title} {fr_value('security.tools.ports')}", security.PORTS_TOOL_RE)
+        for key in ("security.ports.start", "security.ports.again"):
+            self.assertRegex(fr_value(key), security.PORTS_START_RE)
+            self.assertRegex(fr_value(key) + " ›", security.PORTS_START_RE)
+        self.assertNotRegex(fr_value("security.ports.running"), security.PORTS_START_RE)
+        self.assertRegex(fr_value("security.ports.status.done").replace("{open}", "3"), security.PORTS_DONE_RE)
+        self.assertNotRegex(fr_value("security.ports.status.cancelled").replace("{open}", "3"), security.PORTS_DONE_RE)
+        self.assertRegex(fr_value("security.status.review"), security.STATUS_RE)
+        self.assertRegex("•" + fr_value("security.status.review"), security.STATUS_RE)
+
+    def test_no_port_line_and_status(self):
+        self.assertTrue(security.ports_ready(page(
+            "Ports du téléphone", security.PORTS_APP_NONE, "Balayage terminé. Ports ouverts : 2.", "À examiner")))
+
+    def test_running_is_not_ready(self):
+        self.assertFalse(security.ports_ready(page(security.PORTS_APP_NONE, "Balayage : 40 %")))
+
+    def test_check_runs_before_the_lost_phone_guide(self):
+        source = Path(security.__file__).read_text(encoding="utf-8")
+        self.assertLess(source.index('ctx.check("ports_telephone"'), source.index('ctx.check("telephone_perdu"'))
+
+
+class WaitPastNoticeTest(unittest.TestCase):
+    class Phone:
+        """Answers the given dumps in turn and counts the back presses."""
+
+        def __init__(self, *dumps):
+            self.dumps = list(dumps)
+            self.backs = 0
+
+        def dump(self):
+            return self.dumps.pop(0)
+
+        def back(self):
+            self.backs += 1
+
+    def test_dismisses_the_notification_request_then_waits_for_the_end(self):
+        request = parse_dump(dump(node(text="Autoriser ERPLibre à vous envoyer des notifications ?",
+                                       pkg="com.google.android.permissioncontroller")))
+        done = page(security.PORTS_APP_NONE, "Balayage terminé. Ports ouverts : 0.")
+        phone = self.Phone(request, done)
+        self.assertIs(security.wait_past_notice(phone, 5, security.PORTS_DONE_RE), done)
+        self.assertEqual(phone.backs, 1)
+
+    def test_returns_at_once_without_a_request(self):
+        done = page("Balayage terminé. Ports ouverts : 0.")
+        phone = self.Phone(done)
+        self.assertIs(security.wait_past_notice(phone, 5, security.PORTS_DONE_RE), done)
+        self.assertEqual(phone.backs, 0)
+
+
+class LanReadyTest(unittest.TestCase):
+    def test_constants_follow_the_dictionary(self):
+        title = fr_value("security.lan.title")
+        self.assertRegex(title, security.LAN_TOOL_RE)
+        self.assertRegex(f"{title} {fr_value('security.tools.lan')}", security.LAN_TOOL_RE)
+        for key, regex in (("security.lan.mode.risky", security.LAN_RISKY_RE), ("security.lan.mode.all", security.LAN_ALL_RE)):
+            self.assertRegex(fr_value(key), regex)
+            self.assertRegex(fr_value(key) + " ›", regex)
+        self.assertNotRegex(fr_value("security.lan.mode.all"), security.LAN_RISKY_RE)
+
+    def test_both_modes(self):
+        self.assertTrue(security.lan_ready(page("Réseau local", "Appareils et services à risque ›", "Appareils et tous les ports ›")))
+
+    def test_one_mode_is_not_ready(self):
+        self.assertFalse(security.lan_ready(page("Réseau local", "Appareils et services à risque")))
+
+    def test_check_runs_after_the_ports_and_before_the_lost_phone_guide(self):
+        source = Path(security.__file__).read_text(encoding="utf-8")
+        at = source.index('ctx.check("reseau_local"')
+        self.assertLess(source.index('ctx.check("ports_telephone"'), at)
+        self.assertLess(at, source.index('ctx.check("telephone_perdu"'))
+
+
+class AllAppsOptionTest(unittest.TestCase):
+    def test_constants_follow_the_dictionary(self):
+        self.assertEqual(security.PERMISSIONS_ROW, fr_value("button.permissions"))
+        self.assertEqual(security.ALL_APPS_LABEL, fr_value("permissions.all_packages.label"))
+
+    def test_check_runs_after_the_local_network_and_before_the_lost_phone_guide(self):
+        source = Path(security.__file__).read_text(encoding="utf-8")
+        at = source.index('ctx.check("option_applis"')
+        self.assertLess(source.index('ctx.check("reseau_local"'), at)
+        self.assertLess(at, source.index('ctx.check("telephone_perdu"'))
+
+    def test_check_never_touches_the_box(self):
+        source = Path(security.__file__).read_text(encoding="utf-8")
+        body = source[source.index("def check_all_apps_option("):source.index("def run(")]
+        self.assertEqual(body.count("app.tap_in_view("), 1)
+        self.assertIn("text=PERMISSIONS_ROW", body)
+
+
+class AuditReadyTest(unittest.TestCase):
+    def test_constants_follow_the_dictionary(self):
+        title = fr_value("security.audit.title")
+        self.assertRegex(title, security.AUDIT_TOOL_RE)
+        self.assertRegex(f"{title} {fr_value('security.tools.audit')}", security.AUDIT_TOOL_RE)
+        self.assertEqual(security.AUDIT_FIRST_SECTION, fr_value("security.audit.access.title"))
+
+    def test_first_section_and_score(self):
+        self.assertTrue(security.audit_ready(page("Audit des applis", "OK : 1 · À corriger : 0 · Inconnu : 0", "Accès puissants")))
+
+    def test_section_without_score_is_not_ready(self):
+        self.assertFalse(security.audit_ready(page("Audit des applis", "Accès puissants")))
+
+    def test_check_runs_after_the_option_and_before_the_lost_phone_guide(self):
+        source = Path(security.__file__).read_text(encoding="utf-8")
+        at = source.index('ctx.check("audit_applis"')
+        self.assertLess(source.index('ctx.check("option_applis"'), at)
+        self.assertLess(at, source.index('ctx.check("telephone_perdu"'))
+
+    def test_check_touches_only_the_tool(self):
+        source = Path(security.__file__).read_text(encoding="utf-8")
+        body = source[source.index("def check_audit("):source.index("def check_all_apps_option(")]
+        self.assertEqual(body.count("app.tap_in_view("), 1)
+        self.assertIn("regex=AUDIT_TOOL_RE", body)
 
 
 class RegistryTest(unittest.TestCase):

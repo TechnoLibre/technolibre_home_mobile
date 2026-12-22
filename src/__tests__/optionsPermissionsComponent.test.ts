@@ -1,4 +1,8 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+// @vitest-environment jsdom
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+
+// The suite's Owl stub renders nothing: the panel cases mount on the real Owl
+vi.mock("@odoo/owl", async () => await import("../testing/realOwl"));
 
 // vitest.config.ts aliases @capacitor/core and @capacitor/dialog to the mocks
 // in src/__mocks__; a vi.mock() here would automock them away. Geolocation and
@@ -19,10 +23,14 @@ vi.mock("@capacitor/camera", () => ({
 	},
 }));
 
+import { App } from "@odoo/owl";
 import { Dialog } from "@capacitor/dialog";
 import { Capacitor } from "@capacitor/core";
 import { __setPluginMock, __clearPluginMocks } from "../__mocks__/@capacitor/core";
 import { OptionsPermissionsComponent } from "../components/options/permissions/options_permissions_component";
+import { OPTIONS_ROWS } from "../components/options/optionsRegistry";
+import type { AllPackages } from "../plugins/securityPlugin";
+import { t } from "../i18n";
 
 /** localStorage does not exist in the node environment; i18n reads it. */
 function stubLocale(locale: "fr" | "en" = "en") {
@@ -164,5 +172,100 @@ describe("Options › Permissions", () => {
 		const rapport = dernierRapport();
 		expect(rapport).toContain("SMS: unavailable");
 		expect(Dialog.confirm).not.toHaveBeenCalled();
+	});
+});
+
+/** Owl renders on the next animation frame. */
+const flush = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+const settle = async () => { for (let i = 0; i < 4; i++) await flush(); };
+
+describe("Options › Permissions › see every installed app", () => {
+	let host: HTMLElement;
+	let owlApp: { destroy(): void } | null = null;
+	let security: { getAllPackages: ReturnType<typeof vi.fn>; setAllPackages: ReturnType<typeof vi.fn> };
+
+	function answer(over: Partial<AllPackages> = {}): AllPackages {
+		return { inBuild: true, option: true, visibility: "full", ...over };
+	}
+
+	/** Mounts the row and opens its fold, which reads the option. */
+	async function openPanel(): Promise<void> {
+		const app = new App(OptionsPermissionsComponent, { env: { eventBus: new EventTarget() }, props: {} });
+		await app.mount(host);
+		owlApp = app;
+		host.querySelector<HTMLElement>(".options-fold__header")!.click();
+		await settle();
+	}
+
+	function box(): HTMLInputElement {
+		const b = host.querySelector<HTMLInputElement>("#options-permissions__all-packages");
+		if (!b) throw new Error("no all-packages box");
+		return b;
+	}
+
+	beforeEach(() => {
+		__clearPluginMocks();
+		stubLocale("en");
+		surLAppareil(true);
+		security = {
+			getAllPackages: vi.fn(async () => answer()),
+			setAllPackages: vi.fn(async (o: { on: boolean }) => answer({ option: o.on, visibility: o.on ? "full" : "option_off" })),
+		};
+		__setPluginMock("SecurityPlugin", security);
+		// jsdom has no scrollIntoView, which an opened section calls
+		Element.prototype.scrollIntoView = () => {};
+		host = document.createElement("div");
+		document.body.appendChild(host);
+	});
+
+	afterEach(() => {
+		owlApp?.destroy();
+		owlApp = null;
+		host.remove();
+		vi.unstubAllGlobals();
+	});
+
+	it("the row is a panel holding the switch", () => {
+		expect(OPTIONS_ROWS.find((r) => r.id === "permissions")?.kind).toBe("panel");
+	});
+
+	it("the switch reflects and stores the option", async () => {
+		await openPanel();
+		expect(host.querySelector("li#permissions.options-fold")).not.toBeNull();
+		expect(box().checked).toBe(true);
+		expect(box().disabled).toBe(false);
+		expect(host.textContent).toContain(t("permissions.all_packages.label"));
+		expect(host.textContent).toContain(t("permissions.all_packages.help"));
+		expect(host.querySelector("#options-permissions__states")?.textContent).toContain(t("permissions.show_states"));
+
+		box().click();
+		await settle();
+
+		expect(security.setAllPackages).toHaveBeenCalledWith({ on: false });
+		expect(box().checked).toBe(false);
+	});
+
+	it("removed from this build", async () => {
+		security.getAllPackages.mockResolvedValue(answer({ inBuild: false, visibility: "removed" }));
+		await openPanel();
+		expect(box().disabled).toBe(true);
+		expect(host.textContent).toContain(t("permissions.all_packages.removed"));
+	});
+
+	it("a failed store puts the box back", async () => {
+		security.setAllPackages.mockRejectedValue(new Error("bad_value"));
+		await openPanel();
+		box().click();
+		await settle();
+		expect(box().checked).toBe(true);
+		expect(host.textContent).toContain(t("permissions.all_packages.failed"));
+	});
+
+	it("off the device the panel shows no switch", async () => {
+		surLAppareil(false);
+		await openPanel();
+		expect(host.querySelector("#options-permissions__all-packages")).toBeNull();
+		expect(security.getAllPackages).not.toHaveBeenCalled();
+		expect(host.querySelector("#options-permissions__states")).not.toBeNull();
 	});
 });

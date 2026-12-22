@@ -15,8 +15,9 @@ import java.util.regex.Pattern;
 /**
  * Pure rules behind SecurityPlugin, run without Android: the names of the
  * storage encryption states, the root hints, the Wi-Fi security types and
- * private DNS modes, and the settings screens each finding opens. The Android names used here are compile-time constants,
- * inlined by javac, so the JVM tests never touch the platform.
+ * private DNS modes, and the settings screens each finding opens. The
+ * Android names used here are compile-time constants, inlined by javac, so
+ * the JVM tests never touch the platform.
  */
 final class SecurityMath {
 
@@ -54,6 +55,31 @@ final class SecurityMath {
     /** First API level where package visibility hides apps not declared in {@code <queries>} (Android 11). */
     static final int PACKAGE_VISIBILITY_SDK = 30;
 
+    /** Every installed package is visible: the build keeps QUERY_ALL_PACKAGES, the option is on, and Android shows all. */
+    static final String VIS_FULL = "full";
+    /** QUERY_ALL_PACKAGES is declared and the option on, but Android did not grant it: launcher apps only. */
+    static final String VIS_PARTIAL = "partial";
+    /** The user turned « See every installed app » off: launcher apps only. */
+    static final String VIS_OPTION_OFF = "option_off";
+    /** The build left QUERY_ALL_PACKAGES out ({@code -PnoQueryAllPackages}): launcher apps only. */
+    static final String VIS_REMOVED = "removed";
+
+    /**
+     * How much of the installed packages the app sees. The build and the
+     * option apply at every API level: a build without QUERY_ALL_PACKAGES
+     * is {@code removed} and an option turned off {@code option_off}, even
+     * below {@link #PACKAGE_VISIBILITY_SDK}, where Android itself hides
+     * nothing and the gate alone keeps the other packages out. Otherwise
+     * the mode is {@code full} below that level, and from it {@code full}
+     * with the permission granted and {@code partial} without.
+     */
+    static String visibility(int sdk, boolean inBuild, boolean granted, boolean optionOn) {
+        if (!inBuild) return VIS_REMOVED;
+        if (!optionOn) return VIS_OPTION_OFF;
+        if (sdk < PACKAGE_VISIBILITY_SDK) return VIS_FULL;
+        return granted ? VIS_FULL : VIS_PARTIAL;
+    }
+
     /** AppOps name of « install unknown apps »; its OPSTR constant is not public. */
     static final String OP_REQUEST_INSTALL_PACKAGES = "android:request_install_packages";
 
@@ -72,6 +98,10 @@ final class SecurityMath {
     static final String SCREEN_USER_CREDENTIALS = "user_credentials";
     static final String SCREEN_LOCATION = "location";
     static final String SCREEN_DEVICE_INFO = "device_info";
+    /** One app's page in the Android settings, opened with a {@code package:} URI. */
+    static final String SCREEN_APP_DETAILS = "app_details";
+    /** The usage access screen, which grants PACKAGE_USAGE_STATS. */
+    static final String SCREEN_USAGE_ACCESS = "usage_access";
 
     /**
      * The user certificates list of the Settings app, exported by AOSP's
@@ -205,16 +235,23 @@ final class SecurityMath {
                 return new String[] {Settings.ACTION_LOCATION_SOURCE_SETTINGS, Settings.ACTION_SETTINGS};
             case SCREEN_DEVICE_INFO:
                 return new String[] {Settings.ACTION_DEVICE_INFO_SETTINGS, Settings.ACTION_SETTINGS};
+            case SCREEN_APP_DETAILS:
+                return new String[] {Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS, Settings.ACTION_SETTINGS};
+            case SCREEN_USAGE_ACCESS:
+                return new String[] {Settings.ACTION_USAGE_ACCESS_SETTINGS, Settings.ACTION_SETTINGS};
             default:
                 return null;
         }
     }
 
     /**
-     * True when {@code screen} can open on one app's own page: the unknown
-     * sources screen from Android 8, with a {@code package:} URI.
+     * True when {@code screen} can open on one app's own page, with a
+     * {@code package:} URI: an app's settings page at every level, the
+     * unknown sources screen from Android 8.
      */
     static boolean perAppScreen(String screen, int sdk) {
+        if (SCREEN_APP_DETAILS.equals(screen)) return true;
         return SCREEN_UNKNOWN_SOURCES.equals(screen) && sdk >= PER_APP_INSTALL_SDK;
     }
 

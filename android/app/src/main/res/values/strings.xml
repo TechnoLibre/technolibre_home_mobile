@@ -20,4 +20,7 @@
     <string name="track_paused">Trace en pause</string>
     <string name="track_stop">Arrêter</string>
     <string name="track_journal_error">Trace : points non protégés, gardez l\'app ouverte</string>
+    <string name="security_scan_channel_name">Balayages de sécurité</string>
+    <string name="security_scan_running">Balayage en cours</string>
+    <string name="security_scan_stop">Arrêter</string>
 </resources>

@@ -25,7 +25,26 @@ Each check starts from the home screen, the Options page opened:
 - ``telephone_perdu``: the tool « Téléphone perdu ou volé » opens its
   guide on its first phase « Avant : préparer le téléphone » and its first
   step « Un code de verrouillage », and its « Sur cette page » lists the
-  last phase, « Après ».
+  last phase, « Après »;
+- ``ports_telephone``: the tool « Ports du téléphone » opens the phone
+  port scan; « Balayer les ports » scans the phone's own TCP ports until
+  the page says « Balayage terminé », then shows the line that ERPLibre
+  opens no port and a status word. The scan contacts nothing outside the
+  phone: the loopback and the phone's own Wi-Fi address. On Android 13
+  and later the first scan asks for the notification permission; the
+  check dismisses the request with back, which refuses nothing, and the
+  scan runs without its notification;
+- ``reseau_local``: the tool « Réseau local » opens the local network
+  scan, which shows its two modes « Appareils et services à risque » and
+  « Appareils et tous les ports ». Neither is touched: nothing contacts
+  the network;
+- ``option_applis``: the Options row « Permissions » opens on the switch
+  « Voir toutes les applis installées ». The box is never touched: the
+  check writes nothing.
+- ``audit_applis``: the tool « Audit des applis » opens the app audit,
+  which shows its first section « Accès puissants » and its score line.
+  No « Corriger › » is touched: each would leave the app for the
+  settings.
 
 The buttons that open a screen (Options rows, Android's developer
 options, a finding's « Corriger » or « Vérifier », the lost phone guide's
@@ -40,8 +59,9 @@ sent to a server.
 from __future__ import annotations
 
 import re
+import time
 
-from uia import app, options
+from uia import android, app, options
 from uia.errors import UiError
 from uia.lang import tr
 from uia.nodes import Node, find_all
@@ -89,9 +109,31 @@ LOST_FIRST_STEP = "Un code de verrouillage"  # security.lost.lock.title
 LOST_LAST_PHASE = "Après"  # security.lost.after.title
 #: The « Sur cette page » chip of the last phase.
 LOST_LAST_TOC_RE = re.compile(rf"^\s*{re.escape(LOST_LAST_PHASE)}\s*$")
+#: The phone ports' tool: its title, alone or followed by its line (security.ports.title, security.tools.ports).
+PORTS_TOOL_RE = re.compile(r"^\s*Ports du téléphone(\s|$)")
+#: The scan's start button (security.ports.start, or security.ports.again once a scan ran in this
+#: process); the « › » after the label is aria-hidden.
+PORTS_START_RE = re.compile(r"^\s*Balayer (les ports|de nouveau)\s*›?\s*$")
+#: The status line of a finished scan (security.ports.status.done).
+PORTS_DONE_RE = re.compile(r"^\s*Balayage terminé\b")
+PORTS_APP_NONE = "ERPLibre n'ouvre lui-même aucun port d'écoute."  # security.ports.app_none
+#: Seconds a full phone scan may take: 65535 ports, each on the loopback and the Wi-Fi address.
+PORT_SCAN_WAIT = 180
+#: The local network's tool: its title, alone or followed by its line (security.lan.title, security.tools.lan).
+LAN_TOOL_RE = re.compile(r"^\s*Réseau local(\s|$)")
+#: The two mode buttons (security.lan.mode.risky, security.lan.mode.all); the « › » after each is aria-hidden.
+LAN_RISKY_RE = re.compile(r"^\s*Appareils et services à risque(\s|$)")
+LAN_ALL_RE = re.compile(r"^\s*Appareils et tous les ports(\s|$)")
 #: A status pill: its aria-hidden glyph may or may not reach the dump (security.status.*).
-STATUS_RE = re.compile(r"^\s*[✓⚠?]?\s*(OK|À corriger|Inconnu)\s*$")
+STATUS_RE = re.compile(r"^\s*[✓⚠?•]?\s*(OK|À corriger|Inconnu|À examiner)\s*$")
 WAIT = 15
+
+#: The app audit's tool: its title, alone or followed by its line (security.audit.title, security.tools.audit).
+AUDIT_TOOL_RE = re.compile(r"^\s*Audit des applis(\s|$)")
+AUDIT_FIRST_SECTION = "Accès puissants"  # security.audit.access.title
+
+PERMISSIONS_ROW = "Permissions"  # button.permissions: the fold's title on the Options page
+ALL_APPS_LABEL = "Voir toutes les applis installées"  # permissions.all_packages.label
 
 MANUAL = (
     (
@@ -137,6 +179,74 @@ MANUAL = (
     (
         "sur Android 11 ou moins, « Autoriser la localisation » de la ligne « Wi-Fi courant » demande la permission, puis la ligne donne le type de sécurité",
         "on Android 11 or older, « Allow location » on the « Current Wi-Fi » line asks for the permission, then the line gives the security type",
+    ),
+    (
+        "dans Ports du téléphone, « Arrêter » stoppe le balayage et la page dit « Balayage arrêté »",
+        "in Phone ports, « Stop » stops the scan and the page says « Scan stopped »",
+    ),
+    (
+        "avec le débogage adb sans fil ou adb tcpip actif, le port 5555 sort « À corriger »",
+        "with wireless adb or adb tcpip on, port 5555 shows « To fix »",
+    ),
+    (
+        "« Appareils et services à risque » demande confirmation en nommant le sous-réseau, la passerelle et le nombre d'adresses ; « Annuler » ne balaie rien",
+        "« Devices and risky services » asks for a confirmation naming the subnet, the gateway and the address count; « Cancel » scans nothing",
+    ),
+    (
+        "en mode tous les ports, l'estimation s'affiche avant ; la notification « Balayage en cours · Arrêter » montre la progression et « Arrêter » l'arrête",
+        "in every-port mode, the estimate shows first; the notification « Balayage en cours · Arrêter » shows the progress and « Arrêter » stops it",
+    ),
+    (
+        "quitter l'appli pendant un balayage le laisse continuer ; rouvrir la page montre le résultat",
+        "leaving the app during a scan lets it go on; reopening the page shows the result",
+    ),
+    (
+        "couper le Wi-Fi pendant un balayage le marque « interrompu », jamais « rien d'exposé »",
+        "turning Wi-Fi off during a scan marks it « interrupted », never « nothing exposed »",
+    ),
+    (
+        "sur Android 13+, le premier balayage demande l'autorisation des notifications ; la refuser n'empêche pas le balayage, et « Arrêter » de la page l'arrête",
+        "on Android 13+, the first scan asks for the notification permission; refusing it does not prevent the scan, and the page's « Stop » stops it",
+    ),
+    (
+        "toucher la notification « Balayage en cours » ramène à l'appli",
+        "touching the « Balayage en cours » notification brings back the app",
+    ),
+    (
+        "forcer l'arrêt de l'appli pendant un balayage, puis rouvrir la page : le balayage se lit « interrompu », avec sa date",
+        "force-stopping the app during a scan, then reopening the page: the scan reads « interrupted », with its date",
+    ),
+    (
+        "avec un VPN actif, le balayage vise le Wi-Fi, ou s'arrête « bind_failed »",
+        "with a VPN on, the scan targets the Wi-Fi, or stops « bind_failed »",
+    ),
+    (
+        "dans Applications, « 🔍 Scan » demande confirmation en nommant le sous-réseau Wi-Fi ; sans Wi-Fi il le dit sans balayer",
+        "in Applications, « 🔍 Scan » asks for confirmation naming the Wi-Fi subnet; without Wi-Fi it says so and scans nothing",
+    ),
+    (
+        "décocher « Voir toutes les applis installées » : Bilan de l'appareil et Ressources › Classements disent « Liste partielle : l'option … est coupée » ; la recocher les rend complètes",
+        "unchecking « See every installed app »: Device check and Resources › Rankings say « Partial list: the option … is off »; checking it again makes them complete",
+    ),
+    (
+        "dans un APK -PnoQueryAllPackages, la case « Voir toutes les applis installées » est grisée et dit « Retiré de cette version »",
+        "in a -PnoQueryAllPackages APK, the « See every installed app » box is disabled and says « Removed from this build »",
+    ),
+    (
+        "dans Audit des applis, « Corriger › » d'une appli ouvre sa page dans les réglages d'Android",
+        "in App audit, an app's « Fix › » opens its page in the Android settings",
+    ),
+    (
+        "une appli installée hors magasin avec un service d'accessibilité actif sort « À corriger »",
+        "an app installed from outside a store with an active accessibility service shows « To fix »",
+    ),
+    (
+        "sans l'accès aux données d'usage, « Applis rarement utilisées » est « Inconnu » et son bouton ouvre l'écran de cet accès",
+        "without usage access, « Rarely used apps » is « Unknown » and its button opens that access's screen",
+    ),
+    (
+        "dans Audit des applis, « Applis système (n) » s'ouvre au toucher et liste les applis système qui ont une permission sensible",
+        "in App audit, « Applis système (n) » opens when touched and lists the system apps holding a sensitive permission",
     ),
 )
 
@@ -276,6 +386,84 @@ def check_lost(ctx) -> None:
         raise UiError(tr("le guide Téléphone perdu ou volé n'affiche pas ses parties", "the Lost or stolen phone guide lacks its phases"))
 
 
+def ports_ready(nodes: list[Node]) -> bool:
+    """Whether the dump is the finished phone scan: the line that ERPLibre opens no port, and a status word."""
+    return bool(find_all(nodes, text=PORTS_APP_NONE)) and bool(find_all(nodes, regex=STATUS_RE))
+
+
+def wait_past_notice(d, timeout: float, regex: re.Pattern[str]) -> list[Node]:
+    """Dumps until a node matches regex and returns that dump; raises UiError after timeout seconds.
+
+    The notification permission request the first scan asks for is
+    dismissed with back, which Android does not count as a refusal: the
+    page then starts the scan without its notification.
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        nodes = d.dump()
+        if android.is_permission_request(nodes):
+            d.back()
+            continue
+        if find_all(nodes, regex=regex):
+            return nodes
+        if time.monotonic() >= deadline:
+            raise UiError(tr("le balayage n'a pas fini à temps", "the scan did not finish in time"))
+        time.sleep(1)
+
+
+def check_ports(ctx) -> None:
+    """Opens Ports du téléphone, scans, waits for « Balayage terminé »; asserts the no-port line and a status word."""
+    d = ctx.device
+    nodes = open_security(d)
+    app.tap_in_view(d, nodes=nodes, regex=PORTS_TOOL_RE)
+    nodes = d.wait_dump(timeout=WAIT, regex=PORTS_START_RE)
+    app.tap_in_view(d, nodes=nodes, regex=PORTS_START_RE)
+    nodes = wait_past_notice(d, PORT_SCAN_WAIT, PORTS_DONE_RE)
+    if not ports_ready(nodes):
+        raise UiError(tr("Ports du téléphone n'affiche pas sa ligne et ses états", "Phone ports lacks its line and statuses"))
+
+
+def lan_ready(nodes: list[Node]) -> bool:
+    """Whether the dump is the local network page: both mode buttons."""
+    return bool(find_all(nodes, regex=LAN_RISKY_RE)) and bool(find_all(nodes, regex=LAN_ALL_RE))
+
+
+def check_lan(ctx) -> None:
+    """Opens Réseau local; asserts both mode buttons show. Neither is touched: nothing contacts the network."""
+    d = ctx.device
+    nodes = open_security(d)
+    app.tap_in_view(d, nodes=nodes, regex=LAN_TOOL_RE)
+    nodes = d.wait_dump(timeout=WAIT, regex=LAN_RISKY_RE)
+    if not lan_ready(nodes):
+        raise UiError(tr("Réseau local n'affiche pas ses deux modes", "Local network lacks its two modes"))
+
+
+def audit_ready(nodes: list[Node]) -> bool:
+    """Whether the dump is the app audit read: its first section and its score line."""
+    return bool(find_all(nodes, text=AUDIT_FIRST_SECTION)) and bool(find_all(nodes, regex=SCORE_RE))
+
+
+def check_audit(ctx) -> None:
+    """Opens Audit des applis from its tool; asserts its first section and its score line, touching no button."""
+    d = ctx.device
+    nodes = open_security(d)
+    app.tap_in_view(d, nodes=nodes, regex=AUDIT_TOOL_RE)
+    nodes = d.wait_dump(timeout=WAIT, text=AUDIT_FIRST_SECTION)
+    if not audit_ready(nodes):
+        raise UiError(tr("Audit des applis n'affiche pas son premier volet et son bilan chiffré", "App audit lacks its first section and its score"))
+
+
+def check_all_apps_option(ctx) -> None:
+    """Opens the Options row « Permissions »; asserts its switch « Voir toutes les applis installées » shows.
+
+    The box is never touched: the check writes nothing.
+    """
+    d = ctx.device
+    options.open_page(d, app.reset_to_home(d))
+    app.tap_in_view(d, text=PERMISSIONS_ROW)
+    d.wait_dump(timeout=WAIT, text=ALL_APPS_LABEL)
+
+
 def run(ctx) -> None:
     ctx.check("page", lambda: check_page(ctx))
     ctx.check("bonnes_pratiques", lambda: check_guide(ctx))
@@ -284,6 +472,10 @@ def run(ctx) -> None:
     ctx.check("reseau", lambda: check_network(ctx))
     ctx.check("serveurs", lambda: check_servers(ctx))
     ctx.check("appli", lambda: check_app(ctx))
+    ctx.check("ports_telephone", lambda: check_ports(ctx))
+    ctx.check("reseau_local", lambda: check_lan(ctx))
+    ctx.check("option_applis", lambda: check_all_apps_option(ctx))
+    ctx.check("audit_applis", lambda: check_audit(ctx))
     ctx.check("telephone_perdu", lambda: check_lost(ctx))
     for item in MANUAL:
         ctx.manual(tr(*item))

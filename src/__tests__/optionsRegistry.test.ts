@@ -145,11 +145,11 @@ describe("options registry", () => {
     it("sorts the rows into the kinds they already have", () => {
         const kinds = (k: string) => OPTIONS_ROWS.filter((r) => r.kind === k).map((r) => r.id);
         expect(kinds("action")).toEqual([
-            "biometry", "permissions", "device-info", "changelog", "migration-history", "clear-cache",
+            "biometry", "device-info", "changelog", "migration-history", "clear-cache",
         ]);
         expect(kinds("panel")).toEqual([
             "streamdeck", "camera-stream", "sync", "chat", "chat-notifications", "reminders",
-            "graphic", "code-style", "keep-awake", "licenses",
+            "graphic", "code-style", "keep-awake", "permissions", "licenses",
         ]);
     });
 

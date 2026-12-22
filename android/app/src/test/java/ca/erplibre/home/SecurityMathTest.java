@@ -11,12 +11,16 @@ import org.junit.Test;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Pure rules behind SecurityPlugin, run without Android, and a source
@@ -196,6 +200,35 @@ public class SecurityMathTest {
     }
 
     @Test
+    public void app_details_opens_per_app_and_usage_access_resolves() throws IOException {
+        assertArrayEquals(new String[] {"android.settings.APPLICATION_DETAILS_SETTINGS",
+                "android.settings.MANAGE_APPLICATIONS_SETTINGS", "android.settings.SETTINGS"},
+            SecurityMath.settingsActions("app_details", 24));
+        assertTrue(SecurityMath.perAppScreen("app_details", 24));
+        assertTrue(SecurityMath.perAppScreen("app_details", 36));
+        assertArrayEquals(new String[] {"android.settings.USAGE_ACCESS_SETTINGS", "android.settings.SETTINGS"},
+            SecurityMath.settingsActions("usage_access", 36));
+        assertFalse(SecurityMath.perAppScreen("usage_access", 36));
+        String manifest = read("src/main/AndroidManifest.xml");
+        String queries = manifest.substring(manifest.indexOf("<queries>"), manifest.indexOf("</queries>"));
+        assertTrue(queries.contains("<action android:name=\"android.settings.APPLICATION_DETAILS_SETTINGS\" />\n"
+            + "            <data android:scheme=\"package\" />"));
+        assertTrue(queries.contains("<action android:name=\"android.net.VpnService\" />"));
+        String reader = read("src/main/java/ca/erplibre/home/AppAuditReader.java");
+        assertTrue(reader.contains("PackageVisibility.installed("));
+        assertTrue(reader.contains("PackageVisibility.installSource("));
+        assertTrue(reader.contains("AppAuditMath.lastUsed("));
+        assertTrue(reader.contains("AppAuditMath.keepSystemApp("));
+        assertTrue(reader.contains("queryUsageStats("));
+        assertFalse(reader.contains("requestPermissions"));
+        assertFalse(reader.contains("Settings.Secure.put"));
+        assertFalse(reader.contains("Settings.Global.put"));
+        String plugin = read("src/main/java/ca/erplibre/home/SecurityPlugin.java");
+        assertTrue(plugin.contains("AppAuditReader.audit(ctx, System.currentTimeMillis())"));
+        assertTrue(plugin.contains("public void getAppAudit("));
+    }
+
+    @Test
     public void system_handler_is_the_first_system_app_only() {
         // FLAG_SYSTEM = 1, FLAG_UPDATED_SYSTEM_APP = 0x80 (ApplicationInfo)
         assertTrue(SecurityMath.isSystemApp(1));
@@ -291,5 +324,295 @@ public class SecurityMathTest {
         String gradle = read("build.gradle");
         assertTrue(gradle.contains("buildConfigField \"boolean\", \"TRUST_USER_CA\", \"${trustUserCa}\""));
         assertTrue(gradle.indexOf("def trustUserCa") < gradle.indexOf("\"TRUST_USER_CA\""));
+    }
+
+    // ── The phone port scan ──────────────────────────────────────────────────
+
+    /**
+     * The code forms that open a listening socket or announce a service, in
+     * Java and in Kotlin (a constructor call without {@code new}). Each needs
+     * the call's parenthesis, so a comment that names a class does not match.
+     */
+    private static final java.util.regex.Pattern[] LISTENING_FORMS = {
+        java.util.regex.Pattern.compile("\\bServerSocket\\s*\\("),
+        java.util.regex.Pattern.compile("\\bcreateServerSocket\\s*\\("),
+        java.util.regex.Pattern.compile("\\bServerSocketChannel\\.open\\s*\\("),
+        java.util.regex.Pattern.compile("\\bDatagramSocket\\s*\\("),
+        java.util.regex.Pattern.compile("\\bMulticastSocket\\s*\\("),
+        java.util.regex.Pattern.compile("\\bLocalServerSocket\\s*\\("),
+        java.util.regex.Pattern.compile("\\bHttpServer\\.create\\s*\\("),
+        java.util.regex.Pattern.compile("\\bextends\\s+NanoHTTPD\\b|\\bNanoHTTPD\\s*\\("),
+        java.util.regex.Pattern.compile("\\.registerService\\s*\\("),
+    };
+
+    /** A plugin project of the build: {@code project(':name').projectDir = new File('<dir>')}. */
+    private static final java.util.regex.Pattern PLUGIN_PROJECT =
+        java.util.regex.Pattern.compile("projectDir = new File\\('([^']+)'\\)");
+
+    /** The source folders a source set or a plugin project may hold. */
+    private static final String[] SOURCE_DIRS = {"java", "kotlin"};
+
+    /**
+     * The source folders the app ships: the java and kotlin folders of every
+     * source set but test and androidTest, the Cordova plugins folder, and
+     * those of each plugin project that capacitor.settings.gradle includes in
+     * the build (Capacitor itself among them). A package that sits in
+     * node_modules without being a project of the build ships no code and is
+     * not walked.
+     */
+    private static List<Path> shippedSourceRoots() throws IOException {
+        List<Path> roots = new ArrayList<>();
+        try (Stream<Path> sets = Files.list(Paths.get("src"))) {
+            for (Path set : sets.sorted().collect(Collectors.toList())) {
+                String name = set.getFileName().toString();
+                if (name.equals("test") || name.equals("androidTest")) continue;
+                for (String dir : SOURCE_DIRS) {
+                    if (Files.isDirectory(set.resolve(dir))) roots.add(set.resolve(dir));
+                }
+            }
+        }
+        Path cordova = Paths.get("../capacitor-cordova-android-plugins/src");
+        if (Files.isDirectory(cordova)) roots.add(cordova);
+        java.util.regex.Matcher m = PLUGIN_PROJECT.matcher(read("../capacitor.settings.gradle"));
+        while (m.find()) {
+            Path main = Paths.get("..").resolve(m.group(1)).normalize().resolve("src/main");
+            for (String dir : SOURCE_DIRS) {
+                if (Files.isDirectory(main.resolve(dir))) roots.add(main.resolve(dir));
+            }
+        }
+        return roots;
+    }
+
+    @Test
+    public void app_opens_no_listening_socket() throws IOException {
+        List<Path> roots = shippedSourceRoots();
+        assertTrue("main is walked", roots.contains(Paths.get("src/main/java")));
+        assertTrue("a plugin folder is walked", roots.stream().anyMatch(r -> r.toString().contains("node_modules")));
+        List<String> found = new ArrayList<>();
+        int files = 0;
+        int kotlin = 0;
+        for (Path root : roots) {
+            List<Path> sources;
+            try (Stream<Path> walk = Files.walk(root)) {
+                sources = walk.filter(p -> p.toString().endsWith(".java") || p.toString().endsWith(".kt"))
+                    .collect(Collectors.toList());
+            }
+            for (Path source : sources) {
+                files++;
+                if (source.toString().endsWith(".kt")) kotlin++;
+                String code = new String(Files.readAllBytes(source), StandardCharsets.UTF_8);
+                for (java.util.regex.Pattern form : LISTENING_FORMS) {
+                    if (form.matcher(code).find()) found.add(source + ": " + form.pattern());
+                }
+            }
+        }
+        assertTrue("sources are read", files > 0);
+        assertTrue("Kotlin sources are read", kotlin > 0);
+        assertEquals(Collections.emptyList(), found);
+    }
+
+    @Test
+    public void listening_forms_match_java_and_kotlin_calls_only() {
+        String[] listening = {
+            "ServerSocket s = new ServerSocket(8080);", "val s = ServerSocket(0)",
+            "factory.createServerSocket(0)", "ServerSocketChannel.open()", "DatagramSocket(5353)",
+            "new MulticastSocket(5353)", "LocalServerSocket(\"x\")", "HttpServer.create(addr, 0)",
+            "class S extends NanoHTTPD {", "class S : NanoHTTPD(8080)", "nsd.registerService(info, 1, l)",
+        };
+        for (String code : listening) {
+            assertTrue(code, Arrays.stream(LISTENING_FORMS).anyMatch(f -> f.matcher(code).find()));
+        }
+        String[] quiet = {
+            "/** Opens no ServerSocket. */", "new Socket()", "SSLServerSocketFactory", "import java.net.DatagramSocket;",
+        };
+        for (String code : quiet) {
+            assertFalse(code, Arrays.stream(LISTENING_FORMS).anyMatch(f -> f.matcher(code).find()));
+        }
+    }
+
+    @Test
+    public void phone_scan_is_wired() throws IOException {
+        String plugin = read("src/main/java/ca/erplibre/home/SecurityPlugin.java");
+        assertTrue(plugin.contains("\"scanProgress\""));
+        assertTrue(plugin.contains("\"busy\""));
+        assertTrue(plugin.contains("\"bad_kind\""));
+        assertTrue(plugin.contains("SecurityScans.cancel()"));
+        assertTrue(plugin.contains("SecurityScans.begin(\"phone\""));
+        String scan = read("src/main/java/ca/erplibre/home/PhoneScan.java");
+        assertTrue(scan.contains("awaitTermination("));
+        assertTrue(scan.contains("shutdownNow()"));
+        assertTrue(scan.contains("WifiLink.read(ctx)"));
+    }
+
+    // ── The local network scan and its foreground service ────────────────────
+
+    /** The {@code <service>} element of the main manifest that names {@code name}, whole. */
+    private static String serviceBlock(String manifest, String name) {
+        int at = manifest.indexOf("android:name=\"" + name + "\"");
+        assertTrue(name + " is declared", at > 0);
+        int start = manifest.lastIndexOf("<service", at);
+        int end = manifest.indexOf("</service>", at);
+        assertTrue(name + " has a closing tag", start >= 0 && end > at);
+        return manifest.substring(start, end);
+    }
+
+    @Test
+    public void lan_scan_binds_to_wifi_and_never_registers() throws IOException {
+        String lan = read("src/main/java/ca/erplibre/home/LanScan.java");
+        assertTrue(lan.contains("link.network"));
+        assertTrue(lan.contains("awaitTermination("));
+        assertTrue(lan.contains("shutdownNow()"));
+        assertTrue(lan.contains("ACCESS_LOCAL_NETWORK"));
+        assertTrue(lan.contains("new SecurityScans.ScanFailure(\"bind_failed\")"));
+        assertTrue(read("src/main/java/ca/erplibre/home/PortScanner.java").contains("bindSocket("));
+        String mdns = read("src/main/java/ca/erplibre/home/MdnsBrowser.java");
+        assertTrue(mdns.contains("discoverServices("));
+        assertFalse(mdns.contains(".registerService("));
+        assertTrue(read("../variables.gradle").contains("targetSdkVersion = 36"));
+    }
+
+    @Test
+    public void scan_service_is_special_use_and_stoppable() throws IOException {
+        String block = serviceBlock(read("src/main/AndroidManifest.xml"), ".SecurityScanService");
+        assertTrue(block.contains("android:foregroundServiceType=\"specialUse\""));
+        assertTrue(block.contains("android:exported=\"false\""));
+        assertTrue(block.contains("PROPERTY_SPECIAL_USE_FGS_SUBTYPE"));
+        String service = read("src/main/java/ca/erplibre/home/SecurityScanService.java");
+        for (String form : new String[] {
+            "NOTIF_ID = 9401", "CHANNEL_ID = \"security_scan\"", "ACTION_STOP", "START_NOT_STICKY",
+            "\"not_started\"", "FLAG_IMMUTABLE", "setContentIntent(", "WIFI_MODE_FULL_LOW_LATENCY",
+            "WIFI_MODE_FULL_HIGH_PERF", "PARTIAL_WAKE_LOCK", "\"erplibre:securityscan\"", "onLost",
+            "SecurityScans.interrupt(\"network_changed\")", "SecurityScans.cancel()",
+            "R.string.security_scan_running", "R.string.security_scan_stop", "R.string.security_scan_channel_name",
+        }) {
+            assertTrue(form, service.contains(form));
+        }
+        assertFalse(service.contains("START_STICKY;"));
+        // A start that comes while the previous scan ends is kept, and the service stops by start id only
+        assertTrue(service.contains("stopSelf(lastStartId)"));
+        assertFalse(service.contains("stopSelf()"));
+        assertTrue(service.contains("next = kind"));
+        int command = service.indexOf("public int onStartCommand(");
+        int foreground = service.indexOf("notice.start(", command);
+        assertTrue(foreground > 0 && foreground < service.indexOf("if (running != null) {", command));
+        String strings = read("src/main/res/values/strings.xml");
+        assertTrue(strings.contains("name=\"security_scan_running\">Balayage en cours<"));
+        assertTrue(strings.contains("name=\"security_scan_stop\">Arrêter<"));
+        assertTrue(strings.contains("name=\"security_scan_channel_name\">Balayages de sécurité<"));
+    }
+
+    @Test
+    public void plugin_refuses_an_unconfirmed_network() throws IOException {
+        String plugin = read("src/main/java/ca/erplibre/home/SecurityPlugin.java");
+        assertTrue(plugin.contains("\"network_changed\""));
+        assertTrue(plugin.contains("ScanMath.sameTarget("));
+        assertTrue(plugin.contains("link.scanTarget()"));
+        assertTrue(plugin.contains("call.getString(\"gateway\")"));
+        assertTrue(plugin.contains("call.getString(\"network\")"));
+        String service = read("src/main/java/ca/erplibre/home/SecurityScanService.java");
+        assertTrue(service.contains("SecurityScans.target(kind)"));
+        assertTrue(service.contains("WifiLink.gatewayOf(lp)"));
+        assertTrue(plugin.contains("\"not_started\""));
+        assertTrue(plugin.contains("\"bad_mode\""));
+        assertTrue(plugin.contains("SecurityScans.init("));
+        int destroy = plugin.indexOf("protected void handleOnDestroy()");
+        assertTrue(destroy > 0);
+        String body = plugin.substring(destroy, plugin.indexOf("\n    }\n", destroy));
+        assertFalse(body.contains("SecurityScans.cancel()"));
+    }
+
+    /**
+     * -PnoScanService removes the service from the merged manifest and
+     * sets BuildConfig.SCAN_SERVICE false; the plugin then runs the scan
+     * itself while the app is on screen. The permissions stay, as the SMS
+     * gateway's specialUse service and the other foreground services still
+     * need them.
+     */
+    @Test
+    public void scan_service_flag_removes_the_service_only() throws IOException {
+        String gradle = read("build.gradle");
+        assertTrue(gradle.contains("def scanService = !project.hasProperty('noScanService')"));
+        assertTrue(gradle.contains("buildConfigField \"boolean\", \"SCAN_SERVICE\", \"${scanService}\""));
+        assertTrue(gradle.contains("addStaticManifestFile('src/noscanservice/AndroidManifest.xml')"));
+        String overlay = read("src/noscanservice/AndroidManifest.xml");
+        assertTrue(overlay.contains("android:name=\"ca.erplibre.home.SecurityScanService\""));
+        assertTrue(overlay.contains("tools:node=\"remove\""));
+        assertFalse(overlay.contains("<uses-permission"));
+        String main = read("src/main/AndroidManifest.xml");
+        assertTrue(serviceBlock(main, ".SmsGatewayService").contains("specialUse"));
+        assertTrue(main.contains("android.permission.FOREGROUND_SERVICE_SPECIAL_USE"));
+        String plugin = read("src/main/java/ca/erplibre/home/SecurityPlugin.java");
+        assertTrue(plugin.contains("BuildConfig.SCAN_SERVICE"));
+        assertTrue(plugin.contains("\"left_screen\""));
+        assertTrue(plugin.contains("public void leaveScan("));
+        assertTrue(plugin.contains("SecurityScans.interrupt(\"left_page\")"));
+        assertTrue(plugin.contains("public void getScanCapabilities("));
+        assertTrue(plugin.contains("protected void handleOnStop()"));
+    }
+
+    // ── Package visibility ───────────────────────────────────────────────────
+
+    @Test
+    public void visibility_for_each_build_option_and_grant() {
+        // Below Android 11 the option and the build flag still close the gate
+        assertEquals("full", SecurityMath.visibility(29, true, false, true));
+        assertEquals("option_off", SecurityMath.visibility(29, true, false, false));
+        assertEquals("removed", SecurityMath.visibility(29, false, false, true));
+        assertEquals("removed", SecurityMath.visibility(24, false, false, false));
+        assertEquals("removed", SecurityMath.visibility(30, false, true, true));
+        assertEquals("option_off", SecurityMath.visibility(30, true, true, false));
+        assertEquals("full", SecurityMath.visibility(30, true, true, true));
+        assertEquals("partial", SecurityMath.visibility(30, true, false, true));
+    }
+
+    /** The readers that name other packages; each goes through PackageVisibility for every lookup. */
+    private static final String[] PACKAGE_READERS = {
+        "DeviceSecurityReader.java", "AppUsageReader.java", "AppAuditReader.java",
+    };
+
+    /**
+     * A PackageManager lookup of another package: a call with an argument.
+     * Context.getApplicationInfo(), with none, reads the app itself.
+     */
+    private static final java.util.regex.Pattern PER_PACKAGE_LOOKUP = java.util.regex.Pattern.compile(
+        "\\b(getPackageInfo|getApplicationInfo|getApplicationLabel|getInstallSourceInfo"
+            + "|getInstallerPackageName|getPackagesForUid)\\(\\s*[^)\\s]");
+
+    @Test
+    public void only_package_visibility_lists_installed_packages() throws IOException {
+        Path root = Paths.get("src/main/java");
+        List<Path> sources;
+        try (Stream<Path> walk = Files.walk(root)) {
+            sources = walk.filter(p -> p.toString().endsWith(".java")).collect(Collectors.toList());
+        }
+        assertTrue("sources are read", sources.size() > 10);
+        List<String> listing = new ArrayList<>();
+        for (Path source : sources) {
+            String code = new String(Files.readAllBytes(source), StandardCharsets.UTF_8);
+            if (code.contains("getInstalledPackages(") || code.contains("getInstalledApplications(")) {
+                listing.add(source.getFileName().toString());
+            }
+        }
+        assertEquals(Collections.singletonList("PackageVisibility.java"), listing);
+        for (String reader : PACKAGE_READERS) {
+            String code = read("src/main/java/ca/erplibre/home/" + reader);
+            java.util.regex.Matcher m = PER_PACKAGE_LOOKUP.matcher(code);
+            boolean found = m.find();
+            assertFalse(reader + " looks a package up itself: " + (found ? m.group() : ""), found);
+        }
+        assertTrue(read("src/main/java/ca/erplibre/home/AppUsageReader.java").contains("PackageVisibility."));
+        assertTrue(PER_PACKAGE_LOOKUP.matcher("pm.getApplicationInfo(pkg, 0)").find());
+        assertFalse(PER_PACKAGE_LOOKUP.matcher("ctx.getApplicationInfo().processName").find());
+    }
+
+    @Test
+    public void query_all_packages_follows_the_build_flag() throws IOException {
+        String gradle = read("build.gradle");
+        assertTrue(gradle.contains("def noQueryAllPackages = project.hasProperty('noQueryAllPackages')"));
+        assertTrue(gradle.contains("buildConfigField \"boolean\", \"QUERY_ALL_PACKAGES\", \"${!noQueryAllPackages}\""));
+        assertTrue(gradle.contains("addStaticManifestFile('src/noallpackages/AndroidManifest.xml')"));
+        String overlay = read("src/noallpackages/AndroidManifest.xml");
+        assertTrue(overlay.contains("android.permission.QUERY_ALL_PACKAGES"));
+        assertTrue(overlay.contains("tools:node=\"remove\""));
     }
 }

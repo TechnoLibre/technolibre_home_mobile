@@ -141,6 +141,19 @@ describe("OptionsSecurityComponent", () => {
         expect(urls).toEqual([SECURITY_PRACTICES_ROUTE, ...SECURITY_TOOLS.map((tool) => tool.url)]);
     });
 
+    it("the hub reads no scan", async () => {
+        const sec = {
+            getDeviceCheck: vi.fn(async () => { throw new Error("not read here"); }),
+            getScan: vi.fn(async () => ({ scan: null, running: null })),
+            startPhoneScan: vi.fn(async () => ({ scan: null })),
+        };
+        __setPluginMock("SecurityPlugin", sec);
+        vi.spyOn(console, "warn").mockImplementation(() => undefined);
+        await mountPage(OptionsSecurityComponent, true);
+        expect(sec.getScan).not.toHaveBeenCalled();
+        expect(sec.startPhoneScan).not.toHaveBeenCalled();
+    });
+
     it("leads back to Options", () => {
         const c = new (OptionsSecurityComponent as any)();
         expect(c.breadcrumbs).toEqual([{ label: t("options.title"), url: "/options" }]);
