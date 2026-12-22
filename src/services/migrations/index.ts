@@ -54,6 +54,7 @@ import { addApplicationServerSync } from "./addApplicationServerSync";
 import { addNoteDates } from "./addNoteDates";
 import { addSecurityLogTable } from "./addSecurityLogTable";
 import { addSecurityTlsSeenTable } from "./addSecurityTlsSeenTable";
+import { addMediaLibraryTables } from "./addMediaLibraryTables";
 
 /**
  * The app's database migrations, in version order: runMigrations runs at
@@ -339,5 +340,10 @@ export const APP_MIGRATIONS: Migration[] = [
 		version: 2026122202,
 		description: "Table security_tls_seen : dernier certificat vu par serveur",
 		run: addSecurityTlsSeenTable,
+	},
+	{
+		version: 2026122203,
+		description: "Bibliothèque média : racines, albums, pistes et positions de reprise",
+		run: addMediaLibraryTables,
 	},
 ];

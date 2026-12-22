@@ -12465,4 +12465,39 @@ export const FEATURE_TREE: FeatureNode[] = [
             },
         ],
     },
+    {
+        id: "media",
+        label: { en: "Media library", fr: "Bibliothèque média" },
+        description: {
+            en: "Music and videos read in place from folders of the phone.",
+            fr: "Musique et vidéos lues en place depuis des dossiers du téléphone.",
+        },
+        status: "experimental",
+        demo: { kind: "none", reason: { en: "No screen yet.", fr: "Pas encore d'écran." } },
+        files: [
+            "src/services/media/naturalOrder.ts",
+            "src/services/media/mediaIds.ts",
+        ],
+        tests: [
+            "src/__tests__/mediaNaturalOrder.test.ts",
+            "src/__tests__/mediaIds.test.ts",
+        ],
+        children: [
+            {
+                id: "media.index",
+                label: { en: "Library index", fr: "Index de la bibliothèque" },
+                description: {
+                    en: "Roots, albums, tracks and per-album resume positions in SQLite.",
+                    fr: "Racines, albums, pistes et positions de reprise par album en SQLite.",
+                },
+                files: [
+                    "src/services/media/mediaLibraryStore.ts",
+                    "src/services/migrations/addMediaLibraryTables.ts",
+                ],
+                tests: [
+                    "src/__tests__/mediaLibraryStore.test.ts",
+                ],
+            },
+        ],
+    },
 ];

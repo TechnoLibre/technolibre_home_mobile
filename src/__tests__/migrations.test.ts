@@ -56,6 +56,7 @@ import { addApplicationServerSync } from "../services/migrations/addApplicationS
 import { addNoteDates } from "../services/migrations/addNoteDates";
 import { addSecurityLogTable } from "../services/migrations/addSecurityLogTable";
 import { addSecurityTlsSeenTable } from "../services/migrations/addSecurityTlsSeenTable";
+import { addMediaLibraryTables } from "../services/migrations/addMediaLibraryTables";
 import { encryptExistingCredentials } from "../services/migrations/encryptExistingCredentials";
 import { runMigrations } from "../services/migrationService";
 
@@ -115,6 +116,7 @@ const cases: Array<{
     { name: "addNoteDates",               migration: addNoteDates,               method: "addDatesToNotes" },
     { name: "addSecurityLogTable",        migration: addSecurityLogTable,        method: "createSecurityLogTable" },
     { name: "addSecurityTlsSeenTable",    migration: addSecurityTlsSeenTable,    method: "createSecurityTlsSeenTable" },
+    { name: "addMediaLibraryTables",      migration: addMediaLibraryTables,      method: "createMediaLibraryTables" },
 ];
 
 describe("schema migrations (one-method wrappers)", () => {
@@ -177,9 +179,9 @@ describe("2026122201 security log", () => {
 });
 
 describe("2026122202 last seen certificates", () => {
-    it("is the last migration, after 2026122201, and creates security_tls_seen, twice without loss", async () => {
+    it("follows 2026122201, and creates security_tls_seen, twice without loss", async () => {
         const versions = APP_MIGRATIONS.map((m) => m.version);
-        expect(versions[versions.length - 1]).toBe(2026122202);
+        expect(versions[versions.indexOf(2026122202) + 1]).toBe(2026122203);
         expect(versions[versions.indexOf(2026122202) - 1]).toBe(2026122201);
         expect(new Set(versions).size).toBe(versions.length);
         const migration = APP_MIGRATIONS.find((m) => m.version === 2026122202)!;
@@ -195,6 +197,34 @@ describe("2026122202 last seen certificates", () => {
         expect(await db.getTlsSeen("https://erp.example.com:443")).toEqual(pin);
         const cols = (await db.rawQuery("PRAGMA table_info(security_tls_seen)")).map((c: { name: string }) => c.name);
         expect(cols).toEqual(["server", "sha256", "issuer", "not_after", "seen_at"]);
+    });
+});
+
+describe("2026122203 media library", () => {
+    it("is the last migration, after 2026122202, and runs twice without loss", async () => {
+        const versions = APP_MIGRATIONS.map((m) => m.version);
+        expect(versions[versions.length - 1]).toBe(2026122203);
+        expect(versions[versions.length - 2]).toBe(2026122202);
+        expect(new Set(versions).size).toBe(versions.length);
+        expect([...versions].sort((a, b) => a - b)).toEqual(versions);
+        const migration = APP_MIGRATIONS.find((m) => m.version === 2026122203)!;
+        expect(migration.description).toBe("Bibliothèque média : racines, albums, pistes et positions de reprise");
+        expect(migration.run).toBe(addMediaLibraryTables);
+        SecureStoragePlugin._store.clear();
+        const db = new DatabaseService();
+        await db.initialize();
+        await migration.run(db);
+        await db.rawRun(
+            "INSERT INTO media_roots (id, kind, uri, name, writable, added_at) VALUES (?, ?, ?, ?, ?, ?)",
+            ["phone", "mediastore", "mediastore:external", "Phone", 0, "2026-01-01T00:00:00.000Z"]);
+        const raw: ISQLiteDBConnection = db["db"];
+        const execute = vi.spyOn(raw, "execute");
+        await migration.run(db);
+        const statements = execute.mock.calls.map((c) => c[0]);
+        execute.mockRestore();
+        expect(statements).toHaveLength(6);
+        for (const sql of statements) expect(sql).toMatch(/^CREATE (TABLE|INDEX) IF NOT EXISTS /);
+        expect((await db.rawQuery("SELECT * FROM media_roots WHERE id = ?", ["phone"])).length).toBe(1);
     });
 });
 

@@ -3610,6 +3610,67 @@ export class DatabaseService {
     };
   }
 
+  // Media library
+
+  /**
+   * Tables of the media library (see MediaLibraryStore): the folder roots,
+   * the albums and tracks a scan of each root found, and the resume
+   * position of each album. Each statement starts with CREATE … IF NOT
+   * EXISTS, so a second run changes nothing and keeps the rows.
+   */
+  async createMediaLibraryTables(): Promise<void> {
+    await this.db.execute(`CREATE TABLE IF NOT EXISTS media_roots (
+        id         TEXT PRIMARY KEY NOT NULL,
+        kind       TEXT NOT NULL,
+        uri        TEXT NOT NULL,
+        name       TEXT NOT NULL,
+        writable   INTEGER NOT NULL DEFAULT 0,
+        added_at   TEXT NOT NULL,
+        scanned_at TEXT,
+        scan_error TEXT
+      )`);
+    await this.db.execute(`CREATE TABLE IF NOT EXISTS media_albums (
+        id          TEXT PRIMARY KEY NOT NULL,
+        root_id     TEXT NOT NULL,
+        rel_path    TEXT NOT NULL,
+        name        TEXT NOT NULL,
+        track_count INTEGER NOT NULL,
+        audio_count INTEGER NOT NULL,
+        video_count INTEGER NOT NULL,
+        duration_ms INTEGER NOT NULL DEFAULT 0,
+        artist      TEXT,
+        cover_uri   TEXT,
+        signature   TEXT NOT NULL,
+        search_text TEXT NOT NULL,
+        updated_at  TEXT NOT NULL
+      )`);
+    await this.db.execute(`CREATE TABLE IF NOT EXISTS media_tracks (
+        album_id      TEXT NOT NULL,
+        file_name     TEXT NOT NULL,
+        root_id       TEXT NOT NULL,
+        uri           TEXT NOT NULL,
+        kind          TEXT NOT NULL,
+        mime          TEXT,
+        size          INTEGER,
+        last_modified INTEGER,
+        duration_ms   INTEGER,
+        title         TEXT,
+        artist        TEXT,
+        album         TEXT,
+        tags          TEXT NOT NULL DEFAULT 'pending',
+        PRIMARY KEY (album_id, file_name)
+      )`);
+    await this.db.execute(`CREATE TABLE IF NOT EXISTS media_positions (
+        album_id    TEXT PRIMARY KEY NOT NULL,
+        root_id     TEXT NOT NULL,
+        file_name   TEXT NOT NULL,
+        position_ms INTEGER NOT NULL,
+        updated_at  TEXT NOT NULL
+      )`);
+    await this.db.execute("CREATE INDEX IF NOT EXISTS media_albums_root ON media_albums (root_id)");
+    await this.db.execute("CREATE INDEX IF NOT EXISTS media_tracks_root ON media_tracks (root_id)");
+  }
+
   // Tags
 
   async createTagsTable(): Promise<void> {
