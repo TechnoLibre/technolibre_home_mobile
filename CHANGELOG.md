@@ -1322,6 +1322,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **UI check of the media tags** — the `media_nfc` scenario of
   `test-uiautomator` makes an album's QR card from its page, and starts the
   tag screen with a forged intent carrying no card, which must play nothing
+- **Media tags on a locked phone** — Options › Media library chooses what
+  a media tag touched on a locked phone does: « Play without unlocking »
+  (the default) or « Ask to unlock », which shows Android's PIN or
+  pattern prompt (a swipe-only lock goes at once) and acts only once the
+  phone is unlocked; a cancelled prompt plays nothing. It applies to every
+  action of a tag; QR codes are read in the open app and are not
+  concerned. A message of the tag screen on a locked phone shows over the
+  lock screen, where Android hides a Toast
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared

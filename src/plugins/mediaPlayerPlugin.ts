@@ -11,7 +11,8 @@ import type { MediaKind, MediaRootKind } from "../services/media/mediaLibrarySto
  * answers an inactive state without binding it, and nothing here plays
  * without a call to playAlbum(), play() or resumeLast(). positions() and
  * lastSession() read the phone's storage, never the service, and
- * mirrorLibrary() writes there.
+ * mirrorLibrary() writes there; so do tagLock() and setTagLock(), the mode
+ * of a media tag touched on a locked phone.
  *
  * Video: setVideoMode() places the current video in a native view above
  * the WebView, which reads files of any size in place: "inline" over the
@@ -70,6 +71,7 @@ export interface PlayerStringsMap {
     tag_denied: string;
     tag_failed: string;
     tag_nothing: string;
+    tag_unlock_first: string;
 }
 
 /** A root of the library as mirrored natively: its id, kind, URI (tree or "mediastore:external") and name. */
@@ -215,6 +217,13 @@ export interface TagActionDone {
     max?: number;
 }
 
+/**
+ * What a media tag touched on a locked phone does: "play" runs it over the
+ * lock screen and the phone stays locked; "unlock" asks Android to unlock
+ * first and runs it only once unlocked.
+ */
+export type TagLockMode = "play" | "unlock";
+
 export interface MediaPlayerPluginApi {
     /** The player's state; inactive, without binding, when the service does not run. */
     state(): Promise<PlayerState>;
@@ -269,6 +278,13 @@ export interface MediaPlayerPluginApi {
      * Rejects "invalid_arguments" for a text that is not a media tag.
      */
     tagAction(o: { text: string }): Promise<TagActionDone>;
+    /** The locked-phone mode of the media tags, "play" when none was chosen; reads the phone's storage. */
+    tagLock(): Promise<{ mode: TagLockMode }>;
+    /**
+     * Stores the locked-phone mode, read natively by a tag touched with the
+     * app closed; binds nothing. Rejects "invalid_arguments" for another mode.
+     */
+    setTagLock(o: { mode: TagLockMode }): Promise<void>;
     addListener(event: "state", fn: (s: PlayerState) => void): Promise<PluginListenerHandle>;
     addListener(event: "trackSkipped", fn: (s: TrackSkipped) => void): Promise<PluginListenerHandle>;
     /**

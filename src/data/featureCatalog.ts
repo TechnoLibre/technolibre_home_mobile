@@ -13002,6 +13002,38 @@ export const FEATURE_TREE: FeatureNode[] = [
                 dependsOn: ["media.tag-album", "media.tag-controls"],
             },
             {
+                id: "media.tag-lock",
+                label: { en: "Media tags on a locked phone", fr: "Tags média, téléphone verrouillé" },
+                description: {
+                    en: "Options › Media library chooses what a media tag touched on a locked phone does: play without unlocking (the default) or ask Android to unlock first and act only once unlocked; QR codes are read in the open app and are not concerned.",
+                    fr: "Options › Bibliothèque média choisit ce que fait un tag média touché sur un téléphone verrouillé : jouer sans déverrouiller (par défaut) ou demander à Android le déverrouillage et n'agir qu'une fois déverrouillé ; les codes QR se lisent dans l'appli ouverte et ne sont pas concernés.",
+                },
+                howItWorks: {
+                    en: "The mode is the string tag_lock of the player's SharedPreferences, written by MediaPlayer.setTagLock and read by MediaTagActivity with the app closed, no WebView needed; no value reads as play. TagLock.gate decides for every action before its route: an unlocked phone, or play, runs at once; unlock on a locked phone calls requestDismissKeyguard (API 26 and later) and runs on onDismissSucceeded only. A cancelled prompt runs nothing and says nothing; an error, or Android 7, says « Unlock the phone, then touch the tag again. » as a message. Android hides a Toast behind the keyguard, so on a locked phone the activity shows any message in its own window, over the lock screen, for 3.5 s or until a tap (TagNotice.where). The activity's timeout is armed when the tag runs, never while the prompt shows.",
+                    fr: "Le mode est la chaîne tag_lock des SharedPreferences du lecteur, écrite par MediaPlayer.setTagLock et lue par MediaTagActivity appli fermée, sans vue web ; aucune valeur se lit comme jouer. TagLock.gate décide pour chaque action avant sa route : un téléphone déverrouillé, ou jouer, agit tout de suite ; demander, sur un téléphone verrouillé, appelle requestDismissKeyguard (API 26 et suivantes) et n'agit que sur onDismissSucceeded. Une invite annulée ne lance rien et ne dit rien ; une erreur, ou Android 7, dit « Déverrouillez le téléphone, puis touchez le tag à nouveau. » en message. Android cache un Toast derrière l'écran de verrouillage : téléphone verrouillé, l'activité affiche donc tout message dans sa propre fenêtre, par-dessus l'écran de verrouillage, 3,5 s ou jusqu'à un toucher (TagNotice.where). Le délai de l'activité s'arme quand le tag s'exécute, jamais pendant l'invite.",
+                },
+                status: "experimental",
+                demo: { kind: "route", url: "/options/media" },
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/media/TagLock.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/KeyguardAsk.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/TagNotice.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/MediaTagActivity.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/MediaPlayerPlugin.java",
+                    "src/plugins/mediaPlayerPlugin.ts",
+                    "src/components/media/roots/media_roots_component.ts",
+                    "src/components/media/roots/media_roots_component.scss",
+                ],
+                tests: [
+                    "android/app/src/test/java/ca/erplibre/home/media/TagLockTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/media/TagNoticeTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/media/MediaTagActivitySourceTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/media/MediaPlayerPluginSourceTest.java",
+                    "src/__tests__/mediaRoots.test.ts",
+                ],
+                dependsOn: ["media.tag-launch", "media.roots"],
+            },
+            {
                 id: "media.tag-read",
                 label: { en: "Media tags read in the app", fr: "Tags média lus dans l'appli" },
                 description: {

@@ -14,7 +14,8 @@ import java.util.Map;
  * The text a media tag that could not act shows: one per failure code,
  * nothing for a tag superseded by a later one, a short message rather than
  * a notification when nothing plays, and a message too when the app may
- * not post notifications.
+ * not post notifications; a message on a locked phone shows in the tag
+ * screen's window, where the keyguard does not hide it.
  */
 public class TagNoticeTest {
 
@@ -67,5 +68,24 @@ public class TagNoticeTest {
         TagNotice.Notice nothing = TagNotice.of("nothing_playing");
         assertTrue(TagNotice.asToast(nothing, true));
         assertTrue(TagNotice.asToast(nothing, false));
+    }
+
+    @Test
+    public void a_message_on_a_locked_phone_shows_in_the_window() {
+        TagNotice.Notice nothing = TagNotice.of("nothing_playing");
+        assertEquals(TagNotice.Where.TOAST, TagNotice.where(nothing, true, false));
+        assertEquals(TagNotice.Where.WINDOW, TagNotice.where(nothing, true, true));
+        TagNotice.Notice unlock = new TagNotice.Notice(TagLock.UNLOCK_FIRST, true);
+        assertEquals(TagNotice.Where.WINDOW, TagNotice.where(unlock, true, true));
+        assertEquals(TagNotice.Where.WINDOW, TagNotice.where(unlock, false, true));
+    }
+
+    @Test
+    public void a_notification_stays_one_on_a_locked_phone() {
+        TagNotice.Notice notFound = TagNotice.of("not_found");
+        assertEquals(TagNotice.Where.NOTIFICATION, TagNotice.where(notFound, true, true));
+        assertEquals(TagNotice.Where.NOTIFICATION, TagNotice.where(notFound, true, false));
+        assertEquals(TagNotice.Where.WINDOW, TagNotice.where(notFound, false, true));
+        assertEquals(TagNotice.Where.TOAST, TagNotice.where(notFound, false, false));
     }
 }

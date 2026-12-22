@@ -1,7 +1,10 @@
 package ca.erplibre.home.media;
 
 import android.app.Activity;
+import android.app.KeyguardManager;
 import android.content.ComponentName;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.media.AudioManager;
 import android.nfc.NdefMessage;
 import android.nfc.NdefRecord;
@@ -11,7 +14,13 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.widget.FrameLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
@@ -71,22 +80,35 @@ import org.json.JSONObject;
  * « app closed » means « phone unlocked » there. Where the phone reads them
  * locked, the activity shows over the keyguard (setShowWhenLocked from API
  * 27, FLAG_SHOW_WHEN_LOCKED below) so it stays visible for the foreground
- * start; it never turns the screen on nor dismisses the keyguard, and the
- * phone stays locked.
+ * start; it never turns the screen on. The mode chosen in the app
+ * (TagLock, read from the player's prefs) then decides, for every action:
+ * PLAY, the default, runs the tag and the phone stays locked; UNLOCK asks
+ * for the keyguard's dismissal (KeyguardAsk, API 26 and later) and runs
+ * the tag only once it is gone. A cancelled prompt runs nothing and says
+ * nothing; a refused request, or API 24 and 25, says tag_unlock_first as a
+ * message. An unreadable tag says tag_unreadable before any unlock: it
+ * runs nothing.
  *
- * Timing: TIMEOUT_MS from onCreate bounds the connection and the album's
- * load. Past it, a TAG already sent is superseded by TAG_CANCEL, so a slow
- * load that completes later plays nothing, and tag_failed is said; a
- * connection that completes after it sends nothing. One outcome per
- * activity (done). A failure says its TagNotice at once and finishes;
- * superseded says nothing. An activity finished early (it is noHistory,
- * so leaving it finishes it) releases its controller and says nothing
- * more; a TAG already sent goes on.
+ * Timing: TIMEOUT_MS from the tag's run (runTag, at once or once the
+ * keyguard is gone) bounds the connection and the album's load, so it
+ * never runs out while the unlock prompt shows. Past it, a TAG already
+ * sent is superseded by TAG_CANCEL, so a slow load that completes later
+ * plays nothing, and tag_failed is said; a connection that completes
+ * after it sends nothing. One outcome per activity (done). A failure says
+ * its TagNotice at once and finishes; superseded says nothing. An
+ * activity finished early (it is noHistory, so leaving it finishes it)
+ * releases its controller and says nothing more; a TAG already sent goes
+ * on.
  *
- * Notices: a notification on the player's channel (PlayerNotice.tagFailed)
- * that opens the app; nothing_playing, and any notice while the app may
- * not post notifications, is a message (Toast) on the application
- * context instead, so it outlives the activity.
+ * Notices (TagNotice.where): a notification on the player's channel
+ * (PlayerNotice.tagFailed) that opens the app; nothing_playing,
+ * tag_unlock_first, and any notice while the app may not post
+ * notifications, is a message instead. Unlocked, the message is a Toast
+ * on the application context, so it outlives the activity. Locked, it
+ * shows in this activity's own window (showMessage): Android hides a
+ * Toast behind the keyguard, while this window shows over it. The window
+ * then turns visible (alpha 1) and touchable, and finishes after
+ * MESSAGE_MS or at the first tap.
  *
  * An activity rebuilt from saved state marks its intent handled and
  * finishes: the tag was already run.
@@ -94,10 +116,12 @@ import org.json.JSONObject;
 @OptIn(markerClass = UnstableApi.class)
 public class MediaTagActivity extends Activity {
 
-    /** Longest wait, from onCreate, for the connection and the player's answer. */
+    /** Longest wait, from the tag's run (runTag), for the connection and the player's answer. */
     static final long TIMEOUT_MS = 8_000;
     /** How long the activity stays visible after a success, for the player's foreground start. */
     static final long AFTER_RESULT_MS = 1_500;
+    /** How long a message shows in the activity's window on a locked phone, as a long Toast. */
+    static final long MESSAGE_MS = 3_500;
 
     private static final String TAG = "MediaTagActivity";
 
@@ -150,6 +174,32 @@ public class MediaTagActivity extends Activity {
             return;
         }
         name = tag.name;
+        TagLock.gate(TagLock.read(PlayerPrefs.of(this)), keyguard(), new TagLock.Outcome() {
+            @Override
+            public void run() {
+                runTag(tag);
+            }
+
+            @Override
+            public void unlockFirst() {
+                fail(new TagNotice.Notice(TagLock.UNLOCK_FIRST, true));
+            }
+
+            @Override
+            public void cancelled() {
+                fail(null);
+            }
+        });
+    }
+
+    /**
+     * Runs tag by its route (TagRoute), arming the timeout for the
+     * session's answer; nothing once the outcome is decided or the
+     * activity destroyed, for a keyguard answer that comes late. Main
+     * looper.
+     */
+    private void runTag(MediaTag tag) {
+        if (done) return;
         switch (TagRoute.of(tag.action, MediaPlaybackService.running())) {
             case UP:
                 stepVolume("up");
@@ -169,6 +219,38 @@ public class MediaTagActivity extends Activity {
         }
     }
 
+    /**
+     * The phone's keyguard for TagLock.gate: locked while it shows, a
+     * swipe-only lock included; asked through KeyguardAsk on API 26 and
+     * later only.
+     */
+    private TagLock.Keyguard keyguard() {
+        final KeyguardManager km = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+        return new TagLock.Keyguard() {
+            @Override
+            public boolean locked() {
+                return keyguardLocked();
+            }
+
+            @Override
+            public boolean canAsk() {
+                return Build.VERSION.SDK_INT >= 26;
+            }
+
+            @Override
+            public void ask(TagLock.Reply reply) {
+                if (Build.VERSION.SDK_INT >= 26) KeyguardAsk.ask(MediaTagActivity.this, km, reply);
+                else reply.answer(TagLock.Answer.ERROR);
+            }
+        };
+    }
+
+    /** Whether the keyguard shows, a swipe-only one included; no KeyguardManager reads as unlocked. */
+    private boolean keyguardLocked() {
+        KeyguardManager km = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+        return km != null && km.isKeyguardLocked();
+    }
+
     @Override
     protected void onDestroy() {
         done = true;
@@ -179,7 +261,7 @@ public class MediaTagActivity extends Activity {
         super.onDestroy();
     }
 
-    /** Shows the activity over the keyguard, without turning the screen on or unlocking. */
+    /** Shows the activity over the keyguard, without turning the screen on or unlocking it. */
     @SuppressWarnings("deprecation")
     private void showOverLockScreen() {
         if (Build.VERSION.SDK_INT >= 27) {
@@ -278,26 +360,74 @@ public class MediaTagActivity extends Activity {
         fail(TagNotice.FAILED);
     }
 
-    /** Decides the outcome: says n (nothing when null) and finishes, once. Main looper. */
+    /**
+     * Decides the outcome: says n (nothing when null) and finishes, once;
+     * a message in the window finishes later, through showMessage. Main
+     * looper.
+     */
     private void fail(TagNotice.Notice n) {
         if (done) return;
         done = true;
         handler.removeCallbacks(timeout);
-        if (n != null) say(n);
+        if (n != null && say(n)) return;
         finish();
     }
 
     /**
-     * Says n with the tag's album name: a notification that opens the app,
-     * or a message when n is one or the app may not post notifications.
+     * Says n with the tag's album name where TagNotice.where puts it: a
+     * notification that opens the app, a Toast, or a text in this window
+     * on a locked phone. Returns true for the window, which finishes the
+     * activity itself.
      */
-    private void say(TagNotice.Notice n) {
+    private boolean say(TagNotice.Notice n) {
         String text = TagNotice.text(strings, n.key, name);
         boolean enabled = NotificationManagerCompat.from(this).areNotificationsEnabled();
-        if (TagNotice.asToast(n, enabled)) {
-            Toast.makeText(getApplicationContext(), text, n.toast ? Toast.LENGTH_SHORT : Toast.LENGTH_LONG).show();
-        } else {
-            PlayerNotice.tagFailed(getApplicationContext(), strings, text);
+        switch (TagNotice.where(n, enabled, keyguardLocked())) {
+            case WINDOW:
+                showMessage(text);
+                return true;
+            case TOAST:
+                Toast.makeText(getApplicationContext(), text, n.toast ? Toast.LENGTH_SHORT : Toast.LENGTH_LONG).show();
+                return false;
+            case NOTIFICATION:
+            default:
+                PlayerNotice.tagFailed(getApplicationContext(), strings, text);
+                return false;
         }
+    }
+
+    /**
+     * Shows text centred in this window, which shows over the lock screen,
+     * in white on a dark rounded box readable over any wallpaper, read by
+     * TalkBack as a live region. The window turns visible (alpha 1) and
+     * touchable; it finishes after MESSAGE_MS or at the first tap anywhere.
+     * Main looper.
+     */
+    private void showMessage(String text) {
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
+        WindowManager.LayoutParams lp = getWindow().getAttributes();
+        lp.alpha = 1f;
+        getWindow().setAttributes(lp);
+        float dp = getResources().getDisplayMetrics().density;
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextColor(Color.WHITE);
+        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        view.setGravity(Gravity.CENTER);
+        view.setPadding(Math.round(20 * dp), Math.round(14 * dp), Math.round(20 * dp), Math.round(14 * dp));
+        view.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        GradientDrawable box = new GradientDrawable();
+        box.setColor(0xE6202020);
+        box.setCornerRadius(16 * dp);
+        view.setBackground(box);
+        FrameLayout root = new FrameLayout(this);
+        FrameLayout.LayoutParams at = new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        int margin = Math.round(32 * dp);
+        at.setMargins(margin, margin, margin, margin);
+        root.addView(view, at);
+        root.setOnClickListener(v -> finish());
+        setContentView(root);
+        handler.postDelayed(this::finish, MESSAGE_MS);
     }
 }

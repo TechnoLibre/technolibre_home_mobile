@@ -79,7 +79,9 @@ import java.util.concurrent.RejectedExecutionException;
  * service, its other actions go to the service's TAG. mirrorLibrary
  * writes the library's roots and albums (LibraryMirror) and the player's
  * texts on a background executor, for the media tags read with the app
- * closed, and binds nothing.
+ * closed, and binds nothing. tagLock and setTagLock read and write the
+ * mode of those tags on a locked phone (TagLock) in the player's prefs,
+ * and bind nothing.
  *
  * Video: setVideoMode places the current video in a VideoOverlay above
  * the WebView, made with the connected controller at the first mode that
@@ -582,6 +584,33 @@ public class MediaPlayerPlugin extends Plugin {
         } catch (RejectedExecutionException e) {
             call.reject("failed", "failed");
         }
+    }
+
+    /**
+     * The mode of a media tag touched on a locked phone, {mode: "play" |
+     * "unlock"}, "play" when none was stored; reads the player's prefs and
+     * binds nothing.
+     */
+    @PluginMethod
+    public void tagLock(PluginCall call) {
+        call.resolve(new JSObject().put("mode", TagLock.read(PlayerPrefs.of(getContext()))));
+    }
+
+    /**
+     * Stores the mode of a media tag touched on a locked phone, read by
+     * MediaTagActivity with the app closed. Rejects invalid_arguments,
+     * writing nothing, for a mode other than "play" or "unlock"; binds
+     * nothing.
+     */
+    @PluginMethod
+    public void setTagLock(PluginCall call) {
+        String mode = call.getString("mode");
+        if (!TagLock.isMode(mode)) {
+            call.reject(INVALID, INVALID);
+            return;
+        }
+        TagLock.write(PlayerPrefs.of(getContext()), mode);
+        call.resolve();
     }
 
     /**

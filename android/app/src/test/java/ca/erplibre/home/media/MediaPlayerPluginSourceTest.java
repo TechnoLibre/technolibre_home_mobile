@@ -26,8 +26,8 @@ import java.util.regex.Pattern;
  * read from the player's prefs without binding the service, the last
  * session with whether it is one song alone; forgetting a
  * root or putting the last queue away writes the prefs directly when no
- * service runs, and the library's mirror is written to prefs without
- * binding it. The video overlay plays a closed video as sound only,
+ * service runs, and the library's mirror and the tags' locked-phone mode
+ * are written to prefs without binding it. The video overlay plays a closed video as sound only,
  * leaves full screen with Back, snaps and taps its floating window, names
  * and sizes its buttons, offers TalkBack its moves and stays over the
  * WebView's own rect. Every plugin method has its bridge function, and the
@@ -85,7 +85,7 @@ public class MediaPlayerPluginSourceTest {
             methods++;
             assertTrue(m.group(1) + " is in the bridge", bridge.contains(m.group(1) + "("));
         }
-        assertEquals("the plugin declares its twenty methods", 20, methods);
+        assertEquals("the plugin declares its twenty-two methods", 22, methods);
     }
 
     @Test
@@ -213,6 +213,22 @@ public class MediaPlayerPluginSourceTest {
         assertFalse(mirror.contains("connect()"));
         assertFalse(mirror.contains("onMain("));
         assertFalse(mirror.contains("sendCustomCommand("));
+    }
+
+    @Test
+    public void the_tag_lock_mode_is_in_the_prefs_without_binding_the_service() throws IOException {
+        String read = body(PLUGIN, "public void tagLock(PluginCall call)");
+        assertTrue(read.contains("TagLock.read(PlayerPrefs.of("));
+        String write = body(PLUGIN, "public void setTagLock(PluginCall call)");
+        int check = write.indexOf("TagLock.isMode(");
+        int reject = write.indexOf("call.reject(INVALID, INVALID)");
+        int store = write.indexOf("TagLock.write(PlayerPrefs.of(");
+        assertTrue("another mode is refused before any write", check >= 0 && reject > check && store > reject);
+        for (String method : new String[] {read, write}) {
+            assertFalse(method.contains("connect()"));
+            assertFalse(method.contains("onMain("));
+            assertFalse(method.contains("sendCustomCommand("));
+        }
     }
 
     @Test

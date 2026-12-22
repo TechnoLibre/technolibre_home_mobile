@@ -18,18 +18,26 @@ import java.nio.file.Paths;
  * guard and starts nothing of the web layer; it stays visible until the
  * player answers and a moment after, so the player's foreground start is
  * allowed; a timeout supersedes the tag still loading; it shows over the
- * lock screen without unlocking it; a notification the app may not post
- * becomes a message; and it releases its controller.
+ * lock screen, and unlocks only through TagLock's gate, its request made
+ * by KeyguardAsk on API 26 and later; a notification the app may not post
+ * becomes a message, shown in its own window on a locked phone, where
+ * Android hides a Toast; and it releases its controller.
  */
 public class MediaTagActivitySourceTest {
 
     /** Gradle runs unit tests from the module directory. */
     private static final Path ACTIVITY =
         Paths.get("src/main/java/ca/erplibre/home/media/MediaTagActivity.java");
+    private static final Path ASK =
+        Paths.get("src/main/java/ca/erplibre/home/media/KeyguardAsk.java");
 
-    /** The source without its comments, so that only code is checked. */
+    /** The activity's source without its comments, so that only code is checked. */
     private static String code() throws IOException {
-        String src = new String(Files.readAllBytes(ACTIVITY), StandardCharsets.UTF_8);
+        return code(ACTIVITY);
+    }
+
+    private static String code(Path path) throws IOException {
+        String src = new String(Files.readAllBytes(path), StandardCharsets.UTF_8);
         return src.replaceAll("(?s)/\\*.*?\\*/", "").replaceAll("//[^\n]*", "");
     }
 
@@ -66,7 +74,7 @@ public class MediaTagActivitySourceTest {
         assertTrue("a rebuilt activity marks its intent handled", saved >= 0 && marked > saved);
         assertTrue("a rebuilt activity reads nothing", marked < create.indexOf("NfcLaunchGuard.take("));
         assertTrue(create.contains("MediaTag.ofRecord("));
-        assertTrue(create.contains("TagRoute.of("));
+        assertTrue(body(src, "private void runTag(").contains("TagRoute.of("));
         for (String forbidden : new String[] {"com.getcapacitor", "BridgeActivity", "WebView", "MainActivity",
             "AppCompat"}) {
             assertFalse(forbidden, src.contains(forbidden));
@@ -83,7 +91,9 @@ public class MediaTagActivitySourceTest {
         int alpha = create.indexOf("alpha = 0f");
         assertTrue("window alpha 0", alpha >= 0);
         assertTrue("alpha applied", create.indexOf("setAttributes(", alpha) > alpha);
-        assertTrue("the timeout counts from onCreate", create.contains("postDelayed(timeout, TIMEOUT_MS)"));
+        assertFalse("no timeout while the unlock prompt may show", create.contains("postDelayed(timeout"));
+        assertTrue("the timeout counts from the run", body(src, "private void runTag(")
+            .contains("postDelayed(timeout, TIMEOUT_MS)"));
         String answered = body(src, "private void answered(");
         int success = answered.indexOf("RESULT_SUCCESS");
         String successBranch = answered.substring(success, answered.indexOf("return;", success));
@@ -116,20 +126,77 @@ public class MediaTagActivitySourceTest {
         int flag = lock.indexOf("FLAG_SHOW_WHEN_LOCKED");
         assertTrue(check >= 0 && show > check && otherwise > show && flag > otherwise);
         for (String forbidden : new String[] {"setTurnScreenOn", "FLAG_TURN_SCREEN_ON", "requestDismissKeyguard",
-            "FLAG_DISMISS_KEYGUARD"}) {
+            "FLAG_DISMISS_KEYGUARD", "KeyguardDismissCallback"}) {
             assertFalse(forbidden, src.contains(forbidden));
         }
         assertTrue(body(src, "protected void onCreate(").contains("showOverLockScreen();"));
     }
 
     @Test
+    public void every_action_passes_the_lock_gate_first() throws IOException {
+        String src = code();
+        String create = body(src, "protected void onCreate(");
+        int gate = create.indexOf("TagLock.gate(TagLock.read(PlayerPrefs.of(this)), keyguard(),");
+        assertTrue("the gate reads the mode from the player's prefs", gate >= 0);
+        assertTrue("the route is decided in runTag", create.indexOf("TagRoute.of(") < 0);
+        assertTrue("a dismissed keyguard runs the tag", create.indexOf("runTag(tag)", gate) > gate);
+        String run = body(src, "private void runTag(");
+        assertTrue(run.contains("TagRoute.of("));
+        assertTrue("a late answer after the outcome runs nothing", run.indexOf("if (done) return;") >= 0
+            && run.indexOf("if (done) return;") < run.indexOf("TagRoute.of("));
+        assertTrue("unlock_first is a message", create.contains("new TagNotice.Notice(TagLock.UNLOCK_FIRST, true)"));
+        assertTrue("a cancel says nothing", create.contains("fail(null)"));
+    }
+
+    @Test
+    public void the_unlock_request_is_api_26_and_guarded() throws IOException {
+        String src = code();
+        String keyguard = body(src, "private TagLock.Keyguard keyguard(");
+        assertTrue(keyguard.contains("keyguardLocked()"));
+        assertTrue(body(src, "private boolean keyguardLocked(").contains("isKeyguardLocked()"));
+        assertTrue("asked only on API 26 and later", keyguard.contains("Build.VERSION.SDK_INT >= 26"));
+        assertTrue(keyguard.contains("KeyguardAsk.ask("));
+        String ask = code(ASK);
+        assertTrue(ask.contains("@RequiresApi(26)"));
+        assertTrue(ask.contains("requestDismissKeyguard("));
+        for (String answer : new String[] {"onDismissSucceeded", "onDismissCancelled", "onDismissError"}) {
+            assertTrue(answer, ask.contains("public void " + answer + "()"));
+        }
+        assertTrue(ask.contains("TagLock.Answer.DISMISSED"));
+        assertTrue(ask.contains("TagLock.Answer.CANCELLED"));
+        assertTrue(ask.contains("TagLock.Answer.ERROR"));
+    }
+
+    @Test
     public void falls_back_to_a_toast() throws IOException {
         String src = code();
-        String say = body(src, "private void say(");
+        String say = body(src, "private boolean say(");
         assertTrue(say.contains("areNotificationsEnabled()"));
-        assertTrue(say.contains("TagNotice.asToast("));
+        assertTrue(say.contains("TagNotice.where(n, enabled, keyguardLocked())"));
         assertTrue(say.contains("PlayerNotice.tagFailed("));
         assertTrue(say.contains("Toast.makeText(getApplicationContext()"));
+    }
+
+    @Test
+    public void a_message_on_a_locked_phone_shows_in_the_window() throws IOException {
+        String src = code();
+        String say = body(src, "private boolean say(");
+        int window = say.indexOf("case WINDOW:");
+        assertTrue(window >= 0);
+        int shown = say.indexOf("showMessage(text);", window);
+        assertTrue("the window says it", shown > window);
+        assertTrue("and finishes itself", say.indexOf("return true;", shown) > shown);
+        String show = body(src, "private void showMessage(");
+        assertTrue("touchable", show.contains("clearFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)"));
+        int alpha = show.indexOf("alpha = 1f");
+        assertTrue("visible", alpha >= 0 && show.indexOf("setAttributes(", alpha) > alpha);
+        assertTrue(show.contains("setContentView("));
+        assertTrue("a tap finishes", show.contains("setOnClickListener(v -> finish())"));
+        assertTrue("finishes after MESSAGE_MS", show.contains("postDelayed(this::finish, MESSAGE_MS)"));
+        assertTrue(src.contains("static final long MESSAGE_MS = 3_500"));
+        String fail = body(src, "private void fail(");
+        int said = fail.indexOf("if (n != null && say(n)) return;");
+        assertTrue("a message in the window does not finish at once", said >= 0 && fail.indexOf("finish()") > said);
     }
 
     @Test

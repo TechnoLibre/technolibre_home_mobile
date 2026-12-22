@@ -1064,10 +1064,12 @@ notification média), par un `MediaController` de Media3.
 | `setVideoMode({ mode, rect })` | Place la vidéo en cours : `none` (le son seul), `inline` (sur `rect`, `{ x, y, width, height }` en px CSS depuis le coin de la vue web), `full` ou `floating`. Rejette `invalid_arguments` pour un autre mode, ou `inline` sans `rect` de taille positive. Sans service en marche ni contrôleur, cache la vidéo et ne lie rien. |
 | `mirrorLibrary({ roots, albums, strings })` | Copie la bibliothèque pour les tags média lus appli fermée, dont l'index vit dans la base SQLCipher qu'ouvre la vue web : `roots` `[{ id, kind, uri, name }]` et `albums` `[{ id, rootId, relPath, name }]` vont dans les SharedPreferences `erplibre_media_library` (privées ; adresses d'arborescence et noms de dossiers, aucun fichier), `strings` dans les textes du lecteur. Au plus 20 000 albums (l'appli envoie les 20 000 premiers dans l'ordre de la liste des albums). Écrit sur un fil d'arrière-plan, une écriture après l'autre ; ne lie rien et ne joue rien. Rejette `invalid_arguments` pour une liste absente ou plus d'albums. L'appli l'envoie au démarrage et après chaque balayage et chaque retrait d'une racine. |
 | `tagAction({ text })` | Exécute l'action du texte d'un tag média, comme le fait un tag touché appli fermée. Volume plus bas ou plus haut fait un pas du flux musique, le panneau de volume d'Android affiché, sans le service, et résout `{ done: "volume", level, max }`. Suivant et précédent sans service en marche rejettent `nothing_playing`. Les autres actions vont à la commande `TAG` du service avec le texte tel quel, lu de nouveau là-bas, et résolvent `{ done: "session" }` : lecture/pause met en pause ce qui joue ou joue ce qui est en pause (un album terminé reprend à son premier fichier) et, sans file, reprend la dernière file comme `resumeLast` ; suivant passe au fichier suivant (rien au dernier) ; précédent revient au début du fichier après ses premières secondes, sinon au fichier précédent ; sans file, ils rejettent `nothing_playing`. Un album est trouvé dans le reflet de la bibliothèque et joue comme le décrit Reprise (rejette `not_found`, `ambiguous`, ou les codes de `playAlbum`). Rejette `invalid_arguments` pour un texte qui n'est pas un tag média, avant toute liaison, sinon avec le code du service (`nothing_playing`, ou ceux de `resumeLast`). |
+| `tagLock()` | Le mode d'un tag média touché sur un téléphone verrouillé, `{ mode: "play" \| "unlock" }` : la chaîne `tag_lock` des SharedPreferences `erplibre_media_player` du lecteur, `"play"` quand aucune n'a été enregistrée ou que la valeur est inconnue. Ne lie rien. |
+| `setTagLock({ mode })` | Enregistre ce mode, que `MediaTagActivity` lit appli fermée. Rejette `invalid_arguments`, sans rien écrire, pour un mode autre que `"play"` ou `"unlock"`. Ne lie rien. |
 | Événement `positionSaved` | Une entrée de `positions()`, chaque fois que le service la garde pendant que l'appli y est connectée ; `positions()` lit celles gardées appli fermée. |
 | Événement `videoMode` | `{ mode, by }` : un mode que la fenêtre vidéo a pris sur un geste de la personne : `full` par `tap` (un toucher sur la fenêtre flottante, ou l'action plein écran de TalkBack), `none` par `close` (son bouton fermer), le mode d'avant le plein écran par `exit_full` (Retour ou le bouton plein écran des commandes). |
 
-Les méthodes qui passent par le service (toutes sauf `volume`, `adjustVolume`, `positions`, `lastSession`, `mirrorLibrary` et le volume de `tagAction`) rejettent `unavailable` quand il ne répond pas en 5 s.
+Les méthodes qui passent par le service (toutes sauf `volume`, `adjustVolume`, `positions`, `lastSession`, `mirrorLibrary`, `tagLock`, `setTagLock` et le volume de `tagAction`) rejettent `unavailable` quand il ne répond pas en 5 s.
 
 ### Session
 
@@ -1208,7 +1210,17 @@ Les méthodes qui passent par le service (toutes sauf `volume`, `adjustVolume`, 
   ferme. La plupart des téléphones ne lisent les tags NFC qu'écran
   déverrouillé : « appli fermée » y veut dire « téléphone déverrouillé » ;
   là où le téléphone les lit verrouillé, l'activité s'affiche par-dessus
-  l'écran de verrouillage, joue l'album et laisse le téléphone verrouillé.
+  l'écran de verrouillage, et le mode choisi dans Options › Bibliothèque
+  média (`setTagLock`) décide, pour toutes les actions du tag. « Jouer
+  sans déverrouiller », par défaut, l'exécute et laisse le téléphone
+  verrouillé. « Demander le déverrouillage » appelle
+  `requestDismissKeyguard` (Android 8 et suivants) : un verrou par simple
+  balayage part tout de suite, un code, un schéma ou un mot de passe
+  affiche son invite, et le tag ne s'exécute qu'une fois le téléphone
+  déverrouillé ; une invite annulée ne lance rien et ne dit rien, une
+  erreur dit « Déverrouillez le téléphone, puis touchez le tag à
+  nouveau. » en message, comme Android 7, qui ne peut pas demander.
+  Le délai de 8 s part quand le tag s'exécute, jamais pendant l'invite.
 - Elle lit l'intention par la garde de lancement de `NfcPlugin` (une
   intention fraîche portant le Tag de la carte, ni relancée depuis les
   Récents ni déjà traitée), puis seulement le premier enregistrement,
@@ -1226,6 +1238,8 @@ Les méthodes qui passent par le service (toutes sauf `volume`, `adjustVolume`, 
   ou un tag illisible sont dits par une notification sur le canal du
   lecteur (id 9403, dans la langue de l'appli) qui ouvre l'appli au
   toucher ; « Rien ne joue. » est un court message, comme toute notice
-  quand l'appli ne peut pas publier de notifications. Aucune permission
-  n'est ajoutée : `NFC` et `FOREGROUND_SERVICE_MEDIA_PLAYBACK` sont déjà
-  là.
+  quand l'appli ne peut pas publier de notifications. Android cache un
+  Toast derrière l'écran de verrouillage : téléphone verrouillé,
+  l'activité affiche donc elle-même le message, par-dessus l'écran de
+  verrouillage, 3,5 s ou jusqu'à un toucher. Aucune permission n'est
+  ajoutée : `NFC` et `FOREGROUND_SERVICE_MEDIA_PLAYBACK` sont déjà là.

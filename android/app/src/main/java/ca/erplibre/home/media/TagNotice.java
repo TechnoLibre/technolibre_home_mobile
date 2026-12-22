@@ -14,6 +14,11 @@ package ca.erplibre.home.media;
  * its reminders, so a person who only plays music may have refused it:
  * asToast then turns any notice into a message, which needs no
  * permission.
+ *
+ * where places a notice. A message on a locked phone goes to the tag
+ * screen's own window, which shows over the lock screen: Android hides a
+ * Toast behind the keyguard, so a Toast there says nothing. A
+ * notification stays one, read once the phone is unlocked.
  */
 final class TagNotice {
 
@@ -26,6 +31,16 @@ final class TagNotice {
             this.key = key;
             this.toast = toast;
         }
+    }
+
+    /** Where a notice shows. */
+    enum Where {
+        /** A notification on the player's channel that opens the app. */
+        NOTIFICATION,
+        /** A Toast on the application context, which outlives the tag screen. */
+        TOAST,
+        /** A text in the tag screen's own window, shown over the lock screen. */
+        WINDOW
     }
 
     /** The notice of any failure without a text of its own, a timeout included. */
@@ -69,5 +84,14 @@ final class TagNotice {
     /** Whether n shows as a message: a toast notice, or any notice when the app may not post notifications. */
     static boolean asToast(Notice n, boolean notificationsEnabled) {
         return n.toast || !notificationsEnabled;
+    }
+
+    /**
+     * Where n shows: a notification unless asToast; a message is a Toast,
+     * or in the tag screen's window while the keyguard is locked.
+     */
+    static Where where(Notice n, boolean notificationsEnabled, boolean locked) {
+        if (!asToast(n, notificationsEnabled)) return Where.NOTIFICATION;
+        return locked ? Where.WINDOW : Where.TOAST;
     }
 }

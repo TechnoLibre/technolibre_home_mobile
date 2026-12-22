@@ -24,8 +24,11 @@ import {
     scanStatusText,
 } from "../components/media/roots/media_roots_component";
 import { t } from "../i18n";
+import { translations as en } from "../i18n/en";
+import { translations as fr } from "../i18n/fr";
 import { __clearPluginMocks, __setPluginMock } from "../__mocks__/@capacitor/core";
 import type { MediaAccessStates } from "../plugins/mediaLibraryPlugin";
+import type { TagLockMode } from "../plugins/mediaPlayerPlugin";
 import type { AddRootResult, PhoneSourceResult, ScanState, ScanSummary } from "../services/media/mediaLibraryService";
 import type { MediaAlbum, MediaRoot } from "../services/media/mediaLibraryStore";
 
@@ -133,6 +136,21 @@ const rootItem = (id: string) => host.querySelector<HTMLElement>(`li[data-root-i
 const statusText = () => host.querySelector("[role=status]")?.textContent ?? "";
 const progressText = () => host.querySelector(".media-roots__progress")?.textContent ?? "";
 const phoneBox = () => host.querySelector<HTMLInputElement>("#media-source-phone")!;
+const lockPlay = () => host.querySelector<HTMLInputElement>("#media-tag-lock-play")!;
+const lockUnlock = () => host.querySelector<HTMLInputElement>("#media-tag-lock-unlock")!;
+
+/** The player's stored locked-phone mode, read and written as the native prefs would. */
+function fakePlayer(mode: TagLockMode = "play") {
+    const held = { mode };
+    const player = {
+        tagLock: vi.fn(async (): Promise<{ mode: TagLockMode }> => ({ mode: held.mode })),
+        setTagLock: vi.fn(async (o: { mode: TagLockMode }): Promise<void> => {
+            held.mode = o.mode;
+        }),
+    };
+    __setPluginMock("MediaPlayer", player);
+    return { player, held };
+}
 
 beforeEach(() => {
     vi.stubGlobal("localStorage", {
@@ -142,6 +160,7 @@ beforeEach(() => {
     });
     vi.spyOn(Capacitor, "getPlatform").mockReturnValue("android");
     vi.mocked(Dialog.confirm).mockReset().mockResolvedValue({ value: true });
+    fakePlayer();
     host = document.createElement("div");
     document.body.appendChild(host);
     app = null;
@@ -501,6 +520,103 @@ describe("media roots page, phone source", () => {
         await settle();
         expect(phoneBox().getAttribute("aria-disabled")).toBe("false");
         expect(phoneBox().checked).toBe(false);
+    });
+});
+
+describe("media roots page, tags on a locked phone", () => {
+    it("offers both choices, play without unlocking checked when none was made", async () => {
+        const { player } = fakePlayer();
+        await mountRoots(fakeLibrary([], []));
+        const group = host.querySelector("#media-tag-lock")!;
+        expect(group.tagName).toBe("FIELDSET");
+        expect(group.querySelector("legend")!.textContent).toBe(t("media.roots.tag_lock"));
+        expect(group.getAttribute("aria-describedby")).toBe("media-tag-lock-hint");
+        expect(host.querySelector("#media-tag-lock-hint")!.textContent).toBe(t("media.roots.tag_lock_hint"));
+        expect(lockPlay().type).toBe("radio");
+        expect(lockPlay().name).toBe(lockUnlock().name);
+        expect(lockPlay().closest("label")!.textContent).toContain(t("media.roots.tag_lock_play"));
+        expect(lockUnlock().closest("label")!.textContent).toContain(t("media.roots.tag_lock_unlock"));
+        expect(lockPlay().checked).toBe(true);
+        expect(lockUnlock().checked).toBe(false);
+        expect(player.tagLock).toHaveBeenCalledTimes(1);
+        expect(player.setTagLock).not.toHaveBeenCalled();
+    });
+
+    it("shows the stored choice", async () => {
+        fakePlayer("unlock");
+        await mountRoots(fakeLibrary([], []));
+        expect(lockUnlock().checked).toBe(true);
+        expect(lockPlay().checked).toBe(false);
+    });
+
+    it("checks neither choice until the stored one is read", async () => {
+        const { player } = fakePlayer("unlock");
+        let release: () => void = () => undefined;
+        const gate = new Promise<void>((res) => {
+            release = res;
+        });
+        player.tagLock.mockImplementationOnce(async () => {
+            await gate;
+            return { mode: "unlock" };
+        });
+        await mountRoots(fakeLibrary([], []));
+        expect(lockPlay().checked).toBe(false);
+        expect(lockUnlock().checked).toBe(false);
+        release();
+        await settle();
+        expect(lockUnlock().checked).toBe(true);
+    });
+
+    it("choosing ask to unlock stores it natively, and play again", async () => {
+        const { player, held } = fakePlayer();
+        await mountRoots(fakeLibrary([], []));
+        lockUnlock().click();
+        await settle();
+        expect(player.setTagLock).toHaveBeenLastCalledWith({ mode: "unlock" });
+        expect(held.mode).toBe("unlock");
+        expect(lockUnlock().checked).toBe(true);
+        lockPlay().click();
+        await settle();
+        expect(player.setTagLock).toHaveBeenLastCalledWith({ mode: "play" });
+        expect(held.mode).toBe("play");
+        expect(statusText()).toBe("");
+    });
+
+    it("a choice that cannot be stored says so and shows the stored one", async () => {
+        const { player } = fakePlayer();
+        player.setTagLock.mockRejectedValueOnce(new Error("failed"));
+        await mountRoots(fakeLibrary([], []));
+        lockUnlock().click();
+        await settle();
+        expect(statusText()).toContain(t("media.roots.tag_lock_failed"));
+        expect(player.tagLock).toHaveBeenCalledTimes(2);
+        expect(lockPlay().checked).toBe(true);
+        expect(lockUnlock().checked).toBe(false);
+    });
+
+    it("off Android it offers no choice and reads nothing", async () => {
+        vi.spyOn(Capacitor, "getPlatform").mockReturnValue("web");
+        const { player } = fakePlayer();
+        await mountRoots(fakeLibrary([], []));
+        expect(host.querySelector("#media-tag-lock")).toBeNull();
+        expect(player.tagLock).not.toHaveBeenCalled();
+    });
+
+    it("the help says which tags it covers, and that QR codes need the app open", () => {
+        for (const dict of [fr, en]) {
+            const hint = dict["media.roots.tag_lock_hint"];
+            expect(hint).toMatch(/QR/);
+            for (const action of ["album", "volume"]) expect(hint.toLowerCase()).toContain(action);
+        }
+    });
+
+    it("its choices are 48 px targets", () => {
+        const scss = readFileSync(
+            resolve(dirname(fileURLToPath(import.meta.url)), "..", "components", "media", "roots", "media_roots_component.scss"),
+            "utf-8",
+        );
+        const choice = scss.slice(scss.indexOf("&__lock-choice"));
+        expect(choice).toMatch(/^&__lock-choice\s*\{[^}]*min-height:\s*48px/);
     });
 });
 

@@ -125,6 +125,7 @@ export function playerStrings(): PlayerStringsMap {
         tag_denied: t("media.native.tag_denied"),
         tag_failed: t("media.native.tag_failed"),
         tag_nothing: t("media.native.tag_nothing"),
+        tag_unlock_first: t("media.native.tag_unlock_first"),
     };
 }
 

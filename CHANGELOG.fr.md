@@ -1488,6 +1488,16 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `test-uiautomator` fait la carte QR d'un album depuis sa page, et lance
   l'écran des tags par une intention forgée sans carte, qui ne doit rien
   jouer
+- **Tags média, téléphone verrouillé** — Options › Bibliothèque média
+  choisit ce que fait un tag média touché sur un téléphone verrouillé :
+  « Jouer sans déverrouiller » (par défaut) ou « Demander le
+  déverrouillage », qui affiche l'invite de code ou de schéma d'Android
+  (un verrou par simple balayage part tout de suite) et n'agit qu'une fois
+  le téléphone déverrouillé ; une invite annulée ne joue rien. Le choix
+  vaut pour toutes les actions d'un tag ; les codes QR se lisent dans
+  l'appli ouverte et ne sont pas concernés. Un message de l'écran des
+  tags, téléphone verrouillé, s'affiche par-dessus l'écran de
+  verrouillage, où Android cache un Toast
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

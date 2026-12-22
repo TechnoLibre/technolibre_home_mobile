@@ -11,7 +11,8 @@ import java.util.Map;
  * The texts the player shows outside the WebView (notification channel,
  * Stop button, the notice of a resume Android refused, the labels of the
  * video window and of its buttons and TalkBack actions, the notices of a
- * media tag, whose "{name}" stands for the album name the tag carries),
+ * media tag, whose "{name}" stands for the album name the tag carries,
+ * and the message of a tag that waits for the phone to be unlocked),
  * in the app's language. JavaScript sends them with each play request and
  * with each mirror of the library (MediaPlayerPlugin.mirrorLibrary); write
  * keeps them under the key "strings" of the player's prefs, so a service
@@ -45,6 +46,7 @@ final class PlayerStrings {
         f.put("tag_denied", "L'accès au dossier de l'album a été retiré : ouvrez l'appli.");
         f.put("tag_failed", "Le tag média n'a pas pu lancer la lecture.");
         f.put("tag_nothing", "Rien ne joue.");
+        f.put("tag_unlock_first", "Déverrouillez le téléphone, puis touchez le tag à nouveau.");
         FALLBACK = Collections.unmodifiableMap(f);
     }
 

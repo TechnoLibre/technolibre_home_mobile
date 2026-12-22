@@ -5,6 +5,7 @@ import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { t } from "../../../i18n";
 import { HeadingComponent } from "../../heading/heading_component";
 import { mediaLibraryAvailable } from "../../../plugins/mediaLibraryPlugin";
+import { MediaPlayer, type TagLockMode } from "../../../plugins/mediaPlayerPlugin";
 import { PHONE_ROOT_ID } from "../../../services/media/mediaIds";
 import type { AddRootResult, PhoneSourceResult, ScanState } from "../../../services/media/mediaLibraryService";
 import type { MediaRoot } from "../../../services/media/mediaLibraryStore";
@@ -34,6 +35,8 @@ interface RootsState {
     phoneBusy: boolean;
     /** The album count said once a run has ended, "" until then and while a run goes on. */
     done: string;
+    /** The media tags' locked-phone mode as stored natively, null until read. */
+    tagLock: TagLockMode | null;
 }
 
 const IDLE: ScanState = { phase: "idle", rootName: null, folders: 0, files: 0, tagsDone: 0, tagsTotal: 0 };
@@ -154,6 +157,14 @@ function warn(what: string, e: unknown): void {
  * is aria-disabled rather than disabled, so it keeps the focus across
  * Android's dialog; a change made meanwhile is put back.
  *
+ * « Tags média, téléphone verrouillé » is a radio group: « Jouer sans
+ * déverrouiller » (play, the default) or « Demander le déverrouillage »
+ * (unlock). The mode lives in the player's native prefs, where a tag
+ * touched with the app closed reads it: the page reads it at mount
+ * (MediaPlayer.tagLock), checking neither choice until then, and writes
+ * each change (setTagLock). A write that fails says so in the live region
+ * and reads the stored mode again, so the group shows what tags will do.
+ *
  * Off Android the page says the library exists only in the Android app
  * and calls nothing.
  */
@@ -225,6 +236,23 @@ export class MediaRootsComponent extends EnhancedComponent {
             <span t-if="liveText" class="sr-only" t-esc="liveText"/>
           </p>
           <p t-if="scanText" class="media-roots__progress" t-esc="scanText"/>
+
+          <fieldset class="media-roots__lock" id="media-tag-lock" aria-describedby="media-tag-lock-hint">
+            <legend class="media-roots__lock-title" t-esc="t('media.roots.tag_lock')"/>
+            <label class="media-roots__lock-choice">
+              <input type="radio" name="media-tag-lock" id="media-tag-lock-play" value="play"
+                     class="media-roots__lock-radio"
+                     t-att-checked="state.tagLock === 'play'" t-on-change="onTagLock"/>
+              <span t-esc="t('media.roots.tag_lock_play')"/>
+            </label>
+            <label class="media-roots__lock-choice">
+              <input type="radio" name="media-tag-lock" id="media-tag-lock-unlock" value="unlock"
+                     class="media-roots__lock-radio"
+                     t-att-checked="state.tagLock === 'unlock'" t-on-change="onTagLock"/>
+              <span t-esc="t('media.roots.tag_lock_unlock')"/>
+            </label>
+            <p class="media-roots__hint" id="media-tag-lock-hint" t-esc="t('media.roots.tag_lock_hint')"/>
+          </fieldset>
         </t>
       </div>
     `;
@@ -260,11 +288,13 @@ export class MediaRootsComponent extends EnhancedComponent {
             phoneLine: "",
             phoneBusy: false,
             done: "",
+            tagLock: null,
         });
         onMounted(() => {
             if (!this.available) return;
             this.unsubscribe = this.mediaLibrary.subscribe((s) => this.onScanState(s));
             void this.load();
+            void this.loadTagLock();
             this.mediaLibrary.rescanIfStale().catch((e: unknown) => warn("rescan", e));
         });
         onWillUnmount(() => {
@@ -381,6 +411,32 @@ export class MediaRootsComponent extends EnhancedComponent {
         } finally {
             await this.load();
             this.state.phoneBusy = false;
+        }
+    }
+
+    /** Reads the stored locked-phone mode; a failed read leaves the group as it is. */
+    private async loadTagLock(): Promise<void> {
+        try {
+            const { mode } = await MediaPlayer.tagLock();
+            this.state.tagLock = mode === "unlock" ? "unlock" : "play";
+        } catch (e) {
+            warn("tag lock", e);
+        }
+    }
+
+    /** Stores the chosen mode; a failed write says so and shows the stored mode again. */
+    async onTagLock(ev: Event): Promise<void> {
+        const input = ev.currentTarget instanceof HTMLInputElement ? ev.currentTarget : null;
+        const mode: TagLockMode = input?.value === "unlock" ? "unlock" : "play";
+        if (mode === this.state.tagLock) return;
+        this.state.tagLock = mode;
+        this.state.message = "";
+        try {
+            await MediaPlayer.setTagLock({ mode });
+        } catch (e) {
+            warn("tag lock", e);
+            this.state.message = t("media.roots.tag_lock_failed");
+            await this.loadTagLock();
         }
     }
 

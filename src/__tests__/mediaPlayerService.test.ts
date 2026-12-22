@@ -23,6 +23,7 @@ import type {
     PlayerStringsMap,
     SavedPosition,
     TagActionDone,
+    TagLockMode,
     TrackSkipped,
     VideoModeChange,
     VideoModeRequest,
@@ -147,6 +148,8 @@ function fakePlayer() {
             if (current.tagError !== null) throw current.tagError;
             return { done: "session" };
         }),
+        tagLock: vi.fn(async (): Promise<{ mode: TagLockMode }> => ({ mode: "play" })),
+        setTagLock: vi.fn(async (_o: { mode: TagLockMode }): Promise<void> => undefined),
         addListener: vi.fn(async (
             event: "state" | "trackSkipped" | "positionSaved" | "videoMode",
             fn:
@@ -247,6 +250,7 @@ describe("MediaPlayerService.playAlbum", () => {
                 tag_denied: t("media.native.tag_denied"),
                 tag_failed: t("media.native.tag_failed"),
                 tag_nothing: t("media.native.tag_nothing"),
+                tag_unlock_first: t("media.native.tag_unlock_first"),
             },
         });
     });
@@ -259,6 +263,7 @@ describe("MediaPlayerService.playAlbum", () => {
         expect(s.tag_denied).toBe("L'accès au dossier de l'album a été retiré : ouvrez l'appli.");
         expect(s.tag_failed).toBe("Le tag média n'a pas pu lancer la lecture.");
         expect(s.tag_nothing).toBe("Rien ne joue.");
+        expect(s.tag_unlock_first).toBe("Déverrouillez le téléphone, puis touchez le tag à nouveau.");
     });
 
     it("a track asked starts there; a stored position resumes; from the start ignores it", async () => {

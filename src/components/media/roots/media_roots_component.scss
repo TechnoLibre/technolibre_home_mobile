@@ -1,7 +1,7 @@
 // Options › Outils › Bibliothèque média, in theme variables only. Every
-// button is at least 48 × 48 px, and so is the phone source's label, which
-// carries its box; the primary button is filled with --accent-color, its
-// text in --on-accent.
+// button is at least 48 × 48 px, and so are the phone source's label and
+// each locked-phone choice, which carry their input; the primary button is
+// filled with --accent-color, its text in --on-accent.
 
 .media-roots {
 	display: flex;
@@ -174,5 +174,39 @@
 	&__progress {
 		margin: 0;
 		font-size: 0.9rem;
+	}
+
+	&__lock {
+		display: flex;
+		flex-direction: column;
+		gap: 0.25rem;
+		margin: 0;
+		padding: 0.75rem 1rem;
+		border: 1px solid var(--section-border-color);
+		border-radius: 0.75rem;
+		background: var(--card-bg);
+	}
+
+	&__lock-title {
+		padding: 0;
+		font-size: 1rem;
+		font-weight: 600;
+	}
+
+	&__lock-choice {
+		display: flex;
+		align-items: center;
+		gap: 0.75rem;
+		min-height: 48px;
+		cursor: pointer;
+	}
+
+	&__lock-radio {
+		flex: none;
+		width: 24px;
+		height: 24px;
+		margin: 0;
+		accent-color: var(--accent-color);
+		cursor: pointer;
 	}
 }
