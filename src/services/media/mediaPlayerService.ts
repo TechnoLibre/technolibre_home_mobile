@@ -9,6 +9,12 @@
  * with the index's tags and the texts the notification shows, and the
  * native side lists the folder again in the same order.
  *
+ * With nothing active, the snapshot shows the last queue the service kept
+ * (phase "restored": paused, read from the phone's storage), else nothing.
+ * The native side is the only writer of resume positions; start(),
+ * refresh() and each positionSaved event mirror the newer ones into the
+ * index (positionSync).
+ *
  * Nothing here starts playback except playAlbum and toggle, each called by
  * a person's tap: start() and refresh() read the state and play nothing.
  */
@@ -16,27 +22,35 @@
 import { t } from "../../i18n";
 import type {
     AlbumRef,
+    LastSession,
     MediaPlayerPluginApi,
     NowPlaying,
     PlayAlbumRequest,
     PlayerState,
     PlayerStringsMap,
     RepeatMode,
+    SavedPosition,
     TrackSkipped,
     VolumeLevel,
 } from "../../plugins/mediaPlayerPlugin";
 import type { MediaAlbum, MediaLibraryStore, MediaRoot } from "./mediaLibraryStore";
+import { mirrorPositions } from "./positionSync";
 
 /** How often a screen re-reads positionAt while a file plays. */
 export const POSITION_TICK_MS = 500;
 
-/** live: a queue playing or about to; empty: nothing playing (no service, stopped, ended). */
-export type PlayerPhase = "empty" | "live";
+/**
+ * live: a queue playing or about to; restored: nothing active, the last
+ * queue the service kept shown paused (its queue lives only in the
+ * phone's storage, so index and count are 0); empty: neither.
+ */
+export type PlayerPhase = "empty" | "restored" | "live";
 
 /**
  * What the screens show. positionMs was read at at (Unix ms); positionAt
  * moves it on while playing. skipped is the last file the service could
- * not play, kept until another album starts.
+ * not play, kept until another album starts. lastError is the code of the
+ * last failed resume of a restored queue, null once something plays.
  */
 export interface PlayerSnapshot {
     phase: PlayerPhase;
@@ -51,6 +65,7 @@ export interface PlayerSnapshot {
     shuffle: boolean;
     repeat: RepeatMode;
     skipped: TrackSkipped | null;
+    lastError: string | null;
 }
 
 export type PlayOutcome = { kind: "playing" } | { kind: "failed"; code: string };
@@ -74,6 +89,7 @@ export function playerStrings(): PlayerStringsMap {
     return {
         channel: t("media.native.channel"),
         stop: t("media.native.stop"),
+        resume_failed: t("media.native.resume_failed"),
     };
 }
 
@@ -97,7 +113,13 @@ export function codeOf(e: unknown): string {
     return "failed";
 }
 
-function emptySnapshot(at: number, skipped: TrackSkipped | null): PlayerSnapshot {
+/** Logs a failure by its kind only: a message can carry a URI. */
+function warn(what: string, e: unknown): void {
+    console.warn(`[media] ${what} failed:`, e instanceof Error ? e.name : typeof e);
+}
+
+/** A snapshot with nothing in the player, read at at. */
+export function emptySnapshot(at: number, skipped: TrackSkipped | null = null): PlayerSnapshot {
     return {
         phase: "empty",
         playing: false,
@@ -111,6 +133,35 @@ function emptySnapshot(at: number, skipped: TrackSkipped | null): PlayerSnapshot
         shuffle: false,
         repeat: "off",
         skipped,
+        lastError: null,
+    };
+}
+
+/**
+ * The last session shown paused: its album, file, title and position,
+ * its modes. The kind and length of the file are not kept natively, so
+ * the item reads as audio of unknown length.
+ */
+function restoredSnapshot(
+    session: LastSession,
+    at: number,
+    skipped: TrackSkipped | null,
+    lastError: string | null,
+): PlayerSnapshot {
+    return {
+        phase: "restored",
+        playing: false,
+        buffering: false,
+        album: session.album,
+        index: 0,
+        count: 0,
+        item: { fileName: session.fileName, title: session.title, artist: null, kind: "audio", durationMs: null },
+        positionMs: session.positionMs,
+        at,
+        shuffle: session.shuffle,
+        repeat: session.repeat,
+        skipped,
+        lastError,
     };
 }
 
@@ -118,28 +169,51 @@ export class MediaPlayerService {
     private current: PlayerSnapshot;
     private readonly subscribers = new Set<(s: PlayerSnapshot) => void>();
     private listening = false;
+    /**
+     * Counts the state changes; a lastSession read publishes only when no
+     * state, forgetRoot or dismiss came while it waited.
+     */
+    private generation = 0;
+    /** The mirror under way; the next one waits for it, so an older write never lands after a newer one. */
+    private mirroring: Promise<void> = Promise.resolve();
 
     constructor(
         private readonly plugin: MediaPlayerPluginApi,
         private readonly store: MediaLibraryStore,
-        now: () => number = () => Date.now(),
+        private readonly now: () => number = () => Date.now(),
     ) {
-        this.current = emptySnapshot(now(), null);
+        this.current = emptySnapshot(now());
     }
 
     /** Listens to the plugin's events once, then reads the state. Plays nothing. */
     async start(): Promise<void> {
         if (!this.listening) {
             this.listening = true;
-            await this.plugin.addListener("state", (s) => this.apply(s));
+            await this.plugin.addListener("state", (s) => {
+                void this.apply(s);
+            });
             await this.plugin.addListener("trackSkipped", (s) => this.skip(s));
+            await this.plugin.addListener("positionSaved", (p) => {
+                void this.mirror([p]);
+            });
         }
         await this.refresh();
     }
 
-    /** Reads the state again, as on a return to the app; adds no listener, plays nothing. */
+    /**
+     * Reads the state again, as on a return to the app, then mirrors the
+     * positions the service saved meanwhile; adds no listener, plays nothing.
+     */
     async refresh(): Promise<void> {
-        this.apply(await this.plugin.state());
+        await this.apply(await this.plugin.state());
+        let saved: SavedPosition[];
+        try {
+            saved = (await this.plugin.positions()).positions;
+        } catch (e) {
+            warn("read positions", e);
+            return;
+        }
+        await this.mirror(saved);
     }
 
     snapshot(): PlayerSnapshot {
@@ -187,7 +261,7 @@ export class MediaPlayerService {
             tags,
             strings: playerStrings(),
         };
-        this.publish({ ...this.current, skipped: null });
+        this.publish({ ...this.current, skipped: null, lastError: null });
         try {
             await this.plugin.playAlbum(request);
         } catch (e) {
@@ -196,8 +270,21 @@ export class MediaPlayerService {
         return { kind: "playing" };
     }
 
-    /** Pauses a playing player, plays a paused one. */
+    /**
+     * Pauses a playing player, plays a paused one; a restored queue is
+     * resumed from its file and position (resumeLast), and a refusal is
+     * kept in lastError rather than thrown.
+     */
     async toggle(): Promise<void> {
+        if (this.current.phase === "restored") {
+            this.publish({ ...this.current, lastError: null });
+            try {
+                await this.plugin.resumeLast({ strings: playerStrings() });
+            } catch (e) {
+                if (this.current.phase === "restored") this.publish({ ...this.current, lastError: codeOf(e) });
+            }
+            return;
+        }
         if (this.current.playing) await this.plugin.pause();
         else await this.plugin.play();
     }
@@ -232,10 +319,48 @@ export class MediaPlayerService {
         return this.plugin.adjustVolume({ direction });
     }
 
-    /** A state from the plugin: live when active, else empty; the skipped file stays. */
-    private apply(s: PlayerState): void {
+    /**
+     * Stops the album of a removed root and forgets the root's positions
+     * and last queue natively; the bar empties when its album was of that
+     * root, even when the plugin rejects (the root is gone from the index).
+     */
+    async forgetRoot(rootId: string): Promise<void> {
+        try {
+            await this.plugin.forgetRoot({ rootId });
+        } finally {
+            if (this.current.album?.rootId === rootId) {
+                this.generation++;
+                this.publish(emptySnapshot(this.now(), null));
+            }
+        }
+    }
+
+    /** Stops and clears the queue and forgets the last queue, then empties the bar. */
+    async dismiss(): Promise<void> {
+        await this.plugin.dismiss();
+        this.generation++;
+        this.publish(emptySnapshot(this.now(), null));
+    }
+
+    /**
+     * A state from the plugin: live when active; else the last session,
+     * read from the phone's storage, shown paused, or empty without one
+     * (or when it cannot be read). A read overtaken by a later change
+     * publishes nothing. The skipped file stays; lastError stays on a
+     * restored queue and goes when it empties or plays.
+     */
+    private async apply(s: PlayerState): Promise<void> {
+        const generation = ++this.generation;
         if (!s.active) {
-            this.publish(emptySnapshot(s.at, this.current.skipped));
+            let session: LastSession | null = null;
+            try {
+                session = (await this.plugin.lastSession()).session;
+            } catch (e) {
+                warn("read last session", e);
+            }
+            if (generation !== this.generation) return;
+            const { skipped, lastError } = this.current;
+            this.publish(session ? restoredSnapshot(session, s.at, skipped, lastError) : emptySnapshot(s.at, skipped));
             return;
         }
         this.publish({
@@ -251,7 +376,23 @@ export class MediaPlayerService {
             shuffle: s.shuffle,
             repeat: s.repeat,
             skipped: this.current.skipped,
+            lastError: null,
         });
+    }
+
+    /**
+     * Mirrors native positions into the index after the mirror under way;
+     * a failure is logged, and the next refresh reads them again.
+     */
+    private mirror(native: SavedPosition[]): Promise<void> {
+        this.mirroring = this.mirroring.then(async () => {
+            try {
+                await mirrorPositions(native, this.store);
+            } catch (e) {
+                warn("mirror positions", e);
+            }
+        });
+        return this.mirroring;
     }
 
     private skip(s: TrackSkipped): void {

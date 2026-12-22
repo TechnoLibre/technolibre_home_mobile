@@ -86,8 +86,23 @@ function empty(over: Partial<PlayerSnapshot> = {}): PlayerSnapshot {
         shuffle: false,
         repeat: "off",
         skipped: null,
+        lastError: null,
         ...over,
     };
+}
+
+function restored(over: Partial<PlayerSnapshot> = {}): PlayerSnapshot {
+    return empty({
+        phase: "restored",
+        album: ALBUM,
+        index: 0,
+        count: 0,
+        item: { fileName: "10 a.flac", title: "Dix", artist: null, kind: "audio", durationMs: null },
+        positionMs: 61_000,
+        at: Date.now(),
+        repeat: "all",
+        ...over,
+    });
 }
 
 function live(over: Partial<PlayerSnapshot> = {}): PlayerSnapshot {
@@ -394,6 +409,35 @@ describe("media player screen", () => {
         await settle();
         expect(el("media-player-elapsed")!.textContent).toBe("0:02");
         expect(fake.player.seekTo).not.toHaveBeenCalled();
+    });
+
+    it("a restored queue offers play and nothing that needs the player", async () => {
+        const fake = fakePlayer(restored());
+        await mountPlayer(fake);
+        expect(el("media-player-title")!.textContent).toBe("Dix");
+        expect(el("media-player-elapsed")!.textContent).toBe("1:01");
+        expect(host.textContent).not.toContain(t("media.player.track_of", { index: 1, count: 0 }));
+        for (const id of ["prev", "next", "seek", "shuffle", "repeat", "stop"]) {
+            expect(host.querySelector(`#media-player-${id}`)!.hasAttribute("disabled"), id).toBe(true);
+        }
+        for (const id of ["toggle", "volume-up", "volume-down"]) {
+            expect(button(`media-player-${id}`).hasAttribute("disabled"), id).toBe(false);
+        }
+        expect(button("media-player-toggle").getAttribute("aria-label")).toBe(t("media.player.play"));
+        button("media-player-toggle").click();
+        expect(fake.player.toggle).toHaveBeenCalledTimes(1);
+        host.querySelector<HTMLButtonElement>('#media-player-queue button[data-file="2 b.flac"]')!.click();
+        await settle();
+        expect(fake.player.playAlbum).toHaveBeenCalledWith(DISC, { startFile: "2 b.flac" });
+    });
+
+    it("a resume that failed is said, a superseded one is not", async () => {
+        const fake = fakePlayer(restored({ lastError: "not_found" }));
+        await mountPlayer(fake);
+        expect(el("media-player-status")!.textContent).toBe(t("media.player.error.not_found"));
+        fake.push(restored({ lastError: "superseded" }));
+        await settle();
+        expect(el("media-player-status")!.textContent).toBe("");
     });
 
     it("a lost permission names what gives it back", () => {

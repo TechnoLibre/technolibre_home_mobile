@@ -44,7 +44,7 @@ export interface AlbumRef {
 export interface PlayerStringsMap {
     channel: string;
     stop: string;
-    resume_failed?: string;
+    resume_failed: string;
     close_video?: string;
 }
 

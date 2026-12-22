@@ -10,7 +10,12 @@ import { mediaLibraryAvailable } from "../../../plugins/mediaLibraryPlugin";
 import { albumMeta, durationText, trackLabel } from "../../../services/media/mediaFormat";
 import type { ScanState } from "../../../services/media/mediaLibraryService";
 import type { PlayOutcome } from "../../../services/media/mediaPlayerService";
-import type { MediaAlbum, MediaRootKind, MediaTrack } from "../../../services/media/mediaLibraryStore";
+import type {
+    MediaAlbum,
+    MediaPosition,
+    MediaRootKind,
+    MediaTrack,
+} from "../../../services/media/mediaLibraryStore";
 
 /** A track as the album page lists it. */
 interface TrackRow {
@@ -38,6 +43,8 @@ interface AlbumState {
     rootKind: MediaRootKind | null;
     /** Why the last « Lire » or track touch did not start, "" otherwise. */
     status: string;
+    /** Where « Lire » resumes (track and time), "" when the album has no position on one of its files. */
+    resume: string;
 }
 
 /**
@@ -64,6 +71,18 @@ function rowOf(track: MediaTrack, index: number): TrackRow {
     };
 }
 
+/**
+ * The line that says where « Lire » resumes: the label of the stored
+ * position's track and its time; "" without a position, or when its file
+ * is no longer in the album (the player then starts from the first file).
+ */
+export function resumeText(position: MediaPosition | null, tracks: MediaTrack[]): string {
+    if (!position) return "";
+    const track = tracks.find((x) => x.fileName === position.fileName);
+    if (!track) return "";
+    return t("media.album.resume_at", { track: trackLabel(track), time: durationText(position.positionMs) });
+}
+
 /** Logs a failure by its kind only: a message can carry a URI. */
 function warn(what: string, e: unknown): void {
     console.warn(`[media] ${what} failed:`, e instanceof Error ? e.name : typeof e);
@@ -80,10 +99,11 @@ function warn(what: string, e: unknown): void {
  * meanwhile appear. Unmounting unsubscribes.
  *
  * « Lire » plays the album from its stored position (the start when there
- * is none) and a touch on a track plays it from that track; each opens
- * the player once the service took the request. A refusal stays on the
- * page and says why in the status line (errorText); a start superseded by
- * a later gesture says nothing. An id the store does not hold (album gone
+ * is none), said under the button with « Depuis le début » beside it, and
+ * a touch on a track plays it from that track; each opens the player once
+ * the service took the request. A refusal stays on the page and says why
+ * in the status line (errorText); a start superseded by a later gesture
+ * says nothing. An id the store does not hold (album gone
  * after a rescan) shows a « not found » line. Off Android the page says
  * the library exists only in the Android app and calls nothing.
  */
@@ -107,8 +127,12 @@ export class MediaAlbumComponent extends EnhancedComponent {
 
           <div class="media-album__actions">
             <button type="button" id="media-play" class="media-album__btn media-album__btn--primary"
+                    t-att-aria-describedby="state.resume ? 'media-resume-hint' : false"
                     t-on-click="onPlay" t-esc="t('media.album.play')"/>
+            <button t-if="state.resume" type="button" id="media-play-start" class="media-album__btn"
+                    t-on-click="onPlayFromStart" t-esc="t('media.album.play_from_start')"/>
           </div>
+          <p t-if="state.resume" id="media-resume-hint" class="media-album__hint" t-esc="state.resume"/>
           <p id="media-album-status" class="media-album__status" role="status" t-esc="state.status"/>
 
           <ol class="media-album__tracks">
@@ -167,6 +191,7 @@ export class MediaAlbumComponent extends EnhancedComponent {
             loaded: false,
             rootKind: null,
             status: "",
+            resume: "",
         });
         onMounted(() => {
             this.mounted = true;
@@ -191,13 +216,15 @@ export class MediaAlbumComponent extends EnhancedComponent {
     private async load(): Promise<void> {
         const id = this.router.getRouteParams(window.location.pathname).get("id") ?? "";
         try {
-            const [album, tracks] = await Promise.all([
+            const [album, tracks, position] = await Promise.all([
                 this.mediaLibraryStore.getAlbum(id),
                 this.mediaLibraryStore.listTracks(id),
+                this.mediaLibraryStore.getPosition(id),
             ]);
             if (album === null) {
                 this.state.album = null;
                 this.state.rows = [];
+                this.state.resume = "";
                 return;
             }
             const root = await this.mediaLibraryStore.getRoot(album.rootId);
@@ -208,6 +235,7 @@ export class MediaAlbumComponent extends EnhancedComponent {
             this.state.meta = albumMeta(album);
             this.state.coverSrc = album.coverUri ? Capacitor.convertFileSrc(album.coverUri) : null;
             this.state.rows = tracks.map((track, i) => rowOf(track, i));
+            this.state.resume = resumeText(position, tracks);
         } catch (e) {
             warn("read album", e);
         } finally {
@@ -219,25 +247,30 @@ export class MediaAlbumComponent extends EnhancedComponent {
         void this.start();
     }
 
+    onPlayFromStart(): void {
+        void this.start({ fromStart: true });
+    }
+
     onTrack(fileName: string): void {
-        void this.start(fileName);
+        void this.start({ startFile: fileName });
     }
 
     /**
-     * Plays the album (from startFile when given) and opens the player, or
-     * says why it did not start. A touch while a start is pending is
-     * ignored; once the page has left, the outcome changes nothing here.
+     * Plays the album (from its stored position without opts) and opens
+     * the player, or says why it did not start. A touch while a start is
+     * pending is ignored; once the page has left, the outcome changes
+     * nothing here.
      */
-    private async start(startFile?: string): Promise<void> {
+    private async start(opts?: { fromStart?: boolean; startFile?: string }): Promise<void> {
         const album = this.state.album;
         if (!album || this.starting) return;
         this.starting = true;
         this.state.status = "";
         let outcome: PlayOutcome;
         try {
-            outcome = startFile === undefined
+            outcome = opts === undefined
                 ? await this.mediaPlayer.playAlbum(album.id)
-                : await this.mediaPlayer.playAlbum(album.id, { startFile });
+                : await this.mediaPlayer.playAlbum(album.id, opts);
         } catch (e) {
             warn("start album", e);
             outcome = { kind: "failed", code: "failed" };

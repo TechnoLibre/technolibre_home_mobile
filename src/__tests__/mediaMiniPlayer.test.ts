@@ -57,8 +57,23 @@ function empty(over: Partial<PlayerSnapshot> = {}): PlayerSnapshot {
         shuffle: false,
         repeat: "off",
         skipped: null,
+        lastError: null,
         ...over,
     };
+}
+
+function restored(over: Partial<PlayerSnapshot> = {}): PlayerSnapshot {
+    return empty({
+        phase: "restored",
+        album: ALBUM,
+        index: 0,
+        count: 0,
+        item: { fileName: "10 a.flac", title: "Dix", artist: null, kind: "audio", durationMs: null },
+        positionMs: 61_000,
+        at: Date.now(),
+        repeat: "all",
+        ...over,
+    });
 }
 
 function live(over: Partial<PlayerSnapshot> = {}): PlayerSnapshot {
@@ -89,6 +104,7 @@ function fakePlayer(initial: PlayerSnapshot) {
         }),
         toggle: vi.fn(async (): Promise<void> => {}),
         next: vi.fn(async (): Promise<void> => {}),
+        dismiss: vi.fn(async (): Promise<void> => {}),
     };
     const push = (s: PlayerSnapshot): void => {
         current = s;
@@ -158,6 +174,8 @@ describe("miniShown", () => {
         expect(miniShown("live", "/")).toBe(true);
         expect(miniShown("live", "/media/player")).toBe(false);
         expect(miniShown("live", "/media/album/x")).toBe(true);
+        expect(miniShown("restored", "/")).toBe(true);
+        expect(miniShown("restored", "/media/player")).toBe(false);
     });
 });
 
@@ -190,6 +208,27 @@ describe("media mini-player", () => {
         fake.push(live({ playing: false }));
         await settle();
         expect(button("media-mini-toggle").getAttribute("aria-label")).toBe(t("media.player.play"));
+    });
+
+    it("a restored queue shows paused with a close button", async () => {
+        const fake = fakePlayer(restored());
+        await mountMini(fake);
+        expect(el("media-mini")).not.toBeNull();
+        expect(button("media-mini-open").textContent).toContain("Dix");
+        expect(button("media-mini-toggle").getAttribute("aria-label")).toBe(t("media.player.play"));
+        expect(button("media-mini-next").disabled).toBe(true);
+        const close = button("media-mini-close");
+        expect(close.getAttribute("aria-label")).toBe(t("media.mini.close"));
+        close.click();
+        expect(fake.player.dismiss).toHaveBeenCalledTimes(1);
+        button("media-mini-toggle").click();
+        expect(fake.player.toggle).toHaveBeenCalledTimes(1);
+    });
+
+    it("a live queue has no close button and next is enabled", async () => {
+        await mountMini(fakePlayer(live()));
+        expect(el("media-mini-close")).toBeNull();
+        expect(button("media-mini-next").disabled).toBe(false);
     });
 
     it("follows the route", async () => {

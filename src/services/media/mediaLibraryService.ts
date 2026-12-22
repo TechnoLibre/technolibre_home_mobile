@@ -126,6 +126,12 @@ export class MediaLibraryService {
     private listening = false;
     private scanState: ScanState = IDLE;
     private subscribers = new Set<(s: ScanState) => void>();
+    /**
+     * Called with the id of each removed root once its rows are deleted,
+     * so the player stops its album and forgets its positions; a rejection
+     * is logged and the removal still resolves.
+     */
+    onRootRemoved: ((rootId: string) => Promise<void>) | null = null;
 
     constructor(
         readonly store: MediaLibraryStore,
@@ -214,7 +220,8 @@ export class MediaLibraryService {
     /**
      * Removes the root with its albums, tracks, positions and covers, and
      * gives a folder's grant back (a refusal is logged, the root still
-     * goes). A run under way writes nothing more for that root.
+     * goes), then calls onRootRemoved. A run under way writes nothing more
+     * for that root.
      */
     async removeRoot(id: string): Promise<void> {
         this.removed.add(id);
@@ -238,6 +245,13 @@ export class MediaLibraryService {
                 }
             }
             await this.store.deleteRoot(id);
+            if (this.onRootRemoved) {
+                try {
+                    await this.onRootRemoved(id);
+                } catch (e) {
+                    warn("onRootRemoved", e);
+                }
+            }
             await this.deleteCovers();
         } finally {
             this.removing.delete(id);

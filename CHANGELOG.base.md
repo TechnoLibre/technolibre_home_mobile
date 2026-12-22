@@ -1260,6 +1260,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   album's track and second, and the last queue, on the phone; with the
   app closed, a headset's Play button or Android's media card resumes
   where it stopped
+- **Media library: resume in the app** — « Play » on an album resumes at
+  its track and second, said under the button, and « From the start »
+  sits beside it; after the app was closed, the mini-player comes back
+  paused on the last queue, and its ✕ puts it away. Removing a folder
+  stops its album and forgets its positions
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
@@ -3499,6 +3504,11 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   piste et la seconde de chaque album, et la dernière file, sur le
   téléphone ; appli fermée, le bouton Lecture d'un casque ou la carte
   média d'Android reprend là où la lecture s'était arrêtée
+- **Bibliothèque média : reprise dans l'appli** — « Lire » sur un album
+  reprend à sa piste et à sa seconde, dites sous le bouton, et « Depuis le
+  début » est à côté ; après la fermeture de l'appli, le mini-lecteur
+  revient en pause sur la dernière file, et son ✕ le range. Retirer un
+  dossier arrête son album et oublie ses positions
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

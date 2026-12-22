@@ -85,6 +85,13 @@
 		list-style: none;
 	}
 
+	&__hint {
+		margin: 0;
+		color: var(--text-greyed-out);
+		font-size: 0.9rem;
+		overflow-wrap: anywhere;
+	}
+
 	&__status {
 		margin: 0;
 		color: var(--status-error-text);

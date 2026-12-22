@@ -1,4 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { PluginListenerHandle } from "@capacitor/core";
 import { SecureStoragePlugin } from "../__mocks__/capacitor-secure-storage-plugin";
 import { DatabaseService } from "../services/databaseService";
@@ -459,6 +462,27 @@ describe("MediaLibraryService", () => {
         expect(await store.listRoots()).toEqual([]);
     });
 
+    it("a removed root is forgotten by the player", async () => {
+        const { store, service } = await setup();
+        const deleteRoot = vi.spyOn(store, "deleteRoot");
+        const hook = vi.fn(async (_rootId: string): Promise<void> => {});
+        service.onRootRemoved = hook;
+        await service.removeRoot(root().id);
+        expect(hook).toHaveBeenCalledTimes(1);
+        expect(hook).toHaveBeenCalledWith(root().id);
+        expect(hook.mock.invocationCallOrder[0]).toBeGreaterThan(deleteRoot.mock.invocationCallOrder[0]);
+    });
+
+    it("a player that fails to forget the root does not keep it", async () => {
+        const { store, service } = await setup();
+        vi.spyOn(console, "warn").mockImplementation(() => {});
+        service.onRootRemoved = vi.fn(async (): Promise<void> => {
+            throw new Error("unavailable");
+        });
+        await expect(service.removeRoot(root().id)).resolves.toBeUndefined();
+        expect(await store.listRoots()).toEqual([]);
+    });
+
     it("rescanIfStale runs only past 5 minutes", async () => {
         const { store, fake, service, clock } = await setup();
         fake.scans.set(URI_A, [{ result: twoAlbums() }]);
@@ -747,6 +771,18 @@ describe("the phone source", () => {
         expect(fake.api.mediaAccess).toHaveBeenCalledTimes(1);
     });
 
+    it("turning the phone source off makes the player forget it", async () => {
+        const { fake, service } = await setup([]);
+        fake.api.mediaAccess.mockResolvedValueOnce({ audio: "granted", video: "granted" });
+        await service.setPhoneSource(true, "Téléphone");
+        await runEnded(fake, 1);
+        const hook = vi.fn(async (_rootId: string): Promise<void> => {});
+        service.onRootRemoved = hook;
+        await service.setPhoneSource(false, "Téléphone");
+        expect(hook).toHaveBeenCalledWith(PHONE_ROOT_ID);
+        expect(PHONE_ROOT_ID).toBe("phone");
+    });
+
     it("a phone source whose access was withdrawn keeps its albums and says denied", async () => {
         const { store, fake, service } = await setup([]);
         fake.scans.set(PHONE_SCAN, [{ result: phoneScan() }, { error: { code: "denied" } }]);
@@ -841,5 +877,13 @@ describe("the phone source", () => {
         expect(again?.scanError).toBeNull();
         expect(await store.listAlbums()).toHaveLength(1);
         await runEnded(fake, 2);
+    });
+});
+
+describe("the library in the app", () => {
+    it("app.ts hands every removed root to the player", () => {
+        const here = dirname(fileURLToPath(import.meta.url));
+        const app = readFileSync(resolve(here, "..", "js", "app.ts"), "utf8");
+        expect(app).toContain("mediaLibrary.onRootRemoved = (id) => mediaPlayer.forgetRoot(id);");
     });
 });

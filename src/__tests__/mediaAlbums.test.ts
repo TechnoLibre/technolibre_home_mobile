@@ -22,7 +22,7 @@ import { Events } from "../constants/events";
 import { t } from "../i18n";
 import type { ScanState, ScanSummary } from "../services/media/mediaLibraryService";
 import type { PlayOutcome } from "../services/media/mediaPlayerService";
-import type { MediaAlbum, MediaRoot, MediaTrack } from "../services/media/mediaLibraryStore";
+import type { MediaAlbum, MediaPosition, MediaRoot, MediaTrack } from "../services/media/mediaLibraryStore";
 
 const NOW = "2026-01-01T00:00:00.000Z";
 const IDLE: ScanState = { phase: "idle", rootName: null, folders: 0, files: 0, tagsDone: 0, tagsTotal: 0 };
@@ -95,7 +95,12 @@ const FILMS_ALBUM = album(FILMS, "Films", {
 });
 
 /** The library the pages read: roots, albums and tracks held in memory, a subscriber kept. */
-function fakeLibrary(roots: MediaRoot[], albums: MediaAlbum[], tracks: MediaTrack[] = []) {
+function fakeLibrary(
+    roots: MediaRoot[],
+    albums: MediaAlbum[],
+    tracks: MediaTrack[] = [],
+    positions: MediaPosition[] = [],
+) {
     const subscribers: ((s: ScanState) => void)[] = [];
     const unsubscribe = vi.fn((): void => {});
     const store = {
@@ -104,6 +109,8 @@ function fakeLibrary(roots: MediaRoot[], albums: MediaAlbum[], tracks: MediaTrac
         getAlbum: vi.fn(async (id: string): Promise<MediaAlbum | null> => albums.find((a) => a.id === id) ?? null),
         listTracks: vi.fn(async (id: string): Promise<MediaTrack[]> => tracks.filter((x) => x.albumId === id)),
         getRoot: vi.fn(async (id: string): Promise<MediaRoot | null> => roots.find((r) => r.id === id) ?? null),
+        getPosition: vi.fn(async (id: string): Promise<MediaPosition | null> =>
+            positions.find((p) => p.albumId === id) ?? null),
     };
     const library = {
         store,
@@ -425,6 +432,56 @@ describe("media album page", () => {
         await settle();
         expect(host.querySelector("#media-album-status")!.textContent).toBe(t("media.player.error.denied_phone"));
         expect(navigations).toEqual([]);
+    });
+
+    it("album page: a stored position offers resume and from the start", async () => {
+        window.history.pushState({}, "", `/media/album/${DISC}`);
+        const tracks = [track("2 b.flac"), track("10 a.flac", { title: "Dix" })];
+        const position: MediaPosition = {
+            albumId: DISC,
+            rootId: R.id,
+            fileName: "10 a.flac",
+            positionMs: 61_000,
+            updatedAt: NOW,
+        };
+        await mountAlbum(fakeLibrary([R], [DISC_2], tracks, [position]));
+        const hint = host.querySelector("#media-resume-hint")!;
+        expect(hint.textContent).toBe(t("media.album.resume_at", { track: "Dix", time: "1:01" }));
+        const play = host.querySelector<HTMLButtonElement>("#media-play")!;
+        expect(play.getAttribute("aria-describedby")).toBe("media-resume-hint");
+        play.click();
+        await settle();
+        expect(player.playAlbum).toHaveBeenLastCalledWith(DISC);
+        app?.destroy();
+        app = null;
+        await mountAlbum(fakeLibrary([R], [DISC_2], tracks, [position]));
+        const fromStart = host.querySelector<HTMLButtonElement>("#media-play-start")!;
+        expect(fromStart.textContent).toBe(t("media.album.play_from_start"));
+        fromStart.click();
+        await settle();
+        expect(player.playAlbum).toHaveBeenLastCalledWith(DISC, { fromStart: true });
+        expect(navigations).toEqual(["/media/player", "/media/player"]);
+    });
+
+    it("album page: without a position neither resume nor from the start shows", async () => {
+        window.history.pushState({}, "", `/media/album/${DISC}`);
+        await mountAlbum(fakeLibrary([R], [DISC_2], [track("2 b.flac")]));
+        expect(host.querySelector("#media-resume-hint")).toBeNull();
+        expect(host.querySelector("#media-play-start")).toBeNull();
+    });
+
+    it("album page: a position on a file no longer in the album shows no resume", async () => {
+        window.history.pushState({}, "", `/media/album/${DISC}`);
+        const position: MediaPosition = {
+            albumId: DISC,
+            rootId: R.id,
+            fileName: "gone.flac",
+            positionMs: 61_000,
+            updatedAt: NOW,
+        };
+        await mountAlbum(fakeLibrary([R], [DISC_2], [track("2 b.flac")], [position]));
+        expect(host.querySelector("#media-resume-hint")).toBeNull();
+        expect(host.querySelector("#media-play-start")).toBeNull();
     });
 
     it("album page: an unknown id says so", async () => {

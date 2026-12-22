@@ -9,9 +9,11 @@ import {
     MediaPlayerService,
     PlayerSnapshot,
     nextRepeat,
+    playerStrings,
     positionAt,
 } from "../services/media/mediaPlayerService";
 import type {
+    AlbumRef,
     LastSession,
     MediaPlayerPluginApi,
     PlayAlbumRequest,
@@ -110,6 +112,7 @@ const live = (over: Partial<PlayerState> = {}): PlayerState => state({
 function fakePlayer() {
     const stateListeners: ((s: PlayerState) => void)[] = [];
     const skipListeners: ((s: TrackSkipped) => void)[] = [];
+    const savedListeners: ((p: SavedPosition) => void)[] = [];
     const current = { state: state(), playError: null as unknown };
     const level: VolumeLevel = { level: 7, max: 15 };
     const api = {
@@ -138,13 +141,15 @@ function fakePlayer() {
         ): Promise<PluginListenerHandle> => {
             if (event === "state") stateListeners.push(fn as (s: PlayerState) => void);
             else if (event === "trackSkipped") skipListeners.push(fn as (s: TrackSkipped) => void);
+            else savedListeners.push(fn as (p: SavedPosition) => void);
             return { remove: async () => undefined };
         }),
     };
     const plugin: MediaPlayerPluginApi = api;
     const emitState = (s: PlayerState) => stateListeners.forEach((fn) => fn(s));
     const emitSkipped = (s: TrackSkipped) => skipListeners.forEach((fn) => fn(s));
-    return { api, plugin, current, level, emitState, emitSkipped };
+    const emitSaved = (p: SavedPosition) => savedListeners.forEach((fn) => fn(p));
+    return { api, plugin, current, level, emitState, emitSkipped, emitSaved };
 }
 
 async function setup() {
@@ -160,6 +165,9 @@ async function setup() {
     const service = new MediaPlayerService(fake.plugin, store, () => NOW);
     return { store, fake, service, id };
 }
+
+/** Lets the reads an event started (lastSession, the store) end. */
+const settle = () => new Promise((r) => setTimeout(r, 0));
 
 const sent = (fake: ReturnType<typeof fakePlayer>): PlayAlbumRequest => {
     const calls = fake.api.playAlbum.mock.calls;
@@ -179,6 +187,7 @@ const snapshotOf = (over: Partial<PlayerSnapshot>): PlayerSnapshot => ({
     shuffle: false,
     repeat: "off",
     skipped: null,
+    lastError: null,
     ...over,
 });
 
@@ -203,7 +212,11 @@ describe("MediaPlayerService.playAlbum", () => {
                 "2 b.flac": { title: "Deux", artist: "Example Artist" },
                 "10 a.flac": { title: null, artist: null },
             },
-            strings: { channel: t("media.native.channel"), stop: t("media.native.stop") },
+            strings: {
+                channel: t("media.native.channel"),
+                stop: t("media.native.stop"),
+                resume_failed: t("media.native.resume_failed"),
+            },
         });
     });
 
@@ -249,6 +262,7 @@ describe("MediaPlayerService snapshot", () => {
         expect(service.snapshot().at).toBe(999_000);
         expect(seen).toHaveLength(1);
         fake.emitState(state({ active: false }));
+        await settle();
         expect(service.snapshot().phase).toBe("empty");
         expect(seen).toHaveLength(2);
         unsubscribe();
@@ -284,6 +298,7 @@ describe("MediaPlayerService snapshot", () => {
         fake.emitState(live());
         expect(service.snapshot().phase).toBe("live");
         fake.emitState(state({ active: false, count: 2 }));
+        await settle();
         expect(service.snapshot().phase).toBe("empty");
         expect(service.snapshot().playing).toBe(false);
     });
@@ -351,5 +366,194 @@ describe("MediaPlayerService commands", () => {
         const { fake, service } = await setup();
         expect(await service.volume("up")).toEqual({ level: 7, max: 15 });
         expect(fake.api.adjustVolume).toHaveBeenCalledWith({ direction: "up" });
+    });
+});
+
+describe("MediaPlayerService resume", () => {
+    const session = (albumRef: AlbumRef): LastSession => ({
+        album: albumRef,
+        fileName: "10 a.flac",
+        positionMs: 61_000,
+        shuffle: false,
+        repeat: "all",
+        title: "Dix",
+    });
+
+    const refOf = (id: string, rootId = ROOT_ID): AlbumRef => ({
+        albumId: id,
+        albumName: "Disc 2",
+        rootId,
+        rootKind: "saf",
+        rootUri: ROOT_URI,
+        relPath: "Disc 2",
+    });
+
+    it("restoring the last queue at launch plays nothing", async () => {
+        const { fake, service, id } = await setup();
+        fake.api.lastSession.mockResolvedValue({ session: session(refOf(id)) });
+        await service.start();
+        const s = service.snapshot();
+        expect(s.phase).toBe("restored");
+        expect(s.item?.title).toBe("Dix");
+        expect(s.item?.fileName).toBe("10 a.flac");
+        expect(s.positionMs).toBe(61_000);
+        expect(s.repeat).toBe("all");
+        expect(s.album?.albumId).toBe(id);
+        expect(s.playing).toBe(false);
+        expect(fake.api.play).not.toHaveBeenCalled();
+        expect(fake.api.resumeLast).not.toHaveBeenCalled();
+        expect(fake.api.playAlbum).not.toHaveBeenCalled();
+    });
+
+    it("start mirrors the positions saved while the app was closed", async () => {
+        const { store, fake, service, id } = await setup();
+        await store.setPosition({ albumId: id, rootId: ROOT_ID, fileName: "2 b.flac", positionMs: 5000, updatedAt: UPDATED });
+        const newer: SavedPosition = {
+            albumId: id,
+            rootId: ROOT_ID,
+            fileName: "10 a.flac",
+            positionMs: 61_000,
+            updatedAt: "2026-01-01T00:00:01.000Z",
+        };
+        fake.api.positions.mockResolvedValue({ positions: [newer] });
+        await service.start();
+        expect(await store.getPosition(id)).toEqual(newer);
+    });
+
+    it("a saved-position event is mirrored", async () => {
+        const { store, fake, service, id } = await setup();
+        await service.start();
+        const saved: SavedPosition = {
+            albumId: id,
+            rootId: ROOT_ID,
+            fileName: "2 b.flac",
+            positionMs: 12_000,
+            updatedAt: "2026-01-02T00:00:00.000Z",
+        };
+        fake.emitSaved(saved);
+        await vi.waitFor(async () => expect(await store.getPosition(id)).toEqual(saved));
+    });
+
+    it("after Stop the bar shows the stopped queue paused", async () => {
+        const { fake, service, id } = await setup();
+        await service.start();
+        fake.emitState(live({ album: refOf(id) }));
+        expect(service.snapshot().phase).toBe("live");
+        fake.api.lastSession.mockResolvedValue({ session: session(refOf(id)) });
+        fake.emitState(state({ active: false, count: 2 }));
+        await settle();
+        expect(service.snapshot().phase).toBe("restored");
+        expect(service.snapshot().playing).toBe(false);
+        fake.emitState(live({ album: refOf(id) }));
+        fake.api.lastSession.mockResolvedValue({ session: null });
+        fake.emitState(state({ active: false }));
+        await settle();
+        expect(service.snapshot().phase).toBe("empty");
+        expect(fake.api.play).not.toHaveBeenCalled();
+    });
+
+    it("a live state that arrives while the last session is read wins", async () => {
+        const { fake, service, id } = await setup();
+        await service.start();
+        let answer: (v: { session: LastSession | null }) => void = () => {};
+        fake.api.lastSession.mockImplementationOnce(() => new Promise((r) => (answer = r)));
+        fake.emitState(state({ active: false }));
+        fake.emitState(live({ album: refOf(id) }));
+        answer({ session: session(refOf(id)) });
+        await settle();
+        expect(service.snapshot().phase).toBe("live");
+    });
+
+    it("refresh reads the last session too", async () => {
+        const { fake, service, id } = await setup();
+        await service.start();
+        expect(service.snapshot().phase).toBe("empty");
+        fake.api.lastSession.mockResolvedValue({ session: session(refOf(id)) });
+        await service.refresh();
+        expect(service.snapshot().phase).toBe("restored");
+        expect(fake.api.positions).toHaveBeenCalledTimes(2);
+        expect(fake.api.play).not.toHaveBeenCalled();
+    });
+
+    it("the strings carry the resume notice", () => {
+        expect(playerStrings()).toEqual({
+            channel: t("media.native.channel"),
+            stop: t("media.native.stop"),
+            resume_failed: t("media.native.resume_failed"),
+        });
+    });
+
+    it("toggle on a restored queue resumes it with the strings", async () => {
+        const { fake, service, id } = await setup();
+        fake.api.lastSession.mockResolvedValue({ session: session(refOf(id)) });
+        await service.start();
+        await service.toggle();
+        expect(fake.api.resumeLast).toHaveBeenCalledTimes(1);
+        expect(fake.api.resumeLast).toHaveBeenCalledWith({ strings: playerStrings() });
+        expect(fake.api.play).not.toHaveBeenCalled();
+        expect(service.snapshot().lastError).toBeNull();
+        fake.api.resumeLast.mockRejectedValueOnce({ code: "not_found" });
+        await service.toggle();
+        expect(service.snapshot().lastError).toBe("not_found");
+        expect(service.snapshot().phase).toBe("restored");
+        fake.emitState(live({ album: refOf(id) }));
+        expect(service.snapshot().lastError).toBeNull();
+    });
+
+    it("dismiss empties the bar", async () => {
+        const { fake, service, id } = await setup();
+        fake.api.lastSession.mockResolvedValue({ session: session(refOf(id)) });
+        await service.start();
+        expect(service.snapshot().phase).toBe("restored");
+        await service.dismiss();
+        expect(fake.api.dismiss).toHaveBeenCalledTimes(1);
+        expect(service.snapshot().phase).toBe("empty");
+    });
+
+    it("forgetting the playing root empties it, another root leaves it", async () => {
+        const { fake, service, id } = await setup();
+        await service.start();
+        fake.emitState(live({ album: refOf(id, "r1") }));
+        await service.forgetRoot("r2");
+        expect(service.snapshot().phase).toBe("live");
+        await service.forgetRoot("r1");
+        expect(service.snapshot().phase).toBe("empty");
+        expect(fake.api.forgetRoot).toHaveBeenCalledTimes(2);
+        expect(fake.api.forgetRoot).toHaveBeenLastCalledWith({ rootId: "r1" });
+    });
+});
+
+describe("MediaPlayerService position mirror", () => {
+    it("a saved-position event during the start's mirror is written after it", async () => {
+        const { store, fake, service, id } = await setup();
+        const older: SavedPosition = { albumId: id, rootId: ROOT_ID, fileName: "2 b.flac", positionMs: 1000, updatedAt: "2026-01-02T00:00:00.000Z" };
+        const newer: SavedPosition = { ...older, positionMs: 9000, updatedAt: "2026-01-02T00:00:09.000Z" };
+        fake.api.positions.mockResolvedValueOnce({ positions: [older] });
+        const read = store.getPosition.bind(store);
+        let open: () => void = () => {};
+        const gate = new Promise<void>((r) => (open = r));
+        const getPosition = vi.spyOn(store, "getPosition").mockImplementationOnce(async (albumId) => {
+            const row = await read(albumId);
+            await gate;
+            return row;
+        });
+        const started = service.start();
+        await vi.waitFor(() => expect(getPosition).toHaveBeenCalledTimes(1));
+        fake.emitSaved(newer);
+        await settle();
+        open();
+        await started;
+        await vi.waitFor(() => expect(getPosition).toHaveBeenCalledTimes(2));
+        await settle();
+        expect(await store.getPosition(id)).toEqual(newer);
+    });
+
+    it("a refused positions read leaves the snapshot and the index as they are", async () => {
+        const { store, fake, service, id } = await setup();
+        vi.spyOn(console, "warn").mockImplementation(() => {});
+        fake.api.positions.mockRejectedValueOnce(new Error("closed"));
+        await expect(service.start()).resolves.toBeUndefined();
+        expect(service.snapshot().phase).toBe("empty");
+        expect(await store.getPosition(id)).toBeNull();
     });
 });

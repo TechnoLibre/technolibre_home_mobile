@@ -1416,6 +1416,11 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   piste et la seconde de chaque album, et la dernière file, sur le
   téléphone ; appli fermée, le bouton Lecture d'un casque ou la carte
   média d'Android reprend là où la lecture s'était arrêtée
+- **Bibliothèque média : reprise dans l'appli** — « Lire » sur un album
+  reprend à sa piste et à sa seconde, dites sous le bouton, et « Depuis le
+  début » est à côté ; après la fermeture de l'appli, le mini-lecteur
+  revient en pause sur la dernière file, et son ✕ le range. Retirer un
+  dossier arrête son album et oublie ses positions
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

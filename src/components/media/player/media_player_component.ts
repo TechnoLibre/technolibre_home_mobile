@@ -11,6 +11,7 @@ import type { MediaRootKind } from "../../../services/media/mediaLibraryStore";
 import {
     POSITION_TICK_MS,
     codeOf,
+    emptySnapshot,
     positionAt,
     type PlayOutcome,
     type PlayerSnapshot,
@@ -102,7 +103,13 @@ function warn(what: string, e: unknown): void {
  * cancelled touch, a lost focus or another item lets it follow the player
  * again. The volume line is a live region, so a press is spoken.
  * The status line says the last skipped file, or the failure of the
- * person's last command. Unmounting unsubscribes and clears the interval.
+ * person's last command or of the last resume.
+ *
+ * A restored queue (the last one kept, nothing active) lives only in the
+ * phone's storage: its place in the queue is not shown, and previous,
+ * next, seek, shuffle, repeat and Stop are disabled. Play resumes it, the
+ * volume buttons act on the music stream, and a touch on a file plays
+ * the album from there. Unmounting unsubscribes and clears the interval.
  * Off Android the screen says the library exists only in the Android app
  * and reads nothing.
  */
@@ -130,7 +137,7 @@ export class MediaPlayerComponent extends EnhancedComponent {
                 <p t-if="state.snap.item and state.snap.item.artist" id="media-player-artist"
                    class="media-player__artist" t-esc="state.snap.item.artist"/>
                 <p id="media-player-album" class="media-player__album" t-esc="albumName"/>
-                <p class="media-player__place"
+                <p t-if="!restored" class="media-player__place"
                    t-esc="t('media.player.track_of', { index: state.snap.index + 1, count: state.snap.count })"/>
               </div>
             </div>
@@ -138,7 +145,7 @@ export class MediaPlayerComponent extends EnhancedComponent {
             <div class="media-player__seek">
               <input type="range" id="media-player-seek" class="media-player__range" min="0"
                      t-att-max="durationMs" step="1000" t-att-value="shownPosition"
-                     t-att-disabled="durationMs === 0"
+                     t-att-disabled="restored or durationMs === 0"
                      t-att-aria-label="t('media.player.seek')" t-att-aria-valuetext="elapsedText"
                      t-on-input="onSeekInput" t-on-change="onSeekChange"
                      t-on-pointercancel="onSeekCancel" t-on-blur="onSeekCancel"/>
@@ -149,22 +156,22 @@ export class MediaPlayerComponent extends EnhancedComponent {
             </div>
 
             <div class="media-player__transport">
-              <button type="button" id="media-player-prev" class="media-player__btn"
+              <button type="button" id="media-player-prev" class="media-player__btn" t-att-disabled="restored"
                       t-att-aria-label="t('media.player.previous')" t-on-click="onPrevious">⏮</button>
               <button type="button" id="media-player-toggle" class="media-player__btn media-player__btn--primary"
                       t-att-aria-label="state.snap.playing ? t('media.player.pause') : t('media.player.play')"
                       t-on-click="onToggle" t-esc="state.snap.playing ? '⏸' : '▶'"/>
-              <button type="button" id="media-player-next" class="media-player__btn"
+              <button type="button" id="media-player-next" class="media-player__btn" t-att-disabled="restored"
                       t-att-aria-label="t('media.player.next')" t-on-click="onNext">⏭</button>
             </div>
 
             <div class="media-player__modes">
-              <button type="button" id="media-player-shuffle" class="media-player__btn"
+              <button type="button" id="media-player-shuffle" class="media-player__btn" t-att-disabled="restored"
                       t-att-class="{ 'media-player__btn--on': state.snap.shuffle }"
                       t-att-aria-label="t('media.player.shuffle')"
                       t-att-aria-pressed="state.snap.shuffle ? 'true' : 'false'"
                       t-on-click="onShuffle">🔀</button>
-              <button type="button" id="media-player-repeat" class="media-player__btn"
+              <button type="button" id="media-player-repeat" class="media-player__btn" t-att-disabled="restored"
                       t-att-class="{ 'media-player__btn--on': state.snap.repeat !== 'off' }"
                       t-att-aria-label="repeatText" t-on-click="onRepeat"
                       t-esc="state.snap.repeat === 'one' ? '🔂' : '🔁'"/>
@@ -176,7 +183,7 @@ export class MediaPlayerComponent extends EnhancedComponent {
             </div>
 
             <div class="media-player__actions">
-              <button type="button" id="media-player-stop" class="media-player__btn"
+              <button type="button" id="media-player-stop" class="media-player__btn" t-att-disabled="restored"
                       t-on-click="onStop" t-esc="t('media.player.stop')"/>
             </div>
           </t>
@@ -207,6 +214,11 @@ export class MediaPlayerComponent extends EnhancedComponent {
             { label: t("nav.home"), url: "/" },
             { label: t("media.title"), url: "/media" },
         ];
+    }
+
+    /** The last queue shown paused: nothing active in the service. */
+    get restored(): boolean {
+        return this.state.snap.phase === "restored";
     }
 
     get itemTitle(): string {
@@ -242,9 +254,14 @@ export class MediaPlayerComponent extends EnhancedComponent {
         return this.state.snap.album?.rootKind ?? null;
     }
 
-    /** The failure of the person's last command, else the last skipped file, else "". */
+    /**
+     * The failure of the person's last command, else of the last resume
+     * (a superseded one says nothing), else the last skipped file, else "".
+     */
     get statusText(): string {
         if (this.state.error) return this.state.error;
+        const lastError = this.state.snap.lastError;
+        if (lastError !== null) return failureShown(lastError) ? errorText(lastError, this.rootKind) : "";
         const skipped = this.state.snap.skipped;
         if (!skipped) return "";
         if (skipped.fileName === null) return errorText("empty", this.rootKind);
@@ -257,20 +274,7 @@ export class MediaPlayerComponent extends EnhancedComponent {
 
     setup() {
         this.state = useState<PlayerScreenState>({
-            snap: {
-                phase: "empty",
-                playing: false,
-                buffering: false,
-                album: null,
-                index: 0,
-                count: 0,
-                item: null,
-                positionMs: 0,
-                at: 0,
-                shuffle: false,
-                repeat: "off",
-                skipped: null,
-            },
+            snap: emptySnapshot(0),
             now: Date.now(),
             rows: [],
             coverSrc: null,

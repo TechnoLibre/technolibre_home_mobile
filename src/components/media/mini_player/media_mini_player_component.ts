@@ -4,7 +4,7 @@ import { Capacitor } from "@capacitor/core";
 import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { Events } from "../../../constants/events";
 import { mediaPlayerAvailable } from "../../../plugins/mediaPlayerPlugin";
-import type { PlayerPhase, PlayerSnapshot } from "../../../services/media/mediaPlayerService";
+import { emptySnapshot, type PlayerPhase, type PlayerSnapshot } from "../../../services/media/mediaPlayerService";
 
 /** Path prefix of the player screen, which shows everything the bar does. */
 const PLAYER_PATH = "/media/player";
@@ -36,7 +36,9 @@ function warn(what: string, e: unknown): void {
  * per album), the playing file's title and the album's name in one
  * button that opens /media/player, then play/pause and next, which only
  * forward a command; a failed command is logged and the next snapshot
- * shows the real state. The route is followed as NavbarComponent does
+ * shows the real state. A restored queue (the last one kept, nothing
+ * active) shows paused, next disabled, with a close button that puts it
+ * away (dismiss). The route is followed as NavbarComponent does
  * (ROUTER_NAVIGATION and popstate); unmounting removes both listeners
  * and the subscription. Off Android the bar renders nothing and reads
  * nothing.
@@ -57,7 +59,9 @@ export class MediaMiniPlayerComponent extends EnhancedComponent {
                 t-att-aria-label="state.snap.playing ? t('media.player.pause') : t('media.player.play')"
                 t-on-click="onToggle" t-esc="state.snap.playing ? '⏸' : '▶'"/>
         <button type="button" id="media-mini-next" class="media-mini__btn"
-                t-att-aria-label="t('media.player.next')" t-on-click="onNext">⏭</button>
+                t-att-disabled="restored" t-att-aria-label="t('media.player.next')" t-on-click="onNext">⏭</button>
+        <button t-if="restored" type="button" id="media-mini-close" class="media-mini__btn"
+                t-att-aria-label="t('media.mini.close')" t-on-click="onClose">✕</button>
       </div>
     `;
 
@@ -71,6 +75,10 @@ export class MediaMiniPlayerComponent extends EnhancedComponent {
         return this.available && miniShown(this.state.snap.phase, this.state.path);
     }
 
+    get restored(): boolean {
+        return this.state.snap.phase === "restored";
+    }
+
     get itemTitle(): string {
         return this.state.snap.item?.title ?? "";
     }
@@ -81,20 +89,7 @@ export class MediaMiniPlayerComponent extends EnhancedComponent {
 
     setup() {
         this.state = useState<MiniState>({
-            snap: {
-                phase: "empty",
-                playing: false,
-                buffering: false,
-                album: null,
-                index: 0,
-                count: 0,
-                item: null,
-                positionMs: 0,
-                at: 0,
-                shuffle: false,
-                repeat: "off",
-                skipped: null,
-            },
+            snap: emptySnapshot(0),
             path: window.location.pathname,
             coverSrc: null,
         });
@@ -153,5 +148,9 @@ export class MediaMiniPlayerComponent extends EnhancedComponent {
 
     onNext(): void {
         this.mediaPlayer.next().catch((e: unknown) => warn("next", e));
+    }
+
+    onClose(): void {
+        this.mediaPlayer.dismiss().catch((e: unknown) => warn("dismiss", e));
     }
 }

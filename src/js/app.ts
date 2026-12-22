@@ -283,6 +283,9 @@ async function startApp() {
 	// The player's snapshot: start() reads the native state and plays nothing.
 	const mediaPlayer = new MediaPlayerService(MediaPlayer, mediaLibraryStore);
 	if (isNative && mediaPlayerAvailable()) {
+		// A removed root (or the phone source turned off) stops its album and
+		// takes its native positions and last queue.
+		mediaLibrary.onRootRemoved = (id) => mediaPlayer.forgetRoot(id);
 		void mediaPlayer.start().catch((e) => console.warn("[boot] media player not started:", e));
 	}
 

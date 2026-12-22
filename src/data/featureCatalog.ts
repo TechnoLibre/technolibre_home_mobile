@@ -12718,6 +12718,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "android/app/src/main/java/ca/erplibre/home/media/IsoTime.java",
                     "android/app/src/main/java/ca/erplibre/home/media/PlayerButtonReceiver.java",
                     "android/app/src/main/java/ca/erplibre/home/media/MediaPlaybackService.java",
+                    "src/services/media/positionSync.ts",
+                    "src/services/media/mediaPlayerService.ts",
                 ],
                 tests: [
                     "android/app/src/test/java/ca/erplibre/home/media/ResumePolicyTest.java",
@@ -12725,6 +12727,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "android/app/src/test/java/ca/erplibre/home/media/LastSessionTest.java",
                     "android/app/src/test/java/ca/erplibre/home/media/IsoTimeTest.java",
                     "android/app/src/test/java/ca/erplibre/home/media/MediaPlaybackServiceSourceTest.java",
+                    "src/__tests__/positionSync.test.ts",
+                    "src/__tests__/mediaPlayerService.test.ts",
                 ],
                 dependsOn: ["media.player"],
             },

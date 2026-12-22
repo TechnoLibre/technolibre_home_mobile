@@ -1254,6 +1254,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   album's track and second, and the last queue, on the phone; with the
   app closed, a headset's Play button or Android's media card resumes
   where it stopped
+- **Media library: resume in the app** — « Play » on an album resumes at
+  its track and second, said under the button, and « From the start »
+  sits beside it; after the app was closed, the mini-player comes back
+  paused on the last queue, and its ✕ puts it away. Removing a folder
+  stops its album and forgets its positions
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
