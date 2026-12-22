@@ -1221,6 +1221,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Android 11 and later refuse. Any folder holding audio or video, at any
   depth, becomes an album; a scan runs when the page opens after 5
   minutes, and on « Rescan »
+- **Media library: albums** — a « Media » shortcut on the home page,
+  shown by default, opens the albums, each with its cover (`cover.jpg`,
+  `folder.jpg` or the one embedded in a file), track count and length,
+  searched by folder, artist or album as you type. An album lists its
+  tracks in natural order (« 2 » before « 10 ») with their title, artist
+  and length; « Play » stays disabled until playback comes
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared

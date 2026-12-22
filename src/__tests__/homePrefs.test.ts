@@ -26,9 +26,9 @@ describe("home preferences", () => {
 	it("show every shortcut but « Nouvelle » by default, in the home page's order", () => {
 		const p = defaultHomePrefs();
 		expect(ids(p)).toEqual([...HOME_SHORTCUT_IDS]);
-		expect(ids(p)).toEqual(["notes", "new", "calendar", "map", "servers", "chat", "odoo", "phone"]);
+		expect(ids(p)).toEqual(["notes", "new", "calendar", "map", "servers", "chat", "odoo", "phone", "media"]);
 		expect(p.shortcuts.find((s) => s.id === "new")!.visible).toBe(false);
-		expect(shown(p)).toEqual(["notes", "calendar", "map", "servers", "chat", "odoo", "phone"]);
+		expect(shown(p)).toEqual(["notes", "calendar", "map", "servers", "chat", "odoo", "phone", "media"]);
 		expect(p.sections).toEqual({ stats: true, quickNotes: true, tags: true, startup: true });
 		expect(p).toMatchObject({ quickNotesCount: 4, layout: "grid2", iconSize: "medium" });
 	});
@@ -86,8 +86,16 @@ describe("home preferences", () => {
 			],
 		});
 		const p = parseHomePrefs(raw);
-		expect(ids(p)).toEqual(["chat", "map", "notes", "new", "calendar", "servers", "odoo", "phone"]);
-		expect(p.shortcuts.map((s) => s.visible)).toEqual([false, true, true, false, true, true, true, true]);
+		expect(ids(p)).toEqual(["chat", "map", "notes", "new", "calendar", "servers", "odoo", "phone", "media"]);
+		expect(p.shortcuts.map((s) => s.visible)).toEqual([false, true, true, false, true, true, true, true, true]);
+	});
+
+	it("a layout stored before the media shortcut gets it last, shown", () => {
+		const p = parseHomePrefs(JSON.stringify({
+			shortcuts: [{ id: "phone", visible: true }, { id: "notes", visible: true }],
+		}));
+		expect(ids(p).at(-1)).toBe("media");
+		expect(p.shortcuts.find((s) => s.id === "media")!.visible).toBe(true);
 	});
 
 	it("give each field of an unknown value its default", () => {
@@ -106,11 +114,11 @@ describe("home preferences", () => {
 
 	it("move a shortcut, clamped to the list; an index out of it changes nothing", () => {
 		const d = defaultHomePrefs();
-		expect(ids(moveShortcut(d, 0, 2))).toEqual(["new", "calendar", "notes", "map", "servers", "chat", "odoo", "phone"]);
+		expect(ids(moveShortcut(d, 0, 2))).toEqual(["new", "calendar", "notes", "map", "servers", "chat", "odoo", "phone", "media"]);
 		expect(ids(moveShortcut(d, 7, 0)).slice(0, 2)).toEqual(["phone", "notes"]);
 		expect(ids(moveShortcut(d, 0, 99)).at(-1)).toBe("notes");
 		expect(ids(moveShortcut(d, 3, -5))[0]).toBe("map");
-		expect(moveShortcut(d, 8, 0)).toBe(d);
+		expect(moveShortcut(d, 9, 0)).toBe(d);
 		expect(moveShortcut(d, -1, 0)).toBe(d);
 		expect(ids(d)).toEqual([...HOME_SHORTCUT_IDS]);
 	});
@@ -170,7 +178,7 @@ describe("own shortcuts in the home preferences", () => {
 
 	it("read back own shortcuts in their place among the others", () => {
 		let p = addOwnShortcut(addOwnShortcut(addOwnShortcut(defaultHomePrefs(), note), app), chat);
-		p = moveShortcut(p, 8, 0);
+		p = moveShortcut(p, 9, 0);
 		const back = parseHomePrefs(JSON.stringify(p));
 		expect(back).toEqual(p);
 		expect(ids(back).slice(0, 2)).toEqual(["note:n-1", "notes"]);

@@ -1,0 +1,172 @@
+import { onMounted, onWillUnmount, useState, xml } from "@odoo/owl";
+import { Capacitor } from "@capacitor/core";
+
+import { EnhancedComponent } from "../../../js/enhancedComponent";
+import { t } from "../../../i18n";
+import { HeadingComponent } from "../../heading/heading_component";
+import { mediaLibraryAvailable } from "../../../plugins/mediaLibraryPlugin";
+import { albumMeta, durationText, trackLabel } from "../../../services/media/mediaFormat";
+import type { ScanState } from "../../../services/media/mediaLibraryService";
+import type { MediaAlbum, MediaTrack } from "../../../services/media/mediaLibraryStore";
+
+/** A track as the album page lists it. */
+interface TrackRow {
+    track: MediaTrack;
+    label: string;
+    duration: string;
+    /** The kind icon, read by its aria-label. */
+    icon: string;
+    kindLabel: string;
+}
+
+interface AlbumState {
+    album: MediaAlbum | null;
+    /** Where the album lives: its root's name, then its folder path when it is not the root's own. */
+    where: string;
+    meta: string;
+    coverSrc: string | null;
+    rows: TrackRow[];
+    loaded: boolean;
+}
+
+function rowOf(track: MediaTrack): TrackRow {
+    const video = track.kind === "video";
+    return {
+        track,
+        label: trackLabel(track),
+        duration: durationText(track.durationMs),
+        icon: video ? "🎬" : "🎵",
+        kindLabel: video ? t("media.album.kind_video") : t("media.album.kind_audio"),
+    };
+}
+
+/** Logs a failure by its kind only: a message can carry a URI. */
+function warn(what: string, e: unknown): void {
+    console.warn(`[media] ${what} failed:`, e instanceof Error ? e.name : typeof e);
+}
+
+/**
+ * One album of the media library (`/media/album/:id`).
+ *
+ * At mount the page reads the album, its tracks in file order (the order
+ * the player of a later version follows) and its root from the store. Each
+ * track shows its title tag or its file name, its artist, its length and
+ * its kind; a track whose tags could not be read says so. When a scan run
+ * ends (the library's phase turns idle) the album is read again, so tags
+ * read meanwhile appear. Unmounting unsubscribes.
+ *
+ * « Lire » stays disabled, described by the line that says playback comes
+ * in a later version. An id the store does not hold (album gone after a
+ * rescan) shows a « not found » line. Off Android the page says the library
+ * exists only in the Android app and calls nothing.
+ */
+export class MediaAlbumComponent extends EnhancedComponent {
+    static components = { HeadingComponent };
+
+    static template = xml`
+      <div class="media-album" id="media-album">
+        <HeadingComponent title="title" breadcrumbs="breadcrumbs"/>
+
+        <p t-if="!available" class="media-album__note" t-esc="t('media.android_only')"/>
+        <t t-elif="state.album">
+          <div class="media-album__head">
+            <img t-if="state.coverSrc" class="media-album__cover" t-att-src="state.coverSrc" alt=""/>
+            <div class="media-album__info">
+              <p t-if="state.album.artist" class="media-album__artist" t-esc="state.album.artist"/>
+              <p class="media-album__meta" t-esc="state.meta"/>
+              <p t-if="state.where" class="media-album__where" t-esc="state.where"/>
+            </div>
+          </div>
+
+          <div class="media-album__actions">
+            <button type="button" id="media-play" class="media-album__btn media-album__btn--primary"
+                    disabled="disabled" aria-describedby="media-play-soon" t-esc="t('media.album.play')"/>
+          </div>
+          <p id="media-play-soon" class="media-album__note" t-esc="t('media.album.play_soon')"/>
+
+          <ol class="media-album__tracks">
+            <li t-foreach="state.rows" t-as="row" t-key="row.track.fileName" class="media-album__track">
+              <span class="media-album__kind" role="img" t-att-aria-label="row.kindLabel" t-esc="row.icon"/>
+              <span class="media-album__track-text">
+                <span class="media-album__title" t-att-id="'media-track-' + row_index" t-esc="row.label"/>
+                <span t-if="row.track.artist" class="media-album__track-artist" t-esc="row.track.artist"/>
+                <span t-if="row.track.tags === 'failed'" class="media-album__unreadable"
+                      t-esc="t('media.album.unreadable')"/>
+              </span>
+              <span class="media-album__duration" t-esc="row.duration"/>
+            </li>
+          </ol>
+        </t>
+        <p t-elif="state.loaded" class="media-album__note" t-esc="t('media.album.not_found')"/>
+      </div>
+    `;
+
+    declare state: AlbumState;
+    readonly available = mediaLibraryAvailable();
+    private unsubscribe: (() => void) | null = null;
+    private lastPhase: ScanState["phase"] = "idle";
+
+    get title(): string {
+        return this.state.album?.name ?? t("media.title");
+    }
+
+    get breadcrumbs(): Array<{ label: string; url: string }> {
+        return [
+            { label: t("nav.home"), url: "/" },
+            { label: t("media.title"), url: "/media" },
+        ];
+    }
+
+    setup() {
+        this.state = useState<AlbumState>({
+            album: null,
+            where: "",
+            meta: "",
+            coverSrc: null,
+            rows: [],
+            loaded: false,
+        });
+        onMounted(() => {
+            if (!this.available) return;
+            this.lastPhase = this.mediaLibrary.state().phase;
+            this.unsubscribe = this.mediaLibrary.subscribe((s) => this.onScanState(s));
+            void this.load();
+        });
+        onWillUnmount(() => {
+            this.unsubscribe?.();
+            this.unsubscribe = null;
+        });
+    }
+
+    private onScanState(s: ScanState): void {
+        const ended = s.phase === "idle" && this.lastPhase !== "idle";
+        this.lastPhase = s.phase;
+        if (ended) void this.load();
+    }
+
+    private async load(): Promise<void> {
+        const id = this.router.getRouteParams(window.location.pathname).get("id") ?? "";
+        try {
+            const [album, tracks] = await Promise.all([
+                this.mediaLibraryStore.getAlbum(id),
+                this.mediaLibraryStore.listTracks(id),
+            ]);
+            if (album === null) {
+                this.state.album = null;
+                this.state.rows = [];
+                return;
+            }
+            const root = await this.mediaLibraryStore.getRoot(album.rootId);
+            const where = [root?.name ?? "", album.relPath].filter((p) => p !== "").join(" › ");
+            this.state.album = album;
+            this.state.where = where;
+            this.state.meta = albumMeta(album);
+            this.state.coverSrc = album.coverUri ? Capacitor.convertFileSrc(album.coverUri) : null;
+            this.state.rows = tracks.map(rowOf);
+        } catch (e) {
+            warn("read album", e);
+        } finally {
+            this.state.loaded = true;
+        }
+    }
+}

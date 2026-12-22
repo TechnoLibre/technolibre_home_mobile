@@ -1227,6 +1227,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Android 11 and later refuse. Any folder holding audio or video, at any
   depth, becomes an album; a scan runs when the page opens after 5
   minutes, and on « Rescan »
+- **Media library: albums** — a « Media » shortcut on the home page,
+  shown by default, opens the albums, each with its cover (`cover.jpg`,
+  `folder.jpg` or the one embedded in a file), track count and length,
+  searched by folder, artist or album as you type. An album lists its
+  tracks in natural order (« 2 » before « 10 ») with their title, artist
+  and length; « Play » stays disabled until playback comes
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
@@ -3423,6 +3429,13 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   suivants refusent. Tout dossier qui contient de l'audio ou de la vidéo,
   à n'importe quelle profondeur, devient un album ; un balayage se lance
   quand la page s'ouvre après 5 minutes, et sur « Rebalayer »
+- **Bibliothèque média : albums** — un raccourci « Médias » sur l'accueil,
+  affiché par défaut, ouvre les albums, chacun avec sa pochette
+  (`cover.jpg`, `folder.jpg` ou celle intégrée à un fichier), son nombre
+  de pistes et sa durée, cherchés par dossier, artiste ou album pendant la
+  frappe. Un album liste ses pistes en ordre naturel (« 2 » avant « 10 »)
+  avec leur titre, leur artiste et leur durée ; « Lire » reste désactivé
+  jusqu'à l'arrivée de la lecture
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

@@ -346,6 +346,7 @@ export class HomeComponent extends EnhancedComponent {
             case "chat": return this.onChatClick();
             case "odoo": return this.onApplicationsClick();
             case "phone": return this.onPhoneClick();
+            case "media": return this.onMediaClick();
         }
     }
 
@@ -514,6 +515,10 @@ export class HomeComponent extends EnhancedComponent {
 
     onMapClick() {
         this.eventBus.trigger(Events.ROUTER_NAVIGATION, {url: "/map"});
+    }
+
+    onMediaClick() {
+        this.eventBus.trigger(Events.ROUTER_NAVIGATION, {url: "/media"});
     }
 
     onApplicationsClick() {

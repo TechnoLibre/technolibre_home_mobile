@@ -72,6 +72,7 @@ NAMES = {
     "chat": "Clavardage",
     "odoo": "Odoo",
     "phone": "Téléphone",
+    "media": "Médias",
 }
 #: The information cards (homePrefs.ts HOME_WIDGET_IDS), in their order on the home page, and their titles (fr.ts).
 WIDGETS = {

@@ -39,6 +39,8 @@ import { OptionsStreamDeckLogComponent } from "../components/options/streamdeck/
 import { OptionsTorchComponent } from "../components/options/torch/options_torch_component";
 import { OptionsHomeComponent } from "../components/options/home/options_home_component";
 import { MediaRootsComponent } from "../components/media/roots/media_roots_component";
+import { MediaAlbumsComponent } from "../components/media/albums/media_albums_component";
+import { MediaAlbumComponent } from "../components/media/album/media_album_component";
 import { OptionsRepairGuideComponent } from "../components/options/guides/options_repair_guide_component";
 import { OptionsFreeOsGuideComponent } from "../components/options/guides/options_free_os_guide_component";
 import { LEGACY_GUIDE_ROUTES } from "../components/options/guides/guide_routes";
@@ -119,6 +121,8 @@ export const routes: Route[] = gateDeveloperRoutes([
 	{ pathname: "/options/nfc_settings", component: OptionsNfcSettingsComponent },
 	{ pathname: "/nfc/received", component: NfcReceivedComponent },
 	{ pathname: "/options/qr", component: OptionsQrComponent },
+	{ pathname: "/media/album/:id", component: MediaAlbumComponent },
+	{ pathname: "/media", component: MediaAlbumsComponent },
 	{ pathname: "/phone", component: PhoneDialerComponent },
 	{ pathname: "/map/zones", component: MapZonesComponent },
 	{ pathname: "/map/sources", component: MapSourcesComponent },

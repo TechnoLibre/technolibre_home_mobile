@@ -1379,6 +1379,13 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   suivants refusent. Tout dossier qui contient de l'audio ou de la vidéo,
   à n'importe quelle profondeur, devient un album ; un balayage se lance
   quand la page s'ouvre après 5 minutes, et sur « Rebalayer »
+- **Bibliothèque média : albums** — un raccourci « Médias » sur l'accueil,
+  affiché par défaut, ouvre les albums, chacun avec sa pochette
+  (`cover.jpg`, `folder.jpg` ou celle intégrée à un fichier), son nombre
+  de pistes et sa durée, cherchés par dossier, artiste ou album pendant la
+  frappe. Un album liste ses pistes en ordre naturel (« 2 » avant « 10 »)
+  avec leur titre, leur artiste et leur durée ; « Lire » reste désactivé
+  jusqu'à l'arrivée de la lecture
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

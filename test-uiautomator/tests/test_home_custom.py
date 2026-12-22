@@ -21,7 +21,7 @@ from scenarios import home_custom as scenario  # noqa: E402
 from uia import home_custom  # noqa: E402
 from uia.nodes import parse_dump  # noqa: E402
 
-ORDER = ["notes", "new", "calendar", "map", "servers", "chat", "odoo", "phone"]
+ORDER = ["notes", "new", "calendar", "map", "servers", "chat", "odoo", "phone", "media"]
 
 
 def screen(*children: str) -> list:
@@ -81,14 +81,14 @@ class HomeTest(unittest.TestCase):
 
     def test_expected_home_leaves_off_hidden_and_phone_without_the_role(self):
         states = {s: s != "new" for s in ORDER}
-        self.assertEqual(home_custom.expected_home(ORDER, states, dialer=False), ["notes", "calendar", "map", "servers", "chat", "odoo"])
-        self.assertEqual(home_custom.expected_home(ORDER, states, dialer=True)[-1], "phone")
+        self.assertEqual(home_custom.expected_home(ORDER, states, dialer=False), ["notes", "calendar", "map", "servers", "chat", "odoo", "media"])
+        self.assertEqual(home_custom.expected_home(ORDER, states, dialer=True)[-2:], ["phone", "media"])
 
     def test_home_matches_with_or_without_phone(self):
         states = {s: s != "new" for s in ORDER}
-        without = ["notes", "calendar", "map", "servers", "chat", "odoo"]
+        without = ["notes", "calendar", "map", "servers", "chat", "odoo", "media"]
         self.assertTrue(home_custom.home_matches(without, ORDER, states))
-        self.assertTrue(home_custom.home_matches(without + ["phone"], ORDER, states))
+        self.assertTrue(home_custom.home_matches(without[:-1] + ["phone", "media"], ORDER, states))
         self.assertFalse(home_custom.home_matches(["calendar", "notes", *without[2:]], ORDER, states))
         self.assertFalse(home_custom.home_matches(["notes", "new", *without[1:]], ORDER, states))
 

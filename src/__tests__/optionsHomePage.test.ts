@@ -89,7 +89,7 @@ afterEach(() => {
 describe("Options › Personnaliser l'accueil", () => {
 	it("lists every shortcut with a named switch, « Nouvelle » off and the others on", async () => {
 		await mountPage();
-		expect(rowIds()).toEqual(["notes", "new", "calendar", "map", "servers", "chat", "odoo", "phone"]);
+		expect(rowIds()).toEqual(["notes", "new", "calendar", "map", "servers", "chat", "odoo", "phone", "media"]);
 		for (const id of rowIds()) {
 			const sw = row(id!).querySelector<HTMLInputElement>("input[role=switch]")!;
 			expect(sw.checked, id).toBe(id !== "new");
@@ -120,7 +120,7 @@ describe("Options › Personnaliser l'accueil", () => {
 		await settle();
 		expect(rowIds().slice(0, 3)).toEqual(["new", "notes", "calendar"]);
 		expect(storedPrefs().shortcuts.map((s: any) => s.id).slice(0, 2)).toEqual(["new", "notes"]);
-		expect(announced()).toBe(t("home_custom.moved", { name: "Notes", position: 2, count: 8 }));
+		expect(announced()).toBe(t("home_custom.moved", { name: "Notes", position: 2, count: 9 }));
 		expect(document.activeElement).toBe(row("notes").querySelector(".home-custom__move--down"));
 		row("notes").querySelector<HTMLButtonElement>(".home-custom__move--up")!.click();
 		await settle();
@@ -131,7 +131,7 @@ describe("Options › Personnaliser l'accueil", () => {
 	it("says by aria-disabled that the ends do not move, and leaves them in place", async () => {
 		await mountPage();
 		const up = row("notes").querySelector<HTMLButtonElement>(".home-custom__move--up")!;
-		const down = row("phone").querySelector<HTMLButtonElement>(".home-custom__move--down")!;
+		const down = row("media").querySelector<HTMLButtonElement>(".home-custom__move--down")!;
 		expect(up.getAttribute("aria-disabled")).toBe("true");
 		expect(down.getAttribute("aria-disabled")).toBe("true");
 		expect(row("calendar").querySelector(".home-custom__move--up")!.hasAttribute("aria-disabled")).toBe(false);
@@ -153,8 +153,8 @@ describe("Options › Personnaliser l'accueil", () => {
 		el.insertBefore(item, el.children[0]);
 		opts.onEnd({ from: el, item, oldIndex: 5, newIndex: 0 });
 		await settle();
-		expect(rowIds()).toEqual(["chat", "notes", "new", "calendar", "map", "servers", "odoo", "phone"]);
-		expect(announced()).toBe(t("home_custom.moved", { name: t("label.chat"), position: 1, count: 8 }));
+		expect(rowIds()).toEqual(["chat", "notes", "new", "calendar", "map", "servers", "odoo", "phone", "media"]);
+		expect(announced()).toBe(t("home_custom.moved", { name: t("label.chat"), position: 1, count: 9 }));
 		expect(storedPrefs().shortcuts[0].id).toBe("chat");
 	});
 

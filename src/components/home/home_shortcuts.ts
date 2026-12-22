@@ -13,6 +13,7 @@ const NAME_KEYS: Readonly<Record<Exclude<HomeShortcutId, "notes">, string>> = {
 	chat: "label.chat",
 	odoo: "label.odoo",
 	phone: "label.phone",
+	media: "media.title",
 };
 
 /** The name of a shortcut, the same on the home page and on the page that arranges them. */

@@ -96,11 +96,11 @@ afterEach(async () => {
 describe("home page from its preferences", () => {
 	it("by default shows every shortcut but « Nouvelle », and « Téléphone » only with the dialer role", async () => {
 		await mountHome(defaultHomePrefs());
-		expect(cardIds()).toEqual(["notes", "calendar", "map", "servers", "chat", "odoo"]);
+		expect(cardIds()).toEqual(["notes", "calendar", "map", "servers", "chat", "odoo", "media"]);
 		destroy?.();
 		(globalThis as any).__dialer = true;
 		await mountHome(defaultHomePrefs());
-		expect(cardIds()).toEqual(["notes", "calendar", "map", "servers", "chat", "odoo", "phone"]);
+		expect(cardIds()).toEqual(["notes", "calendar", "map", "servers", "chat", "odoo", "phone", "media"]);
 	});
 
 	it("follows the stored order and visibility, « Nouvelle » marked by the accent", async () => {
@@ -108,7 +108,7 @@ describe("home page from its preferences", () => {
 		p = setShortcutVisible(p, "map", false);
 		p = moveShortcut(p, 5, 0);
 		await mountHome(p);
-		expect(cardIds()).toEqual(["chat", "notes", "new", "calendar", "servers", "odoo"]);
+		expect(cardIds()).toEqual(["chat", "notes", "new", "calendar", "servers", "odoo", "media"]);
 		const fresh = card("new");
 		expect(fresh.classList.contains("home-action-card--accent")).toBe(true);
 		expect(fresh.getAttribute("aria-label")).toBe(t("button.new_note"));
@@ -133,7 +133,7 @@ describe("home page from its preferences", () => {
 			expect(c.parentElement!.parentElement!.id).toBe("home-actions");
 			c.click();
 		}
-		expect(navigations).toEqual(["/notes", "/note/fresh", "/activities", "/map", "/applications", "/chat", "/applications"]);
+		expect(navigations).toEqual(["/notes", "/note/fresh", "/activities", "/map", "/applications", "/chat", "/applications", "/media"]);
 	});
 
 	it.each(["grid2", "grid3", "grid4", "list"] as const)("lays the shortcuts out as %s", async (layout) => {
@@ -189,9 +189,9 @@ describe("own shortcuts on the home page", () => {
 
 	it("show in their place among the others, named by their target and kind, opening it", async () => {
 		let p = [note, tag, page].reduce(addOwnShortcut, defaultHomePrefs());
-		p = moveShortcut(p, 8, 0);
+		p = moveShortcut(p, 9, 0);
 		await mountHome(p);
-		expect(cardIds()).toEqual(["note:n3", "notes", "calendar", "map", "servers", "chat", "odoo", "tag:t1", "options:language"]);
+		expect(cardIds()).toEqual(["note:n3", "notes", "calendar", "map", "servers", "chat", "odoo", "media", "tag:t1", "options:language"]);
 		const el = card("note:n3");
 		await until(() => el.textContent !== "📄Note");
 		expect(el.querySelector(".home-action-card__label")!.textContent).toBe("Note 3");
