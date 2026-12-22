@@ -71,8 +71,8 @@ discovery of Applications, an Odoo server on the local network, and Cast.
 ## What `-PnoQueryAllPackages` removes
 
 The main manifest declares `QUERY_ALL_PACKAGES`, so that the unknown sources
-line of the Device check and the Resources rankings see every installed app,
-not only those with a home screen icon. Play allows it only to apps whose core
+line of the Device check, the App audit and the Resources rankings see every
+installed app, not only those with a home screen icon. Play allows it only to apps whose core
 purpose needs it. `-PnoQueryAllPackages` stacks the manifest of
 `src/noallpackages`, which removes the permission (`tools:node="remove"`),
 and sets `BuildConfig.QUERY_ALL_PACKAGES` to false. Every reader goes through
@@ -156,7 +156,7 @@ added to the app or to a plugin belongs in this table.
 | `WRITE_EXTERNAL_STORAGE` | video player, Android 12 and earlier (`maxSdkVersion` 32) | kept |
 | `USE_BIOMETRIC` | biometric unlock (plugin) | kept |
 | `USE_FINGERPRINT` | biometric unlock on older Android (plugin) | kept |
-| `QUERY_ALL_PACKAGES` | unknown sources (Device check), Resources rankings | removed (`-PnoQueryAllPackages`) |
+| `QUERY_ALL_PACKAGES` | unknown sources (Device check), App audit, Resources rankings | removed (`-PnoQueryAllPackages`) |
 | `ca.erplibre.home.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | androidx.core: protects the app's non-exported dynamic receivers; signature level, no Play declaration | kept |
 
 The comments of the SMS gateway saying that Play's justification « does not

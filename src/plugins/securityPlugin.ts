@@ -24,8 +24,9 @@ import type { PluginListenerHandle } from "@capacitor/core";
  *
  * openSettings starts the first settings screen that opens for `screen`
  * and resolves once it is started, without waiting for the user to come
- * back; with `packageName`, the unknown sources screen opens on that app's
- * own page when Android has one. It rejects `bad_screen` for a screen it
+ * back; with `packageName`, the unknown sources screen and an app's
+ * settings page (`app_details`) open on that app's own page when Android
+ * has one. It rejects `bad_screen` for a screen it
  * does not know and `no_settings` when no screen opens.
  *
  * startPhoneScan begins the scan of the phone's own TCP ports, 1 to 65535
@@ -49,6 +50,10 @@ import type { PluginListenerHandle } from "@capacitor/core";
  * interrupted (`left_page`); with it, nothing changes. Each change of
  * state comes as the event `scanProgress`, the progress at most four times
  * a second.
+ *
+ * getAppAudit reads the installed apps the visibility gate shows, with
+ * their powerful access, their sensitive permissions, where they come from
+ * and when they were last used; it rejects `read_failed`.
  *
  * getAllPackages reads whether the build declares QUERY_ALL_PACKAGES, the
  * option « See every installed app » that stops its use, and the visibility
@@ -252,7 +257,9 @@ export type SettingsScreen =
     | "private_dns"
     | "user_credentials"
     | "location"
-    | "device_info";
+    | "device_info"
+    | "app_details"
+    | "usage_access";
 
 /** The scans SecurityPlugin runs, one at a time: the phone's own ports, the local network. */
 export type ScanKind = "phone" | "lan_risky" | "lan_all";
@@ -387,6 +394,58 @@ export interface ScanState {
     lan: LanResult | null;
 }
 
+/**
+ * A powerful access an app holds: an accessibility service, notification
+ * access, device admin, drawing over the other apps, the default SMS app or
+ * dialer, a VPN service.
+ */
+export type AuditAccess =
+    | "accessibility"
+    | "notifications"
+    | "device_admin"
+    | "overlay"
+    | "default_sms"
+    | "default_dialer"
+    | "vpn";
+
+/**
+ * Where an app comes from: a known store, a package installer or another
+ * app (`sideload`), the system image, a source the app does not know, or
+ * `hidden` when the visibility gate hides the app, its source then unread.
+ */
+export type AuditSource = "store" | "sideload" | "system" | "unknown" | "hidden";
+
+/** One installed app of the audit. */
+export interface AuditApp {
+    packageName: string;
+    /** Null when Android gives no label, or the gate hides the app. */
+    label: string | null;
+    system: boolean;
+    source: AuditSource;
+    /** The package that installed it, and the one that asked for the install; null when unknown. */
+    installer: string | null;
+    initiator: string | null;
+    accesses: AuditAccess[];
+    /** The groups of its granted sensitive permissions: microphone, camera, location… */
+    sensitive: string[];
+    /** Epoch milliseconds of its last use over the last 90 days, 0 when unused; null when usage is unread. */
+    lastUsedMs: number | null;
+    /** Epoch milliseconds of its first install; null when the gate hides it. */
+    firstInstallMs: number | null;
+}
+
+/** The installed apps and their powerful access, as getAppAudit reads them. */
+export interface AppAudit {
+    visibility: PackageVisibilityMode;
+    /** The user granted usage access. */
+    usageAccess: boolean;
+    /** Usage access is granted and Android gave usage entries. */
+    usageRead: boolean;
+    /** The accesses whose list Android refused to give. */
+    unreadAccesses: AuditAccess[];
+    apps: AuditApp[];
+}
+
 export interface SecurityPluginInterface {
     getDeviceCheck(): Promise<DeviceCheck>;
     getNetworkCheck(): Promise<NetworkCheck>;
@@ -402,6 +461,7 @@ export interface SecurityPluginInterface {
     leaveScan(): Promise<void>;
     getAllPackages(): Promise<AllPackages>;
     setAllPackages(o: { on: boolean }): Promise<AllPackages>;
+    getAppAudit(): Promise<AppAudit>;
     addListener(event: "scanProgress", fn: (s: ScanState) => void): Promise<PluginListenerHandle>;
 }
 

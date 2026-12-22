@@ -4590,6 +4590,63 @@ export const FEATURE_TREE: FeatureNode[] = [
                 ],
             },
             {
+                id: "security.audit",
+                label: { en: "App audit", fr: "Audit des applis" },
+                description: {
+                    en: "Options › Security › App audit: the installed apps that hold a powerful access (accessibility service, notification access, device admin, display over other apps, default SMS or phone app, VPN), where each comes from, the sensitive permissions each keeps, and those unused for 90 days that still keep one. Only an app installed from outside a known store with accessibility, notification access, device admin or overlay is to fix; every other app listed is to review. The system apps holding a sensitive permission or a powerful access sit in a fold of their own. « Fix › » opens the app's page in the Android settings. A partial list (option off, permission removed or refused) says so and never reads OK.",
+                    fr: "Options › Sécurité › Audit des applis : les applis installées qui détiennent un accès puissant (service d'accessibilité, lecture des notifications, administration de l'appareil, superposition, appli SMS ou téléphone par défaut, VPN), d'où vient chacune, les permissions sensibles que chacune garde, et celles qui, inutilisées depuis 90 jours, en gardent encore une. Seule une appli installée hors d'un magasin connu avec accessibilité, lecture des notifications, administration ou superposition est à corriger ; toute autre appli listée est à examiner. Les applis système qui détiennent une permission sensible ou un accès puissant ont leur propre volet replié. « Corriger › » ouvre la page de l'appli dans les réglages d'Android. Une liste partielle (option coupée, permission retirée ou refusée) le dit et ne se lit jamais OK.",
+                },
+                dependsOn: ["security.page", "system.all-packages"],
+                permissions: ["all_packages", "usage_stats"],
+                status: "experimental",
+                howItWorks: {
+                    en: "SecurityPlugin.getAppAudit runs AppAuditReader on a thread of its own. The reader lists "
+                        + "the apps through PackageVisibility, whose mode it reports, and reads the accesses "
+                        + "without any permission: Settings.Secure for the accessibility services and the "
+                        + "notification listeners, DevicePolicyManager.getActiveAdmins, AppOps "
+                        + "SYSTEM_ALERT_WINDOW per app, the default SMS app and dialer, and the services bound "
+                        + "by BIND_VPN_SERVICE; a list Android refuses is reported unread. AppAuditMath gives "
+                        + "the groups of the granted sensitive permissions, the install source "
+                        + "(getInstallSourceInfo from Android 11, getInstallerPackageName below; a known "
+                        + "store, a package installer, the system, unknown, or hidden by the gate), the 90 "
+                        + "days of disuse read by queryUsageStats (an app without an entry counts from its "
+                        + "install, no entry at all means unreadable) and the one risk rule, "
+                        + "sideload_powerful. audit_check.ts turns the audit into the findings of four "
+                        + "sections and of the system apps; « Corriger › » opens the app_details screen with "
+                        + "a package: URI, started on a system app only.",
+                    fr: "SecurityPlugin.getAppAudit lance AppAuditReader sur un fil à part. Le lecteur liste les "
+                        + "applis par PackageVisibility, dont il donne le mode, et lit les accès sans aucune "
+                        + "permission : Settings.Secure pour les services d'accessibilité et les lecteurs de "
+                        + "notifications, DevicePolicyManager.getActiveAdmins, AppOps SYSTEM_ALERT_WINDOW par "
+                        + "appli, l'appli SMS et le téléphone par défaut, et les services liés par "
+                        + "BIND_VPN_SERVICE ; une liste qu'Android refuse est dite illisible. AppAuditMath "
+                        + "donne les groupes des permissions sensibles accordées, la source d'installation "
+                        + "(getInstallSourceInfo depuis Android 11, getInstallerPackageName avant ; magasin "
+                        + "connu, installateur de paquets, système, inconnue, ou cachée par le filtre), les 90 "
+                        + "jours d'inactivité lus par queryUsageStats (une appli sans entrée compte depuis son "
+                        + "installation, aucune entrée du tout veut dire illisible) et l'unique règle de "
+                        + "risque, sideload_powerful. audit_check.ts fait de l'audit les constats de quatre "
+                        + "volets et des applis système ; « Corriger › » ouvre l'écran app_details avec une URI "
+                        + "package:, lancé par une appli système seulement.",
+                },
+                demo: { kind: "route", url: "/options/security/audit" },
+                files: [
+                    "src/components/options/security/options_security_audit_component.ts",
+                    "src/components/options/security/audit_check.ts",
+                    "src/plugins/securityPlugin.ts",
+                    "android/app/src/main/java/ca/erplibre/home/AppAuditReader.java",
+                    "android/app/src/main/java/ca/erplibre/home/AppAuditMath.java",
+                    "android/app/src/main/java/ca/erplibre/home/SecurityMath.java",
+                    "android/app/src/main/java/ca/erplibre/home/SecurityPlugin.java",
+                ],
+                tests: [
+                    "src/__tests__/securityAudit.test.ts",
+                    "android/app/src/test/java/ca/erplibre/home/AppAuditMathTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/SecurityMathTest.java",
+                    "test-uiautomator/scenarios/security.py",
+                ],
+            },
+            {
                 id: "security.lost",
                 label: { en: "Lost or stolen phone guide", fr: "Guide « Téléphone perdu ou volé »" },
                 description: {
@@ -6103,8 +6160,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                 permissions: ["all_packages"],
                 status: "stable",
                 howItWorks: {
-                    en: "The manifest declares QUERY_ALL_PACKAGES, so the Device check and the "
-                        + "Resources rankings see every installed app, not only the launcher ones. "
+                    en: "The manifest declares QUERY_ALL_PACKAGES, so the Device check, the App "
+                        + "audit and the Resources rankings see every installed app, not only the "
+                        + "launcher ones. "
                         + "Every reader goes through PackageVisibility, the only caller of "
                         + "getInstalledPackages: its mode is full, partial (Android refused the "
                         + "permission), option_off (the switch of Options › Permissions is off, "
@@ -6114,8 +6172,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "apps and the app itself, and answers null to any lookup of another "
                         + "package; each reader reports the mode, and the pages say their list is "
                         + "partial with a link to the switch.",
-                    fr: "Le manifeste déclare QUERY_ALL_PACKAGES : le Bilan de l'appareil et les "
-                        + "classements des Ressources voient toutes les applis installées, pas "
+                    fr: "Le manifeste déclare QUERY_ALL_PACKAGES : le Bilan de l'appareil, l'Audit "
+                        + "des applis et les classements des Ressources voient toutes les applis "
+                        + "installées, pas "
                         + "seulement celles de l'écran d'accueil. Chaque lecteur passe par "
                         + "PackageVisibility, seul appelant de getInstalledPackages : son mode est "
                         + "full, partial (Android a refusé la permission), option_off (la case "

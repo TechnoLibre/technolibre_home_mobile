@@ -53,7 +53,8 @@ import java.util.concurrent.RejectedExecutionException;
  * queries make the handlers visible from Android 11 on), and the call
  * resolves once it is started, without
  * waiting for the user to come back. With a valid {@code packageName}, the
- * unknown sources screen opens on that app's page first. It rejects
+ * unknown sources screen and the app's settings page
+ * ({@code app_details}) open on that app's page first. It rejects
  * {@code bad_screen} for a screen it does not know and {@code no_settings}
  * when no action resolves, or when Android refuses each of them.
  *
@@ -89,6 +90,11 @@ import java.util.concurrent.RejectedExecutionException;
  * {@link PackageVisibility}. setAllPackages({on}) stores the option and
  * resolves the same object; it rejects {@code bad_value} when {@code on}
  * is not a boolean.
+ *
+ * getAppAudit reads the installed apps and their powerful access through
+ * {@link AppAuditReader}, on a thread of {@code probes}, as the package
+ * list it walks takes a while; it rejects {@code read_failed} when the
+ * reader throws.
  *
  * getScan({kind}) resolves {@code {scan, running}}: the last state of
  * that kind, read from its file when this process ran none (null when none
@@ -281,6 +287,22 @@ public class SecurityPlugin extends Plugin {
         }
         PackageVisibility.setOption(getContext(), (Boolean) on);
         call.resolve(allPackages());
+    }
+
+    @PluginMethod
+    public void getAppAudit(PluginCall call) {
+        Context ctx = getContext();
+        try {
+            probes.execute(() -> {
+                try {
+                    call.resolve(AppAuditReader.audit(ctx, System.currentTimeMillis()));
+                } catch (RuntimeException e) {
+                    call.reject("app audit unreadable: " + e.getMessage(), "read_failed");
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            call.reject("app audit not started", "read_failed");
+        }
     }
 
     /** {@code {inBuild, option, visibility}} of getAllPackages and setAllPackages. */

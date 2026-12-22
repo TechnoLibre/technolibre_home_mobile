@@ -170,3 +170,20 @@
 .security__scan[disabled] {
 	cursor: progress;
 }
+
+// ─── The app audit ──────────────────────────────────────────────────────
+//
+// The system apps sit in a fold under the four sections: its summary holds
+// the section's heading, inline beside the disclosure marker, and is a
+// 48 px touch target.
+
+.security__system > summary {
+	cursor: pointer;
+	min-height: 48px;
+	padding-block: 0.75rem;
+}
+
+.security__system > summary h2 {
+	display: inline;
+	margin: 0;
+}

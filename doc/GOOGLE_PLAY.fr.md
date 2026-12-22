@@ -80,8 +80,8 @@ Cast.
 ## Ce que `-PnoQueryAllPackages` retire
 
 Le manifeste principal déclare `QUERY_ALL_PACKAGES`, pour que la ligne des
-sources inconnues du Bilan de l'appareil et les classements des Ressources
-voient toutes les applis installées, pas seulement celles qui ont une icône
+sources inconnues du Bilan de l'appareil, l'Audit des applis et les
+classements des Ressources voient toutes les applis installées, pas seulement celles qui ont une icône
 d'accueil. Play ne la permet qu'aux applis dont la fonction principale en a
 besoin. `-PnoQueryAllPackages` empile le manifeste de `src/noallpackages`, qui
 retire la permission (`tools:node="remove"`), et met
@@ -173,7 +173,7 @@ ajoutée à l'app ou à un plugin a sa place dans ce tableau.
 | `WRITE_EXTERNAL_STORAGE` | lecteur vidéo, Android 12 et avant (`maxSdkVersion` 32) | gardée |
 | `USE_BIOMETRIC` | déverrouillage biométrique (plugin) | gardée |
 | `USE_FINGERPRINT` | déverrouillage biométrique sur un Android ancien (plugin) | gardée |
-| `QUERY_ALL_PACKAGES` | sources inconnues (Bilan de l'appareil), classements des Ressources | retirée (`-PnoQueryAllPackages`) |
+| `QUERY_ALL_PACKAGES` | sources inconnues (Bilan de l'appareil), Audit des applis, classements des Ressources | retirée (`-PnoQueryAllPackages`) |
 | `ca.erplibre.home.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | androidx.core : protège les récepteurs dynamiques non exportés de l'app ; niveau signature, aucune déclaration Play | gardée |
 
 Les commentaires de la passerelle SMS qui disent que la justification de Play

@@ -15,8 +15,9 @@ import java.util.regex.Pattern;
 /**
  * Pure rules behind SecurityPlugin, run without Android: the names of the
  * storage encryption states, the root hints, the Wi-Fi security types and
- * private DNS modes, and the settings screens each finding opens. The Android names used here are compile-time constants,
- * inlined by javac, so the JVM tests never touch the platform.
+ * private DNS modes, and the settings screens each finding opens. The
+ * Android names used here are compile-time constants, inlined by javac, so
+ * the JVM tests never touch the platform.
  */
 final class SecurityMath {
 
@@ -97,6 +98,10 @@ final class SecurityMath {
     static final String SCREEN_USER_CREDENTIALS = "user_credentials";
     static final String SCREEN_LOCATION = "location";
     static final String SCREEN_DEVICE_INFO = "device_info";
+    /** One app's page in the Android settings, opened with a {@code package:} URI. */
+    static final String SCREEN_APP_DETAILS = "app_details";
+    /** The usage access screen, which grants PACKAGE_USAGE_STATS. */
+    static final String SCREEN_USAGE_ACCESS = "usage_access";
 
     /**
      * The user certificates list of the Settings app, exported by AOSP's
@@ -230,16 +235,23 @@ final class SecurityMath {
                 return new String[] {Settings.ACTION_LOCATION_SOURCE_SETTINGS, Settings.ACTION_SETTINGS};
             case SCREEN_DEVICE_INFO:
                 return new String[] {Settings.ACTION_DEVICE_INFO_SETTINGS, Settings.ACTION_SETTINGS};
+            case SCREEN_APP_DETAILS:
+                return new String[] {Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS, Settings.ACTION_SETTINGS};
+            case SCREEN_USAGE_ACCESS:
+                return new String[] {Settings.ACTION_USAGE_ACCESS_SETTINGS, Settings.ACTION_SETTINGS};
             default:
                 return null;
         }
     }
 
     /**
-     * True when {@code screen} can open on one app's own page: the unknown
-     * sources screen from Android 8, with a {@code package:} URI.
+     * True when {@code screen} can open on one app's own page, with a
+     * {@code package:} URI: an app's settings page at every level, the
+     * unknown sources screen from Android 8.
      */
     static boolean perAppScreen(String screen, int sdk) {
+        if (SCREEN_APP_DETAILS.equals(screen)) return true;
         return SCREEN_UNKNOWN_SOURCES.equals(screen) && sdk >= PER_APP_INSTALL_SDK;
     }
 

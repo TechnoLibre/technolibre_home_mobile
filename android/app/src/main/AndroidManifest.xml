@@ -423,6 +423,27 @@
         <intent>
             <action android:name="android.settings.LOCATION_SOURCE_SETTINGS" />
         </intent>
+        <!-- App audit: each app's settings page, opened with a package: URI
+             (or without one when the page refuses it), the apps list and
+             the usage access screen. -->
+        <intent>
+            <action android:name="android.settings.APPLICATION_DETAILS_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.APPLICATION_DETAILS_SETTINGS" />
+            <data android:scheme="package" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.MANAGE_APPLICATIONS_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.USAGE_ACCESS_SETTINGS" />
+        </intent>
+        <!-- App audit: the VPN services of the launcher apps, visible when
+             the option « See every installed app » is off. -->
+        <intent>
+            <action android:name="android.net.VpnService" />
+        </intent>
     </queries>
 
     <!-- Permissions -->
@@ -450,14 +471,15 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
-    <!-- App rankings of the Resources page: usage access, granted by the
-         user in the system setting, never at runtime. Without it the
-         network and screen-time rankings are not read. -->
+    <!-- App rankings of the Resources page and rarely used apps of the
+         app audit: usage access, granted by the user in the system
+         setting, never at runtime. Without it the network and screen-time
+         rankings and the apps' last use are not read. -->
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
     <!-- Every installed app, not only the launcher ones: read through
-         PackageVisibility by the unknown sources check and the Resources
-         rankings. The option « See every installed app »
+         PackageVisibility by the unknown sources check, the app audit and
+         the Resources rankings. The option « See every installed app »
          stops its use; a -PnoQueryAllPackages build removes it
          (src/noallpackages/AndroidManifest.xml). -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"

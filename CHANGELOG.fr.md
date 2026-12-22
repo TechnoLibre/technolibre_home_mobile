@@ -1305,6 +1305,20 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   liste partielle avec un bouton vers la case. `-PnoQueryAllPackages`
   construit sans la permission : la case est alors grisée et dit « Retiré
   de cette version »
+- **Audit des applis** — Options › Sécurité › Audit des applis liste, en
+  quatre volets, les applis installées qui détiennent un accès puissant
+  (accessibilité, lecture des notifications, administration de l'appareil,
+  superposition, appli SMS ou téléphone par défaut, VPN), celles installées
+  hors d'un magasin connu, celles qui gardent une permission sensible (micro,
+  caméra, localisation, contacts, SMS…), et celles qui, inutilisées depuis
+  90 jours, en gardent encore une ; les applis système qui détiennent une
+  permission sensible sont à part, dans un volet replié. Seule une appli hors
+  magasin avec accessibilité, lecture des notifications, administration ou
+  superposition est « À corriger » ; le reste est « À examiner ». « Corriger
+  › » de chaque appli ouvre sa page dans les réglages d'Android. Sans l'accès
+  aux données d'usage, les applis rarement utilisées sont « Inconnu », avec
+  un bouton vers cet accès ; une liste partielle (« Voir toutes les applis
+  installées » décochée, ou permission retirée) le dit et ne se lit jamais OK
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

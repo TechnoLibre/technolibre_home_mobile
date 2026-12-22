@@ -253,6 +253,32 @@ class AllAppsOptionTest(unittest.TestCase):
         self.assertIn("text=PERMISSIONS_ROW", body)
 
 
+class AuditReadyTest(unittest.TestCase):
+    def test_constants_follow_the_dictionary(self):
+        title = fr_value("security.audit.title")
+        self.assertRegex(title, security.AUDIT_TOOL_RE)
+        self.assertRegex(f"{title} {fr_value('security.tools.audit')}", security.AUDIT_TOOL_RE)
+        self.assertEqual(security.AUDIT_FIRST_SECTION, fr_value("security.audit.access.title"))
+
+    def test_first_section_and_score(self):
+        self.assertTrue(security.audit_ready(page("Audit des applis", "OK : 1 · À corriger : 0 · Inconnu : 0", "Accès puissants")))
+
+    def test_section_without_score_is_not_ready(self):
+        self.assertFalse(security.audit_ready(page("Audit des applis", "Accès puissants")))
+
+    def test_check_runs_after_the_option_and_before_the_lost_phone_guide(self):
+        source = Path(security.__file__).read_text(encoding="utf-8")
+        at = source.index('ctx.check("audit_applis"')
+        self.assertLess(source.index('ctx.check("option_applis"'), at)
+        self.assertLess(at, source.index('ctx.check("telephone_perdu"'))
+
+    def test_check_touches_only_the_tool(self):
+        source = Path(security.__file__).read_text(encoding="utf-8")
+        body = source[source.index("def check_audit("):source.index("def check_all_apps_option(")]
+        self.assertEqual(body.count("app.tap_in_view("), 1)
+        self.assertIn("regex=AUDIT_TOOL_RE", body)
+
+
 class RegistryTest(unittest.TestCase):
     def test_registered_and_default(self):
         self.assertIs(SCENARIOS["security"], security)

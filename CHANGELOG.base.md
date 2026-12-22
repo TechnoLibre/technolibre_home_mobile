@@ -1161,6 +1161,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   pages say their list is partial with a button to the switch.
   `-PnoQueryAllPackages` builds without the permission: the switch is then
   disabled and reads « Removed from this build »
+- **App audit** — Options › Security › App audit lists, in four sections,
+  the installed apps that hold a powerful access (accessibility, notification
+  access, device admin, display over other apps, default SMS or phone app,
+  VPN), those installed from outside a known store, those keeping a
+  sensitive permission (microphone, camera, location, contacts, SMS…), and
+  those unused for 90 days that still keep one; the system apps holding a
+  sensitive permission sit apart in a fold. Only an app from outside a store
+  with accessibility, notification access, device admin or overlay is « To
+  fix »; the rest is « To review ». Each app's « Fix › » opens its page in
+  the Android settings. Without usage access the rarely used apps read
+  « Unknown », with a button to that access; a partial list (« See every
+  installed app » off, or the permission removed) says so and never reads OK
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared
@@ -3274,6 +3286,20 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   liste partielle avec un bouton vers la case. `-PnoQueryAllPackages`
   construit sans la permission : la case est alors grisée et dit « Retiré
   de cette version »
+- **Audit des applis** — Options › Sécurité › Audit des applis liste, en
+  quatre volets, les applis installées qui détiennent un accès puissant
+  (accessibilité, lecture des notifications, administration de l'appareil,
+  superposition, appli SMS ou téléphone par défaut, VPN), celles installées
+  hors d'un magasin connu, celles qui gardent une permission sensible (micro,
+  caméra, localisation, contacts, SMS…), et celles qui, inutilisées depuis
+  90 jours, en gardent encore une ; les applis système qui détiennent une
+  permission sensible sont à part, dans un volet replié. Seule une appli hors
+  magasin avec accessibilité, lecture des notifications, administration ou
+  superposition est « À corriger » ; le reste est « À examiner ». « Corriger
+  › » de chaque appli ouvre sa page dans les réglages d'Android. Sans l'accès
+  aux données d'usage, les applis rarement utilisées sont « Inconnu », avec
+  un bouton vers cet accès ; une liste partielle (« Voir toutes les applis
+  installées » décochée, ou permission retirée) le dit et ne se lit jamais OK
 
 ### Modifié
 - **Sources natives à des tags publiés, protoc et flatc hôtes dans un

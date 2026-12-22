@@ -41,6 +41,10 @@ Each check starts from the home screen, the Options page opened:
 - ``option_applis``: the Options row « Permissions » opens on the switch
   « Voir toutes les applis installées ». The box is never touched: the
   check writes nothing.
+- ``audit_applis``: the tool « Audit des applis » opens the app audit,
+  which shows its first section « Accès puissants » and its score line.
+  No « Corriger › » is touched: each would leave the app for the
+  settings.
 
 The buttons that open a screen (Options rows, Android's developer
 options, a finding's « Corriger » or « Vérifier », the lost phone guide's
@@ -123,6 +127,10 @@ LAN_ALL_RE = re.compile(r"^\s*Appareils et tous les ports(\s|$)")
 #: A status pill: its aria-hidden glyph may or may not reach the dump (security.status.*).
 STATUS_RE = re.compile(r"^\s*[✓⚠?•]?\s*(OK|À corriger|Inconnu|À examiner)\s*$")
 WAIT = 15
+
+#: The app audit's tool: its title, alone or followed by its line (security.audit.title, security.tools.audit).
+AUDIT_TOOL_RE = re.compile(r"^\s*Audit des applis(\s|$)")
+AUDIT_FIRST_SECTION = "Accès puissants"  # security.audit.access.title
 
 PERMISSIONS_ROW = "Permissions"  # button.permissions: the fold's title on the Options page
 ALL_APPS_LABEL = "Voir toutes les applis installées"  # permissions.all_packages.label
@@ -223,6 +231,22 @@ MANUAL = (
     (
         "dans un APK -PnoQueryAllPackages, la case « Voir toutes les applis installées » est grisée et dit « Retiré de cette version »",
         "in a -PnoQueryAllPackages APK, the « See every installed app » box is disabled and says « Removed from this build »",
+    ),
+    (
+        "dans Audit des applis, « Corriger › » d'une appli ouvre sa page dans les réglages d'Android",
+        "in App audit, an app's « Fix › » opens its page in the Android settings",
+    ),
+    (
+        "une appli installée hors magasin avec un service d'accessibilité actif sort « À corriger »",
+        "an app installed from outside a store with an active accessibility service shows « To fix »",
+    ),
+    (
+        "sans l'accès aux données d'usage, « Applis rarement utilisées » est « Inconnu » et son bouton ouvre l'écran de cet accès",
+        "without usage access, « Rarely used apps » is « Unknown » and its button opens that access's screen",
+    ),
+    (
+        "dans Audit des applis, « Applis système (n) » s'ouvre au toucher et liste les applis système qui ont une permission sensible",
+        "in App audit, « Applis système (n) » opens when touched and lists the system apps holding a sensitive permission",
     ),
 )
 
@@ -414,6 +438,21 @@ def check_lan(ctx) -> None:
         raise UiError(tr("Réseau local n'affiche pas ses deux modes", "Local network lacks its two modes"))
 
 
+def audit_ready(nodes: list[Node]) -> bool:
+    """Whether the dump is the app audit read: its first section and its score line."""
+    return bool(find_all(nodes, text=AUDIT_FIRST_SECTION)) and bool(find_all(nodes, regex=SCORE_RE))
+
+
+def check_audit(ctx) -> None:
+    """Opens Audit des applis from its tool; asserts its first section and its score line, touching no button."""
+    d = ctx.device
+    nodes = open_security(d)
+    app.tap_in_view(d, nodes=nodes, regex=AUDIT_TOOL_RE)
+    nodes = d.wait_dump(timeout=WAIT, text=AUDIT_FIRST_SECTION)
+    if not audit_ready(nodes):
+        raise UiError(tr("Audit des applis n'affiche pas son premier volet et son bilan chiffré", "App audit lacks its first section and its score"))
+
+
 def check_all_apps_option(ctx) -> None:
     """Opens the Options row « Permissions »; asserts its switch « Voir toutes les applis installées » shows.
 
@@ -436,6 +475,7 @@ def run(ctx) -> None:
     ctx.check("ports_telephone", lambda: check_ports(ctx))
     ctx.check("reseau_local", lambda: check_lan(ctx))
     ctx.check("option_applis", lambda: check_all_apps_option(ctx))
+    ctx.check("audit_applis", lambda: check_audit(ctx))
     ctx.check("telephone_perdu", lambda: check_lost(ctx))
     for item in MANUAL:
         ctx.manual(tr(*item))

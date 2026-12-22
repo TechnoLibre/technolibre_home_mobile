@@ -294,7 +294,7 @@ describe("OptionsSecurityAppComponent", () => {
 
 describe("app check wiring", () => {
     it("lists the check among the tools and routes it before /options", () => {
-        expect(SECURITY_TOOLS.map((tool) => tool.id)).toEqual(["practices", "device", "network", "servers", "app", "ports", "lan", "lost"]);
+        expect(SECURITY_TOOLS.map((tool) => tool.id)).toEqual(["practices", "device", "network", "servers", "app", "ports", "lan", "audit", "lost"]);
         expect(SECURITY_TOOLS.find((tool) => tool.id === "app")).toMatchObject({
             url: SECURITY_APP_ROUTE, titleKey: "security.app.title", textKey: "security.tools.app",
         });

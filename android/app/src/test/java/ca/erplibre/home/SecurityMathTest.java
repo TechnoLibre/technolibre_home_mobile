@@ -200,6 +200,35 @@ public class SecurityMathTest {
     }
 
     @Test
+    public void app_details_opens_per_app_and_usage_access_resolves() throws IOException {
+        assertArrayEquals(new String[] {"android.settings.APPLICATION_DETAILS_SETTINGS",
+                "android.settings.MANAGE_APPLICATIONS_SETTINGS", "android.settings.SETTINGS"},
+            SecurityMath.settingsActions("app_details", 24));
+        assertTrue(SecurityMath.perAppScreen("app_details", 24));
+        assertTrue(SecurityMath.perAppScreen("app_details", 36));
+        assertArrayEquals(new String[] {"android.settings.USAGE_ACCESS_SETTINGS", "android.settings.SETTINGS"},
+            SecurityMath.settingsActions("usage_access", 36));
+        assertFalse(SecurityMath.perAppScreen("usage_access", 36));
+        String manifest = read("src/main/AndroidManifest.xml");
+        String queries = manifest.substring(manifest.indexOf("<queries>"), manifest.indexOf("</queries>"));
+        assertTrue(queries.contains("<action android:name=\"android.settings.APPLICATION_DETAILS_SETTINGS\" />\n"
+            + "            <data android:scheme=\"package\" />"));
+        assertTrue(queries.contains("<action android:name=\"android.net.VpnService\" />"));
+        String reader = read("src/main/java/ca/erplibre/home/AppAuditReader.java");
+        assertTrue(reader.contains("PackageVisibility.installed("));
+        assertTrue(reader.contains("PackageVisibility.installSource("));
+        assertTrue(reader.contains("AppAuditMath.lastUsed("));
+        assertTrue(reader.contains("AppAuditMath.keepSystemApp("));
+        assertTrue(reader.contains("queryUsageStats("));
+        assertFalse(reader.contains("requestPermissions"));
+        assertFalse(reader.contains("Settings.Secure.put"));
+        assertFalse(reader.contains("Settings.Global.put"));
+        String plugin = read("src/main/java/ca/erplibre/home/SecurityPlugin.java");
+        assertTrue(plugin.contains("AppAuditReader.audit(ctx, System.currentTimeMillis())"));
+        assertTrue(plugin.contains("public void getAppAudit("));
+    }
+
+    @Test
     public void system_handler_is_the_first_system_app_only() {
         // FLAG_SYSTEM = 1, FLAG_UPDATED_SYSTEM_APP = 0x80 (ApplicationInfo)
         assertTrue(SecurityMath.isSystemApp(1));
@@ -538,7 +567,7 @@ public class SecurityMathTest {
 
     /** The readers that name other packages; each goes through PackageVisibility for every lookup. */
     private static final String[] PACKAGE_READERS = {
-        "DeviceSecurityReader.java", "AppUsageReader.java",
+        "DeviceSecurityReader.java", "AppUsageReader.java", "AppAuditReader.java",
     };
 
     /**
