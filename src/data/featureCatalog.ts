@@ -11677,8 +11677,8 @@ export const FEATURE_TREE: FeatureNode[] = [
                 id: "nfc-transfer.protocol",
                 label: { en: "Transfer routine", fr: "Routine de transfert" },
                 description: {
-                    en: "Frames, APDUs and field bounds of the segmented transfer between two phones.",
-                    fr: "Trames, APDU et bornes des champs du transfert en segments entre deux téléphones.",
+                    en: "Frames, APDUs, field bounds and encryption of the segmented transfer between two phones.",
+                    fr: "Trames, APDU, bornes des champs et chiffrement du transfert en segments entre deux téléphones.",
                 },
                 howItWorks: {
                     en: "The receiver reads the sender's phone as a card: a SELECT of the ERPLibre AID, then "
@@ -11689,7 +11689,30 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "BAD_FRAME, and the encoders refuse the same values, so neither side writes a frame "
                         + "the other cannot read. Names are bounded (40 bytes for a device, 96 for a file, 64 "
                         + "for a type). Sealed frames carry a 6-byte header that starts their authenticated "
-                        + "data; a DATA frame ends with a CRC32 that catches a link error before decryption.",
+                        + "data; a DATA frame ends with a CRC32 that catches a link error before decryption. "
+                        + "Keys: each phone draws a fresh P-256 key pair per session (ECDH, kept in memory "
+                        + "only). The receiver first sends only a commitment, the SHA-256 of its public key and "
+                        + "a random nonce; the sender answers with its own key and a session id; the receiver "
+                        + "then reveals its key and nonce, and the sender ends the session if they do not match "
+                        + "the commitment. HKDF-SHA256 over the shared secret, salted by the session id and bound "
+                        + "to the hash of these three frames, gives one AES-256-GCM key per direction and a "
+                        + "4-digit code shown on both screens: a frame altered in transit gives the two phones "
+                        + "different keys, and a party in the middle, which must fix its key before it sees the "
+                        + "receiver's, makes the two codes agree only by chance, once in 10,000. Every sealed "
+                        + "frame is authenticated with its header and the session id; its nonce is its "
+                        + "direction, type and index, and one index always carries the same bytes. Threat "
+                        + "model: the encryption keeps the content from a passive listener and from anyone who "
+                        + "did not run the exchange. With device verification off, nothing authenticates the "
+                        + "other phone: the few centimetres of NFC range, the sender's unlocked screen and the "
+                        + "receiver's confirmation are the only protection, and a party in the middle within "
+                        + "range goes unnoticed. With it on, on either phone, a party in the middle that runs "
+                        + "its own exchange with each phone passes once in 10,000 attempts; since it can compute "
+                        + "the sender's code from each answer to a new handshake, the sender, whatever its own "
+                        + "setting, answers at most three handshakes per arming that are not accepted (and, with "
+                        + "its own check on, confirmed), and more attempts take a new arming by its user. A "
+                        + "relay that forwards the frames unchanged is not detected by "
+                        + "the code, with or without device verification, but it reads nothing: the keys stay "
+                        + "between the two phones.",
                     fr: "Le récepteur lit le téléphone émetteur comme une carte : un SELECT de l'AID ERPLibre, "
                         + "puis un APDU EXCHANGE par trame, court (réponses de 256 octets) ou étendu (2048) "
                         + "dès qu'un PROBE a montré qu'il passe. Chaque trame commence par sa version et son "
@@ -11699,17 +11722,46 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "n'écrit une trame que l'autre ne sait pas lire. Les noms sont bornés (40 octets pour "
                         + "un appareil, 96 pour un fichier, 64 pour un type). Les trames scellées portent un "
                         + "en-tête de 6 octets qui ouvre leurs données authentifiées ; une trame DATA finit par "
-                        + "un CRC32 qui repère une erreur de lien avant le déchiffrement.",
+                        + "un CRC32 qui repère une erreur de lien avant le déchiffrement. Clés : chaque "
+                        + "téléphone tire une paire de clés P-256 neuve par session (ECDH, gardée en mémoire "
+                        + "seulement). Le récepteur n'envoie d'abord qu'un engagement, le SHA-256 de sa clé "
+                        + "publique et d'un nonce aléatoire ; l'émetteur répond par sa propre clé et un "
+                        + "identifiant de session ; le récepteur révèle alors sa clé et son nonce, et "
+                        + "l'émetteur met fin à la session s'ils ne correspondent pas à l'engagement. HKDF-SHA256 "
+                        + "sur le secret partagé, salé par l'identifiant de session et lié au hachage de ces "
+                        + "trois trames, donne une clé AES-256-GCM par sens et un code à 4 chiffres affiché sur "
+                        + "les deux écrans : une trame modifiée en route donne des clés différentes aux deux "
+                        + "téléphones, et un intermédiaire, qui doit fixer sa clé avant de voir celle du "
+                        + "récepteur, ne fait coïncider les deux codes que par hasard, une fois sur 10 000. "
+                        + "Chaque trame scellée est authentifiée avec son en-tête et l'identifiant de session ; "
+                        + "son nonce est son sens, son type et son index, et un index porte toujours les mêmes "
+                        + "octets. Modèle de menace : le chiffrement protège le contenu d'une écoute passive et "
+                        + "de quiconque n'a pas fait l'échange. Sans la vérification de l'appareil, rien "
+                        + "n'authentifie l'autre téléphone : les quelques centimètres de portée du NFC, l'écran "
+                        + "déverrouillé de l'émetteur et la confirmation du récepteur sont la seule protection, "
+                        + "et un intermédiaire à portée passe inaperçu. Avec elle, sur l'un ou l'autre "
+                        + "téléphone, un intermédiaire qui fait son propre échange avec chaque téléphone ne passe "
+                        + "qu'une tentative sur 10 000 ; comme il peut calculer le code de l'émetteur dès sa "
+                        + "réponse à une nouvelle poignée de main, l'émetteur, quel que soit son propre réglage, "
+                        + "répond à trois poignées de main au plus par armement qui ne sont pas acceptées (et, "
+                        + "avec sa propre vérification, confirmées), et d'autres tentatives exigent un nouvel "
+                        + "armement par son utilisateur. Un relais qui "
+                        + "transmet les trames sans les changer n'est pas détecté par le code, avec ou sans "
+                        + "vérification, mais il ne lit rien : les clés restent entre les deux téléphones.",
                 },
                 files: [
                     "android/app/src/main/java/ca/erplibre/home/nfctransfer/TransferProtocol.java",
                     "android/app/src/main/java/ca/erplibre/home/nfctransfer/Frames.java",
                     "android/app/src/main/java/ca/erplibre/home/nfctransfer/FrameException.java",
                     "android/app/src/main/java/ca/erplibre/home/nfctransfer/Apdu.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/TransferCrypto.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/SessionKeys.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/AuthException.java",
                 ],
                 tests: [
                     "android/app/src/test/java/ca/erplibre/home/nfctransfer/FramesTest.java",
                     "android/app/src/test/java/ca/erplibre/home/nfctransfer/ApduTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/TransferCryptoTest.java",
                 ],
             },
         ],
