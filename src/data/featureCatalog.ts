@@ -11663,6 +11663,58 @@ export const FEATURE_TREE: FeatureNode[] = [
         ],
     },
     {
+        id: "nfc-transfer",
+        label: { en: "File transfer by NFC", fr: "Transfert de fichier par NFC" },
+        description: {
+            en: "Send a picture or a song from one ERPLibre phone to another by holding them together, with no network.",
+            fr: "Envoyer une image ou une musique d'un téléphone ERPLibre à un autre en les approchant, sans réseau.",
+        },
+        status: "experimental",
+        permissions: ["nfc"],
+        demo: NONE_PLUMBING,
+        children: [
+            {
+                id: "nfc-transfer.protocol",
+                label: { en: "Transfer routine", fr: "Routine de transfert" },
+                description: {
+                    en: "Frames, APDUs and field bounds of the segmented transfer between two phones.",
+                    fr: "Trames, APDU et bornes des champs du transfert en segments entre deux téléphones.",
+                },
+                howItWorks: {
+                    en: "The receiver reads the sender's phone as a card: a SELECT of the ERPLibre AID, then "
+                        + "one EXCHANGE APDU per frame, short (256-byte answers) or extended (2048) once a "
+                        + "PROBE has shown it passes. Every frame starts with its version and type; a version "
+                        + "outside the supported range is answered VERSION, an unknown type, a field past the "
+                        + "end, a trailing byte, invalid UTF-8 or a value outside its bound is answered "
+                        + "BAD_FRAME, and the encoders refuse the same values, so neither side writes a frame "
+                        + "the other cannot read. Names are bounded (40 bytes for a device, 96 for a file, 64 "
+                        + "for a type). Sealed frames carry a 6-byte header that starts their authenticated "
+                        + "data; a DATA frame ends with a CRC32 that catches a link error before decryption.",
+                    fr: "Le récepteur lit le téléphone émetteur comme une carte : un SELECT de l'AID ERPLibre, "
+                        + "puis un APDU EXCHANGE par trame, court (réponses de 256 octets) ou étendu (2048) "
+                        + "dès qu'un PROBE a montré qu'il passe. Chaque trame commence par sa version et son "
+                        + "type ; une version hors de la plage prise en charge reçoit VERSION, un type inconnu, "
+                        + "un champ qui dépasse la fin, un octet de trop, de l'UTF-8 invalide ou une valeur hors "
+                        + "borne reçoivent BAD_FRAME, et les encodeurs refusent les mêmes valeurs : aucun côté "
+                        + "n'écrit une trame que l'autre ne sait pas lire. Les noms sont bornés (40 octets pour "
+                        + "un appareil, 96 pour un fichier, 64 pour un type). Les trames scellées portent un "
+                        + "en-tête de 6 octets qui ouvre leurs données authentifiées ; une trame DATA finit par "
+                        + "un CRC32 qui repère une erreur de lien avant le déchiffrement.",
+                },
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/TransferProtocol.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/Frames.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/FrameException.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/Apdu.java",
+                ],
+                tests: [
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/FramesTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/ApduTest.java",
+                ],
+            },
+        ],
+    },
+    {
         id: "qr",
         label: { en: "QR codes", fr: "QR code" },
         description: {
