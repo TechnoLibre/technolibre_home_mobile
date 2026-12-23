@@ -108,6 +108,11 @@ const LOGICAL_TO_ANDROID: Record<string, string[]> = {
     // un service de premier plan de type mediaPlayback, réclamé par le
     // lecteur.
     media_playback: ["android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"],
+    // Writing a received picture or song into the phone's public Pictures
+    // or Music folder on Android 7 to 9, asked before an NFC transfer; from
+    // Android 10 the app's own MediaStore rows need no permission. It also
+    // stays in INFRA_ALLOWLIST, the manifest declaring it up to API 32.
+    storage:       ["android.permission.WRITE_EXTERNAL_STORAGE"],
 };
 
 // Android perms not expected to map to any catalog logical name —

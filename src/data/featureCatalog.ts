@@ -12017,6 +12017,55 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/permissionsAudit.test.ts",
                 ],
             },
+            {
+                id: "nfc-transfer.save",
+                label: { en: "Saving the received file", fr: "Enregistrement du fichier reçu" },
+                description: {
+                    en: "A verified picture goes to Pictures/ERPLibre/Reçus, a verified song to Music/ERPLibre/Reçus.",
+                    fr: "Une image vérifiée va dans Pictures/ERPLibre/Reçus, une musique vérifiée dans Music/ERPLibre/Reçus.",
+                },
+                howItWorks: {
+                    en: "The file leaves the app's private work folder only once its SHA-256 equals the offer's "
+                        + "and the type read from its bytes is the announced image or sound; that type, not the "
+                        + "sender's, gives the saved file its MIME type and extension. From Android 10, the file "
+                        + "becomes a MediaStore row of the pictures or the music, inserted pending (hidden from "
+                        + "other apps), filled, then published; MediaStore renames a duplicate name, and a "
+                        + "failure after the insert deletes the row, so no half-written file shows in the gallery. "
+                        + "The app's own rows need no permission. On Android 7 to 9, the file is written in the "
+                        + "public folder of the same name, which needs the storage permission: the receive screen "
+                        + "asks for it before any touch, because a permission dialog stops the NFC reading, and "
+                        + "the save only reads the grant; without it the transfer fails and the sender is told. "
+                        + "The file takes a free name there (« name (1).ext », …, then 12 random hex digits), gets "
+                        + "its MediaStore row at once, named by its path, so its content URI opens it as from "
+                        + "Android 10, and is handed to the media scanner, which fills that row. The work copy is "
+                        + "deleted whatever the outcome.",
+                    fr: "Le fichier ne quitte le dossier de travail privé de l'app qu'une fois son SHA-256 égal "
+                        + "à celui de l'offre et son type lu dans ses octets égal à l'image ou au son annoncé ; "
+                        + "ce type, et non celui de l'émetteur, donne au fichier enregistré son type MIME et son "
+                        + "extension. À partir d'Android 10, le fichier devient une ligne MediaStore des images ou "
+                        + "de la musique, insérée en attente (cachée aux autres apps), remplie, puis publiée ; "
+                        + "MediaStore renomme un nom en double, et un échec après l'insertion supprime la ligne, "
+                        + "si bien qu'aucun fichier à moitié écrit n'apparaît dans la galerie. Les lignes de l'app "
+                        + "elle-même ne demandent aucune permission. Sur Android 7 à 9, le fichier est écrit dans "
+                        + "le dossier public du même nom, ce qui demande la permission de stockage : l'écran de "
+                        + "réception la demande avant tout contact, car une boîte de permission arrête la lecture "
+                        + "NFC, et l'enregistrement ne fait que lire l'autorisation ; sans elle le transfert "
+                        + "échoue et l'émetteur en est averti. Le fichier y prend un nom libre (« nom (1).ext », "
+                        + "…, puis 12 chiffres hexadécimaux au hasard), reçoit aussitôt sa ligne MediaStore, "
+                        + "nommée par son chemin, si bien que son URI de contenu l'ouvre comme dès Android 10, et "
+                        + "est confié au scanner de médias, qui remplit cette ligne. La copie de travail est "
+                        + "supprimée quel que soit le résultat.",
+                },
+                permissions: ["storage"],
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/ReceivedPlace.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/MediaStoreSaver.java",
+                ],
+                tests: [
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/ReceivedPlaceTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/MediaStoreSaverSourceTest.java",
+                ],
+            },
         ],
     },
     {

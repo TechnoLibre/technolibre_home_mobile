@@ -13,7 +13,7 @@ public interface Saver {
     /** Copies plain as fileName with the sniffed type; SaveException with « save_failed » or « storage_denied ». */
     Saved save(File plain, ContentSniff.Type type, String fileName) throws SaveException;
 
-    /** Where the file went: its content URI, its final name (renamed when the name was taken) and its type. */
+    /** Where the file went: its content URI (null while not known yet), its final name (renamed when the name was taken) and its type. */
     final class Saved {
         public final String uri;
         public final String name;
