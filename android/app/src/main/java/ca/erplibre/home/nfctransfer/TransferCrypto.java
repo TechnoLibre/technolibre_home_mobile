@@ -74,6 +74,14 @@ public final class TransferCrypto {
     private static final int CODE_BYTES = 4;
     private static final int CODE_MODULO = 10_000;
 
+    /** Sees every seal with its key, nonce and plaintext; the nonce-reuse test records them through it. */
+    interface SealObserver {
+        void sealed(byte[] key, byte[] nonce, byte[] plaintext);
+    }
+
+    /** Null on the phone; set only by JUnit, which resets it after each test. */
+    static volatile SealObserver sealObserver;
+
     private static final byte[] INFO_S2R = ascii("s2r");
     private static final byte[] INFO_R2S = ascii("r2s");
     private static final byte[] INFO_CODE = ascii("code");
@@ -255,8 +263,11 @@ public final class TransferCrypto {
         byte[] header = Frames.header(type, index);
         int total = header.length + plaintext.length + TransferProtocol.GCM_TAG_BYTES;
         if (total > TransferProtocol.LARGE_FRAME) throw new IllegalArgumentException("sealed frame of " + total);
+        byte[] n = nonce(dir, type, index);
+        SealObserver observer = sealObserver;
+        if (observer != null) observer.sealed(key.clone(), n.clone(), plaintext.clone());
         try {
-            Cipher c = gcm(Cipher.ENCRYPT_MODE, key, nonce(dir, type, index));
+            Cipher c = gcm(Cipher.ENCRYPT_MODE, key, n);
             c.updateAAD(header);
             c.updateAAD(sessionId);
             byte[] body = c.doFinal(plaintext);

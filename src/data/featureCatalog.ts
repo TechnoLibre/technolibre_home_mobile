@@ -11894,6 +11894,79 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "android/app/src/test/java/ca/erplibre/home/nfctransfer/ApduRouterTest.java",
                 ],
             },
+            {
+                id: "nfc-transfer.receive-core",
+                label: { en: "Receiver", fr: "Récepteur" },
+                description: {
+                    en: "The receiving phone's side of a session: each segment checked, the whole file verified, resumed after the phones part.",
+                    fr: "Le côté du téléphone qui reçoit : chaque segment contrôlé, le fichier entier vérifié, repris quand les téléphones se séparent.",
+                },
+                howItWorks: {
+                    en: "Each touch selects the ERPLibre application, then opens or resumes the session: a "
+                        + "commitment, the sender's key, the reveal, then the offer. The offer's name, type, "
+                        + "size and segments are bounded, and the free space checked, before the user sees it; "
+                        + "an offer above the maximum can only be refused. While the user decides, the receiver "
+                        + "keeps the touch alive and asks for nothing: no segment is requested before « Accepter ». "
+                        + "Each answer names the session it was shown for, and another session's is ignored; "
+                        + "with the device check on, an acceptance counts only once that session's code is "
+                        + "confirmed. "
+                        + "Segments then come one at a time; each passes its CRC32, the length of its index and "
+                        + "its AES-GCM tag under its own index before it is stored, still encrypted, in the "
+                        + "app's private work folder; a segment that fails is asked again, and three failures "
+                        + "in a row end the transfer. A touch whose frame is smaller than the first one fetches "
+                        + "each segment in slices of the same sealed bytes. When the phones part, the next touch "
+                        + "resumes at the first missing segment; a touch with another phone, or one that sends "
+                        + "nothing, keeps the partial file until the user replaces it or 10 minutes pass "
+                        + "without a frame, which deletes it. Once complete, the file is decrypted, its SHA-256 "
+                        + "compared with the offer and its type read from its bytes; only then does it leave the "
+                        + "work folder, and any other result deletes every copy. The last frame of a session (done, "
+                        + "cancel, refusal) is sealed once and sent again, byte-identical, at the next touch "
+                        + "with that sender until it answers; a touch with another sending phone drops it and "
+                        + "opens a new session. A plain error frame, which any phone can send, never ends a "
+                        + "session that is resuming: only a sealed cancel from its sender does.",
+                    fr: "Chaque contact sélectionne l'application ERPLibre, puis ouvre ou reprend la session : "
+                        + "un engagement, la clé de l'émetteur, la révélation, puis l'offre. Le nom, le type, "
+                        + "la taille et les segments de l'offre sont bornés, et l'espace libre vérifié, avant "
+                        + "que l'utilisateur la voie ; une offre au-dessus du maximum ne peut qu'être refusée. "
+                        + "Pendant que l'utilisateur décide, le récepteur garde le contact et ne demande rien : "
+                        + "aucun segment n'est demandé avant « Accepter ». Chaque réponse nomme la session pour "
+                        + "laquelle elle a été montrée, et celle d'une autre session est ignorée ; avec la "
+                        + "vérification de l'appareil, une acceptation ne compte qu'une fois le code de cette "
+                        + "session confirmé. Les segments arrivent ensuite un à "
+                        + "un ; chacun passe son CRC32, la longueur de son indice et son étiquette AES-GCM sous "
+                        + "son propre indice avant d'être rangé, encore chiffré, dans le dossier de travail "
+                        + "privé de l'app ; un segment en échec est redemandé, et trois échecs de suite "
+                        + "mettent fin au transfert. Un contact dont la trame est plus petite que celle du "
+                        + "premier reçoit chaque segment en tranches des mêmes octets scellés. Quand les "
+                        + "téléphones se séparent, le contact suivant reprend au premier segment manquant ; "
+                        + "un contact avec un autre téléphone, ou avec un téléphone qui n'envoie rien, garde le "
+                        + "fichier partiel jusqu'à ce que l'utilisateur le remplace ou que 10 minutes passent "
+                        + "sans trame, ce qui le supprime. Une fois complet, le fichier est déchiffré, son "
+                        + "SHA-256 comparé à l'offre et son type lu dans ses octets ; alors seulement il quitte "
+                        + "le dossier de travail, et tout autre résultat en supprime chaque copie. La dernière "
+                        + "trame d'une session (fin, annulation, refus) est scellée une fois et renvoyée, "
+                        + "identique, au contact suivant avec cet émetteur jusqu'à ce qu'il y réponde ; un "
+                        + "contact avec un autre téléphone qui envoie l'abandonne et ouvre une nouvelle session. "
+                        + "Une simple trame d'erreur, que tout téléphone peut envoyer, ne met jamais fin à une "
+                        + "session qui reprend : seule une annulation scellée de son émetteur le fait.",
+                },
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/Link.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/SelectInfo.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/PartialStore.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/Verifier.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/Saver.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/ReceiverListener.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/ReceiveSession.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/ReceiveSlot.java",
+                ],
+                tests: [
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/ReceiveSessionTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/PartialStoreTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/VerifierTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/NonceLedgerTest.java",
+                ],
+            },
         ],
     },
     {
