@@ -11764,6 +11764,65 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "android/app/src/test/java/ca/erplibre/home/nfctransfer/TransferCryptoTest.java",
                 ],
             },
+            {
+                id: "nfc-transfer.checks",
+                label: { en: "Checks of the received file", fr: "Contrôles du fichier reçu" },
+                description: {
+                    en: "The file's type read from its bytes, the names cleaned and the offer's fields bounded.",
+                    fr: "Le type du fichier lu dans ses octets, les noms nettoyés et les champs de l'offre bornés.",
+                },
+                howItWorks: {
+                    en: "The type of a file comes from its first 64 bytes, never from its name nor from the "
+                        + "type the other phone announces: JPEG, PNG, GIF, WebP, BMP, HEIC, AVIF for pictures; "
+                        + "MP3, AAC, M4A, FLAC, WAV, Ogg (Vorbis, Opus, FLAC), AMR, MIDI for sounds. Anything "
+                        + "else is not sent and not saved: a video, an SVG (it may hold a script), Matroska or "
+                        + "WebM, an Ogg video. MP4 and 3GP files of a generic brand name audio and video alike, "
+                        + "so their boxes are walked, wherever « moov » sits: the file passes only with a sound "
+                        + "track and no video track, and the walk is bounded (a « moov » of 16 MiB at most, 64 "
+                        + "top-level and 4,096 nested boxes, every size checked against its parent). A name "
+                        + "from the other phone is normalised (NFC), stripped of control characters, path "
+                        + "characters and direction marks (which can make « gpj.exe » read « exe.jpg »), its "
+                        + "spaces collapsed, its leading and trailing dots removed, and cut on a whole "
+                        + "character to 96 bytes (40 for a device name). The saved file takes the extension of "
+                        + "the type read from its bytes. Before an offer is shown, its name, type, size and "
+                        + "segments are checked: a type that is not « image/ » or « audio/ », a size of 0 or "
+                        + "above 512 MiB, a segment size the session's frame cannot carry or a segment count "
+                        + "that does not match the size ends the session; a file above the receiver's maximum "
+                        + "is shown with « Refuser » only.",
+                    fr: "Le type d'un fichier vient de ses 64 premiers octets, jamais de son nom ni du type "
+                        + "qu'annonce l'autre téléphone : JPEG, PNG, GIF, WebP, BMP, HEIC, AVIF pour les "
+                        + "images ; MP3, AAC, M4A, FLAC, WAV, Ogg (Vorbis, Opus, FLAC), AMR, MIDI pour les sons. "
+                        + "Tout le reste n'est ni envoyé ni enregistré : une vidéo, un SVG (il peut contenir un "
+                        + "script), du Matroska ou du WebM, une vidéo Ogg. Les fichiers MP4 et 3GP d'une marque "
+                        + "générique désignent aussi bien l'audio que la vidéo : leurs boîtes sont parcourues, "
+                        + "où que se trouve « moov », et le fichier ne passe qu'avec une piste son et aucune "
+                        + "piste vidéo ; le parcours est borné (un « moov » de 16 Mio au plus, 64 boîtes de "
+                        + "premier niveau et 4 096 imbriquées, chaque taille vérifiée contre celle de son "
+                        + "parent). Un nom venu de l'autre téléphone est normalisé (NFC), privé des caractères "
+                        + "de contrôle, des caractères de chemin et des marques de direction (qui peuvent faire "
+                        + "lire « exe.jpg » pour « gpj.exe »), ses espaces regroupés, ses points de début et de "
+                        + "fin retirés, et coupé sur un caractère entier à 96 octets (40 pour un nom "
+                        + "d'appareil). Le fichier enregistré prend l'extension du type lu dans ses octets. "
+                        + "Avant qu'une offre soit montrée, son nom, son type, sa taille et ses segments sont "
+                        + "vérifiés : un type qui n'est ni « image/ » ni « audio/ », une taille nulle ou de plus "
+                        + "de 512 Mio, une taille de segment que la trame de la session ne porte pas ou un "
+                        + "nombre de segments qui ne correspond pas à la taille met fin à la session ; un "
+                        + "fichier au-delà du maximum du récepteur est montré avec « Refuser » seulement.",
+                },
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/ContentSniff.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/Mp4Boxes.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/ByteSource.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/SafeName.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/OfferCheck.java",
+                ],
+                tests: [
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/ContentSniffTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/Mp4BoxesTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/SafeNameTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/OfferCheckTest.java",
+                ],
+            },
         ],
     },
     {
