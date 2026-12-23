@@ -11823,6 +11823,77 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "android/app/src/test/java/ca/erplibre/home/nfctransfer/OfferCheckTest.java",
                 ],
             },
+            {
+                id: "nfc-transfer.send-core",
+                label: { en: "Sender", fr: "Émetteur" },
+                description: {
+                    en: "The sending phone's side of a session: one answer per frame, from the handshake to the last segment.",
+                    fr: "Le côté du téléphone qui envoie : une réponse par trame, de la poignée de main au dernier segment.",
+                },
+                howItWorks: {
+                    en: "The sending phone answers each APDU with one frame and holds one session at a time. A "
+                        + "new receiver's HELLO, which carries only a commitment, gets a fresh key pair and session "
+                        + "id; until the receiver reveals the key that matches it, every other frame is refused, "
+                        + "and a key that does not match ends the session. The offer then names the file, its type "
+                        + "read from its bytes, its size, its SHA-256 and its segments, whose size is fixed by the "
+                        + "first contact's frame for the whole session. No segment is sent before the receiver "
+                        + "accepts, nor, with device verification on, before this phone's user confirms the code "
+                        + "of that very session; the Wi-Fi Direct credentials wait for the same two steps. Each "
+                        + "touch starts with a HELLO: a frame of a touch that skipped it is refused and changes "
+                        + "nothing. "
+                        + "Each segment is sealed once per request and always gives the same bytes; a later "
+                        + "contact with a smaller frame gets slices of that same frame. When the phones part, the "
+                        + "session waits: a touch with the same session id and commitment resumes it with its keys. "
+                        + "A second phone during an accepted transfer is answered BUSY and the screen is told; a "
+                        + "receiver that restarted takes over a session not yet accepted, or idle for 30 s. "
+                        + "Leaving the send screen, 2 minutes after arming whatever touches came since, or three "
+                        + "handshakes not accepted (and, with device verification on, confirmed) stops new sessions "
+                        + "until the user arms again, while a started transfer goes on; so does a session that "
+                        + "ends (sent, refused, cancelled by the receiver, failed), and coming back to the screen "
+                        + "lifts only the stop of leaving it. A cancel is told to the receiver at its next frame, the end of a "
+                        + "session is kept so that a frame sent again gets the same answer, and 10 minutes without "
+                        + "a frame end the session without waiting for one.",
+                    fr: "Le téléphone qui envoie répond à chaque APDU par une trame et tient une session à la fois. "
+                        + "Le HELLO d'un nouveau récepteur, qui ne porte qu'un engagement, reçoit une paire de clés "
+                        + "et un identifiant de session neufs ; tant que le récepteur n'a pas révélé la clé qui lui "
+                        + "correspond, toute autre trame est refusée, et une clé qui ne correspond pas met fin à la "
+                        + "session. L'offre nomme ensuite le fichier, son type lu dans ses octets, sa taille, son "
+                        + "SHA-256 et ses segments, dont la taille est fixée par la trame du premier contact pour "
+                        + "toute la session. Aucun segment ne part avant que le récepteur accepte, ni, avec la "
+                        + "vérification de l'appareil, avant que l'utilisateur de ce téléphone confirme le code "
+                        + "de cette session même ; les identifiants Wi-Fi Direct attendent les mêmes deux étapes. "
+                        + "Chaque contact commence par un HELLO : une trame d'un contact qui l'a sauté est refusée "
+                        + "et ne change rien. "
+                        + "Chaque segment est scellé une fois par demande et donne toujours les mêmes octets ; un "
+                        + "contact suivant dont la trame est plus petite en reçoit des tranches. Quand les téléphones "
+                        + "se séparent, la session attend : un contact avec le même identifiant et le même "
+                        + "engagement la reprend avec ses clés. Un deuxième téléphone pendant un transfert accepté "
+                        + "reçoit BUSY et l'écran en est averti ; un récepteur redémarré reprend une session pas "
+                        + "encore acceptée, ou inactive depuis 30 s. Quitter l'écran d'envoi, 2 minutes après "
+                        + "l'armement quels que soient les contacts depuis, ou trois poignées de main non "
+                        + "acceptées (et, avec la vérification de l'appareil, non confirmées) arrêtent les nouvelles "
+                        + "sessions jusqu'à ce que l'utilisateur arme de nouveau, sans couper un transfert "
+                        + "commencé ; une session qui se termine (envoyée, refusée, annulée par le récepteur, "
+                        + "échouée) fait de même, et revenir à l'écran ne lève que l'arrêt causé en le quittant. "
+                        + "Une annulation "
+                        + "est transmise au récepteur à sa trame suivante, la fin d'une session est gardée pour "
+                        + "qu'une trame renvoyée reçoive la même réponse, et 10 minutes sans trame mettent fin à la "
+                        + "session sans en attendre une.",
+                },
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/Clock.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/SendFile.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/SegmentSource.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/SenderListener.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/TransferSender.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/ApduRouter.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/OutgoingSlot.java",
+                ],
+                tests: [
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/TransferSenderTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/ApduRouterTest.java",
+                ],
+            },
         ],
     },
     {
