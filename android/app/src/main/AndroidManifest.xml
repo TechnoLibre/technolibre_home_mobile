@@ -143,6 +143,24 @@
             </intent-filter>
         </activity>
 
+        <!-- File transfer by NFC, sender side: the phone answers as a card
+             the APDUs of the ERPLibre AID (res/xml/nfc_transfer_apdu_service.xml)
+             that a receiving ERPLibre phone sends in reader mode; with no
+             file armed, it answers SELECT « not sending ». Only the NFC
+             service may bind it. A -PnoNfcTransfer build removes it
+             (src/nonfctransfer/AndroidManifest.xml). -->
+        <service
+            android:name=".nfctransfer.TransferHceService"
+            android:exported="true"
+            android:permission="android.permission.BIND_NFC_SERVICE">
+            <intent-filter>
+                <action android:name="android.nfc.cardemulation.action.HOST_APDU_SERVICE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.nfc.cardemulation.host_apdu_service"
+                android:resource="@xml/nfc_transfer_apdu_service" />
+        </service>
+
         <service
             android:name=".WhisperDownloadService"
             android:foregroundServiceType="dataSync"
@@ -539,6 +557,8 @@
     <!-- NFC card tool: reader mode; phones without NFC can still install -->
     <uses-permission android:name="android.permission.NFC" />
     <uses-feature android:name="android.hardware.nfc" android:required="false" />
+    <!-- File transfer by NFC: the sender emulates a card; phones without HCE can still install and receive -->
+    <uses-feature android:name="android.hardware.nfc.hce" android:required="false" />
     <!-- NFC contact writer: asked only when the phone-contact button is
          tapped, to read the whole contact picked; refused, the picker
          still gives the name and one number. -->

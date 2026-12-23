@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Merged only into a -PnoNfcTransfer build (app/build.gradle): the APK
+     then declares no card emulation service, src/nonfctransfer/java
+     replaces the transfer's radios with a stub, and
+     BuildConfig.NFC_TRANSFER is false.
+
+     NFC stays: the NFC card tool declares it in every build. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <application>
+        <service
+            android:name="ca.erplibre.home.nfctransfer.TransferHceService"
+            tools:node="remove" />
+    </application>
+</manifest>

@@ -106,6 +106,23 @@ service sees only them and, as for any https request, the phone's network
 address. Neither the password, its hash nor the answer is stored or
 shared.
 
+## What `-PnoNfcTransfer` removes
+
+The file transfer by NFC sends a picture or a song from one ERPLibre phone
+to another held against it. The sending phone answers as a card: the main
+manifest declares `TransferHceService`, a card emulation service (HCE)
+that only the NFC service may bind (`BIND_NFC_SERVICE`), registered for
+ERPLibre's own AID in the « other » category, never for payment, and
+answered only while the phone is unlocked. With no file armed, it answers
+« not sending » and nothing else. `android.hardware.nfc.hce` is declared
+not required, so a phone without HCE still installs the app.
+
+`-PnoNfcTransfer` stacks the manifest of `src/nonfctransfer`, which removes
+the service (`tools:node="remove"`), compiles `src/nonfctransfer/java`
+instead of `src/nfctransfer/java`, whose `TransferRadio` stub names no card
+emulation class, and sets `BuildConfig.NFC_TRANSFER` to false. No
+permission changes: `NFC` stays for the NFC card tool.
+
 ## If a Play build keeps levels 1 and 2
 
 These two justifications apply only to a build that keeps levels 1 and 2.

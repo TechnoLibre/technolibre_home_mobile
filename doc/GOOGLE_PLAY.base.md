@@ -111,6 +111,23 @@ service sees only them and, as for any https request, the phone's network
 address. Neither the password, its hash nor the answer is stored or
 shared.
 
+## What `-PnoNfcTransfer` removes
+
+The file transfer by NFC sends a picture or a song from one ERPLibre phone
+to another held against it. The sending phone answers as a card: the main
+manifest declares `TransferHceService`, a card emulation service (HCE)
+that only the NFC service may bind (`BIND_NFC_SERVICE`), registered for
+ERPLibre's own AID in the « other » category, never for payment, and
+answered only while the phone is unlocked. With no file armed, it answers
+« not sending » and nothing else. `android.hardware.nfc.hce` is declared
+not required, so a phone without HCE still installs the app.
+
+`-PnoNfcTransfer` stacks the manifest of `src/nonfctransfer`, which removes
+the service (`tools:node="remove"`), compiles `src/nonfctransfer/java`
+instead of `src/nfctransfer/java`, whose `TransferRadio` stub names no card
+emulation class, and sets `BuildConfig.NFC_TRANSFER` to false. No
+permission changes: `NFC` stays for the NFC card tool.
+
 ## If a Play build keeps levels 1 and 2
 
 These two justifications apply only to a build that keeps levels 1 and 2.
@@ -324,6 +341,24 @@ personnel. Les 5 caractères d'une empreinte n'identifient ni le mot de passe
 ni l'utilisateur ; le service ne voit qu'eux et, comme pour toute requête
 https, l'adresse réseau du téléphone. Ni le mot de passe, ni son empreinte,
 ni la réponse ne sont gardés ou partagés.
+
+## Ce que `-PnoNfcTransfer` retire
+
+Le transfert de fichier par NFC envoie une image ou une musique d'un
+téléphone ERPLibre à un autre posé contre lui. Le téléphone qui envoie
+répond comme une carte : le manifeste principal déclare
+`TransferHceService`, un service d'émulation de carte (HCE) auquel seul le
+service NFC peut se lier (`BIND_NFC_SERVICE`), enregistré pour l'AID propre
+à ERPLibre dans la catégorie « other », jamais pour le paiement, et qui ne
+répond que quand le téléphone est déverrouillé. Sans fichier armé, il
+répond « n'envoie rien » et rien d'autre. `android.hardware.nfc.hce` est
+déclaré non requis : un téléphone sans HCE installe quand même l'app.
+
+`-PnoNfcTransfer` empile le manifeste de `src/nonfctransfer`, qui retire le
+service (`tools:node="remove"`), compile `src/nonfctransfer/java` au lieu
+de `src/nfctransfer/java`, dont le bouchon `TransferRadio` ne nomme aucune
+classe d'émulation de carte, et met `BuildConfig.NFC_TRANSFER` à false.
+Aucune permission ne change : `NFC` reste pour l'outil des cartes NFC.
 
 ## Si une construction Play garde les niveaux 1 et 2
 

@@ -36,4 +36,6 @@
     <string name="security_alert_user_ca_added">Nouveau certificat utilisateur installé</string>
     <string name="security_alert_user_ca_changed">Certificat utilisateur remplacé</string>
     <string name="media_channel_name">Lecture de médias</string>
+    <string name="nfc_transfer_service">Transfert de fichier ERPLibre</string>
+    <string name="nfc_transfer_aid_group">Envoi d\'un fichier à un autre téléphone ERPLibre</string>
 </resources>

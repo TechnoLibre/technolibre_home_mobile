@@ -8,6 +8,8 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const MANIFEST = resolve(ROOT, "android/app/src/main/AndroidManifest.xml");
 /** The manifest a -PnoQueryAllPackages build merges in: it removes QUERY_ALL_PACKAGES. */
 const NO_ALL_PACKAGES_MANIFEST = resolve(ROOT, "android/app/src/noallpackages/AndroidManifest.xml");
+/** The manifest a -PnoNfcTransfer build merges in: it removes the file transfer's HCE service. */
+const NO_NFC_TRANSFER_MANIFEST = resolve(ROOT, "android/app/src/nonfctransfer/AndroidManifest.xml");
 /** The manifest a -PcallSpike build merges in: the call probe's. */
 const PROBE_MANIFEST = resolve(ROOT, "android/app/src/callspike/AndroidManifest.xml");
 
@@ -230,5 +232,13 @@ describe("permissions audit of -PnoQueryAllPackages", () => {
     it("removes exactly QUERY_ALL_PACKAGES", () => {
         expect(manifestPerms(NO_ALL_PACKAGES_MANIFEST)).toEqual(["android.permission.QUERY_ALL_PACKAGES"]);
         expect(readFileSync(NO_ALL_PACKAGES_MANIFEST, "utf8")).toContain('tools:node="remove"');
+    });
+});
+
+describe("permissions audit of -PnoNfcTransfer", () => {
+    it("adds no permission and removes the HCE service", () => {
+        expect(manifestPerms(NO_NFC_TRANSFER_MANIFEST)).toEqual([]);
+        const xml = readFileSync(NO_NFC_TRANSFER_MANIFEST, "utf8");
+        expect(xml).toMatch(/<service\s+android:name="ca\.erplibre\.home\.nfctransfer\.TransferHceService"\s+tools:node="remove"/);
     });
 });

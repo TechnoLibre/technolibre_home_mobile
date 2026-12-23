@@ -44,6 +44,8 @@ public final class TransferProtocol {
     public static final int SW_FILE_NOT_FOUND = 0x6A82;
     public static final int SW_INS_NOT_SUPPORTED = 0x6D00;
     public static final int SW_CLA_NOT_SUPPORTED = 0x6E00;
+    /** ISO 7816-4 « no precise diagnosis »: the card side failed to build an answer. */
+    public static final int SW_UNKNOWN = 0x6F00;
 
     // Frame sizes.
     /** Response data of a short APDU (Le = 00). */

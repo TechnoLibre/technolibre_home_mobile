@@ -11967,6 +11967,56 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "android/app/src/test/java/ca/erplibre/home/nfctransfer/NonceLedgerTest.java",
                 ],
             },
+            {
+                id: "nfc-transfer.hce",
+                label: { en: "Card emulation", fr: "Émulation de carte" },
+                description: {
+                    en: "The sending phone answers as a card the APDUs of the ERPLibre AID that the receiving phone sends.",
+                    fr: "Le téléphone qui envoie répond comme une carte aux APDU de l'AID ERPLibre qu'envoie le téléphone qui reçoit.",
+                },
+                howItWorks: {
+                    en: "A card emulation service (HCE), always enabled, registers the AID F04552504C4942524501 "
+                        + "(F0 for a proprietary AID, « ERPLIBRE », generation 01) in the « other » category, so "
+                        + "no payment setting applies, and Android routes it only while the phone is unlocked; "
+                        + "only the NFC service may bind it. A SELECT of that AID is answered « EL », the "
+                        + "supported versions and an ARMED flag, armed or not, so the receiver tells « not an "
+                        + "ERPLibre phone » (another status word or no answer) from « ERPLibre, not sending »; "
+                        + "each EXCHANGE APDU goes to the armed sender, or gets NOT_ARMED. The service answers "
+                        + "off the main thread, which the app's screen shares: each APDU is handed to one "
+                        + "dedicated thread that routes it and sends the response, and the field's loss goes "
+                        + "through the same thread, after the last APDU. While the send screen is in the "
+                        + "foreground it asks Android to prefer this service, so another app with the same AID "
+                        + "does not take the receiver's SELECT. A build made with -PnoNfcTransfer removes the "
+                        + "service from the manifest and compiles a stub of its radios that answers « no HCE ».",
+                    fr: "Un service d'émulation de carte (HCE), toujours actif, enregistre l'AID "
+                        + "F04552504C4942524501 (F0 pour un AID propriétaire, « ERPLIBRE », génération 01) dans "
+                        + "la catégorie « other », si bien qu'aucun réglage de paiement ne s'applique, et "
+                        + "Android ne le route que quand le téléphone est déverrouillé ; seul le service NFC "
+                        + "peut s'y lier. Un SELECT de cet AID reçoit « EL », les versions prises en charge et "
+                        + "un indicateur ARMED, armé ou non, pour que le récepteur distingue « pas un téléphone "
+                        + "ERPLibre » (un autre mot d'état ou aucune réponse) de « ERPLibre, n'envoie rien » ; "
+                        + "chaque APDU EXCHANGE va à l'émetteur armé, ou reçoit NOT_ARMED. Le service répond hors du "
+                        + "fil principal, que partage l'écran de l'app : chaque APDU est confié à un fil dédié "
+                        + "qui le route et envoie la réponse, et la perte du champ passe par ce même fil, après "
+                        + "le dernier APDU. Tant que l'écran d'envoi est au premier plan, il demande à Android "
+                        + "de préférer ce service, pour qu'une autre app au même AID ne prenne pas le SELECT du "
+                        + "récepteur. Une version construite avec -PnoNfcTransfer retire le service du "
+                        + "manifeste et compile un bouchon de ses radios qui répond « pas de HCE ».",
+                },
+                files: [
+                    "android/app/src/nfctransfer/java/ca/erplibre/home/nfctransfer/TransferHceService.java",
+                    "android/app/src/nfctransfer/java/ca/erplibre/home/nfctransfer/TransferRadio.java",
+                    "android/app/src/nonfctransfer/java/ca/erplibre/home/nfctransfer/TransferRadio.java",
+                    "android/app/src/main/res/xml/nfc_transfer_apdu_service.xml",
+                    "android/app/src/nonfctransfer/AndroidManifest.xml",
+                ],
+                tests: [
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/TransferManifestTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/TransferRadioStubTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/TransferHceServiceSourceTest.java",
+                    "src/__tests__/permissionsAudit.test.ts",
+                ],
+            },
         ],
     },
     {
