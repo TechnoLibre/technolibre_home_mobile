@@ -25,6 +25,7 @@ import ca.erplibre.home.map.MapTilesPlugin;
 import ca.erplibre.home.media.MediaLibraryPlugin;
 import ca.erplibre.home.media.MediaPlayerPlugin;
 import ca.erplibre.home.nfc.NfcPlugin;
+import ca.erplibre.home.nfctransfer.NfcTransferPlugin;
 import ca.erplibre.home.notefile.NoteFilePlugin;
 import ca.erplibre.home.share.NoteSharePlugin;
 import ca.erplibre.home.streamdeck.DeckPowerOptions;
@@ -87,6 +88,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(SecurityPlugin.class);
         registerPlugin(MediaLibraryPlugin.class);
         registerPlugin(MediaPlayerPlugin.class);
+        registerPlugin(NfcTransferPlugin.class);
         // A shared vCard goes to the NFC plugin only; see claimSharedContact.
         NfcPlugin.claimSharedContact(getIntent());
         // An activity rebuilt from saved state gets its original intent

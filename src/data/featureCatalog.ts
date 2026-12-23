@@ -12066,6 +12066,74 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "android/app/src/test/java/ca/erplibre/home/nfctransfer/MediaStoreSaverSourceTest.java",
                 ],
             },
+            {
+                id: "nfc-transfer.bridge",
+                label: { en: "Transfer bridge", fr: "Pont du transfert" },
+                description: {
+                    en: "The native plugin between the screens and the transfer: files prepared, reader mode, events.",
+                    fr: "Le plugin natif entre les écrans et le transfert : fichiers préparés, mode lecteur, événements.",
+                },
+                howItWorks: {
+                    en: "No byte of the file crosses the bridge: the screen passes a URI, and the plugin copies "
+                        + "the file once, off the main thread, into the app's private work folder, outside "
+                        + "backups and never emptied by Android, hashing and counting it as it goes; the type "
+                        + "read from the copy's bytes, not the provider's, is the one announced, and anything "
+                        + "but a picture or a sound is refused. A local path is sent only from the app's own "
+                        + "folders. Arming offers that copy to the card emulation service while the app is in "
+                        + "front: leaving it stops new sessions (a transfer under way goes on), and coming back "
+                        + "lets them in again. From Android 15 an armed phone looks for no tag meanwhile, so it "
+                        + "never reads as a tag a receiving phone whose screen went off, and Android shows no "
+                        + "unknown-tag message; before Android 15 only reader mode stops that search, and it "
+                        + "would stop card emulation as well, so the phone keeps searching. To receive, the plugin first asks the storage permission of "
+                        + "Android 7 to 9, before any touch, then reads NFC-A and NFC-B tags in reader mode, "
+                        + "checking every second that the other phone is still there; each touch runs one "
+                        + "exchange on its own thread, and a touch during one is ignored. A cancel stays in "
+                        + "memory until the other phone is told. Every 30 s a check ends sessions idle for "
+                        + "10 minutes, with no touch needed, and at start the files of sessions that no longer "
+                        + "exist are deleted. Both phones vibrate at the end. One « transfer » event reports "
+                        + "both roles; a screen that comes back reads the current state. A build made with "
+                        + "-PnoNfcTransfer rejects every call but the status, which says « removed ».",
+                    fr: "Aucun octet du fichier ne traverse le pont : l'écran passe une URI, et le plugin copie "
+                        + "le fichier une seule fois, hors du fil principal, dans le dossier de travail privé "
+                        + "de l'app, hors des sauvegardes et jamais vidé par Android, en le hachant et en le "
+                        + "comptant au passage ; le type lu dans les octets de la copie, et non celui du "
+                        + "fournisseur, est celui annoncé, et tout ce qui n'est ni une image ni un son est "
+                        + "refusé. Un chemin local n'est envoyé que depuis les dossiers de l'app elle-même. "
+                        + "Armer offre cette copie au service d'émulation de carte tant que l'app est au "
+                        + "premier plan : la quitter arrête les nouvelles sessions (un transfert en cours "
+                        + "continue), et y revenir les laisse entrer de nouveau. Dès Android 15, un téléphone "
+                        + "armé ne cherche aucune puce entre-temps : il ne lit jamais comme une puce un "
+                        + "téléphone récepteur dont l'écran s'est éteint, et Android n'affiche aucun message de "
+                        + "puce inconnue ; avant Android 15, seul le mode lecteur arrête cette recherche, et il "
+                        + "arrêterait aussi l'émulation de carte : le téléphone continue de chercher. Pour "
+                        + "recevoir, le plugin "
+                        + "demande d'abord la permission de stockage d'Android 7 à 9, avant tout contact, puis "
+                        + "lit les puces NFC-A et NFC-B en mode lecteur, en vérifiant chaque seconde que "
+                        + "l'autre téléphone est toujours là ; chaque contact mène un échange sur son propre "
+                        + "fil, et un contact pendant l'un d'eux est ignoré. Une annulation reste en mémoire "
+                        + "jusqu'à ce que l'autre téléphone en soit averti. Toutes les 30 s, une vérification "
+                        + "termine les sessions inactives depuis 10 minutes, sans contact nécessaire, et au "
+                        + "démarrage les fichiers des sessions qui n'existent plus sont supprimés. Les deux "
+                        + "téléphones vibrent à la fin. Un seul événement « transfer » rend compte des deux "
+                        + "rôles ; un écran qui revient lit l'état courant. Une version construite avec "
+                        + "-PnoNfcTransfer refuse tout appel sauf l'état, qui répond « retiré ».",
+                },
+                permissions: ["nfc", "vibrate"],
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/NfcTransferPlugin.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/IsoDepLink.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/SendPrep.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/TransferCache.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/TransferBuzz.java",
+                    "src/plugins/nfcTransferPlugin.ts",
+                ],
+                tests: [
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/SendPrepTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/TransferCacheTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/NfcTransferPluginSourceTest.java",
+                    "src/__tests__/nfcTransferPlugin.test.ts",
+                ],
+            },
         ],
     },
     {

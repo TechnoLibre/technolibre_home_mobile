@@ -1,0 +1,153 @@
+import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor/core";
+
+/**
+ * Bridge of NfcTransferPlugin.java (android/app/src/main/java/ca/erplibre/home/nfctransfer/).
+ *
+ * Sends one picture or one song to another ERPLibre phone held against
+ * this one: the sender's phone answers as a card (HCE), the receiver's
+ * reads it in reader mode. The protocol (segments, encryption, checks,
+ * resume) runs natively; no byte of the file crosses the bridge, only
+ * the URI to send and the events of the session.
+ *
+ * Every method but getStatus rejects "removed" in a build made with
+ * -PnoNfcTransfer; getStatus answers `removed: true` there. The other
+ * reject codes are the TransferFailure strings, read by failureOf.
+ *
+ * Events: one listener event, "transfer", typed TransferEvent. They are
+ * not retained but "shared": a screen that mounts or resumes calls
+ * getState() for what it missed.
+ */
+
+export type TransferRole = "send" | "receive";
+export type TransferLink = "nfc" | "wifi";
+export type TransferFamily = "image" | "audio";
+
+/**
+ * Every reject code and failed reason of the transfer, in one list for
+ * failureOf. unknown_send: armSend names a file that is no longer prepared
+ * (replaced, or deleted by a cancel); no_activity, no_settings, no_picker:
+ * Android has no screen to open. invalid_arguments, a caller's bug, is not
+ * listed and reads as "unknown".
+ */
+export const TRANSFER_FAILURES = [
+    "removed", "nfc_unsupported", "nfc_off", "no_hce", "uri_not_allowed", "read_failed",
+    "not_media", "too_large", "bad_offer", "sha_mismatch", "type_mismatch", "no_space", "save_failed",
+    "storage_denied", "expired", "version", "busy", "not_erplibre", "link", "wifi_failed",
+    "unknown_send", "no_activity", "no_settings", "no_picker",
+] as const;
+export type TransferFailure = (typeof TRANSFER_FAILURES)[number];
+
+export type WaitReason = "link_lost" | "not_sending" | "peer_deciding" | "peer_code" | "own_code" | "wifi_starting"
+    | "other_sender" | "other_receiver" | "arm_expired" | "too_many_attempts";
+
+export interface TransferStatus {
+    /** The APK was built with -PnoNfcTransfer: every other method rejects "removed". */
+    removed: boolean;
+    nfc: "unsupported" | "off" | "on";
+    /** The phone can emulate a card, which sending needs. */
+    hce: boolean;
+    /** Android routes the ERPLibre AID to this app's service (false: another app owns it, or the service is off). */
+    hceRouted: boolean;
+    wifiDirect: boolean;
+    /** The phone's own name, announced when the settings give none. */
+    deviceName: string;
+}
+
+export interface PreparedFile {
+    sendId: string;
+    /** The name announced to the receiver, cleaned. */
+    name: string;
+    /** The MIME type read from the file's bytes, not the provider's. */
+    mime: string;
+    kind: TransferFamily;
+    size: number;
+    reducible: boolean;
+}
+
+export interface TransferOffer {
+    sessionId: string;
+    name: string;
+    mime: string;
+    family: TransferFamily;
+    size: number;
+    /** The sender's announced device name, cleaned; may be "". */
+    peerName: string;
+    /** The 4-digit code shown on both phones. */
+    code: string;
+    /** Above this phone's maximum: only a refusal is possible. */
+    tooLarge: boolean;
+    wifiOffered: boolean;
+    suggestedLink: TransferLink;
+}
+
+export type TransferEvent =
+    | { type: "connected"; role: TransferRole; sessionId: string; peerName: string; code: string; resumed: boolean }
+    | ({ type: "offer"; role: "receive" } & TransferOffer)
+    | { type: "waiting"; role: TransferRole; reason: WaitReason }
+    | { type: "progress"; role: TransferRole; done: number; total: number; link: TransferLink }
+    | { type: "link"; role: TransferRole; link: TransferLink; fallback: boolean }
+    | { type: "done"; role: TransferRole; name: string; mime: string; uri: string | null }
+    | { type: "failed"; role: TransferRole; reason: TransferFailure }
+    // takeover, send role: a new receiver's handshake took the live session over; no user cancelled it.
+    | { type: "cancelled"; role: TransferRole; byPeer: boolean; takeover?: boolean }
+    | { type: "refused"; role: "send" }
+    | { type: "shared"; uri: string };
+
+/**
+ * One role as getState() reads it: the type of its last event as `state`
+ * ("armed" or "waiting" before the first), the reason of the last waiting
+ * or failed, the last progress, the peer and code of the last connected,
+ * and for the receiver the last offer and whether the user accepted it.
+ * The receive role is null unless its session is live.
+ */
+export interface TransferRoleState {
+    sessionId: string | null;
+    state: string;
+    reason: string | null;
+    done: number;
+    total: number;
+    peerName: string | null;
+    code: string | null;
+    offer?: (TransferOffer & { type: "offer"; role: "receive" }) | null;
+    /** Receive role: the user accepted the offer of this live session. */
+    accepted?: boolean;
+}
+
+export interface NfcTransferPluginApi {
+    getStatus(): Promise<TransferStatus>;
+    openNfcSettings(): Promise<void>;
+    /** Copies the file once into the app's private work folder; rejects uri_not_allowed, read_failed, not_media, too_large, no_space. */
+    prepareSend(o: { uri: string }): Promise<PreparedFile>;
+    /** Offers the prepared file to the next phone that touches this one, while the app is in front; rejects no_hce, unknown_send. */
+    armSend(o: { sendId: string; verifyDevice: boolean; deviceName: string; wifiDirect: boolean }): Promise<void>;
+    /** The answer to the code shown for sessionId; another session's id changes nothing. same false cancels it, the copy kept. */
+    confirmCode(o: { sessionId: string; same: boolean }): Promise<void>;
+    /** Ends the sending and deletes the copy: once the receiver is told, or at once when no sender holds it. */
+    cancelSend(): Promise<void>;
+    restartSend(): Promise<void>;
+    /** Reader mode on while the app is in front; rejects nfc_unsupported, nfc_off, storage_denied (Android 7 to 9). */
+    startReceive(o: { maxBytes: number; thresholdBytes: number; deviceName: string; verifyDevice: boolean }): Promise<void>;
+    stopReceive(): Promise<void>;
+    /** codeSame confirms the session's code first; with the device check on, an acceptance needs it. */
+    decide(o: { sessionId: string; accept: boolean; link: TransferLink; codeSame?: boolean }): Promise<void>;
+    cancelReceive(o: { sessionId: string }): Promise<void>;
+    replaceReceive(o: { sessionId: string }): Promise<void>;
+    pickFile(): Promise<{ uri?: string; cancelled?: boolean }>;
+    getState(): Promise<{ send: TransferRoleState | null; receive: TransferRoleState | null }>;
+    addListener(e: "transfer", cb: (ev: TransferEvent) => void): Promise<PluginListenerHandle>;
+}
+
+export const NfcTransferPlugin = registerPlugin<NfcTransferPluginApi>("NfcTransferPlugin");
+
+/** The transfer exists only in the Android app. */
+export function nfcTransferAvailable(): boolean {
+    return Capacitor.getPlatform() === "android";
+}
+
+/** The reject code of a failed call when it is a TransferFailure, else "unknown". */
+export function failureOf(e: unknown): TransferFailure | "unknown" {
+    const code = (e as { code?: unknown } | null)?.code;
+    return typeof code === "string" && (TRANSFER_FAILURES as readonly string[]).includes(code)
+        ? (code as TransferFailure)
+        : "unknown";
+}

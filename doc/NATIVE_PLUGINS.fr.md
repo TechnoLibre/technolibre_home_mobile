@@ -1243,3 +1243,125 @@ Les méthodes qui passent par le service (toutes sauf `volume`, `adjustVolume`, 
   l'activité affiche donc elle-même le message, par-dessus l'écran de
   verrouillage, 3,5 s ou jusqu'à un toucher. Aucune permission n'est
   ajoutée : `NFC` et `FOREGROUND_SERVICE_MEDIA_PLAYBACK` sont déjà là.
+
+
+## NfcTransferPlugin
+
+**Fichiers :**
+- Pont TS : `src/plugins/nfcTransferPlugin.ts`
+- Implémentation Java : `android/app/src/main/java/ca/erplibre/home/nfctransfer/NfcTransferPlugin.java`
+- Côté lecteur d'un contact : `IsoDepLink.java` ; préparation d'un fichier : `SendPrep.java` (pur, testable) ; dossier de travail : `TransferCache.java` ; vibration de fin : `TransferBuzz.java`, même dossier
+- Le protocole qu'il pilote, pur et testable : `TransferSender.java`, `ReceiveSession.java` et leurs voisins, même dossier ; le service d'émulation de carte : `android/app/src/nfctransfer/java/ca/erplibre/home/nfctransfer/TransferHceService.java`
+
+**Nom d'enregistrement :** `NfcTransferPlugin`.
+
+Envoie une image ou une musique d'un téléphone ERPLibre à un autre tenu
+contre lui, sans réseau. Le téléphone qui envoie répond comme une carte
+(HCE) aux APDU de l'AID ERPLibre ; celui qui reçoit le lit en mode
+lecteur. Aucun octet du fichier ne traverse le pont : les écrans passent
+une URI et reçoivent des événements.
+
+### API
+
+| Méthode | Description |
+|---------|-------------|
+| `getStatus()` | `{ removed, nfc, hce, hceRouted, wifiDirect, deviceName }` : `nfc` vaut `unsupported`, `off` ou `on` ; `hce` dit si le téléphone peut émuler une carte ; `hceRouted` si Android route l'AID vers le service de l'appli ; `wifiDirect` faux ; `deviceName` le nom du téléphone (le nom d'appareil d'Android, sinon le modèle). Dans une version `-PnoNfcTransfer`, résout `removed: true` sans aucune capacité. |
+| `openNfcSettings()` | Les réglages NFC du système, sinon les réglages sans fil ; rejette `no_settings`. |
+| `prepareSend({ uri })` | Copie le fichier une seule fois dans `out/` du dossier de travail, sur son propre fil, et résout `{ sendId, name, mime, kind, size, reducible }`. `uri` est une URI `content://`, ou une URI `file://` ou un chemin absolu sous les fichiers, le cache de l'appli ou leurs jumeaux externes. `mime` et `kind` (`image` ou `audio`) sont lus dans les octets de la copie. Rejette `uri_not_allowed`, `read_failed`, `not_media`, `too_large` (au-delà de 512 Mio), `no_space` (la copie demande sa taille plus 8 Mio libres). Un nouveau fichier préparé supprime la copie précédente, sauf si elle est armée. |
+| `armSend({ sendId, verifyDevice, deviceName, wifiDirect })` | Offre le fichier préparé au prochain téléphone qui touche celui-ci, et demande à Android de préférer le service de carte de l'appli tant qu'elle est au premier plan. Un `deviceName` vide annonce le nom du téléphone. Armer de nouveau le même fichier ne garde sa session qu'avec le même `verifyDevice` et le même nom ; un changement annule cette session et arme à neuf. Rejette `no_hce`, `unknown_send`. |
+| `confirmCode({ sessionId, same })` | Avec `verifyDevice`, la réponse au code affiché pour cette session : `true` laisse passer les données, `false` l'annule, en avertit son récepteur à sa prochaine trame et garde la copie pour un autre armement. L'identifiant d'une autre session ne change rien. |
+| `cancelSend()` | Termine la session et arrête les nouvelles ; le récepteur en est averti à sa prochaine trame. La copie est supprimée une fois l'avertissement passé, ou tout de suite si aucune session n'était ouverte ; une copie préparée et jamais armée, ou laissée par un émetteur déjà parti, est supprimée tout de suite. |
+| `restartSend()` | « Recommencer avec ce téléphone » : la session en cours se termine sans un mot et le contact du prochain téléphone en ouvre une nouvelle. |
+| `startReceive({ maxBytes, thresholdBytes, deviceName, verifyDevice })` | Mode lecteur actif tant que l'appli est au premier plan. Sur Android 7 à 9, demande d'abord la permission de stockage, avant tout contact. Rejette `nfc_unsupported`, `nfc_off`, `storage_denied`. Une session déjà en cours (l'écran quitté puis remonté) est gardée ; `verifyDevice` s'applique à ses décisions à venir. |
+| `stopReceive()` | Mode lecteur coupé ; une session en cours attend son prochain contact. |
+| `decide({ sessionId, accept, link, codeSame })` | La réponse de l'utilisateur à l'offre de cette session. L'identifiant d'une autre session ne change rien. `codeSame` confirme d'abord le code de cette session ; avec `verifyDevice`, une acceptation sans lui est ignorée. |
+| `cancelReceive({ sessionId })` | Annule cette session : ses fichiers sont supprimés et l'émetteur en est averti tout de suite ou au prochain contact. |
+| `replaceReceive({ sessionId })` | Après `waiting other_sender` : abandonne cette session et ses fichiers ; le prochain contact en ouvre une nouvelle. |
+| `pickFile()` | Le sélecteur de documents d'Android pour une image ou un son ; résout `{ uri }` avec un droit de lecture, ou `{ cancelled: true }`. |
+| `getState()` | `{ send, receive }`, chacun `{ sessionId, state, reason, done, total, peerName, code }` (receive ajoute `offer` et `accepted`) ou `null` ; le rôle receive est `null` sauf si sa session est en cours, si bien qu'une session refusée, remplacée ou terminée ne s'affiche plus ; `state` est le type du dernier événement du rôle, `armed` ou `waiting` avant le premier. |
+| Événement `transfer` | `{ type, role, … }` : `connected` (`sessionId`, `peerName`, `code`, `resumed`), `offer` (l'offre vérifiée : `name`, `mime`, `family`, `size`, `peerName`, `code`, `tooLarge`, `wifiOffered`, `suggestedLink`), `waiting` (`reason`), `progress` (`done`, `total`, `link`, au plus toutes les 200 ms et au dernier segment), `link`, `done` (`name`, `mime`, `uri`), `failed` (`reason`), `cancelled` (`byPeer`), `refused` (émetteur). Non retenu : un écran qui monte ou reprend appelle `getState()`. |
+
+Toutes les méthodes sauf `getStatus` rejettent `removed` dans une version
+construite avec `-PnoNfcTransfer`. `failureOf(e)` lit un code de rejet
+comme un `TransferFailure` (`no_activity`, `no_settings`, `no_picker` et
+`unknown_send` compris), sinon `unknown`.
+
+### Émetteur
+
+- L'armement dure tant que l'activité est au premier plan. Une pause
+  arrête les nouvelles sessions et retire la préférence d'AID ; un
+  transfert en cours continue (un appel téléphonique ne le détruit pas),
+  et l'émetteur reste armé pour la reprise. Deux minutes après que
+  l'utilisateur a armé, les nouvelles sessions s'arrêtent aussi, de même
+  qu'une fois une session terminée (envoyée, refusée, annulée, échouée).
+- Dès Android 15 (API 35), tant qu'un émetteur est dans son emplacement,
+  l'activité au premier plan et le téléphone hors réception, le téléphone
+  ne cherche aucune puce (`setDiscoveryTechnology`, recherche coupée,
+  écoute gardée) : un récepteur dont le mode lecteur s'est coupé (écran
+  verrouillé, app en arrière-plan) écoute comme une carte, et un émetteur
+  qui cherche le lirait comme une puce, sous le dialogue de puce inconnue
+  d'Android. Avant Android 15, seul le mode lecteur coupe la recherche, et
+  il coupe aussi l'émulation de carte : la recherche reste celle d'Android.
+- Une reprise n'est pas un armement : elle ne rouvre les nouvelles
+  sessions que si la pause les avait arrêtées, avec la même échéance de
+  deux minutes et le même compte de poignées de main non acceptées. Un
+  armement échu (`arm_expired`), à sa limite (`too_many_attempts`) ou
+  dont la session s'est terminée reste coupé jusqu'à `armSend`.
+- Une annulation garde l'émetteur jusqu'à ce que son récepteur ait reçu
+  `CANCEL_S` ou que la session ait expiré, puis supprime la copie ; une
+  annulation par un code différent garde la copie.
+- `armSend` sur l'émetteur d'un autre fichier termine cet émetteur sans
+  événement : l'écran ne voit que les événements du fichier qu'il a armé.
+
+### Récepteur et mode lecteur
+
+- Le mode lecteur lit NFC-A et NFC-B sans vérification NDEF, avec une
+  vérification de présence chaque seconde ; il n'est actif que pendant la
+  réception et tant que l'activité est au premier plan, jamais pour un
+  émetteur (il arrêterait l'émulation de carte du même téléphone).
+- Chaque puce se connecte sur le fil binder du NFC (`IsoDepLink`, délai de
+  3 s) et mène un contact sur un fil dédié ; une puce pendant un contact
+  est ignorée. Le contact sélectionne l'AID puis, quand le téléphone prend
+  en charge les APDU étendus, sonde des trames de 2048 octets ; tout échec
+  de la sonde reconnecte et continue avec des trames de 256 octets. Une
+  sonde qui perd la puce termine le contact, et les contacts suivants de
+  cette session ne sondent plus et prennent des trames de 256 octets.
+- Une session qui attend son utilisateur ou le prochain contact reste ;
+  une session terminée garde sa dernière trame jusqu'à ce que l'émetteur
+  y ait répondu.
+
+### Ce qui est stocké où
+
+- Le dossier de travail est `getNoBackupFilesDir()/nfctransfer` : privé,
+  hors des sauvegardes, jamais vidé par Android quand le stockage manque.
+  `out/` contient les copies de l'émetteur (`<sendId>.bin`), `in/` les
+  segments chiffrés du récepteur et, pendant la vérification finale, le
+  fichier déchiffré. Les clés et la liste des segments reçus ne vivent
+  qu'en mémoire.
+- Au démarrage, le plugin supprime chaque fichier de `out/` et `in/` dont
+  la session n'existe plus. Un planificateur vérifie toutes les 30 s et
+  termine les sessions inactives depuis 10 minutes, d'un côté comme de
+  l'autre, sans contact nécessaire.
+- Un fichier vérifié va dans les images ou la musique du téléphone
+  (`Pictures/ERPLibre/Reçus/`, `Music/ERPLibre/Reçus/`) ; les deux
+  téléphones vibrent 200 ms à la fin.
+
+### Modèle de menace
+
+- Le chiffrement protège le contenu d'une écoute passive et de quiconque
+  n'a pas fait l'échange.
+- Sans `verifyDevice`, rien n'authentifie l'autre téléphone : les quelques
+  centimètres de portée du NFC, l'écran déverrouillé de l'émetteur au
+  premier plan et la confirmation du récepteur sont la seule protection,
+  et un intermédiaire à portée passe inaperçu.
+- Avec `verifyDevice`, sur l'un ou l'autre téléphone, un intermédiaire
+  qui fait son propre échange avec chaque téléphone ne passe qu'une
+  tentative sur 10 000. Il peut calculer le code de l'émetteur dès sa
+  réponse à une nouvelle poignée de main : l'émetteur, quel que soit son
+  propre réglage, répond donc à trois poignées de main au plus par
+  armement qui ne sont pas acceptées (et, avec son propre
+  `verifyDevice`, confirmées) ; d'autres tentatives exigent un nouvel
+  armement par son utilisateur.
+- Un relais qui transmet les trames sans les changer n'est pas détecté
+  par le code, avec ou sans `verifyDevice`, mais il ne lit rien : les clés
+  restent entre les deux téléphones.
