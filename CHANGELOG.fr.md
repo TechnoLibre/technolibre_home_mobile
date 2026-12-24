@@ -14,6 +14,11 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   et n'arrive qu'une fois acceptée, vérifiée segment par segment et en
   entier, puis enregistrée dans Images ou Musique › ERPLibre › Reçus. Des
   téléphones éloignés reprennent où ils s'étaient arrêtés.
+- **Transfert de fichier par NFC : envoi** — Options › Transfert NFC ›
+  Envoyer un fichier : choisissez une image ou une musique et approchez le
+  téléphone de celui qui reçoit ; progression, débit et temps restant
+  s'affichent sur les deux, chacun peut annuler, et le même fichier peut
+  ensuite partir vers un autre téléphone.
 - **Import d'un modèle depuis un fichier** — sans internet, Options ›
   Transcription et Options › Traduction offrent « Importer un fichier » à
   côté du téléchargement de chaque modèle : un `ggml-<modèle>.bin` pour

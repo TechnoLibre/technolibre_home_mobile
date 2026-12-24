@@ -12231,6 +12231,56 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/nfcTransferReceive.test.ts",
                 ],
             },
+            {
+                id: "nfc-transfer.send",
+                label: { en: "NFC sending", fr: "Envoi NFC" },
+                description: {
+                    en: "Send a picture or a song to another ERPLibre phone held against this one.",
+                    fr: "Envoyer une image ou une musique à un autre téléphone ERPLibre approché de celui-ci.",
+                },
+                howItWorks: {
+                    en: "Options › NFC transfer › Send a file, or a screen that hands a file over, opens the "
+                        + "send screen; in a build without the transfer, or on a phone that cannot emulate a "
+                        + "card, it says so and offers no file. A picture or a song is chosen with the system picker and copied once "
+                        + "into the app's private folder, its type read from its bytes; anything else is "
+                        + "refused with its reason. « Send » offers it to the next phone that touches this one, "
+                        + "while the screen is in front and for 2 minutes at most, and keeps the screen on. "
+                        + "The receiving phone's name shows with « Cancel » before any data, and the 4-digit "
+                        + "code beside it; with the device check, « Same code » lets the data go and "
+                        + "« Different » cancels. Leaving the app stops new phones; coming back lets them in "
+                        + "again within the same 2 minutes, never as a new arming. The progress, rate and time left show as on the receiving phone; parted "
+                        + "phones resume, a third phone touching during a transfer brings up « Start over with "
+                        + "that phone ». A session that ends takes no other phone: « Send to another phone » "
+                        + "offers the same file again. Leaving the screen, or choosing another file, cancels and deletes the "
+                        + "copy.",
+                    fr: "Options › Transfert NFC › Envoyer un fichier, ou un écran qui confie un fichier, ouvre "
+                        + "l'écran d'envoi ; dans une version sans le transfert, ou sur un téléphone qui ne peut "
+                        + "pas émuler de carte, il le dit et n'offre aucun fichier. Une image ou une musique est choisie avec le sélecteur du système "
+                        + "et copiée une fois dans le dossier privé de l'appli, son type lu dans ses octets ; "
+                        + "tout autre fichier est refusé avec sa raison. « Envoyer » l'offre au prochain "
+                        + "téléphone qui touche celui-ci, tant que l'écran est au premier plan et 2 minutes au "
+                        + "plus, et garde l'écran allumé. Le nom du téléphone qui reçoit s'affiche avec "
+                        + "« Annuler » avant toute donnée, et le code à 4 chiffres à côté ; avec la vérification "
+                        + "de l'appareil, « Code identique » laisse partir les données et « Différent » annule. "
+                        + "Quitter l'appli arrête les nouveaux téléphones ; y revenir les laisse entrer de "
+                        + "nouveau dans les mêmes 2 minutes, jamais comme un nouvel armement. La progression, le débit et le temps restant s'affichent comme sur le "
+                        + "téléphone qui reçoit ; des téléphones éloignés reprennent, un troisième téléphone "
+                        + "qui touche pendant un transfert fait apparaître ici « Recommencer avec ce "
+                        + "téléphone ». Une session terminée ne prend aucun autre téléphone : « Envoyer à un "
+                        + "autre téléphone » offre de nouveau le même fichier. Quitter l'écran, ou choisir un "
+                        + "autre fichier, annule et supprime la copie.",
+                },
+                demo: { kind: "route", url: "/nfc_transfer/send" },
+                files: [
+                    "src/services/nfcTransfer/sendRequest.ts",
+                    "src/components/nfc_transfer/send/nfc_transfer_send_component.ts",
+                    "src/components/nfc_transfer/send/nfc_transfer_send_component.scss",
+                ],
+                tests: [
+                    "src/__tests__/nfcTransferSendRequest.test.ts",
+                    "src/__tests__/nfcTransferSend.test.ts",
+                ],
+            },
         ],
     },
     {

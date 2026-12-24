@@ -19,6 +19,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   sends is shown (name, type, size, device, code) and comes only once
   accepted, checked piece by piece and as a whole, then saved in Pictures or
   Music › ERPLibre › Reçus. Parted phones resume where they stopped.
+- **File transfer by NFC: sending** — Options › NFC transfer › Send a file:
+  choose a picture or a song and hold the phone against the receiving one;
+  progress, rate and time left show on both phones, either may cancel, and
+  the same file can then go to another phone.
 - **Model import from a file** — with no internet, Options › Transcription
   and Options › Translation offer « Import a file » beside each model's
   download: a `ggml-<model>.bin` for Whisper, a `.zip` holding
@@ -2191,6 +2195,11 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   et n'arrive qu'une fois acceptée, vérifiée segment par segment et en
   entier, puis enregistrée dans Images ou Musique › ERPLibre › Reçus. Des
   téléphones éloignés reprennent où ils s'étaient arrêtés.
+- **Transfert de fichier par NFC : envoi** — Options › Transfert NFC ›
+  Envoyer un fichier : choisissez une image ou une musique et approchez le
+  téléphone de celui qui reçoit ; progression, débit et temps restant
+  s'affichent sur les deux, chacun peut annuler, et le même fichier peut
+  ensuite partir vers un autre téléphone.
 - **Import d'un modèle depuis un fichier** — sans internet, Options ›
   Transcription et Options › Traduction offrent « Importer un fichier » à
   côté du téléchargement de chaque modèle : un `ggml-<modèle>.bin` pour

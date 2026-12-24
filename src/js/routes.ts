@@ -64,6 +64,7 @@ import { OptionsNfcSettingsComponent } from "../components/options/nfc/options_n
 import { NfcTransferSettingsComponent } from "../components/nfc_transfer/settings/nfc_transfer_settings_component";
 import { NfcTransferHubComponent } from "../components/nfc_transfer/hub/nfc_transfer_hub_component";
 import { NfcTransferReceiveComponent } from "../components/nfc_transfer/receive/nfc_transfer_receive_component";
+import { NfcTransferSendComponent } from "../components/nfc_transfer/send/nfc_transfer_send_component";
 import { NfcReceivedComponent } from "../components/options/nfc/nfc_received_component";
 import { OptionsQrComponent } from "../components/options/qr/options_qr_component";
 import { TagNotesComponent } from "../components/tags/tag_notes_component";
@@ -126,6 +127,7 @@ export const routes: Route[] = gateDeveloperRoutes([
 	{ pathname: "/options/nfc_transfer_settings", component: NfcTransferSettingsComponent },
 	{ pathname: "/nfc_transfer", component: NfcTransferHubComponent },
 	{ pathname: "/nfc_transfer/receive", component: NfcTransferReceiveComponent },
+	{ pathname: "/nfc_transfer/send", component: NfcTransferSendComponent },
 	{ pathname: "/nfc/received", component: NfcReceivedComponent },
 	{ pathname: "/options/qr", component: OptionsQrComponent },
 	{ pathname: "/media/player", component: MediaPlayerComponent },

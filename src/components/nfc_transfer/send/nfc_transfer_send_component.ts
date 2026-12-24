@@ -1,0 +1,724 @@
+import { onMounted, onWillUnmount, useState, xml } from "@odoo/owl";
+import { App } from "@capacitor/app";
+import type { PluginListenerHandle } from "@capacitor/core";
+import { EnhancedComponent } from "../../../js/enhancedComponent";
+import { HeadingComponent } from "../../heading/heading_component";
+import { getCurrentLocale } from "../../../i18n";
+import { KeepAwakePlugin } from "../../../plugins/keepAwakePlugin";
+import {
+	NfcTransferPlugin,
+	failureOf,
+	nfcTransferAvailable,
+	type PreparedFile,
+	type TransferEvent,
+	type TransferLink,
+	type TransferRoleState,
+} from "../../../plugins/nfcTransferPlugin";
+import { ScreenHold } from "../../../services/card/screenHold";
+import { failureText } from "../../../services/nfcTransfer/failureText";
+import {
+	etaSeconds,
+	formatEta,
+	percent,
+	pushSample,
+	rate,
+	type RateSample,
+} from "../../../services/nfcTransfer/progress";
+import { takeSendRequest } from "../../../services/nfcTransfer/sendRequest";
+import { getTransferSettings, type TransferSettings } from "../../../services/nfcTransfer/transferSettings";
+import { formatBytes } from "../../../utils/formatBytes";
+
+/**
+ * What the screen shows; the root's data-state. unavailable: not Android;
+ * removed: a -PnoNfcTransfer build; no_hce: a phone that cannot emulate a
+ * card, so it cannot send. arm_expired also stands for too_many_attempts
+ * (state.pause tells which).
+ */
+export type SendView =
+	| "unavailable" | "removed" | "no_hce" | "empty" | "preparing" | "ready" | "armed" | "arm_expired"
+	| "other_receiver" | "connected" | "peer_deciding" | "sending" | "link_lost" | "done" | "refused" | "failed"
+	| "cancelled";
+
+/** Views during which a session of this screen is under way. */
+const LIVE: ReadonlySet<SendView> = new Set(["other_receiver", "connected", "peer_deciding", "sending", "link_lost"]);
+
+/** Views that keep the screen on: armed, and every view of a live session. */
+const AWAKE: ReadonlySet<SendView> = new Set(["armed", ...LIVE]);
+
+/** Why new sessions stopped while the file stays prepared. */
+type PauseReason = "arm_expired" | "too_many_attempts";
+
+interface SendState {
+	view: SendView;
+	/** The prepared copy; null once the plugin deleted it (a cancel) or before one is prepared. */
+	file: PreparedFile | null;
+	/** The session the screen shows; its id goes back with the code's answer. */
+	sessionId: string | null;
+	peerName: string;
+	code: string;
+	/** The user answered the code of this session (« Code identique »). */
+	codeAnswered: boolean;
+	/** The receiver accepted: a resumed contact goes back to the progress. */
+	accepted: boolean;
+	done: number;
+	total: number;
+	link: TransferLink;
+	rateText: string | null;
+	etaText: string | null;
+	/** A line that does not end the session (Wi-Fi Direct given up for NFC). */
+	notice: string | null;
+	/** Set once the plugin stopped new sessions, until the next arming. */
+	pause: PauseReason | null;
+	failure: string;
+	byPeer: boolean;
+}
+
+/**
+ * « Envoi NFC » (/nfc_transfer/send): this phone answers as a card to the
+ * phone that reads it, and gives it the prepared picture or song once the
+ * other phone's user accepts.
+ *
+ * On mount it takes the request another screen left
+ * (services/nfcTransfer/sendRequest) and reads getStatus: a
+ * -PnoNfcTransfer build, or a phone without card emulation, is said so,
+ * with no picker and nothing prepared. Otherwise it listens to the
+ * plugin's "transfer" events (send role only) and prepares the request,
+ * or offers the picker. « Envoyer » arms the prepared file with the
+ * transfer settings (device check, announced name); the screen stays on
+ * from then until the session ends (keep-awake read first, given back as
+ * it was, released while the app is paused).
+ *
+ * The plugin stops new sessions when the app is paused and lets them in
+ * again on resume, within the deadline and attempt count of the user's
+ * arming: a resume never arms. An app resume reads getState; when the
+ * sender is gone or its arming ran out while this screen is armed, it
+ * shows « Envoyer » again. After arm_expired or too_many_attempts, only
+ * « Envoyer » arms again; a live session goes on and keeps its display. A
+ * session that ends (done, refused, cancelled, failed) takes no other
+ * phone: « Envoyer à un autre téléphone » arms again.
+ *
+ * The code is always shown once connected; with the device check on, its
+ * answer goes to confirmCode with the sessionId of the connected event
+ * that carried it, and « Différent » cancels that session. A session
+ * cancelled without the user's action is one a new receiver took over:
+ * the screen waits for that receiver's connected event. On unmount, and
+ * before another file is prepared, cancelSend, which tells a live
+ * session's receiver and deletes the copy.
+ */
+export class NfcTransferSendComponent extends EnhancedComponent {
+	static template = xml`
+    <div id="nfc-transfer-send-component" t-att-data-state="state.view">
+      <HeadingComponent title="t('heading.nfc_transfer_send')" breadcrumbs="breadcrumbs" />
+      <section class="nfc-transfer-send">
+        <p class="sr-only" role="status" aria-live="polite" aria-atomic="true" t-esc="statusText" />
+        <p class="nfc-transfer-send__notice" t-if="state.notice" t-esc="state.notice" />
+
+        <t t-if="state.view === 'unavailable'">
+          <p class="nfc-transfer-send__message" t-esc="t('nfc_transfer.android_only')" />
+        </t>
+
+        <t t-elif="state.view === 'removed'">
+          <p class="nfc-transfer-send__message" t-esc="t('nfc_transfer.removed')" />
+        </t>
+
+        <t t-elif="state.view === 'no_hce'">
+          <p class="nfc-transfer-send__message" t-esc="t('nfc_transfer.no_hce')" />
+        </t>
+
+        <t t-elif="state.view === 'empty'">
+          <div class="nfc-transfer-send__actions">
+            <button type="button" id="nfc-transfer-pick" class="nfc__btn nfc__btn--primary"
+                    t-on-click="pick" t-esc="t('nfc_transfer.send.pick')" />
+          </div>
+        </t>
+
+        <t t-elif="state.view === 'preparing'">
+          <p class="nfc-transfer-send__message" t-esc="t('nfc_transfer.send.preparing')" />
+        </t>
+
+        <t t-elif="state.view === 'ready' and state.file">
+          <div id="nfc-transfer-file" class="nfc-transfer-send__card">
+            <p class="nfc-transfer-send__name" t-esc="state.file.name" />
+            <p class="nfc-transfer-send__meta">
+              <span t-esc="familyLabel" /> · <span t-esc="size(state.file.size)" />
+            </p>
+          </div>
+          <div class="nfc-transfer-send__actions">
+            <button type="button" id="nfc-transfer-pick" class="nfc__btn"
+                    t-on-click="pick" t-esc="t('nfc_transfer.send.pick')" />
+            <button type="button" id="nfc-transfer-arm" class="nfc__btn nfc__btn--primary"
+                    t-on-click="arm" t-esc="t('nfc_transfer.send.arm')" />
+          </div>
+        </t>
+
+        <t t-elif="state.view === 'armed'">
+          <div class="nfc-transfer-send__waves" aria-hidden="true">
+            <span /><span /><span />
+          </div>
+          <p class="nfc-transfer-send__name" t-if="state.file" t-esc="state.file.name" />
+          <p class="nfc-transfer-send__message" t-esc="t('nfc_transfer.send.approach')" />
+          <div class="nfc-transfer-send__actions">
+            <button type="button" id="nfc-transfer-cancel" class="nfc__btn"
+                    t-on-click="cancel" t-esc="t('nfc_transfer.cancel')" />
+          </div>
+        </t>
+
+        <t t-elif="state.view === 'arm_expired'">
+          <p class="nfc-transfer-send__message" t-if="state.pause === 'too_many_attempts'"
+             t-esc="t('nfc_transfer.send.too_many_attempts')" />
+          <p class="nfc-transfer-send__message" t-else="" t-esc="t('nfc_transfer.send.arm_expired')" />
+          <div class="nfc-transfer-send__actions">
+            <button type="button" id="nfc-transfer-arm" class="nfc__btn nfc__btn--primary"
+                    t-on-click="arm" t-esc="t('nfc_transfer.send.arm')" />
+          </div>
+        </t>
+
+        <t t-elif="state.view === 'other_receiver'">
+          <p class="nfc-transfer-send__message" t-esc="t('nfc_transfer.send.other_receiver')" />
+          <div class="nfc-transfer-send__actions">
+            <button type="button" id="nfc-transfer-cancel" class="nfc__btn"
+                    t-on-click="cancel" t-esc="t('nfc_transfer.cancel')" />
+            <button type="button" id="nfc-transfer-restart" class="nfc__btn nfc__btn--primary"
+                    t-on-click="restart" t-esc="t('nfc_transfer.send.restart')" />
+          </div>
+        </t>
+
+        <t t-elif="state.view === 'connected' or state.view === 'peer_deciding'">
+          <p class="nfc-transfer-send__peer" t-esc="t('nfc_transfer.send.connected_to', { name: peerLabel })" />
+          <p id="nfc-transfer-code" class="nfc-transfer-send__code" t-if="state.code">
+            <span aria-hidden="true" t-esc="t('nfc_transfer.code', { code: state.code })" />
+            <span class="sr-only" t-esc="codeLabel(state.code)" />
+          </p>
+          <p class="nfc-transfer-send__message" t-if="state.view === 'peer_deciding'"
+             t-esc="t('nfc_transfer.send.peer_deciding', { name: peerLabel })" />
+          <div class="nfc-transfer-send__actions">
+            <button type="button" id="nfc-transfer-cancel" class="nfc__btn"
+                    t-on-click="cancel" t-esc="t('nfc_transfer.cancel')" />
+            <t t-if="codeAsked">
+              <button type="button" id="nfc-transfer-code-ko" class="nfc__btn"
+                      t-on-click="codeDifferent" t-esc="t('nfc_transfer.send.code_ko')" />
+              <button type="button" id="nfc-transfer-code-ok" class="nfc__btn nfc__btn--primary"
+                      t-on-click="codeSame" t-esc="t('nfc_transfer.send.code_ok')" />
+            </t>
+          </div>
+        </t>
+
+        <t t-elif="state.view === 'sending'">
+          <p class="nfc-transfer-send__name" t-if="state.file" t-esc="state.file.name" />
+          <p class="nfc-transfer-send__meta" t-esc="t('nfc_transfer.send.connected_to', { name: peerLabel })" />
+          <div class="nfc-transfer-send__bar" role="progressbar" aria-valuemin="0" aria-valuemax="100"
+               t-att-aria-valuenow="pct" t-att-aria-label="t('nfc_transfer.progress')">
+            <div class="nfc-transfer-send__fill" t-att-style="'width: ' + pct + '%'" />
+          </div>
+          <p class="nfc-transfer-send__amount" t-esc="amountText" />
+          <p class="nfc-transfer-send__rate" t-if="state.rateText">
+            <span t-esc="state.rateText" />
+            <t t-if="state.etaText"> · <span t-esc="state.etaText" /></t>
+          </p>
+          <p class="nfc-transfer-send__message" t-if="state.link === 'nfc'" t-esc="t('nfc_transfer.keep_together')" />
+          <div class="nfc-transfer-send__actions">
+            <button type="button" id="nfc-transfer-cancel" class="nfc__btn"
+                    t-on-click="cancel" t-esc="t('nfc_transfer.cancel')" />
+          </div>
+        </t>
+
+        <t t-elif="state.view === 'link_lost'">
+          <p class="nfc-transfer-send__message" t-esc="t('nfc_transfer.send.link_lost')" />
+          <p class="nfc-transfer-send__amount" t-if="state.total" t-esc="amountText" />
+          <div class="nfc-transfer-send__actions">
+            <button type="button" id="nfc-transfer-cancel" class="nfc__btn"
+                    t-on-click="cancel" t-esc="t('nfc_transfer.cancel')" />
+          </div>
+        </t>
+
+        <t t-else="">
+          <p class="nfc-transfer-send__peer" t-if="state.view === 'done'"
+             t-esc="t('nfc_transfer.send.done', { name: peerLabel })" />
+          <p class="nfc-transfer-send__message" t-if="state.view === 'refused'"
+             t-esc="t('nfc_transfer.send.refused', { name: peerLabel })" />
+          <p class="nfc-transfer-send__warning" t-if="state.view === 'failed'" t-esc="state.failure" />
+          <t t-if="state.view === 'cancelled'">
+            <p class="nfc-transfer-send__message" t-if="state.byPeer" t-esc="t('nfc_transfer.cancelled.peer')" />
+            <p class="nfc-transfer-send__message" t-else="" t-esc="t('nfc_transfer.cancelled.self')" />
+          </t>
+          <div class="nfc-transfer-send__actions">
+            <button type="button" id="nfc-transfer-pick" class="nfc__btn"
+                    t-on-click="pick" t-esc="t('nfc_transfer.send.pick')" />
+            <button type="button" id="nfc-transfer-again" class="nfc__btn nfc__btn--primary" t-if="state.file"
+                    t-on-click="arm" t-esc="t('nfc_transfer.send.again')" />
+          </div>
+        </t>
+      </section>
+    </div>
+  `;
+
+	static components = { HeadingComponent };
+
+	declare state: SendState;
+	/** Read once on mount: the values every arming of this screen is given. */
+	readonly settings: TransferSettings = getTransferSettings();
+
+	private samples: RateSample[] = [];
+	private screen = new ScreenHold(KeepAwakePlugin, { bright: false });
+	/** The screen is held on (between a hold and its release). */
+	private holding = false;
+	/** The app is in the background: nothing holds the screen until it comes back. */
+	private paused = false;
+	private handles: Promise<PluginListenerHandle>[] = [];
+	private native = nfcTransferAvailable();
+	private gone = false;
+	/** The user tapped Cancel: every cancelled event from then on is theirs. */
+	private userCancel = false;
+	/** The session the user answered « Différent » for: its cancelled event is theirs, a takeover's is not. */
+	private codeCancelFor: string | null = null;
+
+	get breadcrumbs() {
+		return [
+			{ label: "Options", url: "/options" },
+			{ label: this.t("heading.nfc_transfer"), url: "/nfc_transfer" },
+		];
+	}
+
+	setup() {
+		this.state = useState<SendState>({
+			view: this.native ? "empty" : "unavailable",
+			file: null,
+			sessionId: null,
+			peerName: "",
+			code: "",
+			codeAnswered: false,
+			accepted: false,
+			done: 0,
+			total: 0,
+			link: "nfc",
+			rateText: null,
+			etaText: null,
+			notice: null,
+			pause: null,
+			failure: "",
+			byPeer: false,
+		});
+		onMounted(() => void this.start());
+		onWillUnmount(() => this.stop());
+	}
+
+	// ------------------------------------------------------------------
+	// Template helpers
+
+	/** The receiver's announced name, or « Appareil sans nom ». */
+	get peerLabel(): string {
+		return this.state.peerName ? this.state.peerName : this.t("nfc_transfer.no_name");
+	}
+
+	get familyLabel(): string {
+		return this.state.file?.kind === "image" ? this.t("nfc_transfer.family.image") : this.t("nfc_transfer.family.audio");
+	}
+
+	/** The device check waits for this phone's answer to the code shown. */
+	get codeAsked(): boolean {
+		return this.settings.verifyDevice && !!this.state.code && !this.state.codeAnswered;
+	}
+
+	/** The code for a screen reader, digit by digit (« 0 4 2 7 »), not as a number. */
+	codeLabel(code: string): string {
+		return this.t("nfc_transfer.code", { code: code.split("").join(" ") });
+	}
+
+	/** The main line of the view, repeated in the live region. */
+	get statusText(): string {
+		const s = this.state;
+		switch (s.view) {
+			case "unavailable":
+				return this.t("nfc_transfer.android_only");
+			case "removed":
+				return this.t("nfc_transfer.removed");
+			case "no_hce":
+				return this.t("nfc_transfer.no_hce");
+			case "preparing":
+				return this.t("nfc_transfer.send.preparing");
+			case "ready":
+				return s.file ? s.file.name : "";
+			case "armed":
+				return this.t("nfc_transfer.send.approach");
+			case "arm_expired":
+				return s.pause === "too_many_attempts"
+					? this.t("nfc_transfer.send.too_many_attempts")
+					: this.t("nfc_transfer.send.arm_expired");
+			case "other_receiver":
+				return this.t("nfc_transfer.send.other_receiver");
+			case "connected":
+				return this.t("nfc_transfer.send.connected_to", { name: this.peerLabel });
+			case "peer_deciding":
+				return this.t("nfc_transfer.send.peer_deciding", { name: this.peerLabel });
+			case "sending":
+				return s.link === "nfc" ? this.t("nfc_transfer.keep_together") : this.t("nfc_transfer.link.wifi");
+			case "link_lost":
+				return this.t("nfc_transfer.send.link_lost");
+			case "done":
+				return this.t("nfc_transfer.send.done", { name: this.peerLabel });
+			case "refused":
+				return this.t("nfc_transfer.send.refused", { name: this.peerLabel });
+			case "failed":
+				return s.failure;
+			case "cancelled":
+				return s.byPeer ? this.t("nfc_transfer.cancelled.peer") : this.t("nfc_transfer.cancelled.self");
+			default:
+				return "";
+		}
+	}
+
+	get pct(): number {
+		return percent(this.state.done, this.state.total);
+	}
+
+	get amountText(): string {
+		return this.size(this.state.done) + " / " + this.size(this.state.total);
+	}
+
+	size(bytes: number): string {
+		return formatBytes(bytes, getCurrentLocale());
+	}
+
+	// ------------------------------------------------------------------
+	// Lifecycle
+
+	private async start(): Promise<void> {
+		if (!this.native) return;
+		const request = takeSendRequest();
+		const blocked = await this.blockedView();
+		if (this.gone) return;
+		if (blocked) {
+			this.show(blocked);
+			return;
+		}
+		this.track(NfcTransferPlugin.addListener("transfer", (ev) => this.onEvent(ev)));
+		this.track(App.addListener("pause", () => {
+			if (this.gone) return;
+			this.paused = true;
+			this.syncScreen();
+		}));
+		this.track(App.addListener("resume", () => {
+			if (this.gone) return;
+			this.paused = false;
+			this.syncScreen();
+			void this.onResume();
+		}));
+		if (request) await this.prepare(request.uri);
+	}
+
+	/**
+	 * The view that replaces the screen when this build or phone cannot
+	 * send, or null. A status that cannot be read leaves the screen usable:
+	 * prepareSend and armSend still answer with their own reasons.
+	 */
+	private async blockedView(): Promise<SendView | null> {
+		try {
+			const status = await NfcTransferPlugin.getStatus();
+			if (status.removed) return "removed";
+			if (!status.hce) return "no_hce";
+		} catch (error) {
+			console.warn("[nfc-transfer] getStatus failed:", error);
+		}
+		return null;
+	}
+
+	private stop(): void {
+		this.gone = true;
+		for (const handle of this.handles) {
+			void handle.then((h) => h.remove()).catch(() => undefined);
+		}
+		this.handles = [];
+		if (this.holding) {
+			this.holding = false;
+			void this.screen.release();
+		}
+		if (this.native) {
+			NfcTransferPlugin.cancelSend().catch((error) => console.warn("[nfc-transfer] cancelSend failed:", error));
+		}
+	}
+
+	/** Keeps a listener's handle for unmount; a listener that fails is logged. */
+	private track(handle: Promise<PluginListenerHandle>): void {
+		handle.catch((error) => console.warn("[nfc-transfer] listener failed:", error));
+		this.handles.push(handle);
+	}
+
+	/** Sets the view, and holds or releases the screen to match it. */
+	private show(view: SendView): void {
+		this.state.view = view;
+		this.syncScreen();
+	}
+
+	/** The screen on while the app is in front and the view is armed or live; given back otherwise. */
+	private syncScreen(): void {
+		const want = !this.gone && !this.paused && AWAKE.has(this.state.view);
+		if (want === this.holding) return;
+		this.holding = want;
+		void (want ? this.screen.hold() : this.screen.release());
+	}
+
+	/**
+	 * The plugin keeps its sender through a pause and lets it accept again
+	 * on resume, unless its arming ran out meanwhile: an armed screen then
+	 * offers « Envoyer », and so it does when the sender is gone. A resume
+	 * never arms by itself, since a new arming would give a new deadline
+	 * and a fresh count of handshakes not accepted.
+	 */
+	private async onResume(): Promise<void> {
+		if (this.state.view !== "armed") return;
+		let send: TransferRoleState | null;
+		try {
+			send = (await NfcTransferPlugin.getState()).send;
+		} catch (error) {
+			console.warn("[nfc-transfer] getState failed:", error);
+			return;
+		}
+		if (this.gone || this.state.view !== "armed") return;
+		if (send === null) {
+			this.state.pause = "arm_expired";
+		} else if (send.state === "waiting" && (send.reason === "arm_expired" || send.reason === "too_many_attempts")) {
+			this.state.pause = send.reason;
+		} else {
+			return;
+		}
+		this.show("arm_expired");
+	}
+
+	// ------------------------------------------------------------------
+	// Events
+
+	onEvent(ev: TransferEvent): void {
+		if (this.gone || ev.type === "shared" || ev.role !== "send") return;
+		const live = LIVE.has(this.state.view);
+		switch (ev.type) {
+			case "connected":
+				if (ev.sessionId !== this.state.sessionId) this.newSession(ev.sessionId);
+				this.state.peerName = ev.peerName;
+				this.state.code = ev.code;
+				this.show(ev.resumed && this.state.accepted ? "sending" : "connected");
+				break;
+			case "waiting":
+				switch (ev.reason) {
+					case "link_lost":
+						if (live) this.show("link_lost");
+						break;
+					case "peer_deciding":
+						if (live) this.show("peer_deciding");
+						break;
+					case "own_code":
+						if (live && this.codeAsked) this.show("connected");
+						break;
+					case "other_receiver":
+						if (live) this.show("other_receiver");
+						break;
+					case "arm_expired":
+					case "too_many_attempts":
+						this.state.pause = ev.reason;
+						// A live session goes on; after one that ended, its own view offers to send again.
+						if (this.state.view === "armed") this.show("arm_expired");
+						break;
+					default:
+						break;
+				}
+				break;
+			case "progress":
+				this.state.done = ev.done;
+				this.state.total = ev.total;
+				this.state.link = ev.link;
+				this.state.accepted = true;
+				this.measure(ev.done, ev.total);
+				this.show("sending");
+				break;
+			case "link":
+				this.state.link = ev.link;
+				break;
+			case "done":
+				this.show("done");
+				break;
+			case "refused":
+				this.show("refused");
+				break;
+			case "failed":
+				if (ev.reason === "wifi_failed") {
+					this.state.notice = failureText(this.t, "wifi_failed");
+					break;
+				}
+				this.state.failure = failureText(this.t, failureOf({ code: ev.reason }));
+				this.show("failed");
+				break;
+			case "cancelled":
+				if (ev.byPeer || this.userCancel
+					|| (this.codeCancelFor !== null && this.codeCancelFor === this.state.sessionId)) {
+					this.state.byPeer = ev.byPeer;
+					this.show("cancelled");
+					break;
+				}
+				// Not this user's cancel: a new receiver took the session over, its connected follows.
+				this.newSession(null);
+				this.show(this.state.pause ? "arm_expired" : "armed");
+				break;
+			default:
+				break;
+		}
+	}
+
+	/** Starts the figures over for another session. */
+	private newSession(sessionId: string | null): void {
+		this.state.sessionId = sessionId;
+		this.state.peerName = "";
+		this.state.code = "";
+		this.state.codeAnswered = false;
+		this.state.accepted = false;
+		this.state.done = 0;
+		this.state.total = this.state.file?.size ?? 0;
+		this.state.link = "nfc";
+		this.state.notice = null;
+		this.state.rateText = null;
+		this.state.etaText = null;
+		this.samples = [];
+	}
+
+	/** Rate and time left from the samples of the last window. */
+	private measure(done: number, total: number): void {
+		const now = Date.now();
+		this.samples = pushSample(this.samples, { at: now, done });
+		const r = rate(this.samples, now);
+		this.state.rateText = r === null ? null : this.t("nfc_transfer.rate", { rate: this.size(r) });
+		const eta = etaSeconds(done, total, r);
+		this.state.etaText = eta === null ? null : this.t("nfc_transfer.eta", { eta: formatEta(eta, this.t) });
+	}
+
+	// ------------------------------------------------------------------
+	// User actions
+
+	/** Copies the file of `uri` natively and shows it ready, or the reason it cannot be sent. */
+	private async prepare(uri: string): Promise<void> {
+		this.show("preparing");
+		try {
+			const file = await NfcTransferPlugin.prepareSend({ uri });
+			if (this.gone) return;
+			this.state.file = file;
+			this.newSession(null);
+			this.state.pause = null;
+			this.show("ready");
+		} catch (e) {
+			if (this.gone) return;
+			this.state.file = null;
+			this.state.failure = failureText(this.t, failureOf(e));
+			this.show("failed");
+		}
+	}
+
+	/**
+	 * The picker, then the file picked prepared. A file shown before is
+	 * given up first: its sender, if any, is cancelled and its copy deleted,
+	 * so no phone can still receive it while another one is on screen. A
+	 * picker closed without a choice changes nothing.
+	 */
+	async pick(): Promise<void> {
+		let picked: { uri?: string; cancelled?: boolean };
+		try {
+			picked = await NfcTransferPlugin.pickFile();
+		} catch (e) {
+			if (this.gone) return;
+			this.state.failure = failureText(this.t, failureOf(e));
+			this.show("failed");
+			return;
+		}
+		if (this.gone || !picked.uri) return;
+		if (this.state.file) {
+			// The file shown before goes: its sender stops and the plugin deletes its copy.
+			this.state.file = null;
+			await NfcTransferPlugin.cancelSend().catch((error) => console.warn("[nfc-transfer] cancelSend failed:", error));
+			if (this.gone) return;
+		}
+		await this.prepare(picked.uri);
+	}
+
+	/** « Envoyer », « Envoyer à un autre téléphone », and the re-arm of an app resume. */
+	async arm(): Promise<void> {
+		const file = this.state.file;
+		if (!file) return;
+		this.newSession(null);
+		this.state.pause = null;
+		this.userCancel = false;
+		this.codeCancelFor = null;
+		// Shown before the call: a phone may connect before it resolves.
+		this.show("armed");
+		const s = this.settings;
+		try {
+			await NfcTransferPlugin.armSend({
+				sendId: file.sendId, verifyDevice: s.verifyDevice, deviceName: s.deviceName, wifiDirect: false,
+			});
+		} catch (e) {
+			if (this.gone) return;
+			const reason = failureOf(e);
+			if (reason === "unknown_send") this.state.file = null;
+			this.state.failure = failureText(this.t, reason);
+			this.show("failed");
+		}
+	}
+
+	/**
+	 * Cancel: the plugin ends the live session (its receiver is told) and
+	 * deletes the copy. With no session live there is no cancelled event,
+	 * so the view changes here.
+	 */
+	async cancel(): Promise<void> {
+		this.userCancel = true;
+		try {
+			await NfcTransferPlugin.cancelSend();
+		} catch (e) {
+			if (this.gone) return;
+			this.state.failure = failureText(this.t, failureOf(e));
+			this.show("failed");
+			return;
+		}
+		if (this.gone) return;
+		this.state.file = null;
+		if (this.state.view !== "cancelled") {
+			this.state.byPeer = false;
+			this.show("cancelled");
+		}
+	}
+
+	async codeSame(): Promise<void> {
+		const sessionId = this.state.sessionId;
+		if (sessionId === null) return;
+		this.state.codeAnswered = true;
+		await this.call(() => NfcTransferPlugin.confirmCode({ sessionId, same: true }));
+	}
+
+	/**
+	 * « Différent »: the plugin cancels that session and keeps the file,
+	 * which can be sent again. Only a cancelled event while that session
+	 * is shown is this user's: once a takeover's connected event shows
+	 * another session, its cancelled event is a takeover's again.
+	 */
+	async codeDifferent(): Promise<void> {
+		const sessionId = this.state.sessionId;
+		if (sessionId === null) return;
+		this.state.codeAnswered = true;
+		this.codeCancelFor = sessionId;
+		await this.call(() => NfcTransferPlugin.confirmCode({ sessionId, same: false }));
+	}
+
+	/** « Recommencer avec ce téléphone »: the live session ends unannounced and the next phone opens a new one. */
+	async restart(): Promise<void> {
+		this.newSession(null);
+		this.state.pause = null;
+		this.show("armed");
+		await this.call(() => NfcTransferPlugin.restartSend());
+	}
+
+	/** A rejected call shows its failure; the screen stays usable. */
+	private async call(fn: () => Promise<void>): Promise<void> {
+		try {
+			await fn();
+		} catch (e) {
+			if (this.gone) return;
+			this.state.failure = failureText(this.t, failureOf(e));
+			this.show("failed");
+		}
+	}
+}

@@ -13,6 +13,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   sends is shown (name, type, size, device, code) and comes only once
   accepted, checked piece by piece and as a whole, then saved in Pictures or
   Music › ERPLibre › Reçus. Parted phones resume where they stopped.
+- **File transfer by NFC: sending** — Options › NFC transfer › Send a file:
+  choose a picture or a song and hold the phone against the receiving one;
+  progress, rate and time left show on both phones, either may cancel, and
+  the same file can then go to another phone.
 - **Model import from a file** — with no internet, Options › Transcription
   and Options › Translation offer « Import a file » beside each model's
   download: a `ggml-<model>.bin` for Whisper, a `.zip` holding
