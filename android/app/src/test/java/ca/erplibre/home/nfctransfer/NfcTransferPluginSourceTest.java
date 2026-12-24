@@ -32,7 +32,9 @@ import org.junit.Test;
  * that lost the tag keeps the session's next contacts in short frames.
  * getState shows a receive session only while it is live; the receiver
  * honours the device check it is started with; a sender is reused only
- * with the device check and name it was armed with. A share forwarded by
+ * with the device check and name it was armed with. Wi-Fi Direct is
+ * offered only on a ready phone with the permission granted, read string
+ * by string (the location alias lists FINE and COARSE). A share forwarded by
  * TransferShareActivity is kept once, from a fresh intent only, when its
  * content: URI, parsed again from its string, is under the sender's grant
  * and not of this app's own providers, and taken once; prepareSend checks
@@ -460,8 +462,18 @@ public class NfcTransferPluginSourceTest {
         String begin = body(source(), "private void beginReceive(PluginCall call)");
         assertTrue(begin, begin.contains("call.getBoolean(\"verifyDevice\", false)"));
         assertTrue(begin, begin.contains("\"|\" + verify"));
-        assertTrue(begin, begin.contains("new ReceiveSession(max, threshold, name, false, verify, "));
+        assertTrue(begin, begin.contains("new ReceiveSession(max, threshold, name, wifiBlock, verify, "));
         assertTrue(begin, begin.contains("cur.setVerifyDevice(verify)"));
+    }
+
+    @Test
+    public void wifi_readiness_never_replaces_a_kept_receiver() throws Exception {
+        String begin = body(source(), "private void beginReceive(PluginCall call)");
+        assertTrue(begin, begin.contains("String params = max + \"|\" + threshold + \"|\" + name + \"|\" + verify;"));
+        assertFalse(begin, begin.contains("+ wifiBlock"));
+        before(begin, "cur.setVerifyDevice(verify)", "cur.setWifiBlock(wifiBlock)");
+        assertTrue(begin, begin.contains("int wifiBlock = TransferRadio.wifiBlock(app);"));
+        assertFalse(begin, begin.contains("if (wifiBlock"));
     }
 
     @Test
@@ -469,6 +481,42 @@ public class NfcTransferPluginSourceTest {
         String b = body(source(), "public void decide(PluginCall call)");
         before(b, "sessionId.equals(r.sessionIdHex())", "r.confirmCode(sessionId, true)");
         before(b, "r.confirmCode(sessionId, true)", "r.decide(sessionId, accept, link)");
+    }
+
+    @Test
+    public void wifi_location_alias_has_fine_and_coarse() throws Exception {
+        String src = source();
+        Matcher m = Pattern.compile("@Permission\\(alias = WifiAccess\\.LOCATION, strings = \\{([^}]*)\\}").matcher(src);
+        assertTrue("wifiLocation alias declared", m.find());
+        assertTrue(m.group(1), m.group(1).contains("Manifest.permission.ACCESS_FINE_LOCATION"));
+        assertTrue(m.group(1), m.group(1).contains("Manifest.permission.ACCESS_COARSE_LOCATION"));
+        Matcher n = Pattern.compile("@Permission\\(alias = WifiAccess\\.NEARBY, strings = \\{([^}]*)\\}").matcher(src);
+        assertTrue("wifiNearby alias declared", n.find());
+        assertTrue(n.group(1), n.group(1).contains("Manifest.permission.NEARBY_WIFI_DEVICES"));
+    }
+
+    @Test
+    public void wifi_state_reads_each_permission_string() throws Exception {
+        String state = body(source(), "private String wifiState()");
+        assertTrue(state, state.contains("checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION)"));
+        assertTrue(state, state.contains("checkSelfPermission(ctx, Manifest.permission.NEARBY_WIFI_DEVICES)"));
+        assertTrue(state, state.contains("WifiAccess.state("));
+        assertFalse(state, state.contains("getPermissionState("));
+        assertTrue(body(source(), "private void wifiAnswered(PluginCall call)").contains("resolveWifi(call)"));
+    }
+
+    @Test
+    public void wifi_offered_only_when_ready_and_granted() throws Exception {
+        String arm = body(source(), "public void armSend(PluginCall call)");
+        before(arm, "TransferRadio.wifiReady(getContext())", "new TransferSender(f, verify, name, wifiDirect, ");
+        before(arm, "WifiAccess.GRANTED.equals(wifiState())", "new TransferSender(f, verify, name, wifiDirect, ");
+        before(arm, "armedWifi == wifiDirect", "cur.resumeAccepting()");
+        assertTrue(arm, arm.contains("if (wifiDirect) sender.wifi = new WifiHost("));
+        String begin = body(source(), "private void beginReceive(PluginCall call)");
+        assertTrue(begin, begin.contains("TransferRadio.wifiBlock(app)"));
+        assertTrue(begin, begin.contains("r.wifi = new WifiClient("));
+        String decide = body(source(), "public void decide(PluginCall call)");
+        assertTrue(decide, decide.contains("LinkChoice.WIFI.equals(link) && !WifiAccess.GRANTED.equals(wifiState())"));
     }
 
     @Test

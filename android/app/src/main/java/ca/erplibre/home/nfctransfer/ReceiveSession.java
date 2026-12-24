@@ -48,6 +48,17 @@ import java.util.logging.Logger;
  * as with no session at all. A fault inside a contact (a RuntimeException)
  * ends the session failed("link") with its files deleted.
  *
+ * Wi-Fi Direct: an ACCEPT of link 1 makes the contact ask GET_WIFI (WAIT 2
+ * while the sender's group forms), then hand the WIFI_INFO to WifiJoin and
+ * keep the session alive with PING 3 only: while the link state is not
+ * NFC, no contact sends REQ, REQ_PART or GET_WIFI, and the end of a contact
+ * is no loss (the phones may part). WifiPump stores the segments through
+ * the *Wifi methods, each bound to the session id it was started for,
+ * under the same lock as the contacts. WIFI_UNAVAILABLE, a WIFI_INFO that
+ * does not open, or any failure of the join or the pump gives Wi-Fi Direct
+ * up for the session: link event « nfc » fallback, and REQ of the first
+ * missing segment over NFC.
+ *
  * Consent: decide and confirmCode name the session they answer, and a
  * call for another session changes nothing. With the device check on, an
  * acceptance counts only once that session's 4-digit code is confirmed.
@@ -72,7 +83,19 @@ public class ReceiveSession {
     interface WifiJoin {
         /** Starts joining the group of an accepted session; called under the session's lock, must not wait. */
         void join(ReceiveSession session, Frames.WifiBody info);
+
+        /**
+         * The current session ends or is dropped on this side (cancel,
+         * replace, expiry): its socket is taken from the pump; called under
+         * the session's lock, must not wait.
+         */
+        default void stop(ReceiveSession session) {}
     }
+
+    /** takeWifi results: the segment is stored, failed its checks, or the session is no longer there. */
+    static final int WIFI_STORED = 0;
+    static final int WIFI_BAD = 1;
+    static final int WIFI_GONE = 2;
 
     /** Free space kept besides the part and plain files of the session. */
     static final long SPACE_MARGIN_BYTES = 8L * 1024 * 1024;
@@ -130,6 +153,8 @@ public class ReceiveSession {
         Outcome outcome;
         /** The sealed frame the sender must still answer, or null. */
         byte[] lastFrame;
+        /** The ACCEPT chose Wi-Fi Direct and NFC has since taken over. */
+        boolean wifiOver;
 
         Session(byte[] commit, int sessionMaxFrame, byte[] helloS, byte[] sessionId, String peerName,
             boolean wifiOffered, byte[] keyR, SessionKeys keys, long now) {
@@ -149,7 +174,14 @@ public class ReceiveSession {
     private final long maxReceive;
     private final long threshold;
     private final String deviceName;
-    private final boolean wifiCapable;
+    /**
+     * Why Wi-Fi Direct cannot carry a session of this phone, a WifiReason
+     * code, NONE when it can (the latest startReceive's reading): the
+     * HELLO_R flag, the suggested link, the link an acceptance asks and the
+     * reason an offer above the threshold goes over NFC. Volatile: runOn
+     * reads it outside the lock.
+     */
+    private volatile int wifiBlock;
     /** The device check: an acceptance waits for the code to be confirmed. */
     private boolean verifyDevice;
     private final File inDir;
@@ -167,13 +199,15 @@ public class ReceiveSession {
 
     private LinkState linkState = LinkState.NFC;
     private Session cur;
+    /** A contact is running (runOn has not returned). */
+    private boolean contactRunning;
 
-    public ReceiveSession(long maxReceive, long threshold, String deviceName, boolean wifiCapable,
+    public ReceiveSession(long maxReceive, long threshold, String deviceName, int wifiBlock,
         boolean verifyDevice, File inDir, SecureRandom rnd, Clock clock, ReceiverListener l, Saver saver) {
         this.maxReceive = maxReceive;
         this.threshold = threshold;
         this.deviceName = SafeName.device(deviceName);
-        this.wifiCapable = wifiCapable;
+        this.wifiBlock = wifiBlock;
         this.verifyDevice = verifyDevice;
         this.inDir = inDir;
         this.random = rnd;
@@ -209,12 +243,19 @@ public class ReceiveSession {
      * event of the contact before it returns.
      */
     public final Outcome runOn(Link link) {
+        synchronized (this) {
+            contactRunning = true;
+        }
         try {
             contact(link);
         } catch (Stop stop) {
             return stop.outcome;
         } catch (RuntimeException e) {
             return fault(link, e);
+        } finally {
+            synchronized (this) {
+                contactRunning = false;
+            }
         }
         throw new IllegalStateException("a contact ends with an outcome");
     }
@@ -278,7 +319,7 @@ public class ReceiveSession {
         byte[] nonce = new byte[TransferProtocol.NONCE_R_BYTES];
         random.nextBytes(nonce);
         byte[] commit = TransferCrypto.commit(pub, nonce);
-        int flags = wifiCapable ? TransferProtocol.F_WIFI_CAPABLE : 0;
+        int flags = wifiCapable() ? TransferProtocol.F_WIFI_CAPABLE : 0;
         byte[] helloR = new Frames.HelloR(TransferProtocol.MIN_VERSION, TransferProtocol.MAX_VERSION, flags, frame,
             commit, deviceName, null).encode();
         byte[] a = send(link, null, helloR);
@@ -316,7 +357,7 @@ public class ReceiveSession {
      * other_sender. Any other ERROR goes to onError.
      */
     private boolean resume(Link link, Session s, int frame) throws Stop {
-        int flags = TransferProtocol.F_RESUME | (wifiCapable ? TransferProtocol.F_WIFI_CAPABLE : 0);
+        int flags = TransferProtocol.F_RESUME | (wifiCapable() ? TransferProtocol.F_WIFI_CAPABLE : 0);
         byte[] helloR = new Frames.HelloR(TransferProtocol.MIN_VERSION, TransferProtocol.MAX_VERSION, flags, frame,
             s.commit, deviceName, s.sessionId).encode();
         byte[] a = send(link, s, helloR);
@@ -428,9 +469,10 @@ public class ReceiveSession {
             if (s.ended) return;
             s.offer = o;
             s.tooLarge = tooLarge;
-            s.suggestedLink = wifi != null && wifiCapable && s.wifiOffered && o.size > threshold ? "wifi" : "nfc";
+            s.suggestedLink = LinkChoice.choose(o.size, threshold, s.wifiOffered, wifi != null && wifiCapable());
+            String why = tooLarge ? null : WifiReason.name(LinkChoice.reason(o.size, threshold, s.wifiOffered, block()));
             listener.offer(s.hex, SafeName.display(o.name), o.mime, OfferCheck.family(o.mime), o.size, s.peerName,
-                s.keys.code, tooLarge, s.wifiOffered, s.suggestedLink);
+                s.keys.code, tooLarge, s.wifiOffered, s.suggestedLink, why);
         }
     }
 
@@ -506,6 +548,10 @@ public class ReceiveSession {
         boolean parts = frame < s.offer.segmentSize + TransferProtocol.DATA_OVERHEAD;
         while (true) {
             checkEnded(link, s);
+            if (wifiToAsk(s)) {
+                askWifi(link, s);
+                continue;
+            }
             keepAliveWhileWifi(link, s);
             long i;
             synchronized (this) {
@@ -519,6 +565,64 @@ public class ReceiveSession {
                 continue;
             }
             if (!take(link, s, i, data)) failedCheck(link, s, i);
+        }
+    }
+
+    /** The session was accepted over Wi-Fi Direct and no WIFI_INFO has been handed to WifiJoin yet. */
+    private synchronized boolean wifiToAsk(Session s) {
+        return s.link == TransferProtocol.LINK_WIFI && !s.wifiOver && !s.ended && wifi != null
+            && linkState == LinkState.NFC;
+    }
+
+    /**
+     * GET_WIFI until WIFI_INFO (WAIT 2 polled while the group forms), which
+     * goes to WifiJoin with the link state WIFI_JOINING; WIFI_UNAVAILABLE,
+     * a WIFI_INFO that does not open or any other answer gives Wi-Fi up.
+     */
+    private void askWifi(Link link, Session s) throws Stop {
+        byte[] get = new Frames.GetWifi().encode();
+        while (true) {
+            byte[] a = send(link, s, get);
+            int t = typeOf(a);
+            if (t == TransferProtocol.T_WAIT) {
+                Frames.Wait w = waitOf(a);
+                if (w != null) {
+                    onWait(s, w);
+                    checkEnded(link, s);
+                    continue;
+                }
+            } else if (t == TransferProtocol.T_WIFI_INFO) {
+                Frames.WifiBody body = wifiBody(s, a);
+                synchronized (this) {
+                    if (s.ended || cur != s) return;
+                    if (body != null) {
+                        linkState = LinkState.WIFI_JOINING;
+                        notifyAll();
+                        wifi.join(this, body);
+                        return;
+                    }
+                }
+            } else if (t == TransferProtocol.T_CANCEL_S && opens(s, a, TransferProtocol.T_CANCEL_S)) {
+                throw peerCancelled(s);
+            } else if (t == TransferProtocol.T_ERROR) {
+                int code = errorCode(a);
+                if (code != TransferProtocol.E_WIFI_UNAVAILABLE) throw onError(link, s, code);
+            }
+            synchronized (this) {
+                fallBack(s);
+            }
+            return;
+        }
+    }
+
+    /** The body of a WIFI_INFO sealed for s under its own index, or null. */
+    private static Frames.WifiBody wifiBody(Session s, byte[] frame) {
+        try {
+            long index = Frames.Sealed.split(frame).index;
+            return Frames.WifiBody.decode(TransferCrypto.open(s.keys.s2r, TransferCrypto.DIR_S2R, s.sessionId, frame,
+                TransferProtocol.T_WIFI_INFO, index));
+        } catch (AuthException | FrameException e) {
+            return null;
         }
     }
 
@@ -604,30 +708,38 @@ public class ReceiveSession {
         return buf;
     }
 
-    /** CRC32, plaintext length of index i, then the tag under index i; stores the sealed body. False: a failed check. */
-    private boolean take(Link link, Session s, long i, byte[] frame) throws Stop {
-        if (frame == null) return false;
+    /** CRC32, plaintext length of index i, then the tag under index i: the sealed body to store, or null. */
+    private static byte[] checkedBody(Session s, long i, byte[] frame) {
+        if (frame == null) return null;
         byte[] sealed;
         Frames.Sealed split;
         try {
             sealed = Frames.checkData(frame);
             split = Frames.Sealed.split(sealed);
         } catch (FrameException e) {
-            return false;
+            return null;
         }
+        if (split.type != TransferProtocol.T_DATA || split.index != i) return null;
         Frames.OfferBody o = s.offer;
         int expected = PartialStore.plainLen(o.segmentSize, o.segmentCount, o.size, i);
-        if (split.body.length != expected + TransferProtocol.GCM_TAG_BYTES) return false;
+        if (split.body.length != expected + TransferProtocol.GCM_TAG_BYTES) return null;
         try {
             TransferCrypto.open(s.keys.s2r, TransferCrypto.DIR_S2R, s.sessionId, sealed, TransferProtocol.T_DATA, i);
         } catch (AuthException | FrameException e) {
-            return false;
+            return null;
         }
+        return split.body;
+    }
+
+    /** checkedBody, then the body stored. False: a failed check. */
+    private boolean take(Link link, Session s, long i, byte[] frame) throws Stop {
+        byte[] body = checkedBody(s, i, frame);
+        if (body == null) return false;
         boolean writeFailed = false;
         synchronized (this) {
             if (s.ended) return true;
             try {
-                store(s.store, i, split.body);
+                store(s.store, i, body);
                 s.failIndex = -1;
                 s.failCount = 0;
                 touch(s);
@@ -657,37 +769,46 @@ public class ReceiveSession {
     /** Every segment stored: verify, save, then DONE_R with the result. */
     private void finish(Link link, Session s) throws Stop {
         synchronized (this) {
-            if (!s.ended) {
-                File plain = plainFile(s);
-                Verifier.Result r = Verifier.verify(s.store, s.keys, s.sessionId, s.offer, plain);
-                if (r.code == TransferProtocol.R_OK) {
-                    // The ciphertext goes first: the free-space check counted it gone before the save.
-                    s.store.delete();
-                    s.store = null;
-                    Saver.Saved saved = null;
-                    int code = TransferProtocol.R_SAVE_FAILED;
-                    try {
-                        saved = saver.save(plain, r.type, SafeName.forSave(s.offer.name, r.type.ext));
-                        code = TransferProtocol.R_OK;
-                    } catch (Saver.SaveException e) {
-                        code = "storage_denied".equals(e.reason)
-                            ? TransferProtocol.R_STORAGE_DENIED : TransferProtocol.R_SAVE_FAILED;
-                    } catch (RuntimeException e) {
-                        code = TransferProtocol.R_SAVE_FAILED;
-                    }
-                    endWith(s, code == TransferProtocol.R_OK ? Outcome.DONE : Outcome.FAILED, doneR(s, code));
-                    if (saved != null) {
-                        listener.done(saved);
-                    } else {
-                        listener.failed(RESULT_REASONS[code]);
-                    }
-                } else {
-                    endWith(s, Outcome.FAILED, doneR(s, r.code));
-                    listener.failed(RESULT_REASONS[r.code]);
-                }
-            }
+            verifyAndSave(s);
         }
         throw deliverStub(link, s);
+    }
+
+    /**
+     * Under the lock, once every segment of a live s is stored: Verifier,
+     * then the Saver for a verified file only; s ends with its DONE_R as
+     * the stub, and the listener hears done or failed.
+     */
+    private void verifyAndSave(Session s) {
+        if (!s.ended) {
+            File plain = plainFile(s);
+            Verifier.Result r = Verifier.verify(s.store, s.keys, s.sessionId, s.offer, plain);
+            if (r.code == TransferProtocol.R_OK) {
+                // The ciphertext goes first: the free-space check counted it gone before the save.
+                s.store.delete();
+                s.store = null;
+                Saver.Saved saved = null;
+                int code = TransferProtocol.R_SAVE_FAILED;
+                try {
+                    saved = saver.save(plain, r.type, SafeName.forSave(s.offer.name, r.type.ext));
+                    code = TransferProtocol.R_OK;
+                } catch (Saver.SaveException e) {
+                    code = "storage_denied".equals(e.reason)
+                        ? TransferProtocol.R_STORAGE_DENIED : TransferProtocol.R_SAVE_FAILED;
+                } catch (RuntimeException e) {
+                    code = TransferProtocol.R_SAVE_FAILED;
+                }
+                endWith(s, code == TransferProtocol.R_OK ? Outcome.DONE : Outcome.FAILED, doneR(s, code));
+                if (saved != null) {
+                    listener.done(saved);
+                } else {
+                    listener.failed(RESULT_REASONS[code]);
+                }
+            } else {
+                endWith(s, Outcome.FAILED, doneR(s, r.code));
+                listener.failed(RESULT_REASONS[r.code]);
+            }
+        }
     }
 
     // ------------------------------------------------------------------
@@ -774,9 +895,10 @@ public class ReceiveSession {
         return new Stop(Outcome.CANCELLED);
     }
 
+    /** The contact ended; link_lost is told unless Wi-Fi Direct carries the session (the phones may part). */
     private Stop lost(Session s) {
         synchronized (this) {
-            if (s != null && cur == s && !s.ended) {
+            if (s != null && cur == s && !s.ended && linkState == LinkState.NFC) {
                 s.lastWaiting = null;
                 listener.waiting("link_lost");
             }
@@ -815,7 +937,10 @@ public class ReceiveSession {
      * goes out at once if the phones are together, else at the next
      * contact; no event follows, the screen that called knows. Accepted:
      * ACCEPT carries link (« wifi » only when the Wi-Fi Direct code is
-     * present and the sender offered it, else NFC). An acceptance is
+     * present, this phone can join and the sender offered it, else NFC)
+     * and the WifiReason of LinkChoice.acceptReason; a reason other than
+     * NONE is told at once (nfcBecause).
+     * An acceptance is
      * ignored for an offer above this phone's maximum, and with the device
      * check on until confirmCode confirmed that session's code. Ignored as
      * well with no offer shown or once decided.
@@ -838,9 +963,12 @@ public class ReceiveSession {
             return;
         }
         s.decided = true;
-        s.link = "wifi".equals(link) && wifi != null && s.wifiOffered
+        s.link = "wifi".equals(link) && wifi != null && wifiCapable() && s.wifiOffered
             ? TransferProtocol.LINK_WIFI : TransferProtocol.LINK_NFC;
-        s.acceptFrame = sealR(s, TransferProtocol.T_ACCEPT, new byte[] {(byte) s.link});
+        int why = LinkChoice.acceptReason(s.link == TransferProtocol.LINK_WIFI, s.offer.size, threshold, s.wifiOffered,
+            block());
+        s.acceptFrame = sealR(s, TransferProtocol.T_ACCEPT, new byte[] {(byte) s.link, (byte) why});
+        if (why != WifiReason.NONE) listener.nfcBecause(WifiReason.name(why));
         notifyAll();
     }
 
@@ -854,6 +982,7 @@ public class ReceiveSession {
     public final synchronized void cancel() {
         Session s = cur;
         if (s == null || s.ended) return;
+        stopWifi();
         endWith(s, Outcome.CANCELLED, sealR(s, TransferProtocol.T_CANCEL_R, new byte[0]));
         listener.cancelled(false);
         notifyAll();
@@ -875,10 +1004,31 @@ public class ReceiveSession {
         verifyDevice = on;
     }
 
+    /**
+     * Why Wi-Fi Direct cannot carry what is still to come, NONE when it can
+     * (the latest startReceive's reading): the next HELLO_R, offer and
+     * decision. A link already chosen stays; a Wi-Fi failure falls back to
+     * NFC as ever.
+     */
+    public final synchronized void setWifiBlock(int reason) {
+        wifiBlock = reason;
+    }
+
+    private boolean wifiCapable() {
+        return wifiBlock == WifiReason.NONE;
+    }
+
+    /** This phone's own WifiReason: no Wi-Fi Direct code attached counts as no Wi-Fi Direct. */
+    private int block() {
+        int b = wifiBlock;
+        return b == WifiReason.NONE && wifi == null ? WifiReason.NO_WIFI_DIRECT : b;
+    }
+
     /** After other_sender: the session, its keys and its files are dropped; the next contact starts a new one. */
     public final synchronized void replace() {
         Session s = cur;
         if (s == null) return;
+        stopWifi();
         deleteFiles(s);
         if (!s.ended) {
             s.ended = true;
@@ -886,6 +1036,7 @@ public class ReceiveSession {
         }
         s.lastFrame = null;
         cur = null;
+        linkState = LinkState.NFC;
         notifyAll();
     }
 
@@ -926,20 +1077,192 @@ public class ReceiveSession {
     }
 
     // ------------------------------------------------------------------
+    // Wi-Fi Direct (WifiPump and WifiClient; every call names its session)
+
+    /** The current session when it is id and has not ended, else null; under the lock. */
+    private Session wifiSession(String id) {
+        Session s = cur;
+        return s != null && !s.ended && s.hex.equals(id) && wifiCarries(s) && s.store != null ? s : null;
+    }
+
+    /** The segment count of session id while Wi-Fi carries it, or -1. */
+    final synchronized long wifiSegmentCount(String id) {
+        Session s = wifiSession(id);
+        return s == null ? -1 : s.offer.segmentCount;
+    }
+
+    /** STREAM of session id from its first missing segment (sealed, empty), or null: gone, or nothing missing. */
+    final synchronized byte[] streamFrame(String id) {
+        Session s = wifiSession(id);
+        if (s == null) return null;
+        long first = s.store.firstMissing();
+        if (first < 0) return null;
+        return TransferCrypto.seal(s.keys.r2s, TransferCrypto.DIR_R2S, TransferProtocol.T_STREAM, first, s.sessionId,
+            new byte[0]);
+    }
+
+    /** The sender answered STREAM: the link state is WIFI_ACTIVE and the screen hears « wifi ». False: gone. */
+    final synchronized boolean wifiActive(String id) {
+        Session s = wifiSession(id);
+        if (s == null) return false;
+        touch(s);
+        if (linkState != LinkState.WIFI_ACTIVE) {
+            linkState = LinkState.WIFI_ACTIVE;
+            listener.link("wifi", false);
+            notifyAll();
+        }
+        return true;
+    }
+
+    /**
+     * DATA i read on the socket: checked as over NFC (outside the lock),
+     * then stored under it unless already stored. WIFI_GONE once session id
+     * ended or Wi-Fi no longer carries it.
+     */
+    final int takeWifi(String id, long i, byte[] frame) {
+        Session s;
+        synchronized (this) {
+            s = wifiSession(id);
+        }
+        if (s == null) return WIFI_GONE;
+        byte[] body = checkedBody(s, i, frame);
+        if (body == null) return WIFI_BAD;
+        boolean writeFailed = false;
+        synchronized (this) {
+            if (wifiSession(id) != s) return WIFI_GONE;
+            try {
+                if (!s.store.has(i)) store(s.store, i, body);
+                s.failIndex = -1;
+                s.failCount = 0;
+                touch(s);
+                progress(s, s.store.firstMissing() < 0);
+            } catch (IOException e) {
+                writeFailed = true;
+            }
+            if (writeFailed) {
+                endWith(s, Outcome.FAILED, sealR(s, TransferProtocol.T_CANCEL_R, new byte[0]));
+                listener.failed("save_failed");
+                notifyAll();
+                return WIFI_GONE;
+            }
+        }
+        return WIFI_STORED;
+    }
+
+    /**
+     * Every segment of session id stored over Wi-Fi: verify and save as
+     * over NFC; answers the DONE_R to send, or null when the session is
+     * gone or a segment is still missing.
+     */
+    final synchronized byte[] finishWifi(String id) {
+        Session s = wifiSession(id);
+        if (s == null || s.store.firstMissing() >= 0) return null;
+        verifyAndSave(s);
+        notifyAll();
+        return s.lastFrame;
+    }
+
+    /** The last frame of session id once it ended (DONE_R, CANCEL_R), or null. */
+    final synchronized byte[] stubFrame(String id) {
+        Session s = cur;
+        return s != null && s.ended && s.hex.equals(id) ? s.lastFrame : null;
+    }
+
+    /**
+     * A frame read on the socket after the last frame of session id: the
+     * stub goes when it is the sender's answer (OK, an ERROR, or a CANCEL_S
+     * that opens with the session's key), as any answer of an NFC contact
+     * delivers it. False, the stub kept, for any other frame.
+     */
+    final boolean stubAnswered(String id, byte[] frame) {
+        Session s;
+        synchronized (this) {
+            s = cur;
+            if (s == null || !s.ended || !s.hex.equals(id) || s.lastFrame == null) return false;
+        }
+        int t = typeOf(frame);
+        boolean answer = t == TransferProtocol.T_OK || t == TransferProtocol.T_ERROR
+            || (t == TransferProtocol.T_CANCEL_S && opens(s, frame, TransferProtocol.T_CANCEL_S));
+        if (!answer) return false;
+        synchronized (this) {
+            if (cur == s) cur = null;
+        }
+        return true;
+    }
+
+    /** How session id ended, or otherwise when it is no longer known. */
+    final synchronized Outcome outcomeOf(String id, Outcome otherwise) {
+        Session s = cur;
+        return s != null && s.ended && s.hex.equals(id) && s.outcome != null ? s.outcome : otherwise;
+    }
+
+    /**
+     * A CANCEL_S of session id read on the socket: the session ends
+     * cancelled(true), and the answer is its sealed CANCEL_R (empty, index
+     * 0, the same bytes as any CANCEL_R of the session), which tells the
+     * sender its cancel was read. Null: not authentic, nothing changed.
+     */
+    final byte[] cancelledOverWifi(String id, byte[] frame) {
+        Session s;
+        synchronized (this) {
+            s = cur;
+            if (s == null || !s.hex.equals(id)) return null;
+        }
+        if (!opens(s, frame, TransferProtocol.T_CANCEL_S)) return null;
+        peerCancelled(s);
+        return sealR(s, TransferProtocol.T_CANCEL_R, new byte[0]);
+    }
+
+    /**
+     * Wi-Fi Direct of session id failed (join, connect, socket, checks):
+     * NFC carries the rest. The screen hears link « nfc » fallback, and
+     * link_lost too when no contact runs; a contact running goes on with REQ.
+     */
+    final synchronized void wifiFailed(String id) {
+        Session s = cur;
+        if (s == null || s.ended || !s.hex.equals(id)) return;
+        fallBack(s);
+        if (!contactRunning) {
+            s.lastWaiting = null;
+            listener.waiting("link_lost");
+        }
+    }
+
+    /** Under the lock: Wi-Fi Direct given up for s, once; the link state back to NFC. */
+    private void fallBack(Session s) {
+        if (!wifiCarries(s)) return;
+        s.wifiOver = true;
+        linkState = LinkState.NFC;
+        listener.link("nfc", true);
+        notifyAll();
+    }
+
+    private static boolean wifiCarries(Session s) {
+        return s.link == TransferProtocol.LINK_WIFI && !s.wifiOver;
+    }
+
+    // ------------------------------------------------------------------
     // Helpers (under the lock unless said)
 
     private boolean expireIdle() {
         Session s = cur;
         if (s == null || clock.now() - s.lastFrameAt <= TransferProtocol.SESSION_IDLE_MS) return false;
+        stopWifi();
         boolean live = !s.ended;
         deleteFiles(s);
         s.ended = true;
         if (live) s.outcome = Outcome.EXPIRED;
         s.lastFrame = null;
         cur = null;
+        linkState = LinkState.NFC;
         if (live) listener.failed("expired");
         notifyAll();
         return true;
+    }
+
+    /** The Wi-Fi Direct socket of the current session, if any, taken from its pump; before cur changes. */
+    private void stopWifi() {
+        if (wifi != null) wifi.stop(this);
     }
 
     /** Ends s with outcome o; lastFrame (null: nothing to tell) becomes its stub. */
@@ -949,6 +1272,7 @@ public class ReceiveSession {
         s.lastFrame = lastFrame;
         deleteFiles(s);
         if (lastFrame == null && cur == s) cur = null;
+        linkState = LinkState.NFC;
     }
 
     private void deleteFiles(Session s) {
@@ -1004,7 +1328,7 @@ public class ReceiveSession {
         }
         s.lastProgressAt = now;
         long done = s.store == null ? 0 : s.store.storedBytes();
-        listener.progress(done, s.offer.size, s.link == TransferProtocol.LINK_WIFI ? "wifi" : "nfc");
+        listener.progress(done, s.offer.size, wifiCarries(s) ? "wifi" : "nfc");
     }
 
     private static byte[] sealR(Session s, int type, byte[] plain) {

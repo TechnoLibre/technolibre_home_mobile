@@ -30,6 +30,16 @@ final class RecordingSenderListener implements SenderListener {
     }
 
     @Override
+    public synchronized void link(String link, boolean fallback) {
+        calls.add("link:" + link + ":" + fallback);
+    }
+
+    @Override
+    public synchronized void nfcBecause(String reason) {
+        calls.add("nfcBecause:" + reason);
+    }
+
+    @Override
     public synchronized void refused() {
         calls.add("refused");
     }

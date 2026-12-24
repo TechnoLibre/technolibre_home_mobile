@@ -128,7 +128,7 @@ public class TransferSenderTest {
         }
 
         byte[] accept() {
-            return send(sealed(TransferProtocol.T_ACCEPT, new byte[] {(byte) TransferProtocol.LINK_NFC}));
+            return send(sealed(TransferProtocol.T_ACCEPT, new byte[] {(byte) TransferProtocol.LINK_NFC, 0}));
         }
 
         /** HELLO, KEY_R, OFFER and ACCEPT on one contact. */
@@ -758,13 +758,62 @@ public class TransferSenderTest {
         Receiver r = new Receiver(s);
         r.connect(TransferProtocol.SHORT_FRAME);
         r.offer();
-        byte[] accept = r.sealed(TransferProtocol.T_ACCEPT, new byte[] {0});
+        byte[] accept = r.sealed(TransferProtocol.T_ACCEPT, new byte[] {0, 0});
         accept[accept.length - 1] ^= 1;
         assertEquals(TransferProtocol.E_BAD_FRAME, error(r.send(accept)));
         assertFalse(s.accepted());
         // ACCEPT of Wi-Fi when the sender offers none is refused.
         assertEquals(TransferProtocol.E_BAD_FRAME,
-            error(r.send(r.sealed(TransferProtocol.T_ACCEPT, new byte[] {(byte) TransferProtocol.LINK_WIFI}))));
+            error(r.send(r.sealed(TransferProtocol.T_ACCEPT, new byte[] {(byte) TransferProtocol.LINK_WIFI, 0}))));
+        assertEquals(TransferProtocol.T_OK, Frames.type(r.accept()));
+    }
+
+    @Test
+    public void accept_reason_reaches_the_screen_once_before_the_progress() throws Exception {
+        for (int code = 1; code <= WifiReason.LAST; code++) {
+            RecordingSenderListener ev = new RecordingSenderListener();
+            TransferSender s = new TransferSender(file, false, OWN, true, RANDOM, clock, ev);
+            Receiver r = new Receiver(s);
+            r.connect(TransferProtocol.SHORT_FRAME);
+            r.offer();
+            byte[] accept = r.sealed(TransferProtocol.T_ACCEPT, new byte[] {(byte) TransferProtocol.LINK_NFC, (byte) code});
+            assertEquals(TransferProtocol.T_OK, Frames.type(r.send(accept)));
+            // The same ACCEPT sent again (its OK lost) tells nothing more.
+            assertEquals(TransferProtocol.T_OK, Frames.type(r.send(accept)));
+            assertEquals(1, ev.count("nfcBecause:"));
+            assertEquals("nfcBecause:" + WifiReason.name(code), ev.last("nfcBecause:"));
+            int why = ev.calls.indexOf("nfcBecause:" + WifiReason.name(code));
+            int progress = ev.calls.indexOf(ev.last("progress:"));
+            assertTrue(ev.calls.toString(), why >= 0 && why < progress);
+        }
+    }
+
+    @Test
+    public void accept_without_a_reason_tells_none() throws Exception {
+        TransferSender s = sender(false);
+        Receiver r = new Receiver(s);
+        r.accepted(TransferProtocol.SHORT_FRAME);
+        assertEquals(0, events.count("nfcBecause:"));
+    }
+
+    @Test
+    public void accept_reason_outside_the_list_or_with_wifi_is_bad() throws Exception {
+        TransferSender s = new TransferSender(file, false, OWN, true, RANDOM, clock, events);
+        Receiver r = new Receiver(s);
+        r.connect(TransferProtocol.SHORT_FRAME);
+        r.offer();
+        byte[][] bad = {
+            {(byte) TransferProtocol.LINK_NFC, (byte) (WifiReason.LAST + 1)},
+            {(byte) TransferProtocol.LINK_NFC, (byte) 0xFF},
+            {(byte) TransferProtocol.LINK_WIFI, (byte) WifiReason.PERMISSION},
+            {(byte) TransferProtocol.LINK_NFC},
+            {(byte) TransferProtocol.LINK_NFC, 0, 0},
+        };
+        for (byte[] plain : bad) {
+            assertEquals(TransferProtocol.E_BAD_FRAME, error(r.send(r.sealed(TransferProtocol.T_ACCEPT, plain))));
+            assertFalse(s.accepted());
+        }
+        assertEquals(0, events.count("nfcBecause:"));
         assertEquals(TransferProtocol.T_OK, Frames.type(r.accept()));
     }
 
@@ -807,7 +856,7 @@ public class TransferSenderTest {
         r.connect(TransferProtocol.SHORT_FRAME);
         r.offer();
         assertEquals(TransferProtocol.T_OK,
-            Frames.type(r.send(r.sealed(TransferProtocol.T_ACCEPT, new byte[] {(byte) TransferProtocol.LINK_WIFI}))));
+            Frames.type(r.send(r.sealed(TransferProtocol.T_ACCEPT, new byte[] {(byte) TransferProtocol.LINK_WIFI, 0}))));
         // Accepted over Wi-Fi, code not confirmed: no credentials, no DATA for the pump.
         assertEquals(TransferProtocol.WAIT_CHECKING_CODE, Frames.Wait.decode(r.send(new Frames.GetWifi().encode())).reason);
         assertEquals(0, hookCalls[0]);

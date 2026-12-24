@@ -85,7 +85,12 @@ public class ReceiveSessionTest {
         final List<Long> puts = new ArrayList<>();
 
         Spy(long maxReceive, boolean verify, File inDir, Clock clock, ReceiverListener l, Saver saver) {
-            super(maxReceive, 1_048_576L, RECEIVER_NAME, false, verify, inDir, RANDOM, clock, l, saver);
+            this(maxReceive, 1_048_576L, WifiReason.NO_WIFI_DIRECT, verify, inDir, clock, l, saver);
+        }
+
+        Spy(long maxReceive, long threshold, int wifiBlock, boolean verify, File inDir, Clock clock, ReceiverListener l,
+            Saver saver) {
+            super(maxReceive, threshold, RECEIVER_NAME, wifiBlock, verify, inDir, RANDOM, clock, l, saver);
             pingEveryMs = 10;
             waitPollMs = 5;
         }
@@ -136,6 +141,17 @@ public class ReceiveSessionTest {
     // ------------------------------------------------------------------
 
     @Test
+    public void wifi_capability_set_later_reaches_the_next_hello() throws Exception {
+        TransferSender s = sender();
+        Spy r = accepting();
+        r.setWifiBlock(WifiReason.NONE);
+        FakeLink link = new FakeLink(s);
+        r.runOn(link);
+        Frames.HelloR hello = Frames.HelloR.decode(link.sent.get(link.firstOf(TransferProtocol.T_HELLO_R)));
+        assertTrue((hello.flags & TransferProtocol.F_WIFI_CAPABLE) != 0);
+    }
+
+    @Test
     public void full_transfer_saves_once() throws Exception {
         TransferSender s = sender();
         Spy r = accepting();
@@ -150,11 +166,58 @@ public class ReceiveSessionTest {
         assertEquals(1, senderEvents.count("done"));
         assertEquals(1, events.count("done:"));
         assertEquals("progress:5000:5000:nfc", events.last("progress:"));
-        assertEquals("offer:Photo Exemple.jpg:image/jpeg:image:5000:" + SENDER_NAME + ":false:false:nfc",
+        assertEquals("offer:Photo Exemple.jpg:image/jpeg:image:5000:" + SENDER_NAME + ":false:false:nfc:null",
             events.last("offer:"));
         assertEquals(0, inFiles());
         assertFalse(r.live());
         assertFalse(r.terminal());
+    }
+
+    /** A transfer above a 1000-byte threshold, accepted with link, by a receiver blocked by block. */
+    private void acceptAbove(int block, boolean senderOffers, String link) throws Exception {
+        TransferSender s = new TransferSender(sendFile(content, "image/jpeg"), false, SENDER_NAME, senderOffers, RANDOM,
+            clock, senderEvents);
+        Spy r = new Spy(MAX, 1_000L, block, false, inDir, clock, events, saver);
+        // A Wi-Fi Direct part that never joins: the decision alone is under test.
+        r.wifi = (session, info) -> { };
+        events.onOffer = () -> r.decide(r.sessionIdHex(), true, link);
+        assertEquals(ReceiveSession.Outcome.DONE, r.runOn(new FakeLink(s)));
+    }
+
+    @Test
+    public void receiver_reason_goes_with_the_offer_and_the_accept() throws Exception {
+        acceptAbove(WifiReason.RECEIVER_OLD, true, "nfc");
+        assertTrue(events.last("offer:"), events.last("offer:").endsWith(":false:true:nfc:receiver_old"));
+        assertEquals("nfcBecause:receiver_old", events.last("nfcBecause:"));
+        assertEquals("nfcBecause:receiver_old", senderEvents.last("nfcBecause:"));
+        assertEquals(1, senderEvents.count("nfcBecause:"));
+    }
+
+    @Test
+    public void sender_without_wifi_is_named_on_both_sides() throws Exception {
+        acceptAbove(WifiReason.NONE, false, "wifi");
+        assertTrue(events.last("offer:"), events.last("offer:").endsWith(":false:false:nfc:sender_cannot"));
+        assertEquals("nfcBecause:sender_cannot", events.last("nfcBecause:"));
+        assertEquals("nfcBecause:sender_cannot", senderEvents.last("nfcBecause:"));
+    }
+
+    @Test
+    public void nfc_answer_to_a_wifi_offer_is_the_permission() throws Exception {
+        acceptAbove(WifiReason.NONE, true, "nfc");
+        assertTrue(events.last("offer:"), events.last("offer:").endsWith(":false:true:wifi:null"));
+        assertEquals("nfcBecause:permission", events.last("nfcBecause:"));
+        assertEquals("nfcBecause:permission", senderEvents.last("nfcBecause:"));
+    }
+
+    @Test
+    public void file_at_the_threshold_tells_no_reason() throws Exception {
+        TransferSender s = sender();
+        Spy r = new Spy(MAX, SIZE, WifiReason.RECEIVER_OLD, false, inDir, clock, events, saver);
+        events.onOffer = () -> r.decide(r.sessionIdHex(), true, "nfc");
+        assertEquals(ReceiveSession.Outcome.DONE, r.runOn(new FakeLink(s)));
+        assertTrue(events.last("offer:"), events.last("offer:").endsWith(":nfc:null"));
+        assertEquals(0, events.count("nfcBecause:"));
+        assertEquals(0, senderEvents.count("nfcBecause:"));
     }
 
     @Test
@@ -451,7 +514,7 @@ public class ReceiveSessionTest {
         };
         FakeLink link = new FakeLink(sender());
         assertEquals(ReceiveSession.Outcome.REFUSED, r.runOn(link));
-        assertTrue(events.last("offer:"), events.last("offer:").contains(":true:false:nfc"));
+        assertTrue(events.last("offer:"), events.last("offer:").contains(":true:false:nfc:null"));
         assertEquals(0, link.count(TransferProtocol.T_ACCEPT));
         assertEquals(1, link.count(TransferProtocol.T_REFUSE));
         assertEquals(1, senderEvents.count("refused"));
@@ -636,8 +699,8 @@ public class ReceiveSessionTest {
     @Test
     public void fault_inside_contact_ends_and_deletes() throws Exception {
         TransferSender s = sender();
-        ReceiveSession r = new ReceiveSession(MAX, 1_048_576L, RECEIVER_NAME, false, false, inDir, RANDOM, clock,
-            events, saver) {
+        ReceiveSession r = new ReceiveSession(MAX, 1_048_576L, RECEIVER_NAME, WifiReason.NO_WIFI_DIRECT, false, inDir,
+            RANDOM, clock, events, saver) {
             @Override
             void store(PartialStore p, long i, byte[] sealedBody) throws IOException {
                 if (i == 3) throw new IllegalArgumentException("fault");
@@ -659,12 +722,12 @@ public class ReceiveSessionTest {
     }
 
     @Test
-    public void cut_while_wifi_carries_is_link_lost() throws Exception {
+    public void cut_while_wifi_carries_is_silent() throws Exception {
         Spy r = accepting();
         r.setLinkState(ReceiveSession.LinkState.WIFI_ACTIVE);
-        // 1 HELLO_R, 2 KEY_R, 3 GET_OFFER, 4 ACCEPT, 5 PING, 6 PING cut.
+        // 1 HELLO_R, 2 KEY_R, 3 GET_OFFER, 4 ACCEPT, 5 PING, 6 PING cut: the phones may part while Wi-Fi carries.
         assertEquals(ReceiveSession.Outcome.LINK_LOST, r.runOn(new FakeLink(sender()).cutAfter(6)));
-        assertEquals("waiting:link_lost", events.last("waiting:"));
+        assertEquals(0, events.count("waiting:link_lost"));
         assertTrue(r.live());
     }
 

@@ -68,6 +68,12 @@ public class TransferRadioStubTest {
         assertTrue(radio.toString(), radio.contains("public void preferHce(Activity)"));
         assertTrue(radio.toString(), radio.contains("public void unpreferHce(Activity)"));
         assertTrue(radio.toString(), radio.contains("public boolean hceRouted(Context)"));
+        assertTrue(radio.toString(), radio.contains("public boolean wifiReady(Context)"));
+        assertTrue(radio.toString(), radio.contains("public boolean locationOff(Context)"));
+        assertTrue(radio.toString(), radio.contains("public int wifiBlock(Context)"));
+        assertTrue(radio.toString(), radio.contains("public WifiGroup startGroup(Context, SecureRandom, long)"));
+        assertTrue(radio.toString(), radio.contains("public Socket join(Context, String, String, int, long)"));
+        assertTrue(radio.toString(), radio.contains("public void stop(Context)"));
         assertEquals(radio, stub);
     }
 
@@ -78,6 +84,8 @@ public class TransferRadioStubTest {
         assertFalse(stub.contains("android.nfc.cardemulation"));
         assertFalse(stub.contains("ServerSocket"));
         assertFalse(stub.contains("TransferHceService"));
+        assertFalse(stub.contains("WifiP2pManager"));
+        assertTrue(stub.contains("new TransferFailure(\"removed\")"));
         assertTrue(stub.contains("public final class TransferRadio"));
         assertTrue(read(RADIO).contains("public final class TransferRadio"));
     }

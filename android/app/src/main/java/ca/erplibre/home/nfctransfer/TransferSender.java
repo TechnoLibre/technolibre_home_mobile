@@ -52,10 +52,16 @@ import java.util.Locale;
  * sent again gets OK again (no listener call twice), any other frame its
  * terminal ERROR (REFUSED, or EXPIRED once expired). A session cancelled by
  * this side answers every frame of it CANCEL_S.</li>
+ * <li>An ACCEPT of Wi-Fi Direct (link 1) makes GET_WIFI start a group
+ * through the Hook, and WifiPump carries the segments over its socket. An
+ * NFC REQ of that session gives Wi-Fi up for NFC (the group stops, link
+ * event « nfc » fallback) unless the pump is CONNECTED, which answers WAIT
+ * 2: a contact while Wi-Fi works never turns it back into NFC. A pump that
+ * ends without the session's end gives Wi-Fi up the same way.</li>
  * </ul>
  * Every sealed answer is fixed once the session exists (the OFFER comes
- * from the immutable SendFile, CANCEL_S is empty), so one nonce never
- * carries two plaintexts.
+ * from the immutable SendFile, CANCEL_S is empty, a WIFI_INFO is sealed
+ * once per attempt index), so one nonce never carries two plaintexts.
  *
  * Every public method holds the sender's lock; nothing under it waits on a
  * link or a socket. onFrame never throws: a frame it cannot use becomes an
@@ -67,11 +73,24 @@ public class TransferSender {
 
     /** The Wi-Fi Direct part, set by the Wi-Fi code; null answers GET_WIFI with WIFI_UNAVAILABLE. */
     interface Hook {
-        /** The answer to GET_WIFI of an accepted session; called under the sender's lock. */
+        /**
+         * The answer to GET_WIFI of an accepted, confirmed session whose
+         * ACCEPT chose Wi-Fi Direct (WAIT 2, WIFI_INFO or an ERROR); called
+         * under the sender's lock, never waits.
+         */
         byte[] getWifi(TransferSender sender);
+
+        /**
+         * The session gives Wi-Fi Direct up: no new connection is taken and
+         * the pump's connection closes. Under the lock, never waits.
+         */
+        default void stop(TransferSender sender) {}
     }
 
     enum State { HELLO, KEYED, OFFERED, ACCEPTED, DONE, REFUSED, CANCELLED, EXPIRED }
+
+    /** The Wi-Fi Direct pump of the session: CONNECTED from a valid STREAM until it ends; FAILED once it failed. */
+    public enum PumpState { IDLE, CONNECTED, FAILED }
 
     /**
      * The HELLO_S one arming may issue for fresh HELLO_R whose sessions are
@@ -111,6 +130,9 @@ public class TransferSender {
         String lastWaiting;
         long cachedIndex = -1;
         byte[] cachedData;
+        /** The ACCEPT chose Wi-Fi Direct and NFC has since taken over (or the session ended). */
+        boolean wifiOver;
+        PumpState pump = PumpState.IDLE;
 
         Session(byte[] sessionId, KeyPair keyPair, byte[] commit, byte[] helloR, byte[] helloS, String peerName,
             int maxFrame, long size, long now) {
@@ -339,7 +361,10 @@ public class TransferSender {
                 if (s.state != State.ACCEPTED) return error(TransferProtocol.E_NOT_ACCEPTED);
                 touch(s, clock.now());
                 if (!verified(s)) return waitOwnCode(s);
-                return wifi == null ? error(TransferProtocol.E_WIFI_UNAVAILABLE) : wifi.getWifi(this);
+                if (wifi == null || !wifiCarries(s)) return error(TransferProtocol.E_WIFI_UNAVAILABLE);
+                byte[] answer = wifi.getWifi(this);
+                if (answer.length > 1 && (answer[1] & 0xFF) == TransferProtocol.T_WAIT) waitingOnce(s, "wifi_starting");
+                return answer;
             case TransferProtocol.T_DONE_R:
                 return onDoneR(s, openR(s, frame, type));
             case TransferProtocol.T_CANCEL_R:
@@ -386,17 +411,27 @@ public class TransferSender {
     private byte[] onPing(Session s, Frames.Ping p) {
         touch(s, clock.now());
         if (p.phase == TransferProtocol.PING_JOINING_WIFI) {
-            waitingOnce(s, "wifi_starting");
+            if (s.pump != PumpState.CONNECTED) waitingOnce(s, "wifi_starting");
         } else if (s.state != State.ACCEPTED) {
             waitingOnce(s, "peer_deciding");
         }
         return new Frames.Pong(verified(s) ? TransferProtocol.PONG_READY : TransferProtocol.PONG_SENDER_CHECKING).encode();
     }
 
+    /**
+     * ACCEPT « link u8, reason u8 »: link NFC, or Wi-Fi Direct when this
+     * sender offered it; reason a WifiReason code, NONE with Wi-Fi Direct.
+     * Anything else is BAD_FRAME. The first ACCEPT of an NFC session with a
+     * reason tells it to the screen (nfcBecause), before the first progress.
+     */
     private byte[] onAccept(Session s, byte[] plain) {
-        if (plain.length != 1) return error(TransferProtocol.E_BAD_FRAME);
+        if (plain.length != 2) return error(TransferProtocol.E_BAD_FRAME);
         int link = plain[0] & 0xFF;
+        int reason = plain[1] & 0xFF;
         if (link != TransferProtocol.LINK_NFC && !(link == TransferProtocol.LINK_WIFI && wifiOffered)) {
+            return error(TransferProtocol.E_BAD_FRAME);
+        }
+        if (!WifiReason.valid(reason) || (link == TransferProtocol.LINK_WIFI && reason != WifiReason.NONE)) {
             return error(TransferProtocol.E_BAD_FRAME);
         }
         if (s.state == State.KEYED) return error(TransferProtocol.E_BAD_FRAME);
@@ -406,6 +441,7 @@ public class TransferSender {
             s.link = link;
             s.lastWaiting = null;
             settleHandshake(s);
+            if (reason != WifiReason.NONE) listener.nfcBecause(WifiReason.name(reason));
             progress(s, 0, true);
         }
         return new Frames.Ok().encode();
@@ -425,6 +461,11 @@ public class TransferSender {
         if (s.state != State.ACCEPTED) return error(TransferProtocol.E_NOT_ACCEPTED);
         touch(s, clock.now());
         if (!verified(s)) return waitOwnCode(s);
+        if (wifiCarries(s)) {
+            // A pump at work keeps the segments; else the NFC request means Wi-Fi Direct did not make it.
+            if (s.pump == PumpState.CONNECTED) return new Frames.Wait(TransferProtocol.WAIT_WIFI_STARTING).encode();
+            fallBack(s);
+        }
         if (i < 0 || i >= s.segmentCount) return error(TransferProtocol.E_OUT_OF_RANGE);
         if (offset < 0 && s.contactMaxFrame < s.segmentSize + TransferProtocol.DATA_OVERHEAD) {
             return error(TransferProtocol.E_FRAME_TOO_SMALL);
@@ -452,10 +493,11 @@ public class TransferSender {
         if (s.state != State.ACCEPTED) return error(TransferProtocol.E_NOT_ACCEPTED);
         touch(s, clock.now());
         int result = plain[0] & 0xFF;
+        String via = linkName(s);
         end(s, State.DONE);
         stopAfterEnd();
         if (result == TransferProtocol.R_OK) {
-            listener.progress(file.size, file.size, linkName(s));
+            listener.progress(file.size, file.size, via);
             listener.done();
         } else {
             listener.failed(RESULT_REASONS[result]);
@@ -528,11 +570,15 @@ public class TransferSender {
         return s == null || !s.cancelledHere || s.cancelAnswered || s.state == State.EXPIRED;
     }
 
-    /** The NFC field went away: the contact ends, and a live session waits for the next one. */
+    /**
+     * The NFC field went away: the contact ends, and a live session waits
+     * for the next one; link_lost is told unless Wi-Fi Direct carries it.
+     */
     public final synchronized void linkLost() {
         contactSession = null;
         Session s = session;
-        if (s != null && s.live()) {
+        // Wi-Fi Direct carries the segments with the phones apart: the end of a contact is no loss then.
+        if (s != null && s.live() && !wifiCarries(s)) {
             s.lastWaiting = null;
             listener.waiting("link_lost");
         }
@@ -596,6 +642,7 @@ public class TransferSender {
     public final synchronized void abandonLive() {
         Session s = session;
         if (s != null && s.live()) {
+            stopWifi(s);
             session = null;
             contactSession = null;
             closeSource();
@@ -634,6 +681,135 @@ public class TransferSender {
         if (s == null || s.state != State.ACCEPTED) throw new IllegalStateException("no accepted session");
         if (i < 0 || i >= s.segmentCount) throw new IllegalArgumentException("segment " + i);
         return sealData(s, i);
+    }
+
+    // ------------------------------------------------------------------
+    // Wi-Fi Direct (WifiHost and WifiPump; every call names the session it serves)
+
+    /** The pump state of the current session, IDLE with none. */
+    public final synchronized PumpState pumpState() {
+        return session == null ? PumpState.IDLE : session.pump;
+    }
+
+    /**
+     * WIFI_INFO of session id, sealed under index attempt: null unless that
+     * session is accepted over Wi-Fi Direct and NFC has not taken over. The
+     * caller seals one body per attempt index, never two.
+     */
+    final synchronized byte[] sealWifiInfo(String id, long attempt, Frames.WifiBody body) {
+        Session s = wifiSession(id);
+        if (s == null) return null;
+        return TransferCrypto.seal(s.keys.s2r, TransferCrypto.DIR_S2R, TransferProtocol.T_WIFI_INFO, attempt,
+            s.sessionId, body.encode());
+    }
+
+    /**
+     * The first frame of a connection to the group: a STREAM sealed with the
+     * session's kR2S, empty, whose index is the first segment wanted. Answers
+     * that index and turns the pump CONNECTED (link event « wifi »), or -1
+     * for anything else: a stranger on the group cannot produce it.
+     */
+    final synchronized long openStream(String id, byte[] frame) {
+        Session s = wifiSession(id);
+        if (s == null || !verified(s)) return -1;
+        try {
+            Frames.Sealed split = Frames.Sealed.split(frame);
+            if (split.type != TransferProtocol.T_STREAM || split.index >= s.segmentCount) return -1;
+            byte[] plain = TransferCrypto.open(s.keys.r2s, TransferCrypto.DIR_R2S, s.sessionId, frame,
+                TransferProtocol.T_STREAM, split.index);
+            if (plain.length != 0) return -1;
+            touch(s, clock.now());
+            s.pump = PumpState.CONNECTED;
+            listener.link("wifi", false);
+            return split.index;
+        } catch (FrameException | AuthException e) {
+            return -1;
+        }
+    }
+
+    /** The segment count of session id, or -1 when it is not the current session. */
+    final synchronized long segmentCount(String id) {
+        Session s = session;
+        return s != null && hex(s.sessionId).equals(id) ? s.segmentCount : -1;
+    }
+
+    /** dataFrame(i) of session id; IllegalStateException once that session is no longer the accepted one. */
+    final synchronized byte[] dataFrame(String id, long i) throws IOException {
+        Session s = session;
+        if (s == null || !hex(s.sessionId).equals(id)) throw new IllegalStateException("another session");
+        return dataFrame(i);
+    }
+
+    /**
+     * A cumulative ACK of the pump: every segment below next is stored; the
+     * session is alive. False when session id is no longer the accepted
+     * one, which ends the pump.
+     */
+    final synchronized boolean streamAck(String id, long next) {
+        Session s = session;
+        if (s == null || !hex(s.sessionId).equals(id) || s.state != State.ACCEPTED) return false;
+        touch(s, clock.now());
+        progress(s, next * (long) s.segmentSize, next >= s.segmentCount);
+        return true;
+    }
+
+    /**
+     * DONE_R or CANCEL_R read on the pump's socket, whose valid STREAM bound
+     * it to session id: handled as over NFC and answered (OK, or an ERROR);
+     * null for any other frame or another session.
+     */
+    final synchronized byte[] onStreamFrame(String id, byte[] frame) {
+        Session s = session;
+        if (s == null || !hex(s.sessionId).equals(id) || s.keys == null) return null;
+        try {
+            int type = Frames.type(frame);
+            if (type != TransferProtocol.T_DONE_R && type != TransferProtocol.T_CANCEL_R) return null;
+            if (s.cancelledHere) {
+                openR(s, frame, type);
+                touch(s, clock.now());
+                if (type == TransferProtocol.T_DONE_R) return cancelS(s);
+                s.cancelAnswered = true;
+                return new Frames.Ok().encode();
+            }
+            if (!s.live()) return onEnded(s, type, frame);
+            if (type == TransferProtocol.T_DONE_R) return onDoneR(s, openR(s, frame, type));
+            openR(s, frame, type);
+            touch(s, clock.now());
+            end(s, State.CANCELLED);
+            stopAfterEnd();
+            listener.cancelled(true);
+            return new Frames.Ok().encode();
+        } catch (FrameException e) {
+            return null;
+        }
+    }
+
+    /**
+     * CANCEL_S of session id when this side cancelled it, for the pump to
+     * tell its receiver; else null. It does not count as answered: bytes
+     * written to a socket may never be read, so cancelAcknowledged waits
+     * for the receiver's CANCEL_R, on the socket (onStreamFrame) or at the
+     * next NFC contact.
+     */
+    final synchronized byte[] streamCancel(String id) {
+        Session s = session;
+        if (s == null || !hex(s.sessionId).equals(id) || !s.cancelledHere) return null;
+        return sealCancelS(s);
+    }
+
+    /** The pump of session id ended before the session did: NFC takes over the segments still missing. */
+    final synchronized void pumpEnded(String id) {
+        Session s = wifiSession(id);
+        if (s == null) return;
+        s.pump = PumpState.FAILED;
+        fallBack(s);
+    }
+
+    /** The current session when it is id, live, accepted and carried by Wi-Fi Direct; else null. */
+    private Session wifiSession(String id) {
+        Session s = session;
+        if (s == null || !hex(s.sessionId).equals(id) || s.state != State.ACCEPTED || !wifiCarries(s)) return null;
+        return s;
     }
 
     // ------------------------------------------------------------------
@@ -680,6 +856,7 @@ public class TransferSender {
     }
 
     private void end(Session s, State state) {
+        stopWifi(s);
         s.state = state;
         s.cachedData = null;
         s.cachedIndex = -1;
@@ -733,8 +910,13 @@ public class TransferSender {
         }
     }
 
+    /** CANCEL_S as the answer to a frame of the receiver, which reads it with that answer: s counts as told. */
     private byte[] cancelS(Session s) {
         s.cancelAnswered = true;
+        return sealCancelS(s);
+    }
+
+    private static byte[] sealCancelS(Session s) {
         return TransferCrypto.seal(s.keys.s2r, TransferCrypto.DIR_S2R, TransferProtocol.T_CANCEL_S, 0, s.sessionId,
             new byte[0]);
     }
@@ -764,7 +946,25 @@ public class TransferSender {
     }
 
     private static String linkName(Session s) {
-        return s.link == TransferProtocol.LINK_WIFI ? "wifi" : "nfc";
+        return wifiCarries(s) ? "wifi" : "nfc";
+    }
+
+    /** The session's ACCEPT chose Wi-Fi Direct and NFC has not taken over. */
+    private static boolean wifiCarries(Session s) {
+        return s.link == TransferProtocol.LINK_WIFI && !s.wifiOver;
+    }
+
+    /** NFC takes over from Wi-Fi Direct: the group stops and the screen is told. */
+    private void fallBack(Session s) {
+        stopWifi(s);
+        listener.link("nfc", true);
+    }
+
+    /** Wi-Fi Direct of s is over: the Hook stops taking connections; once only. */
+    private void stopWifi(Session s) {
+        if (!wifiCarries(s)) return;
+        s.wifiOver = true;
+        if (wifi != null) wifi.stop(this);
     }
 
     private static byte[] error(int code) {

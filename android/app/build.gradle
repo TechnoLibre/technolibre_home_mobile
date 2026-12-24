@@ -62,10 +62,11 @@ def noQueryAllPackages = project.hasProperty('noQueryAllPackages')
 // (`removed`) and Options › Sécurité says « Retiré de cette version ».
 def hibp = !project.hasProperty('noHibp')
 // `-PnoNfcTransfer` removes the file transfer by NFC: every variant
-// compiles src/nonfctransfer/java, whose TransferRadio emulates no card,
-// instead of src/nfctransfer/java (the HCE service and its radios),
-// src/nonfctransfer/AndroidManifest.xml drops the service's entry, and
-// BuildConfig.NFC_TRANSFER is false.
+// compiles src/nonfctransfer/java, whose TransferRadio emulates no card and
+// forms no Wi-Fi Direct group, instead of src/nfctransfer/java (the HCE
+// service and its radios), src/nonfctransfer/AndroidManifest.xml drops the
+// service's and the share entry's declarations and the Wi-Fi Direct
+// permissions, and BuildConfig.NFC_TRANSFER is false.
 def nfcTransfer = !project.hasProperty('noNfcTransfer')
 
 android {

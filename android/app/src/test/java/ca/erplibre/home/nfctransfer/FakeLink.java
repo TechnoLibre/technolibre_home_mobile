@@ -14,7 +14,8 @@ import java.util.function.Predicate;
  * both sides runs. The sender may be null (a phone with nothing armed).
  *
  * Faults, each set before the contact: cutAfter(n) makes the n-th exchange
- * throw before the frame reaches the sender, loseAnswerWhen delivers a
+ * throw before the frame reaches the sender (cutNow, from a hook or another
+ * thread, the next one), loseAnswerWhen delivers a
  * matching frame and then loses its answer; after either the link is dead.
  * flipBitIn, forgeTagIn, swapIndex and resizeData alter the DATA answers of
  * one index (flipBitIn as many times as asked, the others once). padAnswer
@@ -31,7 +32,7 @@ final class FakeLink implements Link {
     private int exchanges;
     private int cutAt = -1;
     private Predicate<byte[]> loseAnswer;
-    private boolean dead;
+    private volatile boolean dead;
     private byte[] sessionId;
 
     private final Map<Long, Integer> flips = new HashMap<>();
@@ -65,6 +66,11 @@ final class FakeLink implements Link {
     FakeLink cutAfter(int n) {
         cutAt = n;
         return this;
+    }
+
+    /** The phones part now: the next select or exchange throws. */
+    void cutNow() {
+        dead = true;
     }
 
     FakeLink loseAnswerWhen(Predicate<byte[]> frame) {

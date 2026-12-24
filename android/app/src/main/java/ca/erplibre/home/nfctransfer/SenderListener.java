@@ -15,6 +15,12 @@ package ca.erplibre.home.nfctransfer;
  * device verification not confirmed: new sessions are refused).
  * After the last two, a live session goes on until it ends; only a new
  * arming lets another phone in.
+ * link tells the link that carries the segments: « wifi » once a Wi-Fi
+ * Direct pump is connected, « nfc » with fallback true when NFC takes over
+ * from Wi-Fi Direct.
+ * nfcBecause tells, once per session, why a file the receiver would carry
+ * over Wi-Fi Direct goes over NFC: a WifiReason name the receiver's ACCEPT
+ * gave.
  * failed reasons are the TypeScript TransferFailure strings.
  */
 public interface SenderListener {
@@ -24,6 +30,10 @@ public interface SenderListener {
     void waiting(String reason);
 
     void progress(long done, long total, String link);
+
+    void link(String link, boolean fallback);
+
+    void nfcBecause(String reason);
 
     void refused();
 

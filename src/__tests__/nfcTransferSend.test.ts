@@ -35,7 +35,7 @@ import { translations as fr } from "../i18n/fr";
 import { translations as en } from "../i18n/en";
 import { formatBytes } from "../utils/formatBytes";
 import { putSendRequest, takeSendRequest } from "../services/nfcTransfer/sendRequest";
-import type { PreparedFile, TransferEvent, TransferRoleState, TransferStatus } from "../plugins/nfcTransferPlugin";
+import { WIFI_REASONS, type PreparedFile, type TransferEvent, type TransferRoleState, type TransferStatus } from "../plugins/nfcTransferPlugin";
 
 let host: HTMLElement;
 let destroy: (() => void) | null;
@@ -271,6 +271,94 @@ describe("NFC send screen", () => {
         expect(view()).toBe("armed");
         expect(text()).toContain(fr["nfc_transfer.send.approach"]);
         expect(el("nfc-transfer-cancel")).not.toBeNull();
+    });
+
+    it("asks the Wi-Fi Direct permission only for a file above the sender's threshold", async () => {
+        const wifiPermission = vi.fn(async () => ({ state: "prompt" }));
+        const requestWifiPermission = vi.fn(async () => ({ state: "granted" }));
+        installPlugin({ getStatus: vi.fn(async () => ({ ...STATUS, wifiDirect: true })), wifiPermission, requestWifiPermission });
+        await armed();
+        expect(requestWifiPermission).toHaveBeenCalledTimes(1);
+        expect(calls.armSend).toHaveBeenCalledWith(expect.objectContaining({ sendId: "5e11", wifiDirect: true }));
+        expect(view()).toBe("armed");
+    });
+
+    it("arms a file at or below the threshold without asking", async () => {
+        const wifiPermission = vi.fn(async () => ({ state: "granted" }));
+        installPlugin({
+            getStatus: vi.fn(async () => ({ ...STATUS, wifiDirect: true })),
+            prepareSend: vi.fn(async () => ({ ...FILE, size: 1_048_576 })),
+            wifiPermission,
+        });
+        await armed();
+        expect(wifiPermission).not.toHaveBeenCalled();
+        expect(calls.armSend).toHaveBeenCalledWith(expect.objectContaining({ wifiDirect: false }));
+    });
+
+    it("asks nothing on a phone that cannot use Wi-Fi Direct", async () => {
+        const wifiPermission = vi.fn(async () => ({ state: "granted" }));
+        installPlugin({ wifiPermission });
+        await armed();
+        expect(wifiPermission).not.toHaveBeenCalled();
+        expect(calls.armSend).toHaveBeenCalledWith(expect.objectContaining({ wifiDirect: false }));
+    });
+
+    it("a refused Wi-Fi permission arms over NFC only", async () => {
+        installPlugin({
+            getStatus: vi.fn(async () => ({ ...STATUS, wifiDirect: true })),
+            wifiPermission: vi.fn(async () => ({ state: "denied" })),
+            requestWifiPermission: vi.fn(async () => ({ state: "denied" })),
+        });
+        await armed();
+        expect(calls.armSend).toHaveBeenCalledWith(expect.objectContaining({ sendId: "5e11", wifiDirect: false }));
+        expect(view()).toBe("armed");
+        expect(text()).toContain(fr["nfc_transfer.wifi.denied"]);
+    });
+
+    it("shows Wi-Fi Direct starting, then the link, then a fallback to NFC", async () => {
+        await armed();
+        await fire(CONNECTED);
+        await fire({ type: "progress", role: "send", done: 0, total: FILE.size, link: "wifi" });
+        await fire({ type: "waiting", role: "send", reason: "wifi_starting" });
+        expect(view()).toBe("sending");
+        expect(text()).toContain(fr["nfc_transfer.wifi.starting"]);
+        await fire({ type: "link", role: "send", link: "wifi", fallback: false });
+        expect(text()).not.toContain(fr["nfc_transfer.wifi.starting"]);
+        expect(text()).toContain(fr["nfc_transfer.link.wifi"]);
+        await fire({ type: "link", role: "send", link: "nfc", fallback: true });
+        expect(view()).toBe("sending");
+        expect(text()).toContain(fr["nfc_transfer.link.fallback"]);
+        expect(text()).toContain(fr["nfc_transfer.keep_together"]);
+    });
+
+    it("names each reason the receiver takes the file over NFC, with no question", async () => {
+        for (const reason of WIFI_REASONS) {
+            installPlugin();
+            await armed();
+            await fire(CONNECTED);
+            await fire({ type: "link", role: "send", link: "nfc", fallback: false, reason });
+            await fire({ type: "progress", role: "send", done: 0, total: FILE.size, link: "nfc" });
+            await fire({ type: "progress", role: "send", done: 4_000, total: FILE.size, link: "nfc" });
+            expect(view()).toBe("sending");
+            expect(el("nfc-transfer-wifi-reason")!.textContent).toBe(fr[`nfc_transfer.wifi_reason.send.${reason}`]);
+            expect(text()).toContain(fr["nfc_transfer.keep_together"]);
+            expect(root().querySelector("[role='status']")!.textContent).toContain(fr[`nfc_transfer.wifi_reason.send.${reason}`]);
+            destroy!();
+            destroy = null;
+        }
+    });
+
+    it("shows no reason line without a reason, nor once Wi-Fi Direct carries the file", async () => {
+        await armed();
+        await fire(CONNECTED);
+        await fire({ type: "progress", role: "send", done: 4_000, total: FILE.size, link: "nfc" });
+        expect(el("nfc-transfer-wifi-reason")).toBeNull();
+        await fire({ type: "link", role: "send", link: "nfc", fallback: false, reason: "wifi_off" });
+        expect(el("nfc-transfer-wifi-reason")!.textContent).toBe(fr["nfc_transfer.wifi_reason.send.wifi_off"]);
+        // A new session starts without the reason of the one before.
+        await fire({ ...CONNECTED, sessionId: "bb22" } as TransferEvent);
+        await fire({ type: "progress", role: "send", done: 4_000, total: FILE.size, link: "nfc" });
+        expect(el("nfc-transfer-wifi-reason")).toBeNull();
     });
 
     it("shows a refused arming's failure", async () => {

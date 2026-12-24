@@ -14,6 +14,8 @@ import {
 	type TransferLink,
 	type TransferOffer,
 	type TransferRoleState,
+	type WifiReason,
+	wifiReasonOf,
 } from "../../../plugins/nfcTransferPlugin";
 import { ScreenHold } from "../../../services/card/screenHold";
 import { failureText } from "../../../services/nfcTransfer/failureText";
@@ -26,6 +28,7 @@ import {
 	type RateSample,
 } from "../../../services/nfcTransfer/progress";
 import { getTransferSettings, type TransferSettings } from "../../../services/nfcTransfer/transferSettings";
+import { wifiReasonText } from "../../../services/nfcTransfer/wifiReasonText";
 import { formatBytes } from "../../../utils/formatBytes";
 
 /**
@@ -70,8 +73,12 @@ interface ReceiveState {
 	link: TransferLink;
 	rateText: string | null;
 	etaText: string | null;
-	/** A line that does not end the session (Wi-Fi Direct given up for NFC). */
+	/** A line that does not end the session (Wi-Fi Direct given up for NFC, or refused). */
 	notice: string | null;
+	/** The other phone forms its Wi-Fi Direct group: « Connexion Wi-Fi Direct… » until data or a link event. */
+	wifiStarting: boolean;
+	/** Why this file above the threshold goes over NFC, from the plugin's link event; null otherwise. */
+	wifiReason: WifiReason | null;
 	failure: string;
 	/** startReceive was refused: only its failure shows, and no event is taken. */
 	blocked: boolean;
@@ -107,7 +114,18 @@ interface ReceiveState {
  * offer above the maximum offers « Refuser » only. An offer not answered
  * yet stays on screen when the phones part (the answer goes out at the
  * next contact), with a line saying so. Rate and time left come from the
- * progress events over services/nfcTransfer/progress's window. One polite
+ * progress events over services/nfcTransfer/progress's window.
+ *
+ * Wi-Fi Direct: « Accepter » of an offer whose suggested link is Wi-Fi asks
+ * the permission first unless granted (the screen shows « connected » for
+ * the dialog's time, which pauses the app and ends the NFC contact; the
+ * decision goes out at the next contact); refused, the offer is accepted
+ * over NFC. A link event shows the link that carries the segments, and a
+ * fallback to NFC asks to hold the phones together. For a file above the
+ * threshold that goes over NFC, the offer's link line gives the offer's
+ * wifiReason, and the progress gives the reason of the link event that
+ * the acceptance brings (the permission refused included), with no
+ * question and no wait: the transfer goes on over NFC. One polite
  * live region repeats the main line of each view, so a screen reader tells
  * an offer, the end or a failure while the phones are held together.
  */
@@ -170,6 +188,8 @@ export class NfcTransferReceiveComponent extends EnhancedComponent {
             <t t-else="">
               <p class="nfc-transfer-receive__link" t-if="state.offer.suggestedLink === 'wifi'"
                  t-esc="t('nfc_transfer.link.wifi')" />
+              <p id="nfc-transfer-wifi-reason" class="nfc-transfer-receive__link" t-elif="state.offer.wifiReason"
+                 t-esc="reasonLine(state.offer.wifiReason)" />
               <p class="nfc-transfer-receive__link" t-else="" t-esc="t('nfc_transfer.link.nfc')" />
               <label class="options-check" t-if="settings.verifyDevice">
                 <input type="checkbox" id="nfc-transfer-code-same" t-att-checked="state.codeSame"
@@ -199,10 +219,14 @@ export class NfcTransferReceiveComponent extends EnhancedComponent {
             <span t-esc="state.rateText" />
             <t t-if="state.etaText"> · <span t-esc="state.etaText" /></t>
           </p>
+          <p id="nfc-transfer-wifi-reason" class="nfc-transfer-receive__message"
+             t-if="state.wifiReason and state.link === 'nfc'" t-esc="reasonLine(state.wifiReason)" />
           <p class="nfc-transfer-receive__message" t-if="state.peerCode" t-esc="t('nfc_transfer.receive.peer_code')" />
           <p id="nfc-transfer-rejoin" class="nfc-transfer-receive__message" t-if="state.rejoin"
              t-esc="t('nfc_transfer.receive.rejoin')" />
-          <p class="nfc-transfer-receive__message" t-elif="state.link === 'nfc'" t-esc="t('nfc_transfer.keep_together')" />
+          <p class="nfc-transfer-receive__message" t-elif="state.wifiStarting" t-esc="t('nfc_transfer.wifi.starting')" />
+          <p class="nfc-transfer-receive__message" t-elif="state.link === 'wifi'" t-esc="t('nfc_transfer.link.wifi')" />
+          <p class="nfc-transfer-receive__message" t-else="" t-esc="t('nfc_transfer.keep_together')" />
           <div class="nfc-transfer-receive__actions">
             <button type="button" id="nfc-transfer-cancel" class="nfc__btn"
                     t-on-click="cancel" t-esc="t('nfc_transfer.cancel')" />
@@ -282,6 +306,10 @@ export class NfcTransferReceiveComponent extends EnhancedComponent {
 	private gone = false;
 	/** Sessions refused or replaced here: a snapshot of one is never shown again. */
 	private dropped = new Set<string>();
+	/** The Wi-Fi Direct permission is being asked: the contact its dialog ends is no parting. */
+	private askingWifi = false;
+	/** Bumped at each such ask: a getState read from before it is not shown. */
+	private askEpoch = 0;
 
 	get breadcrumbs() {
 		return [
@@ -308,6 +336,8 @@ export class NfcTransferReceiveComponent extends EnhancedComponent {
 			rateText: null,
 			etaText: null,
 			notice: null,
+			wifiStarting: false,
+			wifiReason: null,
 			failure: "",
 			blocked: false,
 			doneName: "",
@@ -329,6 +359,11 @@ export class NfcTransferReceiveComponent extends EnhancedComponent {
 
 	get familyLabel(): string {
 		return this.state.offer?.family === "image" ? this.t("nfc_transfer.family.image") : this.t("nfc_transfer.family.audio");
+	}
+
+	/** Why the file goes over NFC, more slowly, as this phone says it. */
+	reasonLine(reason: WifiReason): string {
+		return wifiReasonText(this.t, "receive", reason);
 	}
 
 	get canAccept(): boolean {
@@ -367,7 +402,11 @@ export class NfcTransferReceiveComponent extends EnhancedComponent {
 			case "receiving":
 				if (s.rejoin) return this.t("nfc_transfer.receive.rejoin");
 				if (s.peerCode) return this.t("nfc_transfer.receive.peer_code");
-				return s.link === "nfc" ? this.t("nfc_transfer.keep_together") : this.t("nfc_transfer.link.wifi");
+				if (s.wifiStarting) return this.t("nfc_transfer.wifi.starting");
+				if (s.link !== "nfc") return this.t("nfc_transfer.link.wifi");
+				return s.wifiReason
+					? this.reasonLine(s.wifiReason) + " · " + this.t("nfc_transfer.keep_together")
+					: this.t("nfc_transfer.keep_together");
 			case "link_lost":
 				return s.rejoin ? this.t("nfc_transfer.receive.rejoin") : this.t("nfc_transfer.receive.link_lost");
 			case "other_sender":
@@ -460,6 +499,8 @@ export class NfcTransferReceiveComponent extends EnhancedComponent {
 	 * was accepted is the plugin's word, not inferred from the view.
 	 */
 	private async pickUp(): Promise<void> {
+		if (this.askingWifi) return;
+		const epoch = this.askEpoch;
 		let r: TransferRoleState | null;
 		try {
 			r = (await NfcTransferPlugin.getState()).receive;
@@ -467,6 +508,7 @@ export class NfcTransferReceiveComponent extends EnhancedComponent {
 			console.warn("[nfc-transfer] getState failed:", error);
 			return;
 		}
+		if (this.askingWifi || epoch !== this.askEpoch) return;
 		if (this.gone || this.state.blocked || !r || !r.sessionId || this.dropped.has(r.sessionId)) return;
 		const accepted = r.accepted === true;
 		const view = viewOf(r, accepted);
@@ -480,6 +522,7 @@ export class NfcTransferReceiveComponent extends EnhancedComponent {
 		this.state.accepted = accepted;
 		this.state.offerNote = view === "offer" ? noteOf(r.state === "waiting" ? r.reason : null) : null;
 		this.state.peerCode = r.state === "waiting" && r.reason === "peer_code";
+		this.state.wifiReason = wifiReasonOf(r.wifiReason);
 		this.state.view = view;
 		// The pause, or the screen left, turned reader mode off: no contact runs, unless Wi-Fi Direct carries the data.
 		if (REJOIN.has(view) && this.state.link !== "wifi") {
@@ -518,6 +561,12 @@ export class NfcTransferReceiveComponent extends EnhancedComponent {
 				break;
 			}
 			case "waiting": {
+				// The permission dialog paused the app and ended the contact: the phones are still together.
+				if (this.askingWifi && (ev.reason === "link_lost" || ev.reason === "not_sending")) break;
+				if (ev.reason === "wifi_starting") {
+					this.state.wifiStarting = true;
+					break;
+				}
 				const note = noteOf(ev.reason);
 				if (note && this.state.view === "offer" && !this.state.accepted) {
 					// The offer stays: its answer is kept and goes out at the next contact.
@@ -540,11 +589,17 @@ export class NfcTransferReceiveComponent extends EnhancedComponent {
 				this.state.link = ev.link;
 				this.measure(ev.done, ev.total);
 				this.state.accepted = true;
-				if (ev.done > 0) this.state.peerCode = false;
+				if (ev.done > 0) {
+					this.state.peerCode = false;
+					this.state.wifiStarting = false;
+				}
 				this.state.view = "receiving";
 				break;
 			case "link":
 				this.state.link = ev.link;
+				this.state.wifiStarting = false;
+				if (ev.fallback) this.state.notice = this.t("nfc_transfer.link.fallback");
+				if (ev.reason !== undefined) this.state.wifiReason = wifiReasonOf(ev.reason);
 				break;
 			case "done":
 				this.state.doneName = ev.name;
@@ -583,6 +638,8 @@ export class NfcTransferReceiveComponent extends EnhancedComponent {
 		this.state.total = 0;
 		this.state.link = "nfc";
 		this.state.notice = null;
+		this.state.wifiStarting = false;
+		this.state.wifiReason = null;
 		this.state.rateText = null;
 		this.state.etaText = null;
 		this.samples = [];
@@ -607,20 +664,41 @@ export class NfcTransferReceiveComponent extends EnhancedComponent {
 
 	async accept(): Promise<void> {
 		const offer = this.state.offer;
-		if (!offer || !this.canAccept) return;
-		const note = this.state.offerNote;
+		if (!offer || !this.canAccept || this.askingWifi) return;
 		const codeSame = this.state.codeSame;
+		let link = offer.suggestedLink;
+		if (link === "wifi") {
+			// The dialog pauses the app: « connected » stays shown, whatever the contact does meanwhile.
+			this.askingWifi = true;
+			this.askEpoch++;
+			this.state.view = "connected";
+			const granted = await this.wifiGranted();
+			this.askingWifi = false;
+			if (this.gone || this.state.offer?.sessionId !== offer.sessionId) return;
+			// Refused: over NFC, and the plugin's link event names the permission.
+			if (!granted) link = "nfc";
+		}
+		const note = this.state.offerNote;
 		this.state.accepted = true;
 		this.state.offerNote = null;
 		// Apart, the acceptance waits for the next contact: the screen says the phones parted.
 		this.state.view = note === "link_lost" ? "link_lost" : note === "not_sending" ? "sender_gone" : "receiving";
 		this.state.done = 0;
 		this.state.total = offer.size;
-		this.state.link = offer.suggestedLink;
+		this.state.link = link;
 		this.samples = [];
-		await this.call(() => NfcTransferPlugin.decide({
-			sessionId: offer.sessionId, accept: true, link: offer.suggestedLink, codeSame,
-		}));
+		await this.call(() => NfcTransferPlugin.decide({ sessionId: offer.sessionId, accept: true, link, codeSame }));
+	}
+
+	/** The Wi-Fi Direct permission, asked when not granted; a call that fails counts as refused. */
+	private async wifiGranted(): Promise<boolean> {
+		try {
+			if ((await NfcTransferPlugin.wifiPermission()).state === "granted") return true;
+			return (await NfcTransferPlugin.requestWifiPermission()).state === "granted";
+		} catch (error) {
+			console.warn("[nfc-transfer] Wi-Fi Direct permission failed:", error);
+			return false;
+		}
 	}
 
 	async refuse(): Promise<void> {
@@ -715,5 +793,6 @@ function offerOf(o: TransferOffer): TransferOffer {
 	return {
 		sessionId: o.sessionId, name: o.name, mime: o.mime, family: o.family, size: o.size, peerName: o.peerName,
 		code: o.code, tooLarge: o.tooLarge, wifiOffered: o.wifiOffered, suggestedLink: o.suggestedLink,
+		wifiReason: wifiReasonOf(o.wifiReason),
 	};
 }

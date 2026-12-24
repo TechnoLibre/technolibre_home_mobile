@@ -18,8 +18,10 @@ import org.junit.rules.TemporaryFolder;
 /**
  * Over whole transfers, both sides included, no key ever seals one nonce
  * with two plaintexts: frames sent again, a resume, a resume over a smaller
- * frame, the sender's code check, a cancel made apart and a refusal all
- * reuse the bytes sealed the first time.
+ * frame, the sender's code check, a cancel made apart, a refusal, and a
+ * Wi-Fi Direct pump cut then resumed over NFC (WIFI_INFO polled, STREAM,
+ * DATA sent again after the fallback) all reuse the bytes sealed the first
+ * time.
  */
 public class NonceLedgerTest {
 
@@ -62,7 +64,7 @@ public class NonceLedgerTest {
     }
 
     private ReceiveSession receiver(RecordingReceiverListener events, Boolean accept) throws IOException {
-        ReceiveSession r = new ReceiveSession(52_428_800L, 1_048_576L, "Téléphone Exemple", false, false,
+        ReceiveSession r = new ReceiveSession(52_428_800L, 1_048_576L, "Téléphone Exemple", WifiReason.NO_WIFI_DIRECT, false,
             tmp.newFolder("in-" + (files++)), RANDOM, clock, events, new FakeSaver(tmp.newFolder("saved-" + (files++))));
         r.pingEveryMs = 10;
         r.waitPollMs = 5;
@@ -131,6 +133,23 @@ public class NonceLedgerTest {
 
         // Six scenarios: about 89 distinct (key, nonce) pairs.
         assertTrue("seals seen: " + ledger.pairs(), ledger.pairs() >= 80);
+        assertTrue(ledger.conflicts().toString(), ledger.conflicts().isEmpty());
+    }
+
+    @Test
+    public void wifi_then_nfc_fallback_reuses_every_seal() throws Exception {
+        try (WifiRig rig = new WifiRig(tmp, 60_000, true, true)) {
+            // DATA 12 fails once over Wi-Fi (sent again after the NAK), then the link is cut after 20 segments.
+            rig.proxy.flipIndex = 12;
+            rig.proxy.cutAfterData = 20;
+            rig.firstContact();
+            WifiRig.await("fallback", () -> rig.events.count("link:nfc:true") == 1);
+            // The NFC contact asks the segments from 20, the ones the pump had written too.
+            assertEquals(ReceiveSession.Outcome.DONE, rig.contact(new FakeLink(rig.sender).extended(true)));
+            rig.assertFileVerifies();
+            rig.assertStoredOnce();
+        }
+        assertTrue("seals seen: " + ledger.pairs(), ledger.pairs() >= 30);
         assertTrue(ledger.conflicts().toString(), ledger.conflicts().isEmpty());
     }
 }

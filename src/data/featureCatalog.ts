@@ -4480,7 +4480,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "state reaches the page as scanProgress events and through getScan; the scan goes "
                         + "on when the page closes. ports_check.ts turns it into findings, a partial scan "
                         + "never reading « nothing open ». A JUnit source check keeps the app and its "
-                        + "plugins free of any listening socket.",
+                        + "plugins free of any listening socket but one: the Wi-Fi Direct group of the file "
+                        + "transfer by NFC, bound to the group's own address for one accepted transfer and "
+                        + "absent from a -PnoNfcTransfer build.",
                     fr: "SecurityPlugin.startPhoneScan commence un balayage par SecurityScans, qui n'en "
                         + "permet qu'un à la fois (ScanLock) et garde le dernier état de chaque sorte. "
                         + "PhoneScan sonde chaque port par une connexion TCP (PortScanner, 200 ms, 64 fils) "
@@ -4492,7 +4494,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "sonde terminé. L'état arrive à la page par les événements scanProgress et par "
                         + "getScan ; le balayage continue quand la page se ferme. ports_check.ts en fait des "
                         + "constats, un balayage partiel ne disant jamais « rien d'ouvert ». Un test JUnit "
-                        + "de source garde l'appli et ses greffons sans aucune socket d'écoute.",
+                        + "de source garde l'appli et ses greffons sans aucune socket d'écoute sauf une : le "
+                        + "groupe Wi-Fi Direct du transfert de fichier par NFC, liée à l'adresse du groupe "
+                        + "pour un seul transfert accepté et absente d'une version -PnoNfcTransfer.",
                 },
                 demo: { kind: "route", url: "/options/security/ports" },
                 files: [
@@ -12402,6 +12406,96 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "android/app/src/test/java/ca/erplibre/home/nfctransfer/ReduceMathTest.java",
                     "android/app/src/test/java/ca/erplibre/home/nfctransfer/NfcTransferPluginSourceTest.java",
                     "src/__tests__/nfcTransferReduce.test.ts",
+                ],
+            },
+            {
+                id: "nfc-transfer.wifi-direct",
+                label: { en: "Wi-Fi Direct for large files", fr: "Wi-Fi Direct pour les gros fichiers" },
+                description: {
+                    en: "Above the NFC threshold, the NFC touch starts a Wi-Fi Direct link that carries the same checked pieces, much faster.",
+                    fr: "Au-delà du seuil NFC, le toucher NFC lance un lien Wi-Fi Direct qui porte les mêmes segments vérifiés, bien plus vite.",
+                },
+                howItWorks: {
+                    en: "The receiver suggests Wi-Fi Direct for a file strictly above its own threshold when the "
+                        + "sender offers it and both phones can use it: Android 10 or later, Wi-Fi on, and on "
+                        + "Android 10 to 12 the location services on. The sender asks its permission before "
+                        + "arming a file above its own threshold; the receiver asks it on « Accept » (nearby devices "
+                        + "from Android 13, precise location before, « approximate » alone counting as refused), and "
+                        + "a refusal keeps the transfer on NFC. A file above the receiver's threshold that Wi-Fi "
+                        + "Direct cannot carry goes on over NFC with no question and no wait, and both screens say "
+                        + "why, and that it is slower: the receiver on Android 9 or earlier, without Wi-Fi Direct, "
+                        + "with its Wi-Fi off or its location services off on Android 10 to 12, the permission "
+                        + "refused, or a sender that offers no Wi-Fi Direct. The receiver sends that reason in its "
+                        + "acceptance, from a closed list the sender checks, so both phones name the same one. "
+                        + "Once accepted, the receiver asks the Wi-Fi credentials over NFC; the sender "
+                        + "creates a non-persistent group with a random name and passphrase and listens only on "
+                        + "the group owner's address (the app's one listening socket, for this transfer only), "
+                        + "and its answer is sealed with the session's key. The "
+                        + "receiver joins with no prompt on the sender's side, connects, and proves itself by a "
+                        + "first frame sealed with the session's key; any other connection is closed with nothing "
+                        + "sent. The same encrypted segments then flow 64 ahead of the last acknowledgment, each "
+                        + "checked as over NFC; a failed check asks that segment again. The phones may part. "
+                        + "When Wi-Fi Direct is refused, cannot start or breaks, the next NFC touch continues "
+                        + "where it stopped; an NFC touch while Wi-Fi Direct works only keeps the session alive. "
+                        + "The group is removed at the end, on failure, cancel or expiry.",
+                    fr: "Le récepteur propose le Wi-Fi Direct pour un fichier strictement au-delà de son propre "
+                        + "seuil quand l'émetteur l'offre et que les deux téléphones peuvent s'en servir : "
+                        + "Android 10 ou plus, Wi-Fi activé et, sur Android 10 à 12, la localisation activée. "
+                        + "L'émetteur demande sa permission avant d'activer l'envoi d'un fichier au-delà de son "
+                        + "propre seuil ; le récepteur la demande à « Accepter » (appareils à proximité dès "
+                        + "Android 13, localisation précise avant, « approximative » seule valant refus), et un "
+                        + "refus garde le transfert en NFC. Un fichier au-delà du seuil du récepteur que le Wi-Fi "
+                        + "Direct ne peut pas porter continue en NFC sans question ni attente, et les deux écrans "
+                        + "disent pourquoi, et que c'est plus lent : récepteur sous Android 9 ou moins, sans Wi-Fi "
+                        + "Direct, Wi-Fi coupé ou localisation coupée sur Android 10 à 12, permission refusée, ou "
+                        + "émetteur qui n'offre pas le Wi-Fi Direct. Le récepteur envoie cette raison dans son "
+                        + "acceptation, prise dans une liste fermée que l'émetteur vérifie, si bien que les deux "
+                        + "téléphones donnent la même. Une fois accepté, le récepteur demande les identifiants Wi-Fi par NFC ; l'émetteur crée un "
+                        + "groupe non persistant au nom et au mot de passe aléatoires, n'écoute que sur l'adresse "
+                        + "du propriétaire du groupe (la seule socket d'écoute de l'appli, pour ce transfert "
+                        + "seulement), et sa réponse est scellée avec la clé de la session. Le "
+                        + "récepteur s'y joint sans invite côté émetteur, se connecte et se prouve par une "
+                        + "première trame scellée avec la clé de la session ; toute autre connexion est fermée "
+                        + "sans rien recevoir. Les mêmes segments chiffrés passent alors jusqu'à 64 d'avance sur "
+                        + "le dernier accusé de réception, chacun vérifié comme en NFC ; un contrôle raté "
+                        + "redemande ce segment. Les téléphones peuvent s'éloigner. Quand le Wi-Fi Direct est "
+                        + "refusé, ne démarre pas ou se coupe, le toucher NFC suivant reprend là où il s'était "
+                        + "arrêté ; un toucher NFC pendant que le Wi-Fi Direct fonctionne ne fait que garder la "
+                        + "session en vie. Le groupe est retiré à la fin, en cas d'échec, d'annulation ou "
+                        + "d'expiration.",
+                },
+                permissions: ["wifi_direct", "location", "wifi_state"],
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/LinkChoice.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/WifiReason.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/WifiAccess.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/WifiPump.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/WifiHost.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/WifiClient.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/WifiGroup.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/TransferFailure.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/TransferSender.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/ReceiveSession.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/NfcTransferPlugin.java",
+                    "android/app/src/nfctransfer/java/ca/erplibre/home/nfctransfer/TransferRadio.java",
+                    "android/app/src/nonfctransfer/java/ca/erplibre/home/nfctransfer/TransferRadio.java",
+                    "src/components/nfc_transfer/receive/nfc_transfer_receive_component.ts",
+                    "src/components/nfc_transfer/send/nfc_transfer_send_component.ts",
+                    "src/services/nfcTransfer/wifiReasonText.ts",
+                ],
+                tests: [
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/LinkChoiceTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/TransferSenderTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/ReceiveSessionTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/WifiAccessTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/WifiPumpTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/NonceLedgerTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/TransferRadioStubTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/TransferManifestTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/SecurityMathTest.java",
+                    "src/__tests__/nfcTransferReceive.test.ts",
+                    "src/__tests__/nfcTransferSend.test.ts",
+                    "src/__tests__/permissionsAudit.test.ts",
                 ],
             },
         ],

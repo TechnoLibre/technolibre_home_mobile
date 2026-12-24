@@ -1252,6 +1252,7 @@ Les méthodes qui passent par le service (toutes sauf `volume`, `adjustVolume`, 
 - Implémentation Java : `android/app/src/main/java/ca/erplibre/home/nfctransfer/NfcTransferPlugin.java`
 - Côté lecteur d'un contact : `IsoDepLink.java` ; préparation d'un fichier : `SendPrep.java` (pur, testable) ; dossier de travail : `TransferCache.java` ; vibration de fin : `TransferBuzz.java`, même dossier
 - Le protocole qu'il pilote, pur et testable : `TransferSender.java`, `ReceiveSession.java` et leurs voisins, même dossier ; le service d'émulation de carte : `android/app/src/nfctransfer/java/ca/erplibre/home/nfctransfer/TransferHceService.java`
+- Wi-Fi Direct : `WifiPump.java`, `WifiHost.java`, `WifiClient.java`, `WifiAccess.java`, `LinkChoice.java` (purs, testables), même dossier ; la radio : `android/app/src/nfctransfer/java/ca/erplibre/home/nfctransfer/TransferRadio.java`
 
 **Nom d'enregistrement :** `NfcTransferPlugin`.
 
@@ -1265,21 +1266,23 @@ une URI et reçoivent des événements.
 
 | Méthode | Description |
 |---------|-------------|
-| `getStatus()` | `{ removed, nfc, hce, hceRouted, wifiDirect, deviceName }` : `nfc` vaut `unsupported`, `off` ou `on` ; `hce` dit si le téléphone peut émuler une carte ; `hceRouted` si Android route l'AID vers le service de l'appli ; `wifiDirect` faux ; `deviceName` le nom du téléphone (le nom d'appareil d'Android, sinon le modèle). Dans une version `-PnoNfcTransfer`, résout `removed: true` sans aucune capacité. |
+| `getStatus()` | `{ removed, nfc, hce, hceRouted, wifiDirect, wifiLocationOff, deviceName }` : `nfc` vaut `unsupported`, `off` ou `on` ; `hce` dit si le téléphone peut émuler une carte ; `hceRouted` si Android route l'AID vers le service de l'appli ; `wifiDirect` s'il peut se servir du Wi-Fi Direct maintenant (Android 10 ou plus, Wi-Fi activé, localisation activée sur Android 10 à 12), la permission mise à part ; `wifiLocationOff` si seule cette localisation l'en empêche ; `deviceName` le nom du téléphone (le nom d'appareil d'Android, sinon le modèle). Dans une version `-PnoNfcTransfer`, résout `removed: true` sans aucune capacité. |
 | `openNfcSettings()` | Les réglages NFC du système, sinon les réglages sans fil ; rejette `no_settings`. |
 | `prepareSend({ uri })` | Copie le fichier une seule fois dans `out/` du dossier de travail, sur son propre fil, et résout `{ sendId, name, mime, kind, size, reducible }`. `uri` est une URI `content://`, ou une URI `file://` ou un chemin absolu sous les fichiers, le cache de l'appli ou leurs jumeaux externes. `mime` et `kind` (`image` ou `audio`) sont lus dans les octets de la copie. Rejette `uri_not_allowed`, `read_failed`, `not_media`, `too_large` (au-delà de 512 Mio), `no_space` (la copie demande sa taille plus 8 Mio libres). Un nouveau fichier préparé supprime la copie précédente, sauf si elle est armée. Un `prepareSend` plus récent ou `cancelSend` coupe une copie encore en cours, de même qu'une source qui ne donne aucun octet pendant 30 s : cette copie rejette `read_failed`, et un fournisseur qui ne répond jamais ne retient aucun appel suivant. |
-| `armSend({ sendId, verifyDevice, deviceName, wifiDirect })` | Offre le fichier préparé au prochain téléphone qui touche celui-ci, et demande à Android de préférer le service de carte de l'appli tant qu'elle est au premier plan. Un `deviceName` vide annonce le nom du téléphone. Armer de nouveau le même fichier ne garde sa session qu'avec le même `verifyDevice` et le même nom ; un changement annule cette session et arme à neuf. Rejette `no_hce`, `unknown_send`. |
+| `armSend({ sendId, verifyDevice, deviceName, wifiDirect })` | Offre le fichier préparé au prochain téléphone qui touche celui-ci, et demande à Android de préférer le service de carte de l'appli tant qu'elle est au premier plan. Un `deviceName` vide annonce le nom du téléphone. Armer de nouveau le même fichier ne garde sa session qu'avec les mêmes `verifyDevice`, nom et `wifiDirect` ; un changement annule cette session et arme à neuf. `wifiDirect` offre le Wi-Fi Direct au récepteur, gardé seulement quand le téléphone peut s'en servir et que la permission est accordée. Rejette `no_hce`, `unknown_send`. |
 | `confirmCode({ sessionId, same })` | Avec `verifyDevice`, la réponse au code affiché pour cette session : `true` laisse passer les données, `false` l'annule, en avertit son récepteur à sa prochaine trame et garde la copie pour un autre armement. L'identifiant d'une autre session ne change rien. |
 | `cancelSend()` | Termine la session et arrête les nouvelles ; le récepteur en est averti à sa prochaine trame. La copie est supprimée une fois l'avertissement passé, ou tout de suite si aucune session n'était ouverte ; une copie préparée et jamais armée, ou laissée par un émetteur déjà parti, est supprimée tout de suite. |
 | `restartSend()` | « Recommencer avec ce téléphone » : la session en cours se termine sans un mot et le contact du prochain téléphone en ouvre une nouvelle. |
 | `startReceive({ maxBytes, thresholdBytes, deviceName, verifyDevice })` | Mode lecteur actif tant que l'appli est au premier plan. Sur Android 7 à 9, demande d'abord la permission de stockage, avant tout contact. Rejette `nfc_unsupported`, `nfc_off`, `storage_denied`. Une session déjà en cours (l'écran quitté puis remonté) est gardée ; `verifyDevice` s'applique à ses décisions à venir. |
 | `stopReceive()` | Mode lecteur coupé ; une session en cours attend son prochain contact. |
-| `decide({ sessionId, accept, link, codeSame })` | La réponse de l'utilisateur à l'offre de cette session. L'identifiant d'une autre session ne change rien. `codeSame` confirme d'abord le code de cette session ; avec `verifyDevice`, une acceptation sans lui est ignorée. |
+| `decide({ sessionId, accept, link, codeSame })` | La réponse de l'utilisateur à l'offre de cette session. L'identifiant d'une autre session ne change rien. `codeSame` confirme d'abord le code de cette session ; avec `verifyDevice`, une acceptation sans lui est ignorée. Un `link` `wifi` sans la permission du Wi-Fi Direct part en `nfc`. |
 | `cancelReceive({ sessionId })` | Annule cette session : ses fichiers sont supprimés et l'émetteur en est averti tout de suite ou au prochain contact. |
 | `replaceReceive({ sessionId })` | Après `waiting other_sender` : abandonne cette session et ses fichiers ; le prochain contact en ouvre une nouvelle. |
 | `pickFile()` | Le sélecteur de documents d'Android pour une image ou un son ; résout `{ uri }` avec un droit de lecture, ou `{ cancelled: true }`. |
-| `getState()` | `{ send, receive }`, chacun `{ sessionId, state, reason, done, total, peerName, code }` (receive ajoute `offer` et `accepted`) ou `null` ; le rôle receive est `null` sauf si sa session est en cours, si bien qu'une session refusée, remplacée ou terminée ne s'affiche plus ; `state` est le type du dernier événement du rôle, `armed` ou `waiting` avant le premier. |
-| Événement `transfer` | `{ type, role, … }` : `connected` (`sessionId`, `peerName`, `code`, `resumed`), `offer` (l'offre vérifiée : `name`, `mime`, `family`, `size`, `peerName`, `code`, `tooLarge`, `wifiOffered`, `suggestedLink`), `waiting` (`reason`), `progress` (`done`, `total`, `link`, au plus toutes les 200 ms et au dernier segment), `link`, `done` (`name`, `mime`, `uri`), `failed` (`reason`), `cancelled` (`byPeer`), `refused` (émetteur). Non retenu : un écran qui monte ou reprend appelle `getState()`. |
+| `wifiPermission()` | `{ state }`, `granted` ou `denied`, pour le Wi-Fi Direct : `NEARBY_WIFI_DEVICES` dès Android 13, la localisation précise sur Android 10 à 12 (l'approximative seule vaut `denied`), toujours `denied` avant Android 10. Rien n'est demandé. |
+| `requestWifiPermission()` | Demande cette permission sauf si elle est accordée (l'alias de localisation liste la précise et l'approximative ensemble, comme Android 12 l'exige) et résout `{ state }` comme `wifiPermission`. La boîte de dialogue met l'appli en pause. |
+| `getState()` | `{ send, receive }`, chacun `{ sessionId, state, reason, done, total, peerName, code, wifiReason }` (receive ajoute `offer` et `accepted`) ou `null` ; le rôle receive est `null` sauf si sa session est en cours, si bien qu'une session refusée, remplacée ou terminée ne s'affiche plus ; `state` est le type du dernier événement du rôle, `armed` ou `waiting` avant le premier. |
+| Événement `transfer` | `{ type, role, … }` : `connected` (`sessionId`, `peerName`, `code`, `resumed`), `offer` (l'offre vérifiée : `name`, `mime`, `family`, `size`, `peerName`, `code`, `tooLarge`, `wifiOffered`, `suggestedLink`, `wifiReason`), `waiting` (`reason`), `progress` (`done`, `total`, `link`, au plus toutes les 200 ms et au dernier segment), `link` (`link`, `fallback`, `reason` : `wifi` dès qu'un lien Wi-Fi Direct porte les segments, `nfc` avec `fallback` vrai quand le NFC prend le relais, `nfc` avec une `reason` quand un fichier au-delà du seuil du récepteur passe par le NFC dès le départ), `done` (`name`, `mime`, `uri`), `failed` (`reason`), `cancelled` (`byPeer`), `refused` (émetteur). Non retenu : un écran qui monte ou reprend appelle `getState()`. |
 
 Toutes les méthodes sauf `getStatus` rejettent `removed` dans une version
 construite avec `-PnoNfcTransfer`. `failureOf(e)` lit un code de rejet
@@ -1329,6 +1332,50 @@ comme un `TransferFailure` (`no_activity`, `no_settings`, `no_picker` et
 - Une session qui attend son utilisateur ou le prochain contact reste ;
   une session terminée garde sa dernière trame jusqu'à ce que l'émetteur
   y ait répondu.
+
+### Wi-Fi Direct
+
+- Android 10 (API 29) et plus seulement : avant, rejoindre un groupe
+  demande au propriétaire d'accepter une invitation à l'écran, et le
+  transfert reste en NFC. Android 10 à 12 demandent aussi la localisation
+  activée.
+- Le récepteur le propose pour un fichier strictement au-delà de son
+  propre seuil, quand le bonjour de l'émetteur l'offre (l'émetteur armé
+  avec `wifiDirect`) et que ce téléphone peut s'y joindre. Son
+  acceptation porte le lien ; le récepteur demande ensuite les
+  identifiants par NFC (`WAIT` pendant que le groupe se forme).
+- L'émetteur possède un groupe au nom aléatoire (`DIRECT-EL-` et quatre
+  caractères) et au mot de passe aléatoire de 16 caractères, non
+  persistant, et une prise serveur liée à la seule adresse du propriétaire
+  du groupe. Les identifiants voyagent scellés avec la clé de la session.
+  La première trame d'une connexion doit l'être aussi, en moins de 5 s ;
+  toute autre connexion est fermée sans rien recevoir, et l'émetteur
+  attend la bonne 30 s. Une connexion venue d'une adresse du téléphone
+  émetteur lui-même, d'où ses autres applis atteignent le port, est
+  fermée aussitôt sans être lue : des connexions muettes ne peuvent pas
+  retenir celle du récepteur jusqu'à ce qu'il renonce au Wi-Fi Direct.
+- Les mêmes segments scellés qu'en NFC, CRC32 compris, partent au plus 64
+  en avance sur le dernier accusé de réception du récepteur (un tous les
+  32 segments) ; un contrôle raté reçoit un accusé négatif et l'émetteur
+  réécrit depuis ce segment. Les lectures expirent après 10 s.
+- Pendant que le Wi-Fi Direct porte la session, un contact NFC ne fait
+  que la garder en vie, et les téléphones peuvent s'éloigner sans
+  « téléphones éloignés ». Un refus, un groupe qui ne se forme pas, une
+  connexion ou une prise qui échoue fait abandonner le Wi-Fi Direct pour
+  la session : un événement `link` `nfc` avec `fallback`, et le contact
+  NFC suivant demande le premier segment manquant. Le groupe est retiré
+  des deux côtés à la fin, en cas d'échec, d'annulation, d'expiration et
+  de relais.
+- Un fichier au-delà du seuil du récepteur que le Wi-Fi Direct ne peut
+  pas porter passe par le NFC sans question ni attente, et les deux
+  écrans disent pourquoi : le récepteur est sous Android 9 ou moins
+  (`receiver_old`), n'a pas de Wi-Fi Direct (`no_wifi_direct`), a son
+  Wi-Fi coupé (`wifi_off`) ou sa localisation coupée sur Android 10 à 12
+  (`location_off`), a refusé la permission (`permission`), ou l'émetteur
+  n'offre pas le Wi-Fi Direct (`sender_cannot`). Le récepteur écrit cette
+  raison au deuxième octet de son `ACCEPT`, après le lien ; l'émetteur
+  refuse un `ACCEPT` dont l'octet sort de cette liste fermée, ou qui donne
+  une raison avec le Wi-Fi Direct.
 
 ### Ce qui est stocké où
 

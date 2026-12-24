@@ -1,4 +1,4 @@
-import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor/core";
+import { Capacitor, registerPlugin, type PermissionState, type PluginListenerHandle } from "@capacitor/core";
 
 /**
  * Bridge of NfcTransferPlugin.java (android/app/src/main/java/ca/erplibre/home/nfctransfer/).
@@ -12,6 +12,9 @@ import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor
  * Every method but getStatus rejects "removed" in a build made with
  * -PnoNfcTransfer; getStatus answers `removed: true` there. The other
  * reject codes are the TransferFailure strings, read by failureOf.
+ *
+ * A file above the receiver's threshold that goes over NFC brings, on
+ * each phone, a "link" event of link "nfc" whose reason is a WifiReason.
  *
  * Events: one listener event, "transfer", typed TransferEvent. They are
  * not retained but "shared": a screen that mounts or resumes calls
@@ -40,6 +43,24 @@ export const TRANSFER_FAILURES = [
 ] as const;
 export type TransferFailure = (typeof TRANSFER_FAILURES)[number];
 
+/**
+ * Why a file above the receiver's threshold goes over NFC rather than Wi-Fi
+ * Direct, a closed list (WifiReason.java): the receiver runs Android 9 or
+ * earlier, has no Wi-Fi Direct, has its Wi-Fi off, its location services
+ * off on Android 10 to 12, refused the permission, or the sender offered
+ * no Wi-Fi Direct. The receiver sends it in its ACCEPT, so both phones
+ * name the same reason.
+ */
+export const WIFI_REASONS = [
+    "receiver_old", "no_wifi_direct", "wifi_off", "location_off", "permission", "sender_cannot",
+] as const;
+export type WifiReason = (typeof WIFI_REASONS)[number];
+
+/** value when it is a WifiReason, else null. */
+export function wifiReasonOf(value: unknown): WifiReason | null {
+    return typeof value === "string" && (WIFI_REASONS as readonly string[]).includes(value) ? (value as WifiReason) : null;
+}
+
 export type WaitReason = "link_lost" | "not_sending" | "peer_deciding" | "peer_code" | "own_code" | "wifi_starting"
     | "other_sender" | "other_receiver" | "arm_expired" | "too_many_attempts";
 
@@ -51,7 +72,10 @@ export interface TransferStatus {
     hce: boolean;
     /** Android routes the ERPLibre AID to this app's service (false: another app owns it, or the service is off). */
     hceRouted: boolean;
+    /** This phone can use Wi-Fi Direct now (Android 10+, Wi-Fi on, location on for 10 to 12), the permission aside. */
     wifiDirect: boolean;
+    /** Android 10 to 12 with the location services off: the one thing that keeps Wi-Fi Direct from this phone. */
+    wifiLocationOff?: boolean;
     /** The phone's own name, announced when the settings give none. */
     deviceName: string;
 }
@@ -86,6 +110,8 @@ export interface TransferOffer {
     tooLarge: boolean;
     wifiOffered: boolean;
     suggestedLink: TransferLink;
+    /** Why a file above this phone's threshold is suggested over NFC, the permission not asked yet; null otherwise. */
+    wifiReason: WifiReason | null;
 }
 
 export type TransferEvent =
@@ -93,7 +119,7 @@ export type TransferEvent =
     | ({ type: "offer"; role: "receive" } & TransferOffer)
     | { type: "waiting"; role: TransferRole; reason: WaitReason }
     | { type: "progress"; role: TransferRole; done: number; total: number; link: TransferLink }
-    | { type: "link"; role: TransferRole; link: TransferLink; fallback: boolean }
+    | { type: "link"; role: TransferRole; link: TransferLink; fallback: boolean; reason?: WifiReason }
     | { type: "done"; role: TransferRole; name: string; mime: string; uri: string | null }
     | { type: "failed"; role: TransferRole; reason: TransferFailure }
     // takeover, send role: a new receiver's handshake took the live session over; no user cancelled it.
@@ -105,8 +131,9 @@ export type TransferEvent =
  * One role as getState() reads it: the type of its last event as `state`
  * ("armed" or "waiting" before the first), the reason of the last waiting
  * or failed, the last progress, the peer and code of the last connected,
- * and for the receiver the last offer and whether the user accepted it.
- * The receive role is null unless its session is live.
+ * the WifiReason of the last link event that carried one, and for the
+ * receiver the last offer and whether the user accepted it. The receive
+ * role is null unless its session is live.
  */
 export interface TransferRoleState {
     sessionId: string | null;
@@ -116,6 +143,7 @@ export interface TransferRoleState {
     total: number;
     peerName: string | null;
     code: string | null;
+    wifiReason?: WifiReason | null;
     offer?: (TransferOffer & { type: "offer"; role: "receive" }) | null;
     /** Receive role: the user accepted the offer of this live session. */
     accepted?: boolean;
@@ -148,7 +176,12 @@ export interface NfcTransferPluginApi {
      * read_failed and no_space.
      */
     reduceImage(o: { sendId: string }): Promise<PreparedFile>;
-    /** Offers the prepared file to the next phone that touches this one, while the app is in front; rejects no_hce, unknown_send. */
+    /**
+     * Offers the prepared file to the next phone that touches this one, while
+     * the app is in front; wifiDirect offers Wi-Fi Direct too, which the
+     * plugin keeps only when this phone can use it and the permission is
+     * granted. Rejects no_hce, unknown_send.
+     */
     armSend(o: { sendId: string; verifyDevice: boolean; deviceName: string; wifiDirect: boolean }): Promise<void>;
     /** The answer to the code shown for sessionId; another session's id changes nothing. same false cancels it, the copy kept. */
     confirmCode(o: { sessionId: string; same: boolean }): Promise<void>;
@@ -158,11 +191,23 @@ export interface NfcTransferPluginApi {
     /** Reader mode on while the app is in front; rejects nfc_unsupported, nfc_off, storage_denied (Android 7 to 9). */
     startReceive(o: { maxBytes: number; thresholdBytes: number; deviceName: string; verifyDevice: boolean }): Promise<void>;
     stopReceive(): Promise<void>;
-    /** codeSame confirms the session's code first; with the device check on, an acceptance needs it. */
+    /**
+     * codeSame confirms the session's code first; with the device check on,
+     * an acceptance needs it. link "wifi" without the Wi-Fi Direct permission
+     * goes out as "nfc".
+     */
     decide(o: { sessionId: string; accept: boolean; link: TransferLink; codeSame?: boolean }): Promise<void>;
     cancelReceive(o: { sessionId: string }): Promise<void>;
     replaceReceive(o: { sessionId: string }): Promise<void>;
     pickFile(): Promise<{ uri?: string; cancelled?: boolean }>;
+    /**
+     * Whether Wi-Fi Direct may be used: nearby devices from Android 13, the
+     * precise location from Android 10 to 12 (approximate alone is
+     * "denied"), always "denied" below Android 10. Nothing is asked.
+     */
+    wifiPermission(): Promise<{ state: PermissionState }>;
+    /** Asks the permission of wifiPermission unless granted; the dialog pauses the app. */
+    requestWifiPermission(): Promise<{ state: PermissionState }>;
     getState(): Promise<{ send: TransferRoleState | null; receive: TransferRoleState | null }>;
     /** The content: URI of the last file shared from another app, or null; taken once. */
     takePendingShare(): Promise<{ uri: string | null }>;

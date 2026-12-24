@@ -42,6 +42,7 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.RandomAccessFile;
+import java.net.Socket;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -88,6 +89,15 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * ShareForward, and emit « shared », retained until a listener exists. The
  * web layer takes it with takePendingShare, once.
  *
+ * Wi-Fi Direct (Android 10 and later): a sender armed with wifiDirect, on
+ * a phone where TransferRadio.wifiReady holds and the permission is
+ * granted, offers it in HELLO_S and gets a WifiHost; a receiver on such a
+ * phone says it can join and gets a WifiClient. Their groups and pumps run
+ * on the process's wifi threads. wifiPermission and requestWifiPermission
+ * answer from the grant of each permission string (WifiAccess.state), so
+ * « approximate » location alone is denied; a decision for « wifi »
+ * without the grant goes out as NFC.
+ *
  * Receiver: startReceive asks the storage grant of Android 7 to 9 first
  * (its dialog pauses the activity, which stops reader mode), then turns
  * reader mode on while the activity is resumed. Each tag opens an
@@ -106,6 +116,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
     name = "NfcTransferPlugin",
     permissions = {
         @Permission(alias = NfcTransferPlugin.STORAGE, strings = { Manifest.permission.WRITE_EXTERNAL_STORAGE }),
+        @Permission(alias = WifiAccess.NEARBY, strings = { Manifest.permission.NEARBY_WIFI_DEVICES }),
+        // From Android 12 a request for FINE without COARSE is ignored: both, and FINE decides.
+        @Permission(alias = WifiAccess.LOCATION, strings = {
+            Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION,
+        }),
     }
 )
 public class NfcTransferPlugin extends Plugin {
@@ -134,7 +149,7 @@ public class NfcTransferPlugin extends Plugin {
 
     /**
      * Guards prepared, armedFile, armedEvents, sendCancelled, deleteOnRelease, armedVerify, armedName,
-     * receiveParams and pendingShare. Taken before a sender's own lock, never inside it.
+     * armedWifi, receiveParams and pendingShare. Taken before a sender's own lock, never inside it.
      */
     private static final Object FILES = new Object();
     /** The file the send screen prepared last, kept for armSend and a re-arm after a pause. */
@@ -147,9 +162,10 @@ public class NfcTransferPlugin extends Plugin {
     private static boolean sendCancelled;
     /** cancelSend was called for OutgoingSlot's sender: its copy goes when the slot is cleared. */
     private static boolean deleteOnRelease;
-    /** The device check and the name OutgoingSlot's sender was armed with. */
+    /** The device check, the name and the Wi-Fi Direct offer OutgoingSlot's sender was armed with. */
     private static boolean armedVerify;
     private static String armedName;
+    private static boolean armedWifi;
     /** maxBytes, threshold, name and device check of ReceiveSlot's receiver. */
     private static String receiveParams;
     /** The URI of the last share forwarded by TransferShareActivity, until takePendingShare takes it. */
@@ -172,6 +188,16 @@ public class NfcTransferPlugin extends Plugin {
     /** The plugin loaded last: the events of both roles go to it. */
     private static volatile NfcTransferPlugin current;
     private static volatile Context appContext;
+
+    /**
+     * The Wi-Fi Direct groups, joins and pumps, of the process like the
+     * slots, so a plugin rebuilt with its activity does not stop a transfer.
+     */
+    private static final ExecutorService WIFI = Executors.newCachedThreadPool(r -> {
+        Thread t = new Thread(r, "nfc-transfer-wifi");
+        t.setDaemon(true);
+        return t;
+    });
 
     private final ExecutorService prep = Executors.newSingleThreadExecutor(r -> new Thread(r, "nfc-transfer-prep"));
     /**
@@ -271,9 +297,12 @@ public class NfcTransferPlugin extends Plugin {
     // Status
 
     /**
-     * { removed, nfc, hce, hceRouted, wifiDirect, deviceName }. The one
-     * method that resolves in a -PnoNfcTransfer build, with removed true
-     * and no capability, so a screen tells « removed » from « no NFC ».
+     * { removed, nfc, hce, hceRouted, wifiDirect, wifiLocationOff,
+     * deviceName }. wifiDirect: this phone can use Wi-Fi Direct now, the
+     * permission aside; wifiLocationOff: only the location services of
+     * Android 10 to 12 keep it from it. The one method that resolves in a
+     * -PnoNfcTransfer build, with removed true and no capability, so a
+     * screen tells « removed » from « no NFC ».
      */
     @PluginMethod
     public void getStatus(PluginCall call) {
@@ -284,7 +313,8 @@ public class NfcTransferPlugin extends Plugin {
         ret.put("nfc", adapter == null ? "unsupported" : adapter.isEnabled() ? "on" : "off");
         ret.put("hce", present && TransferRadio.hceSupported(getContext()));
         ret.put("hceRouted", present && TransferRadio.hceRouted(getContext()));
-        ret.put("wifiDirect", false);
+        ret.put("wifiDirect", present && TransferRadio.wifiReady(getContext()));
+        ret.put("wifiLocationOff", present && TransferRadio.locationOff(getContext()));
         ret.put("deviceName", phoneName(getContext()));
         call.resolve(ret);
     }
@@ -312,9 +342,9 @@ public class NfcTransferPlugin extends Plugin {
 
     /**
      * { send, receive }: { sessionId, state, reason, done, total, peerName,
-     * code } for the sender whose slot holds a session object, and for the
-     * receiver's live session only, adding offer and accepted (the user
-     * accepted that offer); else null. A refused, replaced, ended or absent
+     * code, wifiReason } for the sender whose slot holds a session object,
+     * and for the receiver's live session only, adding offer and accepted
+     * (the user accepted that offer); else null. A refused, replaced, ended or absent
      * receive session is null, so a screen never shows it again. state is
      * the type of the role's last event, or « armed » / « waiting » before
      * the first; a screen that mounts or resumes reads it, as the events are
@@ -413,8 +443,10 @@ public class NfcTransferPlugin extends Plugin {
      * device check and name; a change of either cancels that session and
      * arms a new sender, so a check turned on is enforced by the sender
      * that answers. Rejects no_hce on a phone without card emulation and
-     * unknown_send for a file not prepared. The file goes out over NFC
-     * only in this build: wifiOffered is false.
+     * unknown_send for a file not prepared. wifiDirect true offers Wi-Fi
+     * Direct to the receiver when this phone can use it and the permission
+     * is granted (the screen asks it first); a change of that offer also
+     * arms a new sender.
      */
     @PluginMethod
     public void armSend(PluginCall call) {
@@ -422,6 +454,8 @@ public class NfcTransferPlugin extends Plugin {
         String sendId = call.getString("sendId");
         boolean verify = Boolean.TRUE.equals(call.getBoolean("verifyDevice", false));
         String name = deviceNameOr(call.getString("deviceName"));
+        boolean wifiDirect = Boolean.TRUE.equals(call.getBoolean("wifiDirect", false))
+            && TransferRadio.wifiReady(getContext()) && WifiAccess.GRANTED.equals(wifiState());
         if (!TransferRadio.hceSupported(getContext())) {
             call.reject("no_hce", "no_hce");
             return;
@@ -435,7 +469,7 @@ public class NfcTransferPlugin extends Plugin {
             }
             TransferSender cur = OutgoingSlot.get();
             if (cur != null && armedFile == f && !sendCancelled && cur.hasLiveSession() && armedVerify == verify
-                && name.equals(armedName)) {
+                && name.equals(armedName) && armedWifi == wifiDirect) {
                 cur.resumeAccepting();
             } else {
                 // The replaced sender ends unheard: its cancel is no event of the file armed now.
@@ -445,11 +479,15 @@ public class NfcTransferPlugin extends Plugin {
                 armedFile = f;
                 armedVerify = verify;
                 armedName = name;
+                armedWifi = wifiDirect;
                 sendCancelled = false;
                 deleteOnRelease = false;
                 SEND.reset("armed", f.size);
                 armedEvents = new SendEvents(f);
-                OutgoingSlot.set(new TransferSender(f, verify, name, false, RANDOM, Clock.SYSTEM, armedEvents));
+                TransferSender sender =
+                    new TransferSender(f, verify, name, wifiDirect, RANDOM, Clock.SYSTEM, armedEvents);
+                if (wifiDirect) sender.wifi = new WifiHost(new GroupRadio(applicationContext()), WIFI, Clock.SYSTEM);
+                OutgoingSlot.set(sender);
             }
         }
         Activity activity = getActivity();
@@ -667,7 +705,9 @@ public class NfcTransferPlugin extends Plugin {
      * Keeps ReceiveSlot's receiver when it holds a live session (a screen
      * left and mounted again picks it up), or an ended one whose last frame
      * still waits for its sender with the same settings; else a new one.
-     * The device check given here applies to the decisions still to come,
+     * Whether Wi-Fi Direct is ready is no setting: it follows the radio and
+     * location switches, so it never replaces a kept receiver. The device
+     * check and Wi-Fi readiness read here apply to what is still to come,
      * on a kept receiver as well. Then reader mode on.
      */
     private void beginReceive(PluginCall call) {
@@ -681,8 +721,9 @@ public class NfcTransferPlugin extends Plugin {
         max = Math.min(max, TransferProtocol.MAX_FILE_BYTES);
         String name = deviceNameOr(call.getString("deviceName"));
         boolean verify = Boolean.TRUE.equals(call.getBoolean("verifyDevice", false));
-        String params = max + "|" + threshold + "|" + name + "|" + verify;
         Context app = getContext().getApplicationContext();
+        int wifiBlock = TransferRadio.wifiBlock(app);
+        String params = max + "|" + threshold + "|" + name + "|" + verify;
         File in;
         try {
             in = TransferCache.dir(workDir(), TransferCache.IN);
@@ -696,10 +737,14 @@ public class NfcTransferPlugin extends Plugin {
             boolean keep = cur != null && (cur.live() || (cur.terminal() && params.equals(receiveParams)));
             if (keep) {
                 cur.setVerifyDevice(verify);
+                cur.setWifiBlock(wifiBlock);
             } else {
                 Saver saver = new MediaStoreSaver(app, Build.VERSION.SDK_INT, () -> storageGranted(app));
-                ReceiveSlot.set(new ReceiveSession(max, threshold, name, false, verify, in, RANDOM, Clock.SYSTEM,
-                    new ReceiveEvents(), saver));
+                ReceiveSession r = new ReceiveSession(max, threshold, name, wifiBlock, verify, in, RANDOM,
+                    Clock.SYSTEM, new ReceiveEvents(), saver);
+                // Always attached: setWifiBlock may turn Wi-Fi Direct on for a kept receiver.
+                r.wifi = new WifiClient(new JoinRadio(app), WIFI);
+                ReceiveSlot.set(r);
                 receiveParams = params;
                 RECEIVE.reset("waiting", 0);
             }
@@ -724,7 +769,8 @@ public class NfcTransferPlugin extends Plugin {
      * { sessionId, accept, link, codeSame }: the user's answer to the offer
      * of that session; another id changes nothing. codeSame true confirms
      * that session's code first; with the device check on, an acceptance
-     * without it is ignored.
+     * without it is ignored. link « wifi » without the Wi-Fi Direct grant
+     * goes out as « nfc ».
      */
     @PluginMethod
     public void decide(PluginCall call) {
@@ -732,6 +778,7 @@ public class NfcTransferPlugin extends Plugin {
         String sessionId = call.getString("sessionId");
         Boolean accept = call.getBoolean("accept");
         String link = call.getString("link", "nfc");
+        if (LinkChoice.WIFI.equals(link) && !WifiAccess.GRANTED.equals(wifiState())) link = LinkChoice.NFC;
         boolean codeSame = Boolean.TRUE.equals(call.getBoolean("codeSame", false));
         if (sessionId == null || accept == null) {
             call.reject("invalid_arguments", "invalid_arguments");
@@ -776,6 +823,98 @@ public class NfcTransferPlugin extends Plugin {
             }
         }
         call.resolve();
+    }
+
+    // ------------------------------------------------------------------
+    // Wi-Fi Direct permission
+
+    /** { state }: « granted » or « denied » for Wi-Fi Direct on this Android version, nothing asked. */
+    @PluginMethod
+    public void wifiPermission(PluginCall call) {
+        if (removed(call)) return;
+        resolveWifi(call);
+    }
+
+    /**
+     * { state }: asks the Wi-Fi Direct permission of this Android version
+     * (nearby devices from Android 13, precise and approximate location from
+     * Android 10) unless granted; below Android 10, « denied » with nothing
+     * asked. The dialog pauses the activity.
+     */
+    @PluginMethod
+    public void requestWifiPermission(PluginCall call) {
+        if (removed(call)) return;
+        String alias = WifiAccess.alias(Build.VERSION.SDK_INT);
+        if (alias == null || WifiAccess.GRANTED.equals(wifiState())) {
+            resolveWifi(call);
+            return;
+        }
+        requestPermissionForAlias(alias, call, "wifiAnswered");
+    }
+
+    @PermissionCallback
+    private void wifiAnswered(PluginCall call) {
+        resolveWifi(call);
+    }
+
+    private void resolveWifi(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("state", wifiState());
+        call.resolve(ret);
+    }
+
+    /** WifiAccess.state from the grant of each permission string, never from an alias's aggregate. */
+    private String wifiState() {
+        Context ctx = getContext();
+        boolean fine = ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION)
+            == PackageManager.PERMISSION_GRANTED;
+        boolean nearby = Build.VERSION.SDK_INT >= WifiAccess.NEARBY_SDK
+            && ContextCompat.checkSelfPermission(ctx, Manifest.permission.NEARBY_WIFI_DEVICES)
+            == PackageManager.PERMISSION_GRANTED;
+        return WifiAccess.state(Build.VERSION.SDK_INT, fine, nearby);
+    }
+
+    /** The application context, kept by the radios beyond an activity. */
+    private Context applicationContext() {
+        return getContext().getApplicationContext();
+    }
+
+    /** The sender's group through TransferRadio. */
+    private static final class GroupRadio implements WifiHost.Radio {
+        private final Context app;
+
+        GroupRadio(Context app) {
+            this.app = app;
+        }
+
+        @Override
+        public WifiGroup start() throws TransferFailure {
+            return TransferRadio.startGroup(app, RANDOM, TransferProtocol.WIFI_GROUP_TIMEOUT_MS);
+        }
+
+        @Override
+        public void stop() {
+            TransferRadio.stop(app);
+        }
+    }
+
+    /** The receiver's join through TransferRadio. */
+    private static final class JoinRadio implements WifiClient.Radio {
+        private final Context app;
+
+        JoinRadio(Context app) {
+            this.app = app;
+        }
+
+        @Override
+        public Socket join(Frames.WifiBody info) throws TransferFailure {
+            return TransferRadio.join(app, info.ssid, info.pass, info.port, TransferProtocol.WIFI_JOIN_TIMEOUT_MS);
+        }
+
+        @Override
+        public void stop() {
+            TransferRadio.stop(app);
+        }
     }
 
     // ------------------------------------------------------------------
@@ -1290,6 +1429,15 @@ public class NfcTransferPlugin extends Plugin {
         if (p != null) p.notifyListeners("transfer", ev);
     }
 
+    /** The « link » event of a file above the threshold that goes over NFC: link nfc, no fallback, its reason. */
+    private static JSObject nfcLink(String role, String reason) {
+        JSObject ev = event("link", role);
+        ev.put("link", LinkChoice.NFC);
+        ev.put("fallback", false);
+        ev.put("reason", reason);
+        return ev;
+    }
+
     private static void buzz() {
         Context ctx = appContext;
         if (ctx != null) TransferBuzz.done(ctx);
@@ -1346,6 +1494,19 @@ public class NfcTransferPlugin extends Plugin {
         }
 
         @Override
+        public void link(String link, boolean fallback) {
+            JSObject ev = event("link", "send");
+            ev.put("link", link);
+            ev.put("fallback", fallback);
+            send("link", ev);
+        }
+
+        @Override
+        public void nfcBecause(String reason) {
+            send("link", nfcLink("send", reason));
+        }
+
+        @Override
         public void refused() {
             send("refused", event("refused", "send"));
         }
@@ -1399,7 +1560,7 @@ public class NfcTransferPlugin extends Plugin {
 
         @Override
         public void offer(String sessionId, String name, String mime, String family, long size, String peerName,
-            String code, boolean tooLarge, boolean wifiOffered, String suggestedLink) {
+            String code, boolean tooLarge, boolean wifiOffered, String suggestedLink, String wifiReason) {
             JSObject ev = event("offer", "receive");
             ev.put("sessionId", sessionId);
             ev.put("name", name);
@@ -1411,6 +1572,7 @@ public class NfcTransferPlugin extends Plugin {
             ev.put("tooLarge", tooLarge);
             ev.put("wifiOffered", wifiOffered);
             ev.put("suggestedLink", suggestedLink);
+            ev.put("wifiReason", wifiReason == null ? JSONObject.NULL : wifiReason);
             emit(RECEIVE, "offer", ev);
         }
 
@@ -1436,6 +1598,11 @@ public class NfcTransferPlugin extends Plugin {
             ev.put("link", link);
             ev.put("fallback", fallback);
             emit(RECEIVE, "link", ev);
+        }
+
+        @Override
+        public void nfcBecause(String reason) {
+            emit(RECEIVE, "link", nfcLink("receive", reason));
         }
 
         @Override
@@ -1465,10 +1632,10 @@ public class NfcTransferPlugin extends Plugin {
 
     /**
      * What getState answers for one role: the type of its last event (a
-     * « link » event changes only the link), the reason of the last
-     * waiting or failed, the last progress, the peer and code of the last
-     * connected, and the last offer. A connected event of another session
-     * starts the figures over.
+     * « link » event changes only wifiReason, the reason of the last one
+     * that carries one), the reason of the last waiting or failed, the last
+     * progress, the peer and code of the last connected, and the last
+     * offer. A connected event of another session starts the figures over.
      */
     static final class RoleState {
         private final String role;
@@ -1480,6 +1647,7 @@ public class NfcTransferPlugin extends Plugin {
         private String peerName;
         private String code;
         private JSObject offer;
+        private String wifiReason;
 
         RoleState(String role) {
             this.role = role;
@@ -1495,6 +1663,7 @@ public class NfcTransferPlugin extends Plugin {
             peerName = null;
             code = null;
             offer = null;
+            wifiReason = null;
         }
 
         synchronized void on(String type, JSObject ev) {
@@ -1504,6 +1673,7 @@ public class NfcTransferPlugin extends Plugin {
                     if (id != null && !id.equals(sessionId)) {
                         done = 0;
                         offer = null;
+                        wifiReason = null;
                     }
                     sessionId = id;
                     peerName = ev.getString("peerName");
@@ -1524,6 +1694,7 @@ public class NfcTransferPlugin extends Plugin {
                     reason = ev.getString("reason");
                     break;
                 case "link":
+                    if (ev.has("reason")) wifiReason = ev.getString("reason");
                     return;
                 default:
                     break;
@@ -1540,6 +1711,7 @@ public class NfcTransferPlugin extends Plugin {
             o.put("total", total);
             o.put("peerName", peerName == null ? JSONObject.NULL : peerName);
             o.put("code", code == null ? JSONObject.NULL : code);
+            o.put("wifiReason", wifiReason == null ? JSONObject.NULL : wifiReason);
             if (role.equals("receive")) o.put("offer", offer == null ? JSONObject.NULL : offer);
             return o;
         }
@@ -1563,6 +1735,7 @@ public class NfcTransferPlugin extends Plugin {
                 o.put("total", 0);
                 o.put("peerName", JSONObject.NULL);
                 o.put("code", JSONObject.NULL);
+                o.put("wifiReason", JSONObject.NULL);
                 o.put("offer", JSONObject.NULL);
             }
             o.put("accepted", accepted);

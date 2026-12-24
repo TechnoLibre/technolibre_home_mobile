@@ -25,7 +25,9 @@ import org.w3c.dom.NodeList;
  * NFC service only, routed by the protocol's AID in the « other » category
  * behind an unlocked screen, HCE not required to install, and removed from
  * a -PnoNfcTransfer build by the manifest that build stacks. The share
- * entry takes a picture or a sound only, never a video, and goes with it.
+ * entry takes a picture or a sound only, never a video, and goes with it,
+ * as do the two Wi-Fi Direct permissions (nearby devices never used to
+ * locate).
  */
 public class TransferManifestTest {
 
@@ -173,6 +175,33 @@ public class TransferManifestTest {
     public void removal_manifest_removes_the_share_activity() throws Exception {
         Element activity = only(components(parse(REMOVAL), "activity", SHARE), "removed share activity");
         assertEquals("remove", activity.getAttribute("tools:node"));
+    }
+
+    @Test
+    public void wifi_direct_permissions() throws Exception {
+        Element nearby = only(permissions(parse(MANIFEST), "android.permission.NEARBY_WIFI_DEVICES"), "nearby");
+        assertEquals("neverForLocation", nearby.getAttribute("android:usesPermissionFlags"));
+        assertEquals("33", nearby.getAttribute("tools:targetApi"));
+        only(permissions(parse(MANIFEST), "android.permission.CHANGE_WIFI_STATE"), "change Wi-Fi state");
+    }
+
+    @Test
+    public void removal_manifest_removes_the_wifi_permissions() throws Exception {
+        Document removal = parse(REMOVAL);
+        for (String p : new String[] {"android.permission.CHANGE_WIFI_STATE", "android.permission.NEARBY_WIFI_DEVICES"}) {
+            assertEquals(p, "remove", only(permissions(removal, p), p).getAttribute("tools:node"));
+        }
+        assertEquals(2, removal.getElementsByTagName("uses-permission").getLength());
+    }
+
+    private static List<Element> permissions(Document doc, String name) {
+        List<Element> out = new ArrayList<>();
+        NodeList nodes = doc.getElementsByTagName("uses-permission");
+        for (int i = 0; i < nodes.getLength(); i++) {
+            Element e = (Element) nodes.item(i);
+            if (name.equals(e.getAttribute("android:name"))) out.add(e);
+        }
+        return out;
     }
 
     @Test

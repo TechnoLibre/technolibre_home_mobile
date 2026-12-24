@@ -8,7 +8,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const MANIFEST = resolve(ROOT, "android/app/src/main/AndroidManifest.xml");
 /** The manifest a -PnoQueryAllPackages build merges in: it removes QUERY_ALL_PACKAGES. */
 const NO_ALL_PACKAGES_MANIFEST = resolve(ROOT, "android/app/src/noallpackages/AndroidManifest.xml");
-/** The manifest a -PnoNfcTransfer build merges in: it removes the file transfer's HCE service and share entry. */
+/** The manifest a -PnoNfcTransfer build merges in: it removes the file transfer's HCE service, share entry and Wi-Fi Direct permissions. */
 const NO_NFC_TRANSFER_MANIFEST = resolve(ROOT, "android/app/src/nonfctransfer/AndroidManifest.xml");
 /** The manifest a -PcallSpike build merges in: the call probe's. */
 const PROBE_MANIFEST = resolve(ROOT, "android/app/src/callspike/AndroidManifest.xml");
@@ -67,6 +67,14 @@ const LOGICAL_TO_ANDROID: Record<string, string[]> = {
     // État du Wi-Fi (force, vitesse, bande) : permission normale, mais elle
     // décrit le réseau où se trouve l'appareil, elle se réclame.
     wifi_state:    ["android.permission.ACCESS_WIFI_STATE"],
+    // Wi-Fi Direct of the NFC transfer, for a file above the threshold:
+    // CHANGE_WIFI_STATE forms or joins the group, NEARBY_WIFI_DEVICES is the
+    // runtime permission asked from Android 13 (neverForLocation); below 13
+    // the location permission is the one asked. -PnoNfcTransfer removes both.
+    wifi_direct:   [
+        "android.permission.CHANGE_WIFI_STATE",
+        "android.permission.NEARBY_WIFI_DEVICES",
+    ],
     // A self-managed Telecom call and its phoneCall|microphone foreground
     // service: the app's calls, and the call probe of a -PcallSpike build.
     self_managed_calls: [
@@ -241,9 +249,15 @@ describe("permissions audit of -PnoQueryAllPackages", () => {
 });
 
 describe("permissions audit of -PnoNfcTransfer", () => {
-    it("adds no permission and removes the HCE service and the share entry", () => {
-        expect(manifestPerms(NO_NFC_TRANSFER_MANIFEST)).toEqual([]);
+    it("removes exactly the Wi-Fi Direct permissions, the HCE service and the share entry", () => {
+        expect(manifestPerms(NO_NFC_TRANSFER_MANIFEST)).toEqual([
+            "android.permission.CHANGE_WIFI_STATE",
+            "android.permission.NEARBY_WIFI_DEVICES",
+        ]);
+        expect(LOGICAL_TO_ANDROID.wifi_direct).toEqual(manifestPerms(NO_NFC_TRANSFER_MANIFEST));
         const xml = readFileSync(NO_NFC_TRANSFER_MANIFEST, "utf8");
+        expect(xml).toMatch(/<uses-permission\s+android:name="android\.permission\.CHANGE_WIFI_STATE"\s+tools:node="remove"/);
+        expect(xml).toMatch(/<uses-permission\s+android:name="android\.permission\.NEARBY_WIFI_DEVICES"\s+tools:node="remove"/);
         expect(xml).toMatch(/<service\s+android:name="ca\.erplibre\.home\.nfctransfer\.TransferHceService"\s+tools:node="remove"/);
         expect(xml).toMatch(/<activity\s+android:name="ca\.erplibre\.home\.nfctransfer\.TransferShareActivity"\s+tools:node="remove"/);
     });

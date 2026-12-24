@@ -1,12 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Merged only into a -PnoNfcTransfer build (app/build.gradle): the APK
-     then declares no card emulation service and no share entry « ERPLibre
-     — envoyer par NFC », src/nonfctransfer/java replaces the transfer's
-     radios with a stub, and BuildConfig.NFC_TRANSFER is false.
+     then declares no card emulation service, no share entry « ERPLibre
+     — envoyer par NFC » and none of the Wi-Fi Direct permissions,
+     src/nonfctransfer/java replaces the transfer's radios with a stub, and
+     BuildConfig.NFC_TRANSFER is false.
 
-     NFC stays: the NFC card tool declares it in every build. -->
+     NFC, ACCESS_FINE_LOCATION and ACCESS_WIFI_STATE stay: other features
+     declare them in every build. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" tools:node="remove" />
+    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" tools:node="remove" />
 
     <application>
         <service

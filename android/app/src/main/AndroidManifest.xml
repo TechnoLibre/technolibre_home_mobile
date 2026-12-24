@@ -563,6 +563,16 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- File transfer by NFC: Wi-Fi Direct carries a file above the NFC
+         threshold, asked only for such a transfer. CHANGE_WIFI_STATE forms
+         or joins the group; NEARBY_WIFI_DEVICES is the permission asked
+         from Android 13 (never used to locate), and below Android 13 the
+         location permission declared above is the one asked. A
+         -PnoNfcTransfer build removes both (src/nonfctransfer/AndroidManifest.xml). -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES"
+        android:usesPermissionFlags="neverForLocation"
+        tools:targetApi="33" />
     <!-- App rankings of the Resources page and rarely used apps of the
          app audit: usage access, granted by the user in the system
          setting, never at runtime. Without it the network and screen-time

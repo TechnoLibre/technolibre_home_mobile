@@ -21,10 +21,10 @@ final class RecordingReceiverListener implements ReceiverListener {
 
     @Override
     public void offer(String sessionId, String name, String mime, String family, long size, String peerName,
-        String code, boolean tooLarge, boolean wifiOffered, String suggestedLink) {
+        String code, boolean tooLarge, boolean wifiOffered, String suggestedLink, String wifiReason) {
         synchronized (this) {
             calls.add("offer:" + name + ":" + mime + ":" + family + ":" + size + ":" + peerName + ":" + tooLarge
-                + ":" + wifiOffered + ":" + suggestedLink);
+                + ":" + wifiOffered + ":" + suggestedLink + ":" + wifiReason);
         }
         if (onOffer != null) onOffer.run();
     }
@@ -42,6 +42,11 @@ final class RecordingReceiverListener implements ReceiverListener {
     @Override
     public synchronized void link(String link, boolean fallback) {
         calls.add("link:" + link + ":" + fallback);
+    }
+
+    @Override
+    public synchronized void nfcBecause(String reason) {
+        calls.add("nfcBecause:" + reason);
     }
 
     @Override

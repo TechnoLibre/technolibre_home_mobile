@@ -30,6 +30,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Shrink a photo before sending it by NFC** — a photo above the NFC
   threshold can be shrunk to 2048 px on its long side (its location and
   camera data are dropped) to stay on NFC.
+- **File transfer by NFC: Wi-Fi Direct for large files** — above the NFC
+  threshold (1 MB by default), the NFC touch starts a Wi-Fi Direct link
+  (Android 10 and later) that carries the same checked pieces much faster,
+  the phones free to move apart; if Wi-Fi Direct is refused or fails, the
+  transfer continues over NFC where it stopped. When it cannot start
+  (Android 9 or earlier, Wi-Fi or location off, permission refused, a
+  sender that does not offer it), the transfer goes over NFC and both
+  phones say why.
 - **Model import from a file** — with no internet, Options › Transcription
   and Options › Translation offer « Import a file » beside each model's
   download: a `ggml-<model>.bin` for Whisper, a `.zip` holding
@@ -2215,6 +2223,14 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Réduire une photo avant de l'envoyer par NFC** — une photo au-dessus du
   seuil NFC peut être réduite à 2048 px de côté (sa position et ses données
   d'appareil photo partent) pour rester en NFC.
+- **Transfert de fichier par NFC : Wi-Fi Direct pour les gros fichiers** —
+  au-delà du seuil NFC (1 Mo par défaut), le toucher NFC lance un lien
+  Wi-Fi Direct (Android 10 et plus) qui porte les mêmes segments vérifiés
+  bien plus vite, les téléphones libres de s'éloigner ; refusé ou en échec,
+  le transfert continue en NFC là où il s'était arrêté. Quand il ne peut pas
+  démarrer (Android 9 ou moins, Wi-Fi ou localisation coupés, permission
+  refusée, émetteur qui ne le propose pas), le transfert passe par le NFC et
+  les deux téléphones disent pourquoi.
 - **Import d'un modèle depuis un fichier** — sans internet, Options ›
   Transcription et Options › Traduction offrent « Importer un fichier » à
   côté du téléchargement de chaque modèle : un `ggml-<modèle>.bin` pour

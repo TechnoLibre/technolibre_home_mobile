@@ -36,6 +36,7 @@ import { translations as en } from "../i18n/en";
 import { formatBytes } from "../utils/formatBytes";
 import {
     TRANSFER_FAILURES,
+    WIFI_REASONS,
     type TransferEvent,
     type TransferOffer,
     type TransferRoleState,
@@ -66,6 +67,7 @@ let receiveState: TransferRoleState | null;
 const OFFER: TransferOffer = {
     sessionId: "aa11", name: "Chanson Exemple.mp3", mime: "audio/mpeg", family: "audio", size: 3_145_728,
     peerName: "Téléphone Exemple", code: "0427", tooLarge: false, wifiOffered: false, suggestedLink: "nfc",
+    wifiReason: null,
 };
 
 function installPlugin(overrides: Record<string, unknown> = {}): void {
@@ -214,12 +216,147 @@ describe("NFC reception screen", () => {
     });
 
     it("accepts by the suggested link", async () => {
+        const request = vi.fn(async () => ({ state: "granted" }));
+        installPlugin({ wifiPermission: vi.fn(async () => ({ state: "granted" })), requestWifiPermission: request });
         await mountScreen();
         await fire({ type: "offer", role: "receive", ...OFFER, wifiOffered: true, suggestedLink: "wifi" });
         expect(el("nfc-transfer-offer")!.textContent).toContain(fr["nfc_transfer.link.wifi"]);
         el<HTMLButtonElement>("nfc-transfer-accept")!.click();
         await flush();
+        expect(request).not.toHaveBeenCalled();
         expect(calls.decide).toHaveBeenCalledWith({ sessionId: "aa11", accept: true, link: "wifi", codeSame: false });
+    });
+
+    it("asks the Wi-Fi Direct permission on Accept, still connected while its dialog ends the contact", async () => {
+        let answer: (v: { state: string }) => void = () => undefined;
+        const request = vi.fn(() => new Promise<{ state: string }>((resolve) => { answer = resolve; }));
+        installPlugin({ wifiPermission: vi.fn(async () => ({ state: "prompt" })), requestWifiPermission: request });
+        await mountScreen();
+        await fire({ type: "offer", role: "receive", ...OFFER, wifiOffered: true, suggestedLink: "wifi" });
+        el<HTMLButtonElement>("nfc-transfer-accept")!.click();
+        await flush();
+        expect(request).toHaveBeenCalledTimes(1);
+        expect(view()).toBe("connected");
+        // The dialog pauses the app, which ends the NFC contact.
+        await fire({ type: "waiting", role: "receive", reason: "link_lost" });
+        expect(view()).toBe("connected");
+        expect(calls.decide).not.toHaveBeenCalled();
+        answer({ state: "granted" });
+        await flush();
+        expect(calls.decide).toHaveBeenCalledWith({ sessionId: "aa11", accept: true, link: "wifi", codeSame: false });
+        expect(view()).toBe("receiving");
+    });
+
+    it("a refused Wi-Fi permission accepts over NFC", async () => {
+        installPlugin({
+            wifiPermission: vi.fn(async () => ({ state: "denied" })),
+            requestWifiPermission: vi.fn(async () => ({ state: "denied" })),
+        });
+        await mountScreen();
+        await fire({ type: "offer", role: "receive", ...OFFER, wifiOffered: true, suggestedLink: "wifi" });
+        el<HTMLButtonElement>("nfc-transfer-accept")!.click();
+        await flush();
+        expect(calls.decide).toHaveBeenCalledWith({ sessionId: "aa11", accept: true, link: "nfc", codeSame: false });
+        expect(view()).toBe("receiving");
+        expect(text()).toContain(fr["nfc_transfer.keep_together"]);
+        // The plugin names the permission in the link event the acceptance brings.
+        await fire({ type: "link", role: "receive", link: "nfc", fallback: false, reason: "permission" });
+        expect(el("nfc-transfer-wifi-reason")!.textContent).toBe(fr["nfc_transfer.wifi_reason.receive.permission"]);
+        expect(text()).toContain(fr["nfc_transfer.keep_together"]);
+        expect(view()).toBe("receiving");
+    });
+
+    it("a fallback shows the NFC line", async () => {
+        await mountScreen();
+        await fire({ type: "progress", role: "receive", done: 4_000, total: 100_000, link: "wifi" });
+        expect(text()).toContain(fr["nfc_transfer.link.wifi"]);
+        await fire({ type: "link", role: "receive", link: "nfc", fallback: true });
+        expect(view()).toBe("receiving");
+        expect(text()).toContain(fr["nfc_transfer.link.fallback"]);
+        expect(text()).toContain(fr["nfc_transfer.keep_together"]);
+    });
+
+    it("says Wi-Fi Direct is starting until the link carries the segments", async () => {
+        await mountScreen();
+        await fire({ type: "progress", role: "receive", done: 0, total: 100_000, link: "wifi" });
+        await fire({ type: "waiting", role: "receive", reason: "wifi_starting" });
+        expect(view()).toBe("receiving");
+        expect(text()).toContain(fr["nfc_transfer.wifi.starting"]);
+        await fire({ type: "link", role: "receive", link: "wifi", fallback: false });
+        expect(text()).not.toContain(fr["nfc_transfer.wifi.starting"]);
+        expect(text()).toContain(fr["nfc_transfer.link.wifi"]);
+        expect(text()).not.toContain(fr["nfc_transfer.keep_together"]);
+    });
+
+    it("names each reason a file above the threshold goes over NFC, on the offer", async () => {
+        await mountScreen();
+        for (const [i, reason] of WIFI_REASONS.entries()) {
+            await fire({ type: "offer", role: "receive", ...OFFER, sessionId: `s${i}`, wifiReason: reason });
+            const card = el("nfc-transfer-offer")!.textContent!;
+            expect(el("nfc-transfer-wifi-reason")!.textContent).toBe(fr[`nfc_transfer.wifi_reason.receive.${reason}`]);
+            expect(card).not.toContain(fr["nfc_transfer.link.nfc"]);
+        }
+        // No reason: the NFC line.
+        await fire({ type: "offer", role: "receive", ...OFFER, sessionId: "bb22", wifiReason: null });
+        expect(el("nfc-transfer-wifi-reason")).toBeNull();
+        expect(el("nfc-transfer-offer")!.textContent).toContain(fr["nfc_transfer.link.nfc"]);
+    });
+
+    it("names each reason during the transfer, with no question and the NFC line", async () => {
+        for (const reason of WIFI_REASONS) {
+            installPlugin();
+            await mountScreen();
+            await fire({ type: "offer", role: "receive", ...OFFER, wifiReason: reason });
+            el<HTMLButtonElement>("nfc-transfer-accept")!.click();
+            await flush();
+            await fire({ type: "link", role: "receive", link: "nfc", fallback: false, reason });
+            await fire({ type: "progress", role: "receive", done: 4_000, total: OFFER.size, link: "nfc" });
+            expect(view()).toBe("receiving");
+            expect(el("nfc-transfer-wifi-reason")!.textContent).toBe(fr[`nfc_transfer.wifi_reason.receive.${reason}`]);
+            expect(text()).toContain(fr["nfc_transfer.keep_together"]);
+            expect(host.querySelector("[role=status]")!.textContent).toContain(fr[`nfc_transfer.wifi_reason.receive.${reason}`]);
+            expect(calls.decide).toHaveBeenCalledTimes(1);
+            destroy!();
+            destroy = null;
+        }
+    });
+
+    it("a reason outside the list shows no line", async () => {
+        await mountScreen();
+        await fire({ type: "progress", role: "receive", done: 4_000, total: OFFER.size, link: "nfc" });
+        await fire({ type: "link", role: "receive", link: "nfc", fallback: false, reason: "elsewhere" as never });
+        expect(el("nfc-transfer-wifi-reason")).toBeNull();
+    });
+
+    it("shows the reason of a live session picked up again", async () => {
+        receiveState = {
+            sessionId: "aa11", state: "progress", reason: null, done: 4_000, total: OFFER.size, peerName: "Téléphone Exemple",
+            code: "0427", wifiReason: "receiver_old", offer: { type: "offer", role: "receive", ...OFFER }, accepted: true,
+        };
+        await mountScreen();
+        expect(view()).toBe("receiving");
+        expect(el("nfc-transfer-wifi-reason")!.textContent).toBe(fr["nfc_transfer.wifi_reason.receive.receiver_old"]);
+    });
+
+    it("has every reason's text on both sides, in French and in English", () => {
+        for (const reason of WIFI_REASONS) {
+            for (const side of ["receive", "send"]) {
+                const key = `nfc_transfer.wifi_reason.${side}.${reason}`;
+                expect(fr[key], key).toBeTruthy();
+                expect(en[key], key).toBeTruthy();
+                expect(fr[key]).not.toBe(en[key]);
+                expect(fr[key]).toContain("plus lentement");
+                expect(en[key]).toContain("more slowly");
+            }
+            expect(fr[`nfc_transfer.wifi_reason.receive.${reason}`]).not.toBe(fr[`nfc_transfer.wifi_reason.send.${reason}`]);
+        }
+        expect(fr["nfc_transfer.wifi_reason.receive.receiver_old"]).toBe(
+            "Ce téléphone (Android 9 ou moins) ne peut pas utiliser le Wi-Fi Direct : le transfert continue en NFC, plus lentement.",
+        );
+        // A sender offers Wi-Fi Direct only above its own threshold: one that offers none may still be able to use it.
+        expect(fr["nfc_transfer.wifi_reason.receive.sender_cannot"]).toBe(
+            "L'autre téléphone ne propose pas le Wi-Fi Direct pour cet envoi : le transfert continue en NFC, plus lentement.",
+        );
     });
 
     it("names an unnamed device", async () => {
@@ -553,6 +690,7 @@ describe("NFC reception screen", () => {
         expect(view()).toBe("receiving");
         expect(el("nfc-transfer-rejoin")).toBeNull();
         expect(text()).not.toContain(fr["nfc_transfer.keep_together"]);
+        expect(text()).toContain(fr["nfc_transfer.link.wifi"]);
     });
 
     it("does not bring a refused offer back when the app comes back", async () => {
