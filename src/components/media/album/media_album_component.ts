@@ -7,6 +7,9 @@ import { HeadingComponent } from "../../heading/heading_component";
 import { Events } from "../../../constants/events";
 import { errorText, failureShown } from "../player/media_player_component";
 import { mediaLibraryAvailable } from "../../../plugins/mediaLibraryPlugin";
+import { nfcTransferAvailable } from "../../../plugins/nfcTransferPlugin";
+import { putSendRequest } from "../../../services/nfcTransfer/sendRequest";
+import { OptionsIconComponent } from "../../options/optionsIcons";
 import { albumMeta, durationText, trackLabel } from "../../../services/media/mediaFormat";
 import { putHandoff } from "../../../services/card/handoff";
 import type { Medium } from "../../../services/card/content";
@@ -117,9 +120,14 @@ function warn(what: string, e: unknown): void {
  * generator of that medium (putHandoff), then open its screen; the QR
  * screen opens « Générer » on it, and its « Imprimer » makes the card,
  * the writer label as heading and the album name as caption.
+ *
+ * Where the NFC transfer exists, each audio track has a « Send by NFC »
+ * button beside it, named after the track: it hands the track's URI to
+ * the NFC send screen (putSendRequest) and opens it, which prepares the
+ * file. Video tracks have none: the transfer carries pictures and audio.
  */
 export class MediaAlbumComponent extends EnhancedComponent {
-    static components = { HeadingComponent };
+    static components = { HeadingComponent, OptionsIconComponent };
 
     static template = xml`
       <div class="media-album" id="media-album">
@@ -171,6 +179,12 @@ export class MediaAlbumComponent extends EnhancedComponent {
                 <span class="media-album__duration" t-att-id="'media-track-' + row.index + '-length'"
                       t-esc="row.duration"/>
               </button>
+              <button type="button" class="media-album__send" t-if="sendable and row.track.kind === 'audio'"
+                      t-att-id="'media-track-send-' + row.index"
+                      t-att-aria-label="t('nfc_transfer.send_track', { title: row.label })"
+                      t-on-click="() => this.onSendTrack(row.track.fileName)">
+                <OptionsIconComponent name="'nfc'"/>
+              </button>
             </li>
           </ol>
         </t>
@@ -182,6 +196,8 @@ export class MediaAlbumComponent extends EnhancedComponent {
     readonly available = mediaLibraryAvailable();
     /** The NFC screen writes only on a native platform. */
     readonly native = Capacitor.isNativePlatform();
+    /** Whether a track can go to the NFC send screen. */
+    readonly sendable = nfcTransferAvailable();
     private unsubscribe: (() => void) | null = null;
     private lastPhase: ScanState["phase"] = "idle";
     /** False once the page leaves, so a start that resolves later neither navigates nor writes. */
@@ -272,6 +288,14 @@ export class MediaAlbumComponent extends EnhancedComponent {
 
     onTrack(fileName: string): void {
         void this.start({ startFile: fileName });
+    }
+
+    /** Hands the audio track named fileName to the NFC send screen and opens it. */
+    onSendTrack(fileName: string): void {
+        const row = this.state.rows.find((r) => r.track.fileName === fileName);
+        if (!row || row.track.kind !== "audio") return;
+        putSendRequest({ uri: row.track.uri, origin: "media" });
+        this.eventBus.trigger(Events.ROUTER_NAVIGATION, { url: "/nfc_transfer/send" });
     }
 
     /**

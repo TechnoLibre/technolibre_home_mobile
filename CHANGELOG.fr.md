@@ -19,6 +19,9 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   téléphone de celui qui reçoit ; progression, débit et temps restant
   s'affichent sur les deux, chacun peut annuler, et le même fichier peut
   ensuite partir vers un autre téléphone.
+- **Envoyer par NFC depuis la bibliothèque et les notes** — chaque chanson
+  d'une page d'album et la vue plein écran de la photo d'une note proposent
+  « Envoyer par NFC ».
 - **Import d'un modèle depuis un fichier** — sans internet, Options ›
   Transcription et Options › Traduction offrent « Importer un fichier » à
   côté du téléchargement de chaque modèle : un `ggml-<modèle>.bin` pour

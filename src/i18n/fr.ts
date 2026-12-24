@@ -5090,5 +5090,7 @@ export const translations: Record<string, string> = {
   "nfc_transfer.send.other_receiver": "Un autre téléphone a voulu recevoir pendant ce transfert.",
   "nfc_transfer.send.restart": "Recommencer avec ce téléphone",
   "nfc_transfer.send.connected_to": "Envoi à {name}",
+  "nfc_transfer.send_by_nfc": "Envoyer à un téléphone",
+  "nfc_transfer.send_track": "Envoyer « {title} » à un téléphone",
   ...(__CALL_SPIKE__ ? CALL_PROBE_TRANSLATIONS : {}),
 };

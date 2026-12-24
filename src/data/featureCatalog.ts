@@ -12281,6 +12281,35 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/nfcTransferSend.test.ts",
                 ],
             },
+            {
+                id: "nfc-transfer.entries",
+                label: { en: "Send by NFC from the library and notes", fr: "Envoyer par NFC depuis la bibliothèque et les notes" },
+                description: {
+                    en: "A song of an album page, or a note's photo seen full screen, goes to the NFC send screen in one touch.",
+                    fr: "Une chanson d'une page d'album, ou la photo d'une note vue en plein écran, part vers l'écran d'envoi NFC d'un toucher.",
+                },
+                howItWorks: {
+                    en: "On an album page of the media library, each song has an NFC button beside it, named "
+                        + "« Send « title » by NFC »; videos have none, the transfer carries pictures and songs only. "
+                        + "The full-screen view of a note's photo shows « Send by NFC » when the photo is a file of "
+                        + "the phone or a link to one. Either hands the file to the send screen and opens it, which "
+                        + "copies the file, reads its type from its bytes and offers « Send ». Off the Android app "
+                        + "neither button shows.",
+                    fr: "Sur une page d'album de la bibliothèque média, chaque chanson a un bouton NFC à côté, "
+                        + "nommé « Envoyer « titre » par NFC » ; les vidéos n'en ont pas, le transfert ne porte que "
+                        + "des images et des musiques. La vue plein écran de la photo d'une note affiche « Envoyer "
+                        + "par NFC » quand la photo est un fichier du téléphone ou un lien vers un fichier. L'un ou "
+                        + "l'autre confie le fichier à l'écran d'envoi et l'ouvre, qui copie le fichier, lit son type "
+                        + "dans ses octets et propose « Envoyer ». Hors de l'appli Android, aucun des deux boutons "
+                        + "n'apparaît.",
+                },
+                demo: { kind: "route", url: "/media" },
+                files: [
+                    "src/components/media/album/media_album_component.ts",
+                    "src/components/note_entry/photo/note_entry_photo_component.ts",
+                ],
+                tests: ["src/__tests__/nfcTransferEntries.test.ts"],
+            },
         ],
     },
     {

@@ -121,6 +121,22 @@
 	}
 }
 
+.note-entry__photo__overlay__send {
+	position: absolute;
+	bottom: 1.5rem;
+	left: 50%;
+	transform: translateX(-50%);
+	min-height: 48px;
+	padding: 0.5rem 1.25rem;
+	border: 1px solid rgba(255, 255, 255, 0.6);
+	border-radius: 1.5rem;
+	background: rgba(0, 0, 0, 0.6);
+	color: #fff;
+	cursor: pointer;
+	font-size: 1rem;
+	z-index: 10000;
+}
+
 .note-entry__photo__overlay__img {
 	max-width: 100%;
 	max-height: 100%;
