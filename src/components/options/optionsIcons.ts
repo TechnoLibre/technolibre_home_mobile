@@ -11,6 +11,8 @@ export const OPTIONS_ICONS = {
 	// A house: its roof, its walls, its door
 	home: "M3 11l9-8 9 8M5 9v12h14V9M10 21v-6h4v6",
 	nfc: "M6 8a6 6 0 0 1 0 8M10 6a9 9 0 0 1 0 12M14 4a12 12 0 0 1 0 16",
+	// Two phones side by side, an arrow from one to the other above them
+	transfer: "M2 10h7v11H2zM15 10h7v11h-7zM5 18h1M18 18h1M6 6h12M15 3l3 3-3 3",
 	qr: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2z",
 	mic: "M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3",
 	translate: "M4 5h8M8 3v2M6 5c0 4 3 7 6 8M10 5c-1 4-4 7-6 8M13 20l4-9 4 9M14.5 17h5",

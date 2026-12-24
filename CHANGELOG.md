@@ -8,6 +8,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **File transfer by NFC: receiving** — Options › NFC transfer › Receive:
+  hold the phone against another ERPLibre phone; the picture or song it
+  sends is shown (name, type, size, device, code) and comes only once
+  accepted, checked piece by piece and as a whole, then saved in Pictures or
+  Music › ERPLibre › Reçus. Parted phones resume where they stopped.
 - **Model import from a file** — with no internet, Options › Transcription
   and Options › Translation offer « Import a file » beside each model's
   download: a `ggml-<model>.bin` for Whisper, a `.zip` holding

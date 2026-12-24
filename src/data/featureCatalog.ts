@@ -11671,7 +11671,7 @@ export const FEATURE_TREE: FeatureNode[] = [
         },
         status: "experimental",
         permissions: ["nfc"],
-        demo: NONE_PLUMBING,
+        demo: { kind: "route", url: "/nfc_transfer" },
         children: [
             {
                 id: "nfc-transfer.protocol",
@@ -12170,6 +12170,65 @@ export const FEATURE_TREE: FeatureNode[] = [
                 tests: [
                     "src/__tests__/nfcTransferSettings.test.ts",
                     "src/__tests__/nfcTransferSettingsMount.test.ts",
+                ],
+            },
+            {
+                id: "nfc-transfer.receive",
+                label: { en: "NFC reception", fr: "Réception NFC" },
+                description: {
+                    en: "Receive a picture or a song from another ERPLibre phone, shown and accepted before it comes.",
+                    fr: "Recevoir une image ou une musique d'un autre téléphone ERPLibre, montrée et acceptée avant qu'elle arrive.",
+                },
+                howItWorks: {
+                    en: "Options › NFC transfer opens the hub, which says what this phone can do: no NFC, NFC "
+                        + "off (with a button to the system settings), or a phone that can receive but not send. "
+                        + "Receive reads the other phone in reader mode while the screen is shown, and keeps the "
+                        + "screen on. A phone that sends nothing is told apart from an ERPLibre phone that is "
+                        + "sending. The offer shows the name, type, size, the device announced and the 4-digit "
+                        + "code; nothing of the file comes before « Accept », which with the device check waits "
+                        + "for « the code is the same » to be ticked; a file above the maximum offers « Refuse » "
+                        + "only. While it comes, a bar, the amount, the rate over the last 3 s and the time left "
+                        + "show. Phones that part keep the pieces received, and touching again resumes; another "
+                        + "sending phone may replace the reception or be ignored, and a sender that stopped "
+                        + "sending can be given up. Every answer carries the session it was shown for. A screen "
+                        + "left and opened again shows the session still under way. Back in the app, or on the "
+                        + "screen, during a transfer over NFC, it asks to hold the phones together again, with "
+                        + "the amount received so far and no rate: leaving the app (a screen gone off included) "
+                        + "turned reader mode off and ended the touch. The file is saved in "
+                        + "Pictures or Music › ERPLibre › Reçus only once checked, and each failure has its own "
+                        + "message.",
+                    fr: "Options › Transfert NFC ouvre l'accueil, qui dit ce que ce téléphone peut faire : pas de "
+                        + "NFC, NFC désactivé (avec un bouton vers les réglages du système), ou un téléphone qui "
+                        + "peut recevoir mais pas envoyer. Recevoir lit l'autre téléphone en mode lecteur tant "
+                        + "que l'écran est affiché, et garde l'écran allumé. Un téléphone qui n'envoie rien est "
+                        + "distingué d'un téléphone ERPLibre qui envoie. L'offre montre le nom, le type, la "
+                        + "taille, l'appareil annoncé et le code à 4 chiffres ; rien du fichier n'arrive avant "
+                        + "« Accepter », qui, avec la vérification de l'appareil, attend que « le code est "
+                        + "identique » soit coché ; un fichier au-delà du maximum ne propose que « Refuser ». "
+                        + "Pendant la réception, une barre, la quantité, le débit des 3 dernières secondes et le "
+                        + "temps restant s'affichent. Des téléphones éloignés gardent les segments reçus, et un "
+                        + "nouveau contact reprend ; un autre téléphone qui envoie peut remplacer la réception ou "
+                        + "être ignoré, et un émetteur qui n'envoie plus peut être abandonné. Chaque réponse "
+                        + "porte la session pour laquelle elle a été montrée. Un écran quitté puis rouvert montre "
+                        + "la session encore en cours. De retour dans l'appli, ou sur l'écran, pendant un "
+                        + "transfert en NFC, il demande de rapprocher à nouveau les téléphones, avec la quantité "
+                        + "déjà reçue et sans débit : quitter l'appli (un écran éteint compris) a coupé le mode "
+                        + "lecteur et terminé le contact. Le fichier n'est enregistré dans Images ou Musique › "
+                        + "ERPLibre › Reçus qu'une fois vérifié, et chaque échec a son propre message.",
+                },
+                demo: { kind: "route", url: "/nfc_transfer/receive" },
+                files: [
+                    "src/services/nfcTransfer/progress.ts",
+                    "src/services/nfcTransfer/failureText.ts",
+                    "src/components/nfc_transfer/hub/nfc_transfer_hub_component.ts",
+                    "src/components/nfc_transfer/hub/nfc_transfer_hub_component.scss",
+                    "src/components/nfc_transfer/receive/nfc_transfer_receive_component.ts",
+                    "src/components/nfc_transfer/receive/nfc_transfer_receive_component.scss",
+                ],
+                tests: [
+                    "src/__tests__/nfcTransferProgress.test.ts",
+                    "src/__tests__/nfcTransferHub.test.ts",
+                    "src/__tests__/nfcTransferReceive.test.ts",
                 ],
             },
         ],

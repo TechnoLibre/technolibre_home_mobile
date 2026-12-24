@@ -109,6 +109,8 @@
 @use "../components/options/sync_data/data_where_dialog_component.scss";
 @use "../components/options/nfc/options_nfc_component.scss";
 @use "../components/nfc_transfer/settings/nfc_transfer_settings_component.scss";
+@use "../components/nfc_transfer/hub/nfc_transfer_hub_component.scss";
+@use "../components/nfc_transfer/receive/nfc_transfer_receive_component.scss";
 @use "../components/options/qr/options_qr_component.scss";
 @use "../components/options/nfc/nfc_wizard.scss";
 @use "../components/options/nfc/writers/media_editor.scss";

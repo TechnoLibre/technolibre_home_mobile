@@ -62,6 +62,8 @@ import { OptionsSmsGatewayComponent } from "../components/options/sms_gateway/op
 import { OptionsNfcComponent } from "../components/options/nfc/options_nfc_component";
 import { OptionsNfcSettingsComponent } from "../components/options/nfc/options_nfc_settings_component";
 import { NfcTransferSettingsComponent } from "../components/nfc_transfer/settings/nfc_transfer_settings_component";
+import { NfcTransferHubComponent } from "../components/nfc_transfer/hub/nfc_transfer_hub_component";
+import { NfcTransferReceiveComponent } from "../components/nfc_transfer/receive/nfc_transfer_receive_component";
 import { NfcReceivedComponent } from "../components/options/nfc/nfc_received_component";
 import { OptionsQrComponent } from "../components/options/qr/options_qr_component";
 import { TagNotesComponent } from "../components/tags/tag_notes_component";
@@ -122,6 +124,8 @@ export const routes: Route[] = gateDeveloperRoutes([
 	{ pathname: "/options/nfc", component: OptionsNfcComponent },
 	{ pathname: "/options/nfc_settings", component: OptionsNfcSettingsComponent },
 	{ pathname: "/options/nfc_transfer_settings", component: NfcTransferSettingsComponent },
+	{ pathname: "/nfc_transfer", component: NfcTransferHubComponent },
+	{ pathname: "/nfc_transfer/receive", component: NfcTransferReceiveComponent },
 	{ pathname: "/nfc/received", component: NfcReceivedComponent },
 	{ pathname: "/options/qr", component: OptionsQrComponent },
 	{ pathname: "/media/player", component: MediaPlayerComponent },

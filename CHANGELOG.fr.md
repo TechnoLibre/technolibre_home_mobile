@@ -8,6 +8,12 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Non publié]
 
 ### Ajouté
+- **Transfert de fichier par NFC : réception** — Options › Transfert NFC ›
+  Recevoir : approchez le téléphone d'un autre téléphone ERPLibre ; l'image
+  ou la musique qu'il envoie s'affiche (nom, type, taille, appareil, code)
+  et n'arrive qu'une fois acceptée, vérifiée segment par segment et en
+  entier, puis enregistrée dans Images ou Musique › ERPLibre › Reçus. Des
+  téléphones éloignés reprennent où ils s'étaient arrêtés.
 - **Import d'un modèle depuis un fichier** — sans internet, Options ›
   Transcription et Options › Traduction offrent « Importer un fichier » à
   côté du téléchargement de chaque modèle : un `ggml-<modèle>.bin` pour
