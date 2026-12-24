@@ -292,6 +292,15 @@ describe("mini-player in the app shell", () => {
         expect(read("components", "root", "root_component.scss")).toContain('"router" "mini" "nav"');
     });
 
+    it("a long title never widens the shell past the screen", () => {
+        // The shell grid's single column is capped at the viewport: an auto column grows to the
+        // min-content of its widest item, and the bar's nowrap title would push the pages, the bar
+        // and the navigation off the right edge.
+        expect(read("components", "root", "root_component.scss")).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+        const scss = read("components", "media", "mini_player", "media_mini_player_component.scss");
+        expect(scss).toMatch(/\.media-mini \{[^}]*min-width:\s*0;/);
+    });
+
     it("targets are 48 px", () => {
         const scss = read("components", "media", "mini_player", "media_mini_player_component.scss");
         expect(scss).toMatch(/min-height:\s*48px/);

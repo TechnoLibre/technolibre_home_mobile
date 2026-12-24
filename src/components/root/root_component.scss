@@ -46,6 +46,9 @@
 main#main {
 	display: grid;
 	grid-template-areas: "router" "mini" "nav";
+	// One column capped at the viewport: an auto column grows to the min-content of its widest
+	// item, so a nowrap title in the mini-player would push every row past the right edge.
+	grid-template-columns: minmax(0, 1fr);
 	grid-template-rows: 1fr auto auto;
 	height: 100%;
 	width: 100%;
