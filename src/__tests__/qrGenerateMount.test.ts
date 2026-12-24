@@ -98,7 +98,7 @@ describe("OptionsQrComponent mounted › the generator", () => {
   it("lists no copy tile, no add button, no open-app box", async () => {
     const host = await generator();
     const tiles = Array.from(host.querySelectorAll(".nfc-tile__label")).map((n) => n.textContent);
-    const ids = ["contact", "note", "text", "link", "json", "geo", "wifi"];
+    const ids = ["contact", "note", "media", "text", "link", "json", "geo", "wifi"];
     expect(tiles).toEqual(ids.map((id) => en[`nfc.writer.${id}.label` as keyof typeof en]));
     expect(tiles).not.toContain(en["nfc.writer.copy.label"]);
 

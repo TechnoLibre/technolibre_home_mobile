@@ -1277,6 +1277,59 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   page, reads the playing session and its notification, pauses from the
   mini-player, then stops the app and checks the mini-player comes back
   paused without playing
+- **Media tag format** — the action a media tag or QR code carries
+  (play/pause, next, previous, volume down or up, or an album with its
+  track and « continue » or « single »), a short canonical JSON text with
+  a closed list of actions and bounded lengths, no URI; the Java player
+  and the app read it with the same rules and one shared set of cases
+- **Media tag on cards and QR codes** — a media tag is carried as an NFC
+  external type of its own, `erplibre.ca:media`, distinct from the card
+  types the « card received » screen takes, or as the text of a QR code;
+  the read views, the history and the QR reader show its action, album,
+  track and mode
+- **Media library mirrored for tags** — the app keeps a native copy of its
+  folders and albums (folder names and tree addresses, no file), refreshed
+  after each scan and removal, so a media tag finds its album with the app
+  closed: by folder and path, or by its name when the folder was added
+  again from elsewhere
+- **Media tag controls** — a media tag's play/pause, next and previous act
+  on what plays (play/pause with nothing queued resumes the last queue),
+  and volume down or up steps Android's music volume with its panel,
+  without starting the player
+- **Albums from a media tag** — a tag plays its album from its track and
+  goes on to the end, or that one song alone; it replaces what plays at
+  once, the interrupted album keeps its place, the same tag touched again
+  resumes instead of starting over, and a song played alone leaves the
+  album's own resume untouched
+- **Media tags with the app closed** — a media tag touched on an unlocked
+  phone while the app is closed or in the background acts at once without
+  opening it: a transparent screen hands the action to the player and
+  closes; an album that cannot be found, or whose folder access was
+  withdrawn, is said by a notification that opens the app, or by a
+  message when notifications are off
+- **Media writer** — the NFC and QR generator gains « Media »: play/pause,
+  next, previous, volume down or up, or an album chosen from the library,
+  then its track (the first by default) and « keep playing » or « just this
+  song »; the content goes first on the card, and the gauge shows whether
+  it fits a small tag
+- **Media tags read in the app** — scanning a media QR code in the app
+  runs its action at once; a media tag read in the NFC tool, or a row of
+  the history, offers « Run »; both say what happened
+- **A card per album** — an album's page offers « QR code » and « NFC
+  tag », which open the generator on that album; « Print » makes a card
+  with its QR code and its name, for a shelf of children's albums for
+  example
+- **UI check of the media tags** — the `media_nfc` scenario of
+  `test-uiautomator` makes an album's QR card from its page, and starts the
+  tag screen with a forged intent carrying no card, which must play nothing
+- **Media tags on a locked phone** — Options › Media library chooses what
+  a media tag touched on a locked phone does: « Play without unlocking »
+  (the default) or « Ask to unlock », which shows Android's PIN or
+  pattern prompt (a swipe-only lock goes at once) and acts only once the
+  phone is unlocked; a cancelled prompt plays nothing. It applies to every
+  action of a tag; QR codes are read in the open app and are not
+  concerned. A message of the tag screen on a locked phone shows over the
+  lock screen, where Android hides a Toast
 
 ### Changed
 - **Native sources at published tags, host protoc and flatc in a shared

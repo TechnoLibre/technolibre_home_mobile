@@ -1,0 +1,368 @@
+{
+    "valid": [
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"toggle\"}",
+            "tag": {
+                "action": "toggle"
+            }
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"next\"}",
+            "tag": {
+                "action": "next"
+            }
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"previous\"}",
+            "tag": {
+                "action": "previous"
+            }
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"volume_down\"}",
+            "tag": {
+                "action": "volume_down"
+            }
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"volume_up\"}",
+            "tag": {
+                "action": "volume_up"
+            }
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"album\",\"r\":\"saf-0123456789abcdef\",\"p\":\"Kids/Album A\",\"n\":\"Album A\",\"m\":\"continue\"}",
+            "tag": {
+                "action": "album",
+                "rootId": "saf-0123456789abcdef",
+                "relPath": "Kids/Album A",
+                "name": "Album A",
+                "file": null,
+                "mode": "continue"
+            }
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"album\",\"r\":\"saf-0123456789abcdef\",\"p\":\"Kids/Album A\",\"n\":\"Album A\",\"f\":\"01 Intro.mp3\",\"m\":\"single\"}",
+            "tag": {
+                "action": "album",
+                "rootId": "saf-0123456789abcdef",
+                "relPath": "Kids/Album A",
+                "name": "Album A",
+                "file": "01 Intro.mp3",
+                "mode": "single"
+            }
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"album\",\"r\":\"phone\",\"p\":\"\",\"n\":\"Download\",\"m\":\"continue\"}",
+            "tag": {
+                "action": "album",
+                "rootId": "phone",
+                "relPath": "",
+                "name": "Download",
+                "file": null,
+                "mode": "continue"
+            }
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"album\",\"r\":\"saf-0123456789abcdef\",\"p\":\"Kids/Disc 2\",\"n\":\"Été « 2 »\",\"m\":\"continue\"}",
+            "tag": {
+                "action": "album",
+                "rootId": "saf-0123456789abcdef",
+                "relPath": "Kids/Disc 2",
+                "name": "Été « 2 »",
+                "file": null,
+                "mode": "continue"
+            }
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"album\",\"r\":\"saf-0123456789abcdef\",\"p\":\"Kids/Album A\",\"n\":\"Album \\\"A\\\"\",\"m\":\"continue\"}",
+            "tag": {
+                "action": "album",
+                "rootId": "saf-0123456789abcdef",
+                "relPath": "Kids/Album A",
+                "name": "Album \"A\"",
+                "file": null,
+                "mode": "continue"
+            }
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"album\",\"r\":\"saf-0123456789abcdef\",\"p\":\"Kids/Album\\\\A\",\"n\":\"Album\\\\A\",\"m\":\"continue\"}",
+            "tag": {
+                "action": "album",
+                "rootId": "saf-0123456789abcdef",
+                "relPath": "Kids/Album\\A",
+                "name": "Album\\A",
+                "file": null,
+                "mode": "continue"
+            }
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"album\",\"r\":\"saf-0123456789abcdef\",\"p\":\"Classique/Mozart:Requiem\",\"n\":\"Mozart:Requiem\",\"m\":\"continue\"}",
+            "tag": {
+                "action": "album",
+                "rootId": "saf-0123456789abcdef",
+                "relPath": "Classique/Mozart:Requiem",
+                "name": "Mozart:Requiem",
+                "file": null,
+                "mode": "continue"
+            }
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"album\",\"r\":\"saf-0123456789abcdef\",\"p\":\"Mozart:Requiem/CD1\",\"n\":\"CD1\",\"m\":\"continue\"}",
+            "tag": {
+                "action": "album",
+                "rootId": "saf-0123456789abcdef",
+                "relPath": "Mozart:Requiem/CD1",
+                "name": "CD1",
+                "file": null,
+                "mode": "continue"
+            }
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"album\",\"r\":\"saf-0123456789abcdef\",\"p\":\"Kids/Album A\",\"n\":\"Album A\",\"f\":\"Act2:Finale.mp3\",\"m\":\"single\"}",
+            "tag": {
+                "action": "album",
+                "rootId": "saf-0123456789abcdef",
+                "relPath": "Kids/Album A",
+                "name": "Album A",
+                "file": "Act2:Finale.mp3",
+                "mode": "single"
+            }
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"album\",\"r\":\"saf-0123456789abcdef\",\"p\":\"Kids/Album A\",\"n\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"m\":\"continue\"}",
+            "tag": {
+                "action": "album",
+                "rootId": "saf-0123456789abcdef",
+                "relPath": "Kids/Album A",
+                "name": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                "file": null,
+                "mode": "continue"
+            }
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"album\",\"r\":\"saf-0123456789abcdef\",\"p\":\"PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP\",\"n\":\"Album A\",\"f\":\"FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF\",\"m\":\"continue\"}",
+            "tag": {
+                "action": "album",
+                "rootId": "saf-0123456789abcdef",
+                "relPath": "PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP",
+                "name": "Album A",
+                "file": "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF",
+                "mode": "continue"
+            }
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"album\",\"r\":\"saf-0123456789abcdef\",\"p\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"n\":\"€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€\",\"m\":\"continue\"}",
+            "tag": {
+                "action": "album",
+                "rootId": "saf-0123456789abcdef",
+                "relPath": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+                "name": "€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€",
+                "file": null,
+                "mode": "continue"
+            }
+        }
+    ],
+    "invalid": [
+        {
+            "text": "{}",
+            "why": "empty object"
+        },
+        {
+            "text": "[]",
+            "why": "an array"
+        },
+        {
+            "text": "not json",
+            "why": "not JSON"
+        },
+        {
+            "text": "",
+            "why": "empty text"
+        },
+        {
+            "text": "{\"t\":\"erplibre.other\",\"v\":1,\"a\":\"toggle\"}",
+            "why": "another marker"
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":2,\"a\":\"toggle\"}",
+            "why": "version 2"
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1.0,\"a\":\"toggle\"}",
+            "why": "version written 1.0"
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":\"1\",\"a\":\"toggle\"}",
+            "why": "version as a string"
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"shuffle\"}",
+            "why": "unknown action"
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"Toggle\"}",
+            "why": "action in another case"
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"toggle\",\"x\":1}",
+            "why": "extra key"
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"toggle\",\"f\":\"01 Intro.mp3\"}",
+            "why": "file on a control action"
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"album\",\"r\":\"saf-0123456789abcdef\",\"p\":\"Kids/Album A\",\"n\":\"Album A\"}",
+            "why": "album without mode"
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"album\",\"r\":\"saf-0123456789abcdef\",\"p\":\"Kids/Album A\",\"n\":\"Album A\",\"m\":\"loop\"}",
+            "why": "unknown mode"
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"album\",\"r\":\"saf-0123\",\"p\":\"Kids/Album A\",\"n\":\"Album A\",\"m\":\"continue\"}",
+            "why": "short root id"
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"album\",\"r\":\"SAF-0123456789ABCDEF\",\"p\":\"Kids/Album A\",\"n\":\"Album A\",\"m\":\"continue\"}",
+            "why": "upper-case root id"
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"album\",\"r\":\"content://com.example.docs/tree/x\",\"p\":\"Kids/Album A\",\"n\":\"Album A\",\"m\":\"continue\"}",
+            "why": "root as a URI"
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"album\",\"r\":\"saf-0123456789abcdef\",\"p\":\"/Kids\",\"n\":\"Album A\",\"m\":\"continue\"}",
+            "why": "leading slash"
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"album\",\"r\":\"saf-0123456789abcdef\",\"p\":\"Kids/\",\"n\":\"Album A\",\"m\":\"continue\"}",
+            "why": "trailing slash"
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"album\",\"r\":\"saf-0123456789abcdef\",\"p\":\"Kids//A\",\"n\":\"Album A\",\"m\":\"continue\"}",
+            "why": "empty segment"
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"album\",\"r\":\"saf-0123456789abcdef\",\"p\":\"Kids/../A\",\"n\":\"Album A\",\"m\":\"continue\"}",
+            "why": "climbing segment"
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"album\",\"r\":\"saf-0123456789abcdef\",\"p\":\".\",\"n\":\"Album A\",\"m\":\"continue\"}",
+            "why": "dot path"
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"album\",\"r\":\"saf-0123456789abcdef\",\"p\":\"content://com.example.docs/tree/x\",\"n\":\"Album A\",\"m\":\"continue\"}",
+            "why": "path as a URI"
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"album\",\"r\":\"saf-0123456789abcdef\",\"p\":\"Kids/Album A\",\"n\":\"\",\"m\":\"continue\"}",
+            "why": "empty name"
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"album\",\"r\":\"saf-0123456789abcdef\",\"p\":\"Kids/Album A\",\"n\":\"   \",\"m\":\"continue\"}",
+            "why": "blank name"
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"album\",\"r\":\"saf-0123456789abcdef\",\"p\":\"Kids/Album A\",\"n\":\"file:///sdcard/a\",\"m\":\"continue\"}",
+            "why": "name as a file URI"
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"album\",\"r\":\"saf-0123456789abcdef\",\"p\":\"Kids/Album A\",\"n\":\"http://example.com\",\"m\":\"continue\"}",
+            "why": "name as an http URI"
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"album\",\"r\":\"saf-0123456789abcdef\",\"p\":\"Kids/Album A\",\"n\":\"Album A\",\"f\":\"a/b.mp3\",\"m\":\"single\"}",
+            "why": "file with a slash"
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"album\",\"r\":\"saf-0123456789abcdef\",\"p\":\"Kids/Album A\",\"n\":\"Album A\",\"f\":\"..\",\"m\":\"single\"}",
+            "why": "file climbing"
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"album\",\"r\":\"saf-0123456789abcdef\",\"p\":\"Kids/Album A\",\"n\":\"Album A\",\"f\":\"\",\"m\":\"single\"}",
+            "why": "empty file"
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"album\",\"r\":\"saf-0123456789abcdef\",\"p\":\"Kids/Album A\",\"n\":\"Album A\",\"f\":\"http://example.com/a.mp3\",\"m\":\"single\"}",
+            "why": "file as a URI"
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"album\",\"r\":\"saf-0123456789abcdef\",\"p\":\"Kids/Album A\",\"n\":\"Album\u0007A\",\"m\":\"continue\"}",
+            "why": "raw control character"
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"album\",\"r\":\"saf-0123456789abcdef\",\"p\":\"Kids/Album A\",\"n\":\"AlbumA\",\"m\":\"continue\"}",
+            "why": "raw delete character"
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"album\",\"r\":\"saf-0123456789abcdef\",\"p\":\"Kids/Album A\",\"n\":\"Album\\u0007A\",\"m\":\"continue\"}",
+            "why": "escaped control character"
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"album\",\"r\":\"saf-0123456789abcdef\",\"p\":\"Kids/Album A\",\"n\":\"Album \ud800\",\"m\":\"continue\"}",
+            "why": "lone surrogate"
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"album\",\"r\":\"saf-0123456789abcdef\",\"p\":\"Kids/Album A\",\"n\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"m\":\"continue\"}",
+            "why": "name of 121 units"
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"album\",\"r\":\"saf-0123456789abcdef\",\"p\":\"PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPP\",\"n\":\"Album A\",\"m\":\"continue\"}",
+            "why": "path of 301 units"
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"album\",\"r\":\"saf-0123456789abcdef\",\"p\":\"Kids/Album A\",\"n\":\"Album A\",\"f\":\"FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF\",\"m\":\"single\"}",
+            "why": "file of 256 units"
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"album\",\"r\":\"saf-0123456789abcdef\",\"p\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"n\":\"€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€\",\"m\":\"continue\"}",
+            "why": "text of 513 bytes"
+        },
+        {
+            "text": "{\"t\": \"erplibre.media\",\"v\":1,\"a\":\"toggle\"}",
+            "why": "space after a colon"
+        },
+        {
+            "text": " {\"t\":\"erplibre.media\",\"v\":1,\"a\":\"toggle\"}",
+            "why": "leading space"
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"toggle\"}\n",
+            "why": "trailing newline"
+        },
+        {
+            "text": "{\"v\":1,\"t\":\"erplibre.media\",\"a\":\"toggle\"}",
+            "why": "keys reordered"
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"album\",\"r\":\"saf-0123456789abcdef\",\"r\":\"phone\",\"p\":\"\",\"n\":\"Download\",\"m\":\"continue\"}",
+            "why": "duplicate root"
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"album\",\"r\":\"saf-0123456789abcdef\",\"p\":\"Kids\\/Album A\",\"n\":\"Album A\",\"m\":\"continue\"}",
+            "why": "escaped slash"
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"album\",\"r\":\"saf-0123456789abcdef\",\"p\":\"Kids/Disc 2\",\"n\":\"\\u00c9t\\u00e9\",\"m\":\"continue\"}",
+            "why": "unicode escape for a literal letter"
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"album\",\"r\":\"saf-0123456789abcdef\",\"p\":\"Kids/Album A\",\"n\":\"Album A\",\"m\":\"continue\",\"f\":\"01 Intro.mp3\"}",
+            "why": "file after mode"
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"album\",\"r\":\"saf-0123456789abcdef\",\"p\":\"Kids/Album A\",\"n\":\"Album A\",\"f\":null,\"m\":\"continue\"}",
+            "why": "null file"
+        },
+        {
+            "text": "{\"t\":\"erplibre.media\",\"v\":1,\"a\":\"toggle\",}",
+            "why": "trailing comma"
+        },
+        {
+            "text": "{t:\"erplibre.media\",v:1,a:\"toggle\"}",
+            "why": "unquoted keys"
+        }
+    ]
+}

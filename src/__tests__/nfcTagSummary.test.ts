@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   aarRecord,
+  mediaTagRecord,
   openAppRecord,
   mimeRecord,
   textRecord,
@@ -221,6 +222,25 @@ describe("recordViews", () => {
     });
     // A WIFI: text without a network name stays a text.
     expect(recordViews([toWire(textRecord("WIFI:T:WPA;S:;P:x;;", ""))])[0]).toMatchObject({ kind: "text" });
+  });
+
+  it("shows a media tag as its action, or as unreadable with its text", () => {
+    const album = '{"t":"erplibre.media","v":1,"a":"album","r":"saf-0123456789abcdef","p":"Kids/Album A","n":"Album A","f":"01 Intro.mp3","m":"single"}';
+    const [ok, bad] = recordViews([toWire(mediaTagRecord(album)), toWire(mediaTagRecord('{"t":"x"}'))]);
+    expect(ok).toEqual({
+      kind: "media",
+      ok: true,
+      text: album,
+      tag: {
+        action: "album",
+        rootId: "saf-0123456789abcdef",
+        relPath: "Kids/Album A",
+        name: "Album A",
+        file: "01 Intro.mp3",
+        mode: "single",
+      },
+    });
+    expect(bad).toEqual({ kind: "media", ok: false, text: '{"t":"x"}' });
   });
 
   it("isolates a record that cannot be decoded", () => {

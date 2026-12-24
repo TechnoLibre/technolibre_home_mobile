@@ -18,8 +18,15 @@ import { EventBus, mount } from "@odoo/owl";
 import { Capacitor } from "@capacitor/core";
 import { MediaAlbumsComponent } from "../components/media/albums/media_albums_component";
 import { MediaAlbumComponent } from "../components/media/album/media_album_component";
+import { registerBuiltinWriters } from "../components/options/nfc/writers/builtin";
+import { QrOutputComponent } from "../components/options/qr/qr_output_component";
 import { Events } from "../constants/events";
 import { t } from "../i18n";
+import { takeHandoff } from "../services/card/handoff";
+import type { CardHandoff } from "../services/card/handoff";
+import { MEDIA_WRITER_ID, mediaWriter } from "../services/card/writers/media";
+import type { MediaDraft } from "../services/card/writers/media";
+import { mediaTagRecord, toWire } from "../services/nfc/ndef";
 import type { ScanState, ScanSummary } from "../services/media/mediaLibraryService";
 import type { PlayOutcome } from "../services/media/mediaPlayerService";
 import type { MediaAlbum, MediaPosition, MediaRoot, MediaTrack } from "../services/media/mediaLibraryStore";
@@ -490,6 +497,95 @@ describe("media album page", () => {
         await mountAlbum(fakeLibrary([R], [DISC_2]));
         expect(host.textContent).toContain(t("media.album.not_found"));
         expect(host.querySelector("#media-play")).toBeNull();
+    });
+});
+
+describe("album page cards", () => {
+    /** The handoff kept for `target`, which must hold one media item; the call clears it. */
+    function mediaItem(target: "qr" | "nfc"): MediaDraft {
+        const h: CardHandoff | null = takeHandoff(target);
+        expect(h).not.toBeNull();
+        expect(h!.masked).toBe(false);
+        expect(h!.items).toHaveLength(1);
+        expect(h!.items[0].writerId).toBe(MEDIA_WRITER_ID);
+        return h!.items[0].draft as MediaDraft;
+    }
+
+    const DISC_DRAFT: MediaDraft = {
+        action: "album",
+        album: { rootId: R.id, relPath: "Disc 2", name: "Disc 2" },
+        file: null,
+        mode: "continue",
+    };
+
+    afterEach(() => {
+        takeHandoff("qr");
+        takeHandoff("nfc");
+    });
+
+    it("the QR button hands the album to the QR generator", async () => {
+        window.history.pushState({}, "", `/media/album/${DISC}`);
+        await mountAlbum(fakeLibrary([R], [DISC_2], [track("2 b.flac"), track("10 a.flac")]));
+        const qr = host.querySelector<HTMLButtonElement>("#media-album-qr")!;
+        expect(qr.textContent).toBe(t("media.album.card_qr"));
+        qr.click();
+        await settle();
+        expect(mediaItem("qr")).toEqual(DISC_DRAFT);
+        expect(takeHandoff("nfc")).toBeNull();
+        expect(navigations).toEqual(["/options/qr"]);
+        expect(player.playAlbum).not.toHaveBeenCalled();
+    });
+
+    it("the NFC button exists only on a native platform", async () => {
+        window.history.pushState({}, "", `/media/album/${DISC}`);
+        await mountAlbum(fakeLibrary([R], [DISC_2], [track("2 b.flac")]));
+        expect(host.querySelector("#media-album-nfc")).toBeNull();
+        expect(host.querySelector("#media-album-qr")).not.toBeNull();
+        app?.destroy();
+        app = null;
+        vi.spyOn(Capacitor, "isNativePlatform").mockReturnValue(true);
+        await mountAlbum(fakeLibrary([R], [DISC_2], [track("2 b.flac")]));
+        const nfc = host.querySelector<HTMLButtonElement>("#media-album-nfc")!;
+        expect(nfc.textContent).toBe(t("media.album.card_nfc"));
+        nfc.click();
+        await settle();
+        expect(mediaItem("nfc")).toEqual(DISC_DRAFT);
+        expect(takeHandoff("qr")).toBeNull();
+        expect(navigations).toEqual(["/options/nfc"]);
+    });
+
+    it("the outward labels of its QR name the album", async () => {
+        window.history.pushState({}, "", `/media/album/${DISC}`);
+        await mountAlbum(fakeLibrary([R], [DISC_2], [track("2 b.flac")]));
+        host.querySelector<HTMLButtonElement>("#media-album-qr")!.click();
+        await settle();
+        const draft = mediaItem("qr");
+        const composed = mediaWriter.compose(draft);
+        if (!composed.ok) throw new Error(`compose failed: ${composed.error}`);
+        const [content] = composed.contents;
+        if (content.kind !== "media") throw new Error(`not a media content: ${content.kind}`);
+        app?.destroy();
+        app = null;
+        registerBuiltinWriters();
+        const output = await mount(QrOutputComponent, host, {
+            env: {},
+            props: {
+                dataUrl: "data:image/png;base64,iVBORw0KGgo=",
+                summary: {
+                    label: t("nfc.writer.media.label"),
+                    size: content.text.length,
+                    text: content.text,
+                    items: [{ writerId: MEDIA_WRITER_ID, draft }],
+                },
+                reach: "erplibre",
+                records: [toWire(mediaTagRecord(content.text))],
+                settings: { templates: false },
+                onEdit: () => {},
+                onToNfc: () => {},
+            },
+        });
+        app = { destroy: () => output.__owl__.app.destroy() };
+        expect(output.outward).toEqual({ heading: "Média", caption: "Disc 2", label: "Média · Disc 2" });
     });
 });
 

@@ -11241,6 +11241,48 @@ export const FEATURE_TREE: FeatureNode[] = [
                         tests: ["src/__tests__/cardWifiWriter.test.ts"],
                     },
                     {
+                        id: "nfc.write.media",
+                        label: { en: "Media", fr: "Média" },
+                        description: {
+                            en: "A media tag: play/pause, next, previous, volume down or up, or an album of the library from a chosen track, the rest of the album after it or that song alone.",
+                            fr: "Un tag média : lecture/pause, suivant, précédent, volume plus bas ou plus haut, ou un album de la bibliothèque à partir d'une piste choisie, le reste de l'album après elle ou cette chanson seule.",
+                        },
+                        howItWorks: {
+                            en: "The content is one media tag (mediaTag.ts), on NFC the external record "
+                                + "erplibre.ca:media, in a QR code its text. An album is named by its root id and "
+                                + "relative path, with its name cut by cutMediaName for the readers' fallback; the "
+                                + "track is a file name, none for the first. compose refuses what parseMediaTag "
+                                + "would refuse: a path or text too long, or a name the format cannot carry. "
+                                + "Android dispatches a card on its first record, so the content wants to come "
+                                + "first (the hint nfc.write.media_first) and never offers the open-app marker. "
+                                + "The editor reads the albums and tracks from the media library store, on "
+                                + "Android only.",
+                            fr: "Le contenu est un tag média (mediaTag.ts), en NFC l'enregistrement externe "
+                                + "erplibre.ca:media, dans un code QR son texte. Un album est désigné par l'id de "
+                                + "sa racine et son chemin relatif, avec son nom coupé par cutMediaName pour le "
+                                + "repli des lecteurs ; la piste est un nom de fichier, aucun pour la première. "
+                                + "compose refuse ce que parseMediaTag refuserait : un chemin ou un texte trop "
+                                + "long, ou un nom que le format ne peut pas porter. Android aiguille une carte "
+                                + "sur son premier enregistrement : le contenu veut venir en premier (l'indice "
+                                + "nfc.write.media_first) et ne propose jamais le marqueur d'ouverture de l'app. "
+                                + "L'éditeur lit les albums et les pistes dans le magasin de la bibliothèque "
+                                + "média, sur Android seulement.",
+                        },
+                        status: "experimental",
+                        files: [
+                            "src/services/card/writers/media.ts",
+                            "src/components/options/nfc/writers/media_editor.ts",
+                            "src/components/options/nfc/writers/media_editor.scss",
+                        ],
+                        tests: [
+                            "src/__tests__/mediaWriter.test.ts",
+                            "src/__tests__/mediaEditor.test.ts",
+                            "src/__tests__/cardMediaContent.test.ts",
+                            "src/__tests__/nfcWriteComponent.test.ts",
+                        ],
+                        dependsOn: ["media.tag-record"],
+                    },
+                    {
                         id: "nfc.write.copy",
                         label: { en: "Copy a card", fr: "Copier une carte" },
                         description: {
@@ -12795,6 +12837,238 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "android/app/src/test/java/ca/erplibre/home/MainActivityPipSourceTest.java",
                 ],
                 dependsOn: ["media.video"],
+            },
+            {
+                id: "media.tag-format",
+                label: { en: "Media tag format", fr: "Format des tags média" },
+                description: {
+                    en: "The action a media tag or QR code carries, a canonical JSON text read with the same rules by the player and the app.",
+                    fr: "L'action que porte un tag ou un code QR média, un texte JSON canonique lu selon les mêmes règles par le lecteur et l'appli.",
+                },
+                status: "experimental",
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/media/MediaTag.java",
+                    "src/services/media/mediaTag.ts",
+                    "src/__tests__/fixtures/mediaTags.json",
+                ],
+                tests: [
+                    "android/app/src/test/java/ca/erplibre/home/media/MediaTagTest.java",
+                    "src/__tests__/mediaTag.test.ts",
+                ],
+            },
+            {
+                id: "media.tag-record",
+                label: { en: "Media tag on cards and QR codes", fr: "Tag média sur cartes et codes QR" },
+                description: {
+                    en: "A media tag travels as the NFC external type erplibre.ca:media or as the text of a QR code; the read views and the history show its action, album, track and mode.",
+                    fr: "Un tag média voyage par le type externe NFC erplibre.ca:media ou par le texte d'un code QR ; les vues de lecture et l'historique montrent son action, son album, sa piste et son mode.",
+                },
+                status: "experimental",
+                files: [
+                    "src/services/nfc/ndef.ts",
+                    "src/services/card/content.ts",
+                    "src/services/card/nfcEncode.ts",
+                    "src/services/card/qrEncode.ts",
+                    "src/services/card/qrDecode.ts",
+                    "src/services/card/handoff.ts",
+                    "src/services/nfc/tagSummary.ts",
+                    "src/components/options/nfc/nfc_records_view_component.ts",
+                    "src/components/options/nfc/nfc_history_component.ts",
+                ],
+                tests: [
+                    "src/__tests__/cardMediaContent.test.ts",
+                    "src/__tests__/nfcTagSummary.test.ts",
+                    "src/__tests__/cardQrCodec.test.ts",
+                    "src/__tests__/cardGolden.test.ts",
+                    "src/__tests__/nfcRecordsViewActions.test.ts",
+                    "src/__tests__/nfcHistoryFirstRecord.test.ts",
+                ],
+                dependsOn: ["media.tag-format"],
+            },
+            {
+                id: "media.library-mirror",
+                label: { en: "Media library mirrored for tags", fr: "Bibliothèque reflétée pour les tags" },
+                description: {
+                    en: "A native copy of the library's folders and albums (folder names and tree addresses, no file), refreshed after each scan and removal, where a media tag finds its album with the app closed: by folder and path, or by its name when the folder was added again from elsewhere.",
+                    fr: "Une copie native des dossiers et albums de la bibliothèque (noms de dossiers et adresses d'arborescence, aucun fichier), rafraîchie après chaque balayage et chaque retrait, où un tag média trouve son album appli fermée : par dossier et chemin, ou par son nom quand le dossier a été ajouté de nouveau depuis ailleurs.",
+                },
+                status: "experimental",
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/media/LibraryMirror.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/TagAlbumResolver.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/MediaPlayerPlugin.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/PlayerPrefs.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/PlayerStrings.java",
+                    "src/services/media/libraryMirror.ts",
+                    "src/plugins/mediaPlayerPlugin.ts",
+                    "src/services/media/mediaPlayerService.ts",
+                    "src/services/media/mediaLibraryService.ts",
+                ],
+                tests: [
+                    "android/app/src/test/java/ca/erplibre/home/media/LibraryMirrorTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/media/TagAlbumResolverTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/media/PlayerStringsTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/media/MediaPlayerPluginSourceTest.java",
+                    "src/__tests__/libraryMirror.test.ts",
+                    "src/__tests__/mediaLibraryService.test.ts",
+                    "src/__tests__/mediaPlayerService.test.ts",
+                ],
+                dependsOn: ["media.tag-format"],
+            },
+            {
+                id: "media.tag-controls",
+                label: { en: "Media tag controls", fr: "Contrôles par tag média" },
+                description: {
+                    en: "A media tag's play/pause, next and previous act on what plays (play/pause with nothing queued resumes the last queue); volume down or up steps Android's music volume with its panel, without starting the player.",
+                    fr: "Lecture/pause, suivant et précédent d'un tag média agissent sur ce qui joue (lecture/pause sans file reprend la dernière file) ; volume plus bas ou plus haut fait un pas du volume musique d'Android avec son panneau, sans démarrer le lecteur.",
+                },
+                status: "experimental",
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/media/TagRoute.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/PlayerCommands.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/MediaPlaybackService.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/MediaPlayerPlugin.java",
+                    "src/plugins/mediaPlayerPlugin.ts",
+                    "src/services/media/mediaPlayerService.ts",
+                ],
+                tests: [
+                    "android/app/src/test/java/ca/erplibre/home/media/TagRouteTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/media/PlayerCommandsTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/media/MediaPlaybackServiceSourceTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/media/MediaPlayerPluginSourceTest.java",
+                    "src/__tests__/mediaPlayerService.test.ts",
+                ],
+                dependsOn: ["media.tag-format", "media.player"],
+            },
+            {
+                id: "media.tag-album",
+                label: { en: "Albums from a media tag", fr: "Albums par tag média" },
+                description: {
+                    en: "A tag plays its album from its track and goes on to the end, or that one song alone; it replaces what plays at once, the interrupted album keeps its place, the same tag touched again resumes instead of starting over, and a song played alone leaves the album's own resume untouched.",
+                    fr: "Un tag joue son album depuis sa piste jusqu'à la fin, ou cette seule chanson ; il remplace tout de suite ce qui joue, l'album interrompu garde sa place, le même tag touché de nouveau reprend au lieu de recommencer, et une chanson jouée seule ne touche pas à la reprise de l'album.",
+                },
+                status: "experimental",
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/media/TagStart.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/AlbumQueue.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/PlayRequest.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/LastSession.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/PlayerCommands.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/MediaPlaybackService.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/MediaPlayerPlugin.java",
+                    "src/plugins/mediaPlayerPlugin.ts",
+                ],
+                tests: [
+                    "android/app/src/test/java/ca/erplibre/home/media/TagStartTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/media/AlbumQueueTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/media/PlayRequestTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/media/LastSessionTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/media/PlayerCommandsTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/media/MediaPlaybackServiceSourceTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/media/MediaPlayerPluginSourceTest.java",
+                    "src/__tests__/mediaPlayerService.test.ts",
+                ],
+                dependsOn: ["media.tag-controls", "media.library-mirror"],
+            },
+            {
+                id: "media.tag-launch",
+                label: { en: "Media tags with the app closed", fr: "Tags média appli fermée" },
+                description: {
+                    en: "A media tag touched on an unlocked phone while the app is closed or in the background acts at once without opening it: a transparent screen hands the action to the player and closes; an album that cannot be found, or whose folder access was withdrawn, is said by a notification that opens the app, or by a message when notifications are off.",
+                    fr: "Un tag média touché sur un téléphone déverrouillé quand l'appli est fermée ou en arrière-plan agit tout de suite sans l'ouvrir : un écran transparent remet l'action au lecteur et se ferme ; un album introuvable, ou dont l'accès au dossier a été retiré, est dit par une notification qui ouvre l'appli, ou par un message quand les notifications sont coupées.",
+                },
+                status: "experimental",
+                permissions: ["nfc", "media_playback"],
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/media/MediaTagActivity.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/MediaTagIntent.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/TagNotice.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/MediaTag.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/PlayerNotice.java",
+                    "android/app/src/main/AndroidManifest.xml",
+                    "android/app/src/main/res/values/styles.xml",
+                ],
+                tests: [
+                    "android/app/src/test/java/ca/erplibre/home/media/MediaTagActivitySourceTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/media/MediaTagIntentTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/media/TagNoticeTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfc/AndroidManifestNfcTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/media/MediaTagTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/media/PlayerNoticeTest.java",
+                    "test-uiautomator/tests/test_media_nfc.py",
+                    "test-uiautomator/scenarios/media_nfc.py",
+                    "test-uiautomator/uia/media_nfc.py",
+                ],
+                dependsOn: ["media.tag-album", "media.tag-controls"],
+            },
+            {
+                id: "media.tag-lock",
+                label: { en: "Media tags on a locked phone", fr: "Tags média, téléphone verrouillé" },
+                description: {
+                    en: "Options › Media library chooses what a media tag touched on a locked phone does: play without unlocking (the default) or ask Android to unlock first and act only once unlocked; QR codes are read in the open app and are not concerned.",
+                    fr: "Options › Bibliothèque média choisit ce que fait un tag média touché sur un téléphone verrouillé : jouer sans déverrouiller (par défaut) ou demander à Android le déverrouillage et n'agir qu'une fois déverrouillé ; les codes QR se lisent dans l'appli ouverte et ne sont pas concernés.",
+                },
+                howItWorks: {
+                    en: "The mode is the string tag_lock of the player's SharedPreferences, written by MediaPlayer.setTagLock and read by MediaTagActivity with the app closed, no WebView needed; no value reads as play. TagLock.gate decides for every action before its route: an unlocked phone, or play, runs at once; unlock on a locked phone calls requestDismissKeyguard (API 26 and later) and runs on onDismissSucceeded only. A cancelled prompt runs nothing and says nothing; an error, or Android 7, says « Unlock the phone, then touch the tag again. » as a message. Android hides a Toast behind the keyguard, so on a locked phone the activity shows any message in its own window, over the lock screen, for 3.5 s or until a tap (TagNotice.where). The activity's timeout is armed when the tag runs, never while the prompt shows.",
+                    fr: "Le mode est la chaîne tag_lock des SharedPreferences du lecteur, écrite par MediaPlayer.setTagLock et lue par MediaTagActivity appli fermée, sans vue web ; aucune valeur se lit comme jouer. TagLock.gate décide pour chaque action avant sa route : un téléphone déverrouillé, ou jouer, agit tout de suite ; demander, sur un téléphone verrouillé, appelle requestDismissKeyguard (API 26 et suivantes) et n'agit que sur onDismissSucceeded. Une invite annulée ne lance rien et ne dit rien ; une erreur, ou Android 7, dit « Déverrouillez le téléphone, puis touchez le tag à nouveau. » en message. Android cache un Toast derrière l'écran de verrouillage : téléphone verrouillé, l'activité affiche donc tout message dans sa propre fenêtre, par-dessus l'écran de verrouillage, 3,5 s ou jusqu'à un toucher (TagNotice.where). Le délai de l'activité s'arme quand le tag s'exécute, jamais pendant l'invite.",
+                },
+                status: "experimental",
+                demo: { kind: "route", url: "/options/media" },
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/media/TagLock.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/KeyguardAsk.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/TagNotice.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/MediaTagActivity.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/MediaPlayerPlugin.java",
+                    "src/plugins/mediaPlayerPlugin.ts",
+                    "src/components/media/roots/media_roots_component.ts",
+                    "src/components/media/roots/media_roots_component.scss",
+                ],
+                tests: [
+                    "android/app/src/test/java/ca/erplibre/home/media/TagLockTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/media/TagNoticeTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/media/MediaTagActivitySourceTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/media/MediaPlayerPluginSourceTest.java",
+                    "src/__tests__/mediaRoots.test.ts",
+                ],
+                dependsOn: ["media.tag-launch", "media.roots"],
+            },
+            {
+                id: "media.tag-read",
+                label: { en: "Media tags read in the app", fr: "Tags média lus dans l'appli" },
+                description: {
+                    en: "A media QR code scanned in the app runs its action at once; a media tag read in the NFC tool, or a row of the history, offers « Run »; both say what happened, through the same native path as a tag touched outside the app.",
+                    fr: "Un code QR média scanné dans l'appli lance son action tout de suite ; un tag média lu dans l'outil NFC, ou une ligne de l'historique, propose « Lancer » ; les deux disent ce qui s'est passé, par le même chemin natif qu'un tag touché hors de l'appli.",
+                },
+                status: "experimental",
+                files: [
+                    "src/components/options/nfc/nfc_records_view_component.ts",
+                    "src/components/options/qr/qr_read_panel_component.ts",
+                    "src/services/media/mediaPlayerService.ts",
+                ],
+                tests: ["src/__tests__/mediaTagRead.test.ts"],
+                dependsOn: ["media.tag-record", "media.tag-controls", "media.tag-album"],
+            },
+            {
+                id: "media.album-card",
+                label: { en: "A card per album", fr: "Une carte par album" },
+                description: {
+                    en: "An album's page offers « QR code » and, on a native platform, « NFC tag »: each hands a media draft bound to the album (first track, keep playing) to that generator and opens it; « Print » on the QR code makes a card with the code and the album's name.",
+                    fr: "La page d'un album propose « Code QR » et, sur une plateforme native, « Tag NFC » : chacun remet au générateur de ce support un brouillon média lié à l'album (première piste, continuer à jouer) et l'ouvre ; « Imprimer » sur le code QR en fait une carte avec le code et le nom de l'album.",
+                },
+                status: "experimental",
+                files: [
+                    "src/components/media/album/media_album_component.ts",
+                    "src/services/card/writers/media.ts",
+                    "src/services/card/handoff.ts",
+                ],
+                tests: [
+                    "src/__tests__/mediaAlbums.test.ts",
+                    "test-uiautomator/tests/test_media_nfc.py",
+                    "test-uiautomator/scenarios/media_nfc.py",
+                    "test-uiautomator/uia/media_nfc.py",
+                ],
+                dependsOn: ["media.albums", "nfc.write.media"],
             },
         ],
     },

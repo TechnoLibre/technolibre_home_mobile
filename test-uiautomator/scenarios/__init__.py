@@ -22,6 +22,7 @@ from . import (
     keep_awake,
     maps,
     media_library,
+    media_nfc,
     media_player,
     migration_history,
     nfc_card,
@@ -65,6 +66,7 @@ SCENARIOS = {
         home_custom,
         media_library,
         media_player,
+        media_nfc,
         security,
         graphic,
     )

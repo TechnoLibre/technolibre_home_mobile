@@ -7,6 +7,9 @@ import { Events } from "../../../constants/events";
 import { EnhancedComponent } from "../../../js/enhancedComponent";
 import type { Application } from "../../../models/application";
 import type { Note } from "../../../models/note";
+import { t } from "../../../i18n";
+import { mediaPlayerAvailable } from "../../../plugins/mediaPlayerPlugin";
+import type { PlayOutcome } from "../../../services/media/mediaPlayerService";
 import { qrTextOf } from "../../../services/card/qrDecode";
 import { renderQr } from "../../../services/card/qrImage";
 import { QR_MAX_BYTES, utf8Length } from "../../../services/card/qrCapacity";
@@ -102,6 +105,33 @@ interface NfcRecordsViewState {
 	share: { index: number } | null;
 	/** True while the Android API level is being read: "Connect" waits for it. */
 	sdkPending: boolean;
+	/** Record indexes whose media tag « Run » waits for the player. */
+	mediaRunning: Record<number, boolean>;
+	/** What the last « Run » of a media tag did, by record index. */
+	mediaResults: Record<number, { text: string; ok: boolean }>;
+}
+
+/**
+ * The text of a media tag's outcome (MediaPlayerService.tagAction):
+ * media.tag.result.done when it played, else the text of the plugin's
+ * code; a code without a text of its own (denied, uri_not_allowed, empty,
+ * superseded…) reads as media.tag.result.failed. Shared by the records
+ * view and the QR reader.
+ */
+export function tagOutcomeText(outcome: PlayOutcome): string {
+	if (outcome.kind === "playing") return t("media.tag.result.done");
+	switch (outcome.code) {
+		case "nothing_playing":
+			return t("media.tag.result.nothing_playing");
+		case "not_found":
+			return t("media.tag.result.not_found");
+		case "ambiguous":
+			return t("media.tag.result.ambiguous");
+		case "invalid_arguments":
+			return t("media.tag.result.invalid_arguments");
+		default:
+			return t("media.tag.result.failed");
+	}
 }
 
 /** Why "Create the contact in Odoo" failed, the end of its message key (nfc.odoo.*). */
@@ -182,6 +212,17 @@ const asksPassword = (view: RecordView): boolean =>
  * Decoded records of one NDEF message, in card order. Shared by the read
  * view, the history and the "card received" screen; it renders what
  * recordViews() returns for `props.records`.
+ *
+ * A media tag shows its action and, for an album, its name, its track (the
+ * first when it names none) and its mode; a media record that
+ * parseMediaTag refuses shows as unreadable, with its text. Where the
+ * player exists (mediaPlayerAvailable), a readable one offers « Run »,
+ * which hands its text to MediaPlayerService.tagAction, the native path a
+ * tag touched outside the app takes, and says the outcome under it
+ * (tagOutcomeText). The NFC tool's reader mode keeps a tag in the app
+ * instead of dispatching it to the player, and the history shows a card
+ * already read: the person is reading a card there, not using it, so
+ * nothing plays without that tap.
  *
  * A geographic point shows its coordinates and label, and opens in the map
  * app only when its button is tapped, which names the label when it is
@@ -326,6 +367,34 @@ export class NfcRecordsViewComponent extends EnhancedComponent {
                 <dd t-esc="view.label" />
               </t>
             </dl>
+          </t>
+          <t t-elif="view.kind === 'media'">
+            <t t-if="view.ok">
+              <dl class="nfc-records__facts">
+                <dt t-esc="t('media.tag.field.action')" />
+                <dd t-esc="t('media.tag.action.' + view.tag.action)" />
+                <t t-if="view.tag.action === 'album'">
+                  <dt t-esc="t('media.tag.field.album')" />
+                  <dd t-esc="view.tag.name" />
+                  <dt t-esc="t('media.tag.field.track')" />
+                  <dd t-esc="view.tag.file or t('media.tag.first_track')" />
+                  <dt t-esc="t('media.tag.field.mode')" />
+                  <dd t-esc="t('media.tag.mode.' + view.tag.mode)" />
+                </t>
+              </dl>
+              <div class="nfc__actions" t-if="canRunMedia">
+                <button type="button" class="nfc__btn nfc__btn--primary nfc-records__media-run"
+                        t-att-data-index="view_index" t-att-disabled="!!state.mediaRunning[view_index]"
+                        t-on-click="() => this.runMedia(view_index, view)" t-esc="t('media.tag.run')" />
+              </div>
+              <p t-if="state.mediaResults[view_index]" role="status" t-att-data-index="view_index"
+                 t-att-class="'nfc-records__media-result ' + (state.mediaResults[view_index].ok ? 'nfc__message' : 'nfc-records__error')"
+                 t-esc="state.mediaResults[view_index].text" />
+            </t>
+            <t t-else="">
+              <p class="nfc-records__error" t-esc="t('media.tag.invalid')" />
+              <pre class="nfc-records__pre" t-esc="view.text" />
+            </t>
           </t>
           <p class="nfc-records__text" t-elif="view.kind === 'aar'" t-esc="view.pkg" />
           <p class="nfc-records__text" t-elif="view.kind === 'open_app'" t-esc="t('nfc.record.open_app')" />
@@ -483,6 +552,9 @@ export class NfcRecordsViewComponent extends EnhancedComponent {
 
 	readonly secretMask = SECRET_MASK;
 
+	/** Whether a readable media tag offers « Run » (mediaPlayerAvailable), fixed at setup. */
+	canRunMedia = false;
+
 	get views(): RecordView[] {
 		return recordViews(this.props.records);
 	}
@@ -501,7 +573,10 @@ export class NfcRecordsViewComponent extends EnhancedComponent {
 			link: null,
 			share: null,
 			sdkPending: false,
+			mediaRunning: {},
+			mediaResults: {},
 		});
+		this.canRunMedia = mediaPlayerAvailable();
 		void this.readSdk(this.props.records);
 		onWillUpdateProps((next) => {
 			if (next.records !== this.props.records) {
@@ -514,6 +589,8 @@ export class NfcRecordsViewComponent extends EnhancedComponent {
 				this.state.shown = {};
 				this.state.link = null;
 				this.state.share = null;
+				this.state.mediaRunning = {};
+				this.state.mediaResults = {};
 				this.clearFlash();
 				void this.readSdk(next.records);
 			}
@@ -1226,6 +1303,29 @@ export class NfcRecordsViewComponent extends EnhancedComponent {
 		if (this.props.records !== records) return;
 		if (outcome === "no_contacts_app") this.say(index, this.t("nfc.record.no_contacts_app"), false);
 		else if (outcome === "failed") this.say(index, this.t("nfc.record.contacts_failed"), false);
+	}
+
+	/**
+	 * « Run » of the media tag at `index`: hands its text to the player
+	 * (MediaPlayerService.tagAction) and says the outcome under the record.
+	 * Taps while it runs are ignored, and an outcome that arrives after the
+	 * records changed is not shown.
+	 */
+	async runMedia(index: number, view: RecordView): Promise<void> {
+		if (!this.canRunMedia || view.kind !== "media" || !view.ok || this.state.mediaRunning[index]) return;
+		const records = this.props.records;
+		this.state.mediaRunning[index] = true;
+		delete this.state.mediaResults[index];
+		let outcome: PlayOutcome;
+		try {
+			outcome = await this.mediaPlayer.tagAction(view.text);
+		} catch (e) {
+			console.warn("[media] tag action failed:", e instanceof Error ? e.name : typeof e);
+			outcome = { kind: "failed", code: "failed" };
+		}
+		if (this.props.records !== records) return;
+		delete this.state.mediaRunning[index];
+		this.state.mediaResults[index] = { text: tagOutcomeText(outcome), ok: outcome.kind === "playing" };
 	}
 
 	/** Opens the note the record at `index` went to. */

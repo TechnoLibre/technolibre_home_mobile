@@ -1874,6 +1874,8 @@ The library reads a root refused this way as `denied`.
 - Resume, pure and testable: `ResumePolicy.java`, `ResumeStore.java`, `LastSession.java`, `IsoTime.java`; the media button receiver `PlayerButtonReceiver.java`, same folder
 - Video: `VideoOverlay.java`, with `FloatSnap.java` and `OverlayRect.java` pure and testable, same folder; the window's aspect `android/app/src/main/java/ca/erplibre/home/PipAspect.java`; the placement `src/services/media/videoPlacement.ts`
 - Picture-in-picture: `PipControl.java`, `PipExit.java` (pure and testable), same folder; `MainActivity.java` hands it Home and each PiP change
+- Library mirror for media tags: `LibraryMirror.java`, `TagAlbumResolver.java` (pure and testable), same folder; `src/services/media/libraryMirror.ts`
+- Media tag actions: `MediaTag.java` (the format), `TagRoute.java` (where each action goes), pure and testable, same folder
 - Caller: `src/services/media/mediaPlayerService.ts` (`env.mediaPlayer`)
 
 **Registration name:** `MediaPlayer`.
@@ -1897,17 +1899,21 @@ through a Media3 `MediaController`.
 | `volume()` | Resolves `{ level, max }` of Android's music stream. Needs no service. |
 | `adjustVolume({ direction })` | One step `up` or `down` on the music stream, Android's volume panel shown, and resolves the new `{ level, max }`. Rejects `invalid_arguments` for another direction. |
 | `positions()` | Resolves `{ positions: [{ albumId, rootId, fileName, positionMs, updatedAt }] }`, the positions the service saved, by album id; `fileName` `null` for an album played to its end. Reads the player's storage and never binds the service. |
-| `lastSession()` | Resolves `{ session }`: `{ album, fileName, positionMs, shuffle, repeat, title }` of the last queue (`title` the file's tag, else its name without extension), or `null`. Reads the player's storage, binds nothing and starts nothing. |
+| `lastSession()` | Resolves `{ session }`: `{ album, fileName, positionMs, shuffle, repeat, title, single }` of the last queue (`title` the file's tag, else its name without extension; `single` true when that file alone was queued, a song a media tag played alone), or `null`. Reads the player's storage, binds nothing and starts nothing. |
 | `resumeLast({ strings })` | Plays the last queue from its file and position, with its shuffle and repeat, through the service's `RESUME_LAST`; the album is listed again like `playAlbum`. Rejects `no_session` at once without a last queue, else with the `playAlbum` codes. |
 | `forgetRoot({ rootId })` | For a removed root: the service's `FORGET_ROOT` stops its album if it is queued; its positions and the last queue when it is that root's are forgotten, directly in the player's storage when no service runs. Rejects `invalid_arguments` without `rootId`. |
 | `dismiss()` | Puts the last queue away: the service's `DISMISS` saves where it was, stops and clears the queue; the last queue is forgotten (directly in the storage when no service runs); the positions stay. |
 | Event `state` | The `state()` object after each change of the player or of the album. `{ active: false, … }` when the service goes away. |
 | Event `trackSkipped` | `{ fileName, code }`: a file the service could not play and skipped (`denied`, `not_found`, `uri_not_allowed`, `failed`); `fileName` `null` and `code` `all_unreadable` when no file of the album plays. |
 | `setVideoMode({ mode, rect })` | Places the current video: `none` (sound only), `inline` (over `rect`, `{ x, y, width, height }` in CSS px from the web view's corner), `full` or `floating`. Rejects `invalid_arguments` for another mode, or `inline` without a `rect` of positive size. With no service running and no controller, hides the video and binds nothing. |
+| `mirrorLibrary({ roots, albums, strings })` | Copies the library for the media tags read with the app closed, whose index lives in the SQLCipher base the web view opens: `roots` `[{ id, kind, uri, name }]` and `albums` `[{ id, rootId, relPath, name }]` go to the SharedPreferences `erplibre_media_library` (private; tree URIs and folder names, no file), `strings` to the player's texts. At most 20 000 albums (the app sends the first 20 000 in the order of the album list). Writes on a background thread, one write after the other; binds nothing and plays nothing. Rejects `invalid_arguments` for a missing list or more albums. The app sends it at start and after each scan and each removal of a root. |
+| `tagAction({ text })` | Runs the action of a media tag's text, as a tag touched with the app closed does. Volume down or up steps the music stream, Android's volume panel shown, without the service, and resolves `{ done: "volume", level, max }`. Next and previous with no service running reject `nothing_playing`. The other actions go to the service's `TAG` command with the text as it is, parsed there again, and resolve `{ done: "session" }`: play/pause pauses what plays or plays what is paused (an ended album starts again at its first file) and, with nothing queued, resumes the last queue like `resumeLast`; next moves to the next file (nothing at the last one); previous is the start of the file after its first seconds, else the previous file; with nothing queued they reject `nothing_playing`. An album is found in the library's mirror and plays as described under Resume (rejects `not_found`, `ambiguous`, or the codes of `playAlbum`). Rejects `invalid_arguments` for a text that is not a media tag, before any binding, else with the service's code (`nothing_playing`, or those of `resumeLast`). |
+| `tagLock()` | The mode of a media tag touched on a locked phone, `{ mode: "play" \| "unlock" }`: the string `tag_lock` of the player's SharedPreferences `erplibre_media_player`, `"play"` when none was stored or the value is unknown. Binds nothing. |
+| `setTagLock({ mode })` | Stores that mode, which `MediaTagActivity` reads with the app closed. Rejects `invalid_arguments`, writing nothing, for a mode other than `"play"` or `"unlock"`. Binds nothing. |
 | Event `positionSaved` | One entry of `positions()`, each time the service saves it while the app is connected to it; `positions()` reads the ones saved with the app closed. |
 | Event `videoMode` | `{ mode, by }`: a mode the video window entered on a person's gesture: `full` by `tap` (a touch on the floating window, or TalkBack's full-screen action), `none` by `close` (its close button), the mode before full screen by `exit_full` (Back or the controls' full-screen button). |
 
-The methods that reach the service (all but `volume`, `adjustVolume`, `positions` and `lastSession`) reject `unavailable` when it cannot be reached within 5 s.
+The methods that reach the service (all but `volume`, `adjustVolume`, `positions`, `lastSession`, `mirrorLibrary`, `tagLock`, `setTagLock` and the volume of `tagAction`) reject `unavailable` when it cannot be reached within 5 s.
 
 ### Session
 
@@ -1921,7 +1927,11 @@ The methods that reach the service (all but `volume`, `adjustVolume`, `positions
   `json`; a failure carries its code under `code`. The service offers
   `PLAY_ALBUM` to the app's own uid only, and `STOP` to every controller
   Media3 trusts (the notification, the lock screen); it rejects the
-  others. No controller may set the queue itself.
+  others. No controller may set the queue itself. `tagAction` sends `TAG`
+  (`{ "text": … }`), offered to the app's own uid only like `PLAY_ALBUM`,
+  and so is `TAG_CANCEL`, without argument, which supersedes a `TAG` whose
+  answer is still pending so that its album never starts later; it never
+  pauses or stops what plays.
 - The controller is built for the main looper (`setApplicationLooper`) and
   every call on it runs there. A command waits for the connection without
   blocking that looper (a callback on the connection's future), with a
@@ -1962,6 +1972,19 @@ The methods that reach the service (all but `volume`, `adjustVolume`, `positions
   that fails once started (the folder moved or emptied) says so with the
   same notice; when a headset started the service, the notice is its
   foreground notification for a moment, then the service stops.
+- An album tag plays its album in order, once (shuffle off, repeat off),
+  and replaces what plays at once; the interrupted album keeps its place.
+  « Continue » never starts before the tag's track: the album's saved
+  place (or the queue's own place when it is the queued album) when it is
+  at that track or after it, else that track from its start; a place
+  whose file is gone from the folder starts at that track too. The queued
+  album the tag names goes on as it is, so a second touch resumes. « Just
+  this song » queues that file alone, the album's first when the tag names
+  none (the service lists the album to know which, so that tag resumes
+  too): it saves only the last queue (marked `single`, so a resume plays
+  that song alone again, and the same tag resumes it after the app was
+  closed) and never the album's position, which « Play » on the album
+  page still resumes.
 - When Android 12 or later refuses the foreground start of a resume (the
   app long in the background), a notice under id 9402, on the player's
   channel and in the app's language, says so; a tap opens the app.
@@ -2007,6 +2030,45 @@ The methods that reach the service (all but `volume`, `adjustVolume`, `positions
   leaves the sound, as the window's close button does: the app hears
   `videoMode {mode: "none", by: "close"}` and keeps that item as sound
   when it comes back. Expanding the picture returns to the mode before.
+
+### MediaTagActivity
+
+- A card whose first record is of the external type `erplibre.ca:media`
+  opens `MediaTagActivity`, never the app's main screen: no unlock, no web
+  view, no « card received ». The activity is translucent, of alpha 0 and
+  not touchable, in a task of its own and out of Recents; it runs the
+  tag's action and finishes. Most phones read NFC tags only on an
+  unlocked screen, so « app closed » means « phone unlocked » there;
+  where the phone reads them locked, the activity shows over the lock
+  screen, and the mode chosen in Options › Media library (`setTagLock`)
+  decides, for every action of the tag. « Play without unlocking », the
+  default, runs it and leaves the phone locked. « Ask to unlock » calls
+  `requestDismissKeyguard` (Android 8 and later): a swipe-only lock goes
+  at once, a PIN, pattern or password shows its prompt, and the tag runs
+  only once the phone is unlocked; a cancelled prompt runs nothing and
+  says nothing, an error says « Unlock the phone, then touch the tag
+  again. » as a message, and so does Android 7, which cannot ask.
+  The 8 s timeout starts when the tag runs, never while the prompt shows.
+- It reads the intent through the launch guard of `NfcPlugin` (a fresh
+  intent with the card's Tag, not replayed from Recents nor already
+  handled), then only the first record, decoded as strict UTF-8 and parsed
+  like `tagAction`'s text. Volume down and up step the music stream with
+  Android's panel, without the service; next and previous with nothing
+  running say « Nothing is playing. »; play/pause and an album go to the
+  service's `TAG`, as `tagAction` sends it.
+- Android 12 and later allow the player's foreground start only while the
+  app has a visible activity, so after a success the activity stays
+  1.5 s more. Without an answer within 8 s it sends `TAG_CANCEL`, so the
+  album never starts later, and says that the tag could not start
+  playback.
+- An album not found, two albums of that name, folder access withdrawn or
+  an unreadable tag are said by a notification on the player's channel
+  (id 9403, in the app's language) whose tap opens the app; « Nothing is
+  playing. » is a short message, and so is every notice while the app may
+  not post notifications. Android hides a Toast behind the keyguard, so
+  on a locked phone the activity shows the message itself, over the lock
+  screen, for 3.5 s or until a tap. No permission is added: `NFC` and
+  `FOREGROUND_SERVICE_MEDIA_PLAYBACK` are already there.
 
 <!-- [fr] -->
 
@@ -2165,6 +2227,8 @@ tenu, une requête ou un fragment, et toute autorité du paquet de l'appli
 - Reprise, pure et testable : `ResumePolicy.java`, `ResumeStore.java`, `LastSession.java`, `IsoTime.java` ; le récepteur des boutons média `PlayerButtonReceiver.java`, même dossier
 - Vidéo : `VideoOverlay.java`, avec `FloatSnap.java` et `OverlayRect.java` purs et testables, même dossier ; les proportions de la fenêtre `android/app/src/main/java/ca/erplibre/home/PipAspect.java` ; la place `src/services/media/videoPlacement.ts`
 - Image dans l'image : `PipControl.java`, `PipExit.java` (pur et testable), même dossier ; `MainActivity.java` lui passe Accueil et chaque changement d'image dans l'image
+- Copie de la bibliothèque pour les tags média : `LibraryMirror.java`, `TagAlbumResolver.java` (purs et testables), même dossier ; `src/services/media/libraryMirror.ts`
+- Actions des tags média : `MediaTag.java` (le format), `TagRoute.java` (où va chaque action), purs et testables, même dossier
 - Appelant : `src/services/media/mediaPlayerService.ts` (`env.mediaPlayer`)
 
 **Nom d'enregistrement :** `MediaPlayer`.
@@ -2188,17 +2252,21 @@ notification média), par un `MediaController` de Media3.
 | `volume()` | Résout `{ level, max }` du flux musique d'Android. Sans besoin du service. |
 | `adjustVolume({ direction })` | Un pas `up` ou `down` sur le flux musique, le panneau de volume d'Android affiché, et résout le nouveau `{ level, max }`. Rejette `invalid_arguments` pour une autre direction. |
 | `positions()` | Résout `{ positions: [{ albumId, rootId, fileName, positionMs, updatedAt }] }`, les positions que le service a gardées, par identifiant d'album ; `fileName` `null` pour un album joué jusqu'au bout. Lit le stockage du lecteur et ne lie jamais le service. |
-| `lastSession()` | Résout `{ session }` : `{ album, fileName, positionMs, shuffle, repeat, title }` de la dernière file (`title` le tag du fichier, sinon son nom sans extension), ou `null`. Lit le stockage du lecteur, ne lie rien et ne démarre rien. |
+| `lastSession()` | Résout `{ session }` : `{ album, fileName, positionMs, shuffle, repeat, title, single }` de la dernière file (`title` le tag du fichier, sinon son nom sans extension ; `single` vrai quand ce fichier seul était en file, une chanson qu'un tag média a jouée seule), ou `null`. Lit le stockage du lecteur, ne lie rien et ne démarre rien. |
 | `resumeLast({ strings })` | Joue la dernière file depuis son fichier et sa position, avec son mélange et sa répétition, par le `RESUME_LAST` du service ; l'album est listé de nouveau comme pour `playAlbum`. Rejette `no_session` tout de suite sans dernière file, sinon avec les codes de `playAlbum`. |
 | `forgetRoot({ rootId })` | Pour une racine retirée : le `FORGET_ROOT` du service arrête son album s'il est en file ; ses positions et la dernière file quand elle est de cette racine sont oubliées, directement dans le stockage du lecteur quand aucun service ne tourne. Rejette `invalid_arguments` sans `rootId`. |
 | `dismiss()` | Range la dernière file : le `DISMISS` du service garde où elle en était, arrête et vide la file ; la dernière file est oubliée (directement dans le stockage quand aucun service ne tourne) ; les positions restent. |
 | Événement `state` | L'objet de `state()` après chaque changement du lecteur ou de l'album. `{ active: false, … }` quand le service disparaît. |
 | Événement `trackSkipped` | `{ fileName, code }` : un fichier que le service n'a pas pu lire et a sauté (`denied`, `not_found`, `uri_not_allowed`, `failed`) ; `fileName` `null` et `code` `all_unreadable` quand aucun fichier de l'album ne se lit. |
 | `setVideoMode({ mode, rect })` | Place la vidéo en cours : `none` (le son seul), `inline` (sur `rect`, `{ x, y, width, height }` en px CSS depuis le coin de la vue web), `full` ou `floating`. Rejette `invalid_arguments` pour un autre mode, ou `inline` sans `rect` de taille positive. Sans service en marche ni contrôleur, cache la vidéo et ne lie rien. |
+| `mirrorLibrary({ roots, albums, strings })` | Copie la bibliothèque pour les tags média lus appli fermée, dont l'index vit dans la base SQLCipher qu'ouvre la vue web : `roots` `[{ id, kind, uri, name }]` et `albums` `[{ id, rootId, relPath, name }]` vont dans les SharedPreferences `erplibre_media_library` (privées ; adresses d'arborescence et noms de dossiers, aucun fichier), `strings` dans les textes du lecteur. Au plus 20 000 albums (l'appli envoie les 20 000 premiers dans l'ordre de la liste des albums). Écrit sur un fil d'arrière-plan, une écriture après l'autre ; ne lie rien et ne joue rien. Rejette `invalid_arguments` pour une liste absente ou plus d'albums. L'appli l'envoie au démarrage et après chaque balayage et chaque retrait d'une racine. |
+| `tagAction({ text })` | Exécute l'action du texte d'un tag média, comme le fait un tag touché appli fermée. Volume plus bas ou plus haut fait un pas du flux musique, le panneau de volume d'Android affiché, sans le service, et résout `{ done: "volume", level, max }`. Suivant et précédent sans service en marche rejettent `nothing_playing`. Les autres actions vont à la commande `TAG` du service avec le texte tel quel, lu de nouveau là-bas, et résolvent `{ done: "session" }` : lecture/pause met en pause ce qui joue ou joue ce qui est en pause (un album terminé reprend à son premier fichier) et, sans file, reprend la dernière file comme `resumeLast` ; suivant passe au fichier suivant (rien au dernier) ; précédent revient au début du fichier après ses premières secondes, sinon au fichier précédent ; sans file, ils rejettent `nothing_playing`. Un album est trouvé dans le reflet de la bibliothèque et joue comme le décrit Reprise (rejette `not_found`, `ambiguous`, ou les codes de `playAlbum`). Rejette `invalid_arguments` pour un texte qui n'est pas un tag média, avant toute liaison, sinon avec le code du service (`nothing_playing`, ou ceux de `resumeLast`). |
+| `tagLock()` | Le mode d'un tag média touché sur un téléphone verrouillé, `{ mode: "play" \| "unlock" }` : la chaîne `tag_lock` des SharedPreferences `erplibre_media_player` du lecteur, `"play"` quand aucune n'a été enregistrée ou que la valeur est inconnue. Ne lie rien. |
+| `setTagLock({ mode })` | Enregistre ce mode, que `MediaTagActivity` lit appli fermée. Rejette `invalid_arguments`, sans rien écrire, pour un mode autre que `"play"` ou `"unlock"`. Ne lie rien. |
 | Événement `positionSaved` | Une entrée de `positions()`, chaque fois que le service la garde pendant que l'appli y est connectée ; `positions()` lit celles gardées appli fermée. |
 | Événement `videoMode` | `{ mode, by }` : un mode que la fenêtre vidéo a pris sur un geste de la personne : `full` par `tap` (un toucher sur la fenêtre flottante, ou l'action plein écran de TalkBack), `none` par `close` (son bouton fermer), le mode d'avant le plein écran par `exit_full` (Retour ou le bouton plein écran des commandes). |
 
-Les méthodes qui passent par le service (toutes sauf `volume`, `adjustVolume`, `positions` et `lastSession`) rejettent `unavailable` quand il ne répond pas en 5 s.
+Les méthodes qui passent par le service (toutes sauf `volume`, `adjustVolume`, `positions`, `lastSession`, `mirrorLibrary`, `tagLock`, `setTagLock` et le volume de `tagAction`) rejettent `unavailable` quand il ne répond pas en 5 s.
 
 ### Session
 
@@ -2212,7 +2280,12 @@ Les méthodes qui passent par le service (toutes sauf `volume`, `adjustVolume`, 
   la clé `json` ; un échec porte son code sous `code`. Le service n'offre
   `PLAY_ALBUM` qu'à l'uid de l'appli, et `STOP` à tout contrôleur auquel
   Media3 fait confiance (la notification, l'écran verrouillé) ; il refuse
-  les autres. Aucun contrôleur ne fixe la file lui-même.
+  les autres. Aucun contrôleur ne fixe la file lui-même. `tagAction`
+  envoie `TAG` (`{ "text": … }`), offerte à l'uid de l'appli seulement,
+  comme `PLAY_ALBUM`, de même que `TAG_CANCEL`, sans argument, qui
+  supplante un `TAG` dont la réponse est encore attendue pour que son
+  album ne démarre jamais plus tard ; elle ne met jamais en pause ni
+  n'arrête ce qui joue.
 - Le contrôleur est construit pour le fil principal
   (`setApplicationLooper`) et chaque appel sur lui s'y exécute. Une
   commande attend la connexion sans bloquer ce fil (un rappel sur le futur
@@ -2258,6 +2331,20 @@ Les méthodes qui passent par le service (toutes sauf `volume`, `adjustVolume`, 
   Une reprise qui échoue une fois démarrée (dossier déplacé ou vidé) le
   dit par le même avis ; quand un casque a démarré le service, l'avis est
   un instant sa notification de premier plan, puis le service s'arrête.
+- Un tag d'album joue son album dans l'ordre, une fois (sans mélange ni
+  répétition), et remplace tout de suite ce qui joue ; l'album interrompu
+  garde sa place. « Continuer » ne commence jamais avant la piste du tag :
+  la place gardée de l'album (ou la place de la file quand c'est l'album
+  en file) quand elle est à cette piste ou après, sinon cette piste depuis
+  son début ; une place dont le fichier a quitté le dossier commence elle
+  aussi à cette piste. L'album en file que le tag nomme continue tel quel,
+  si bien qu'un second toucher reprend. « Juste cette chanson » met ce
+  fichier seul en file, le premier de l'album quand le tag n'en nomme
+  aucun (le service liste l'album pour savoir lequel, si bien que ce tag
+  reprend lui aussi) : elle ne garde que la dernière file (marquée
+  `single`, pour qu'une reprise rejoue cette chanson seule, et que le même
+  tag la reprenne après la fermeture de l'appli), jamais la position de
+  l'album, que « Lire » sur la page de l'album reprend toujours.
 - Quand Android 12 ou plus récent refuse le démarrage au premier plan
   d'une reprise (l'appli longtemps en arrière-plan), un avis sous l'id
   9402, sur le canal du lecteur et dans la langue de l'appli, le dit ; un
@@ -2309,3 +2396,47 @@ Les méthodes qui passent par le service (toutes sauf `volume`, `adjustVolume`, 
   le bouton fermer de la fenêtre : l'appli reçoit
   `videoMode {mode: "none", by: "close"}` et garde cet élément en son à
   son retour. Agrandir l'image revient au mode d'avant.
+
+### MediaTagActivity
+
+- Une carte dont le premier enregistrement est du type externe
+  `erplibre.ca:media` ouvre `MediaTagActivity`, jamais l'écran principal
+  de l'appli : ni déverrouillage, ni vue web, ni « carte reçue ».
+  L'activité est translucide, d'alpha 0 et insensible au toucher, dans une
+  tâche à elle et hors des Récents ; elle exécute l'action du tag et se
+  ferme. La plupart des téléphones ne lisent les tags NFC qu'écran
+  déverrouillé : « appli fermée » y veut dire « téléphone déverrouillé » ;
+  là où le téléphone les lit verrouillé, l'activité s'affiche par-dessus
+  l'écran de verrouillage, et le mode choisi dans Options › Bibliothèque
+  média (`setTagLock`) décide, pour toutes les actions du tag. « Jouer
+  sans déverrouiller », par défaut, l'exécute et laisse le téléphone
+  verrouillé. « Demander le déverrouillage » appelle
+  `requestDismissKeyguard` (Android 8 et suivants) : un verrou par simple
+  balayage part tout de suite, un code, un schéma ou un mot de passe
+  affiche son invite, et le tag ne s'exécute qu'une fois le téléphone
+  déverrouillé ; une invite annulée ne lance rien et ne dit rien, une
+  erreur dit « Déverrouillez le téléphone, puis touchez le tag à
+  nouveau. » en message, comme Android 7, qui ne peut pas demander.
+  Le délai de 8 s part quand le tag s'exécute, jamais pendant l'invite.
+- Elle lit l'intention par la garde de lancement de `NfcPlugin` (une
+  intention fraîche portant le Tag de la carte, ni relancée depuis les
+  Récents ni déjà traitée), puis seulement le premier enregistrement,
+  décodé en UTF-8 strict et lu comme le texte de `tagAction`. Volume plus
+  bas ou plus haut fait un pas du flux musique avec le panneau d'Android,
+  sans le service ; suivant et précédent quand rien ne tourne disent
+  « Rien ne joue. » ; lecture/pause et un album vont à la commande `TAG`
+  du service, comme l'envoie `tagAction`.
+- Android 12 et suivants ne permettent le démarrage au premier plan du
+  lecteur que pendant que l'appli a une activité visible : après un
+  succès, l'activité reste donc 1,5 s de plus. Sans réponse en 8 s, elle
+  envoie `TAG_CANCEL`, pour que l'album ne démarre jamais plus tard, et
+  dit que le tag n'a pas pu lancer la lecture.
+- Un album introuvable, deux albums de ce nom, un accès au dossier retiré
+  ou un tag illisible sont dits par une notification sur le canal du
+  lecteur (id 9403, dans la langue de l'appli) qui ouvre l'appli au
+  toucher ; « Rien ne joue. » est un court message, comme toute notice
+  quand l'appli ne peut pas publier de notifications. Android cache un
+  Toast derrière l'écran de verrouillage : téléphone verrouillé,
+  l'activité affiche donc elle-même le message, par-dessus l'écran de
+  verrouillage, 3,5 s ou jusqu'à un toucher. Aucune permission n'est
+  ajoutée : `NFC` et `FOREGROUND_SERVICE_MEDIA_PLAYBACK` sont déjà là.

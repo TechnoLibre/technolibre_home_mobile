@@ -38,6 +38,7 @@ import ca.erplibre.home.ForegroundNotice;
 import com.google.common.collect.ImmutableList;
 import com.google.common.util.concurrent.Futures;
 import com.google.common.util.concurrent.ListenableFuture;
+import com.google.common.util.concurrent.MoreExecutors;
 import com.google.common.util.concurrent.SettableFuture;
 
 import org.json.JSONException;
@@ -65,8 +66,8 @@ import java.util.concurrent.RejectedExecutionException;
  * Connections: a controller Media3 does not trust is rejected. Every
  * trusted one is offered STOP beside the default commands, so the
  * notification and the lock screen can always stop the sound; the app's
- * own uid is also offered PLAY_ALBUM, RESUME_LAST, FORGET_ROOT and
- * DISMISS. onCustomCommand checks each command against
+ * own uid is also offered PLAY_ALBUM, RESUME_LAST, FORGET_ROOT, DISMISS,
+ * TAG and TAG_CANCEL. onCustomCommand checks each command against
  * PlayerCommands.allowed again, whatever was offered.
  *
  * No controller sets the queue: COMMAND_SET_MEDIA_ITEM and
@@ -107,8 +108,13 @@ import java.util.concurrent.RejectedExecutionException;
  * of file, every SAVE_EVERY_MS while playing, Stop, DISMISS, a new album
  * and onDestroy, and each save is sent to the app (POSITION_SAVED). An
  * album played to its end, or ended by its unreadable last file, leaves a
- * tombstone and a last session at its first file. RESUME_LAST queues the
- * last session like PLAY_ALBUM, with its shuffle and repeat;
+ * tombstone and a last session at its first file. A song played alone (a
+ * request's single, the queue being that one file) writes no album
+ * position and no tombstone: each save writes only the last session, at
+ * that file and its position (0 once it ended), marked single, so « Lire »
+ * on the album's page still resumes where the album was. RESUME_LAST
+ * queues the last session like PLAY_ALBUM, with its shuffle and repeat,
+ * and a single one as that one file again;
  * onPlaybackResumption, which Media3 calls for a headset's Play or
  * Android's media card when nothing is queued, rebuilds it through the
  * same AlbumLoader, so a stored queue passes the library's guard again.
@@ -120,6 +126,17 @@ import java.util.concurrent.RejectedExecutionException;
  * DISMISS stops and clears the queue and forgets the last session. Both
  * supersede an album still loading. A foreground start Android refuses
  * while the service runs is said by PlayerNotice.resumeFailed.
+ *
+ * TAG runs a media tag's action from its text (tag): play/pause, next and
+ * previous act on the queue; play/pause with nothing queued resumes the
+ * last session through resumeLast, as RESUME_LAST does, so its files pass
+ * AlbumLoader's guard again. An album tag (tagAlbum) finds its album in
+ * the library's mirror (LibraryMirror, TagAlbumResolver) on the loads
+ * thread and plays it through playAlbum, whose queue saves the album it
+ * replaces first; TagStart picks where it starts, and the queued album
+ * the tag already names goes on as it is. TAG_CANCEL supersedes the TAG
+ * whose answer is pending (tagPending), so a tag its sender gave up on
+ * never starts later; it never pauses or stops what plays.
  *
  * Calls: Media3's audio focus pauses for a call that takes the focus. A
  * call that takes none (a WebRTC call in the WebView) shows only in the
@@ -163,6 +180,15 @@ public class MediaPlaybackService extends MediaSessionService {
     /** The queued album and the tags its request sent; null and empty when nothing is queued. Main looper. */
     private AlbumRef album;
     private Map<String, String[]> tags = Collections.emptyMap();
+    /** Whether the queued album is one song played alone (its queue that one file). Main looper. */
+    private boolean single;
+    /**
+     * The generation a TAG whose answer is pending last took (its own,
+     * then playAlbum's or resumeLast's), 0 when none is pending:
+     * TAG_CANCEL supersedes the load only while it is still the current
+     * generation. Main looper.
+     */
+    private int tagPending;
     /**
      * Set when the album ended at its unreadable last file, cleared when
      * the player plays again or another album is queued: a save then
@@ -355,23 +381,30 @@ public class MediaPlaybackService extends MediaSessionService {
     /**
      * Lists request's album and finds its cover on the loads thread, then,
      * unless a Stop, a pause or another album came meanwhile, queues and
-     * plays it on the main looper, with the shuffle and repeat of resumed
-     * when it is not null. Called on the main looper.
+     * plays it on the main looper, with the request's modes when it has
+     * some. A single request keeps only its start file (AlbumQueue.only):
+     * a file no longer in the album answers not_found. Called on the main
+     * looper.
      */
-    private ListenableFuture<SessionResult> playAlbum(PlayRequest request, LastSession resumed) {
+    private ListenableFuture<SessionResult> playAlbum(PlayRequest request) {
         SettableFuture<SessionResult> result = SettableFuture.create();
         int mine = ++generation;
         try {
             loads.execute(() -> {
-                List<AlbumQueue.Item> items;
+                List<AlbumQueue.Item> listed;
                 try {
-                    items = AlbumLoader.load(this, request.album);
+                    listed = AlbumLoader.load(this, request.album);
                 } catch (Exception e) {
                     result.set(failure(SessionError.ERROR_IO, PlayerCommands.codeOf(e)));
                     return;
                 }
-                if (items.isEmpty()) {
+                if (listed.isEmpty()) {
                     result.set(failure(SessionError.ERROR_IO, "empty"));
+                    return;
+                }
+                List<AlbumQueue.Item> items = request.single ? AlbumQueue.only(listed, request.startFile) : listed;
+                if (items.isEmpty()) {
+                    result.set(failure(SessionError.ERROR_IO, "not_found"));
                     return;
                 }
                 Uri artwork = artworkOf(request.album);
@@ -385,7 +418,7 @@ public class MediaPlaybackService extends MediaSessionService {
                         return;
                     }
                     try {
-                        queue(request, items, artwork, resumed);
+                        queue(request, items, artwork);
                     } catch (RuntimeException e) {
                         result.set(failure(SessionError.ERROR_IO, "failed"));
                         return;
@@ -413,13 +446,216 @@ public class MediaPlaybackService extends MediaSessionService {
 
     /**
      * Resumes the last session: its album from its file and position, with
-     * its shuffle and repeat. no_session when there is none. Main looper.
+     * its shuffle and repeat, a single one as that file alone. no_session
+     * when there is none. Main looper.
      */
     private ListenableFuture<SessionResult> resumeLast() {
         LastSession last = store.last();
         if (last == null) return Futures.immediateFuture(failure(SessionError.ERROR_IO, "no_session"));
         return playAlbum(new PlayRequest(last.album, last.fileName, last.positionMs, last.tags,
-            Collections.<String, String>emptyMap()), last);
+            Collections.<String, String>emptyMap(), last.single, new PlayRequest.Modes(last.shuffle, last.repeat)));
+    }
+
+    /**
+     * Runs the action of a media tag, its text parsed here again whoever
+     * sent it, so the app and a tag touched with the app closed share one
+     * reading. A text MediaTag refuses answers ERROR_BAD_VALUE with
+     * invalid_arguments. Main looper.
+     *
+     * toggle: with files queued and the album not ended, a player that
+     * plays or is about to (play when ready, buffering or ready) pauses;
+     * otherwise an idle player is prepared first, then plays. An ended
+     * album starts again at its first file. With nothing queued, the last
+     * session resumes (resumeLast); without one, the answer is
+     * nothing_playing.
+     * next: the next file when there is one; at the last file nothing
+     * changes and the answer is a success.
+     * previous: Media3's seekToPrevious, the start of the current file
+     * after its first seconds, else the previous file.
+     * next and previous with nothing queued answer nothing_playing.
+     * An album goes to tagAlbum. Volume down and up answer failed: TagRoute
+     * sends them to the music stream directly and never here.
+     * The answer of a resume or an album is pending (pendingTag) until it
+     * completes, so TAG_CANCEL can supersede it.
+     */
+    private ListenableFuture<SessionResult> tag(String text) {
+        MediaTag tag;
+        try {
+            tag = MediaTag.parse(text);
+        } catch (IllegalArgumentException e) {
+            return Futures.immediateFuture(failure(SessionError.ERROR_BAD_VALUE, "invalid_arguments"));
+        }
+        boolean queued = player.getMediaItemCount() > 0;
+        SessionResult done = new SessionResult(SessionResult.RESULT_SUCCESS);
+        SessionResult nothing = failure(SessionError.ERROR_IO, "nothing_playing");
+        switch (tag.action) {
+            case TOGGLE:
+                if (!queued) {
+                    ListenableFuture<SessionResult> resumed = resumeLast();
+                    pendingTag(resumed);
+                    return Futures.transform(resumed,
+                        r -> "no_session".equals(r.extras.getString(PlayerCommands.KEY_CODE)) ? nothing : r,
+                        MoreExecutors.directExecutor());
+                }
+                int state = player.getPlaybackState();
+                if (state == Player.STATE_ENDED) {
+                    player.seekTo(0, 0);
+                    player.play();
+                } else if (player.getPlayWhenReady() && state != Player.STATE_IDLE) {
+                    player.pause();
+                } else {
+                    if (state == Player.STATE_IDLE) player.prepare();
+                    player.play();
+                }
+                return Futures.immediateFuture(done);
+            case NEXT:
+                if (!queued) return Futures.immediateFuture(nothing);
+                if (player.hasNextMediaItem()) player.seekToNextMediaItem();
+                return Futures.immediateFuture(done);
+            case PREVIOUS:
+                if (!queued) return Futures.immediateFuture(nothing);
+                player.seekToPrevious();
+                return Futures.immediateFuture(done);
+            case ALBUM:
+                return tagAlbum(tag);
+            default:
+                return Futures.immediateFuture(failure(SessionError.ERROR_IO, "failed"));
+        }
+    }
+
+    /**
+     * Plays the album of an album tag. On the loads thread, the album is
+     * found in the library's mirror (TagAlbumResolver: not_found,
+     * ambiguous), and a song alone without a file is listed to name its
+     * first file (firstFile), so its tag resumes like one that names it.
+     * Then, on the main looper, unless something superseded it: the
+     * queued album the tag already names (TagStart.sameQueue) goes on from
+     * where it is; otherwise playAlbum queues it in order, once
+     * (Modes.OFF), from TagStart's start, and its queue saves first where
+     * the album it replaces resumes. The album from a track starts from
+     * the live place of the queue when that album is the queued one and
+     * plays on, else from its saved position, and from the tag's track
+     * (fallbackFile) when that place's file is gone from the folder; a
+     * song alone from its own last session. A queue ended by its
+     * unreadable last file counts as ended. Main looper.
+     */
+    private ListenableFuture<SessionResult> tagAlbum(MediaTag tag) {
+        SettableFuture<SessionResult> result = SettableFuture.create();
+        int mine = ++generation;
+        pendingTag(result);
+        try {
+            loads.execute(() -> {
+                TagAlbumResolver.Result found;
+                try {
+                    LibraryMirror mirror = LibraryMirror.of(this);
+                    found = TagAlbumResolver.resolve(tag, mirror.roots(), mirror.albums());
+                } catch (RuntimeException e) {
+                    found = TagAlbumResolver.Result.failed("failed");
+                }
+                TagAlbumResolver.Result resolved = found;
+                TagTrack track = resolved.code == null && tag.single && tag.file == null
+                    ? firstFile(resolved.album) : new TagTrack(tag.file, resolved.code);
+                String file = track.file;
+                String code = track.code;
+                main.post(() -> {
+                    if (destroyed) {
+                        result.set(failure(SessionError.ERROR_IO, "failed"));
+                        return;
+                    }
+                    if (code != null) {
+                        result.set(failure(SessionError.ERROR_IO, code));
+                        return;
+                    }
+                    if (mine != generation) {
+                        result.set(failure(SessionError.ERROR_IO, "superseded"));
+                        return;
+                    }
+                    AlbumRef ref = resolved.album;
+                    MediaItem current = player.getCurrentMediaItem();
+                    String currentFile = current == null ? null : current.mediaId;
+                    int state = finished ? Player.STATE_ENDED : player.getPlaybackState();
+                    if (TagStart.sameQueue(album == null ? null : album.albumId, single, queuedFiles(), currentFile,
+                        state, ref.albumId, tag.single, file)) {
+                        if (player.getPlaybackState() == Player.STATE_IDLE) player.prepare();
+                        player.play();
+                        result.set(new SessionResult(SessionResult.RESULT_SUCCESS));
+                        return;
+                    }
+                    TagStart.Start start;
+                    if (tag.single) {
+                        start = new TagStart.Start(file, TagStart.singleStart(ref.albumId, file, store.last()));
+                    } else {
+                        boolean live = album != null && album.albumId.equals(ref.albumId) && !single
+                            && state != Player.STATE_ENDED && currentFile != null;
+                        ResumeStore.Saved saved = live
+                            ? new ResumeStore.Saved(ref.albumId, ref.rootId, currentFile, player.getCurrentPosition(), "")
+                            : store.position(ref.albumId);
+                        start = TagStart.continueStart(file, saved);
+                    }
+                    ListenableFuture<SessionResult> played = playAlbum(new PlayRequest(ref, start.file,
+                        start.positionMs, Collections.<String, String[]>emptyMap(),
+                        Collections.<String, String>emptyMap(), tag.single, PlayRequest.Modes.OFF, file));
+                    pendingTag(played);
+                    result.setFuture(played);
+                });
+            });
+        } catch (RejectedExecutionException e) {
+            result.set(failure(SessionError.ERROR_IO, "failed"));
+        }
+        return result;
+    }
+
+    /** The file an album tag names (null for the album's first) or the code it fails with (null when none). */
+    private static final class TagTrack {
+        final String file;
+        final String code;
+
+        TagTrack(String file, String code) {
+            this.file = file;
+            this.code = code;
+        }
+    }
+
+    /**
+     * The first file of album, the one a song played alone without a file
+     * queues (AlbumQueue.only), so the same song already queued or last
+     * played alone is recognised; the code is PlayerCommands.codeOf's when
+     * the album cannot be listed, empty when it holds no file. Reads the
+     * folder: loads thread.
+     */
+    private TagTrack firstFile(AlbumRef album) {
+        List<AlbumQueue.Item> listed;
+        try {
+            listed = AlbumLoader.load(this, album);
+        } catch (Exception e) {
+            return new TagTrack(null, PlayerCommands.codeOf(e));
+        }
+        List<AlbumQueue.Item> first = AlbumQueue.only(listed, null);
+        if (first.isEmpty()) return new TagTrack(null, "empty");
+        return new TagTrack(first.get(0).fileName, null);
+    }
+
+    /**
+     * Marks answer, a TAG's, as pending under the current generation (the
+     * one its load took), so TAG_CANCEL can supersede it, and clears the
+     * mark on the main looper once it completes, unless a later tag took
+     * it. An answer already complete marks nothing. Main looper.
+     */
+    private void pendingTag(ListenableFuture<SessionResult> answer) {
+        if (answer.isDone()) return;
+        int mark = generation;
+        tagPending = generation;
+        answer.addListener(() -> {
+            if (tagPending == mark) tagPending = 0;
+        }, main::post);
+    }
+
+    /** The file names of the queue, in queue order. Main looper. */
+    private List<String> queuedFiles() {
+        int count = player.getMediaItemCount();
+        List<String> files = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) files.add(player.getMediaItemAt(i).mediaId);
+        return files;
     }
 
     /** The media items of album's files, with tags (file name → {title, artist}) and artwork (nullable). */
@@ -448,12 +684,14 @@ public class MediaPlaybackService extends MediaSessionService {
     }
 
     /**
-     * Makes album, with its tags, the queued album, and sends it to the
-     * app's controllers. Main looper.
+     * Makes album, with its tags, the queued album, played whole or as one
+     * song alone (queuedSingle), and sends it to the app's controllers.
+     * Main looper.
      */
-    private void current(AlbumRef queued, Map<String, String[]> queuedTags) {
+    private void current(AlbumRef queued, Map<String, String[]> queuedTags, boolean queuedSingle) {
         album = queued;
         tags = queuedTags;
+        single = queuedSingle;
         finished = false;
         failuresInARow = 0;
         appExtras = queued == null ? new Bundle() : json(queued.toJson());
@@ -463,17 +701,18 @@ public class MediaPlaybackService extends MediaSessionService {
     /**
      * Saves where the album it replaces resumes, then replaces the queue
      * with items, from the requested file and position, with artwork
-     * (nullable) on each, and plays; resumed, when not null, sets the
-     * shuffle and repeat first. Main looper.
+     * (nullable) on each, and plays; the request's modes, when not null,
+     * set the shuffle and repeat first. Main looper.
      */
-    private void queue(PlayRequest request, List<AlbumQueue.Item> items, Uri artwork, LastSession resumed) {
+    private void queue(PlayRequest request, List<AlbumQueue.Item> items, Uri artwork) {
         savePosition();
         List<MediaItem> media = mediaItems(request.album, request.tags, items, artwork);
-        AlbumQueue.Start start = AlbumQueue.startOf(items, request.startFile, request.positionMs);
-        current(request.album, request.tags);
-        if (resumed != null) {
-            player.setShuffleModeEnabled(resumed.shuffle);
-            player.setRepeatMode(PlayerModes.repeatOf(resumed.repeat));
+        AlbumQueue.Start start = AlbumQueue.startOf(items, request.startFile, request.positionMs,
+            request.fallbackFile);
+        current(request.album, request.tags, request.single);
+        if (request.modes != null) {
+            player.setShuffleModeEnabled(request.modes.shuffle);
+            player.setRepeatMode(PlayerModes.repeatOf(request.modes.repeat));
         }
         player.setMediaItems(media, start.index, start.positionMs);
         player.prepare();
@@ -483,8 +722,10 @@ public class MediaPlaybackService extends MediaSessionService {
     /**
      * Saves where the queued album resumes and the last session, then
      * tells the app (POSITION_SAVED). An ended album, or one ended by its
-     * unreadable last file, leaves its tombstone instead. Nothing without
-     * an album and items. Main looper.
+     * unreadable last file, leaves its tombstone instead. A song played
+     * alone saves only the last session, at its file and position (0 once
+     * it ended), and tells nothing: the album's own resume stays as it was.
+     * Nothing without an album and items. Main looper.
      */
     private void savePosition() {
         int count = player.getMediaItemCount();
@@ -493,6 +734,11 @@ public class MediaPlaybackService extends MediaSessionService {
         ResumePolicy.Kept kept = finished || player.getPlaybackState() == Player.STATE_ENDED ? null
             : ResumePolicy.of(player.getCurrentMediaItemIndex(), player.getNextMediaItemIndex(),
                 player.getCurrentPosition(), player.getDuration());
+        if (single) {
+            int index = kept == null ? 0 : kept.index;
+            store.saveLast(lastAt(player.getMediaItemAt(index).mediaId, kept == null ? 0L : kept.positionMs));
+            return;
+        }
         if (kept == null) {
             ended(store.finish(album.albumId, album.rootId, now));
             return;
@@ -509,10 +755,10 @@ public class MediaPlaybackService extends MediaSessionService {
         tellSaved(tombstone);
     }
 
-    /** The last session of the queued album at file and positionMs, with the player's modes. */
+    /** The last session of the queued album at file and positionMs, with the player's modes, single or not. */
     private LastSession lastAt(String file, long positionMs) {
         return new LastSession(album, file, positionMs, player.getShuffleModeEnabled(),
-            PlayerModes.repeatName(player.getRepeatMode()), tags);
+            PlayerModes.repeatName(player.getRepeatMode()), tags, single);
     }
 
     private void tellSaved(ResumeStore.Saved saved) {
@@ -567,7 +813,7 @@ public class MediaPlaybackService extends MediaSessionService {
         generation++;
         if (album != null && album.rootId.equals(rootId)) {
             personActed();
-            current(null, Collections.<String, String[]>emptyMap());
+            current(null, Collections.<String, String[]>emptyMap(), false);
             player.stop();
             player.clearMediaItems();
         }
@@ -583,7 +829,7 @@ public class MediaPlaybackService extends MediaSessionService {
     private SessionResult dismiss() {
         generation++;
         savePosition();
-        current(null, Collections.<String, String[]>emptyMap());
+        current(null, Collections.<String, String[]>emptyMap(), false);
         player.stop();
         player.clearMediaItems();
         store.clearLast();
@@ -645,7 +891,9 @@ public class MediaPlaybackService extends MediaSessionService {
                 commands.add(new SessionCommand(PlayerCommands.PLAY_ALBUM, Bundle.EMPTY))
                     .add(new SessionCommand(PlayerCommands.RESUME_LAST, Bundle.EMPTY))
                     .add(new SessionCommand(PlayerCommands.FORGET_ROOT, Bundle.EMPTY))
-                    .add(new SessionCommand(PlayerCommands.DISMISS, Bundle.EMPTY));
+                    .add(new SessionCommand(PlayerCommands.DISMISS, Bundle.EMPTY))
+                    .add(new SessionCommand(PlayerCommands.TAG, Bundle.EMPTY))
+                    .add(new SessionCommand(PlayerCommands.TAG_CANCEL, Bundle.EMPTY));
             }
             MediaSession.ConnectionResult.AcceptedResultBuilder accepted =
                 new MediaSession.ConnectionResult.AcceptedResultBuilder(session)
@@ -669,6 +917,12 @@ public class MediaPlaybackService extends MediaSessionService {
             if (!PlayerCommands.allowed(action, ownApp, controller.isTrusted())) {
                 return Futures.immediateFuture(new SessionResult(SessionError.ERROR_PERMISSION_DENIED));
             }
+            // TAG_CANCEL is sent by a tag's screen that gave up waiting:
+            // it only supersedes that tag's load, never what plays.
+            if (PlayerCommands.TAG_CANCEL.equals(action)) {
+                if (tagPending != 0 && tagPending == generation) ++generation;
+                return Futures.immediateFuture(new SessionResult(SessionResult.RESULT_SUCCESS));
+            }
             // FORGET_ROOT follows the removal of a folder: it cancels the
             // resume after a call only for the album it stops.
             if (!PlayerCommands.FORGET_ROOT.equals(action)) personActed();
@@ -687,7 +941,7 @@ public class MediaPlaybackService extends MediaSessionService {
                     return Futures.immediateFuture(failure(SessionError.ERROR_BAD_VALUE, "invalid_arguments"));
                 }
                 takeStrings(request.strings);
-                return playAlbum(request, null);
+                return playAlbum(request);
             }
             JSONObject o = argsOf(args);
             if (o == null) return Futures.immediateFuture(failure(SessionError.ERROR_BAD_VALUE, "invalid_arguments"));
@@ -703,6 +957,7 @@ public class MediaPlaybackService extends MediaSessionService {
                 return Futures.immediateFuture(forgetRoot(rootId));
             }
             if (PlayerCommands.DISMISS.equals(action)) return Futures.immediateFuture(dismiss());
+            if (PlayerCommands.TAG.equals(action)) return tag(AlbumRef.string(o, "text"));
             return Futures.immediateFuture(new SessionResult(SessionError.ERROR_NOT_SUPPORTED));
         }
 
@@ -711,8 +966,9 @@ public class MediaPlaybackService extends MediaSessionService {
          * card when nothing is queued: its album listed again by
          * AlbumLoader on the loads thread, through the library's guard,
          * then, on the main looper, its file and position, its shuffle and
-         * repeat. A failure (no last session, an album that no longer
-         * lists, a later command that supersedes it) fails the future and
+         * repeat, a single one as that file alone. A failure (no last
+         * session, an album that no longer lists or no longer holds the
+         * single file, a later command that supersedes it) fails the future and
          * goes through resumeFailed, which says it, except for a missing
          * last session or a superseded resume, and puts a service a media
          * button started in the foreground before it stops.
@@ -738,13 +994,14 @@ public class MediaPlaybackService extends MediaSessionService {
             int mine = ++generation;
             try {
                 loads.execute(() -> {
-                    List<AlbumQueue.Item> items;
+                    List<AlbumQueue.Item> listed;
                     try {
-                        items = AlbumLoader.load(MediaPlaybackService.this, last.album);
+                        listed = AlbumLoader.load(MediaPlaybackService.this, last.album);
                     } catch (Exception e) {
                         failResumption(result, e);
                         return;
                     }
+                    List<AlbumQueue.Item> items = last.single ? AlbumQueue.only(listed, last.fileName) : listed;
                     if (items.isEmpty()) {
                         failResumption(result, new FileNotFoundException(last.album.relPath));
                         return;
@@ -758,7 +1015,7 @@ public class MediaPlaybackService extends MediaSessionService {
                         }
                         List<MediaItem> media = mediaItems(last.album, last.tags, items, artwork);
                         AlbumQueue.Start start = AlbumQueue.startOf(items, last.fileName, last.positionMs);
-                        current(last.album, last.tags);
+                        current(last.album, last.tags, last.single);
                         player.setShuffleModeEnabled(last.shuffle);
                         player.setRepeatMode(PlayerModes.repeatOf(last.repeat));
                         result.set(new MediaSession.MediaItemsWithStartPosition(media, start.index,
@@ -894,7 +1151,7 @@ public class MediaPlaybackService extends MediaSessionService {
             if (action == SkipPolicy.Action.END) finished = true;
             if (action != SkipPolicy.Action.SKIP) player.stop();
             sendToApp(skipped, json(event));
-            if (action == SkipPolicy.Action.END && album != null) {
+            if (action == SkipPolicy.Action.END && album != null && !single) {
                 ended(store.finish(album.albumId, album.rootId, System.currentTimeMillis()));
             }
             if (action == SkipPolicy.Action.SKIP) {

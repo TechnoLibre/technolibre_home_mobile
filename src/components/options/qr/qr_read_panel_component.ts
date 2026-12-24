@@ -9,10 +9,12 @@ import {
 	qrReadAvailable,
 	scanQrCode,
 } from "../../../plugins/qrScanPlugin";
-import { qrRecords } from "../../../services/card/qrDecode";
+import { mediaPlayerAvailable } from "../../../plugins/mediaPlayerPlugin";
+import { qrContent, qrRecords } from "../../../services/card/qrDecode";
+import type { PlayOutcome } from "../../../services/media/mediaPlayerService";
 import type { WireRecord } from "../../../services/nfc/ndef";
 import { NfcStore } from "../../../services/nfc/nfcStore";
-import { NfcRecordsViewComponent } from "../nfc/nfc_records_view_component";
+import { NfcRecordsViewComponent, tagOutcomeText } from "../nfc/nfc_records_view_component";
 
 /**
  * The code Camera.chooseFromGallery rejects with when the picker is closed
@@ -51,6 +53,8 @@ interface QrReadState {
 	blocked: boolean;
 	/** The record of the last QR code read (qrRecords), or null. */
 	last: WireRecord[] | null;
+	/** What the media tag of the last QR code read did (tagOutcomeText), or null. */
+	media: { text: string; ok: boolean } | null;
 }
 
 /**
@@ -61,6 +65,14 @@ interface QrReadState {
  * with the actions of a card read. When the history switch is on, the read
  * is stored as a QR read (NfcStore.addRead masks its secrets), then
  * onStored is called. A cancelled scan or a closed picker says nothing.
+ *
+ * A QR code that holds a media tag (qrContent gives "media"), scanned or
+ * read from an image, runs its action at once where the player exists
+ * (mediaPlayerAvailable), through MediaPlayerService.tagAction, the
+ * native path a tag touched outside the app takes: the scan or the image
+ * picked is the person's gesture, as touching a tag is. The outcome shows
+ * in #qr-media-result; the records view under it keeps its own « Run »,
+ * which runs the action again.
  */
 export class QrReadPanelComponent extends EnhancedComponent {
 	static template = xml`
@@ -81,6 +93,8 @@ export class QrReadPanelComponent extends EnhancedComponent {
 
       <section class="nfc__card" t-if="state.last" t-att-aria-label="t('qr.read.last')">
         <h2 class="nfc__card-title" t-esc="t('qr.read.last')" />
+        <p id="qr-media-result" role="status" t-if="state.media"
+           t-att-class="state.media.ok ? 'nfc__message' : 'nfc-records__error'" t-esc="state.media.text" />
         <NfcRecordsViewComponent records="state.last" medium="'qr'" onReemit="props.onReemit" />
       </section>
     </div>
@@ -99,7 +113,7 @@ export class QrReadPanelComponent extends EnhancedComponent {
 
 	setup() {
 		this.available = qrReadAvailable();
-		this.state = useState<QrReadState>({ busy: false, message: null, blocked: false, last: null });
+		this.state = useState<QrReadState>({ busy: false, message: null, blocked: false, last: null, media: null });
 	}
 
 	/** Scans one QR code; a cancel says nothing, an error says why. */
@@ -173,19 +187,42 @@ export class QrReadPanelComponent extends EnhancedComponent {
 	}
 
 	/**
-	 * Shows the QR text read as its record, then, when the history is on,
-	 * stores it as a QR read and calls onStored; a refused write says so.
+	 * Shows the QR text read as its record and runs a media tag's action
+	 * (runMediaTag); meanwhile, when the history is on, stores the read as a
+	 * QR read and calls onStored; a refused write says so. Resolves once
+	 * both are done, so the panel stays busy while the player answers.
 	 */
 	private async show(text: string): Promise<void> {
 		const records = qrRecords(text);
 		this.state.last = records;
-		if (!this.props.settings.history) return;
-		try {
-			await new NfcStore(this.databaseService).addRead({ uid: "", chip: "qr", records, medium: "qr", origin: "read" });
-			this.props.onStored();
-		} catch (e) {
-			console.warn("[qr] read not stored:", e);
-			this.state.message = this.t("nfc.history_failed");
+		this.state.media = null;
+		const run = this.runMediaTag(text);
+		if (this.props.settings.history) {
+			try {
+				await new NfcStore(this.databaseService).addRead({ uid: "", chip: "qr", records, medium: "qr", origin: "read" });
+				this.props.onStored();
+			} catch (e) {
+				console.warn("[qr] read not stored:", e);
+				this.state.message = this.t("nfc.history_failed");
+			}
 		}
+		await run;
+	}
+
+	/**
+	 * Hands a media tag's text to the player and keeps what it did in
+	 * state.media; any other text, or a platform without the player, runs
+	 * nothing.
+	 */
+	private async runMediaTag(text: string): Promise<void> {
+		if (qrContent(text).kind !== "media" || !mediaPlayerAvailable()) return;
+		let outcome: PlayOutcome;
+		try {
+			outcome = await this.mediaPlayer.tagAction(text);
+		} catch (e) {
+			console.warn("[qr] media tag not run:", e instanceof Error ? e.name : typeof e);
+			outcome = { kind: "failed", code: "failed" };
+		}
+		this.state.media = { text: tagOutcomeText(outcome), ok: outcome.kind === "playing" };
 	}
 }

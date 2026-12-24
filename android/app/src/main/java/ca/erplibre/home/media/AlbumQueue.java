@@ -16,7 +16,9 @@ import java.util.Set;
  * then a file MediaKinds names neither audio nor video is left out. The
  * rest is sorted by NaturalOrder.compareFiles, as TreeWalk sorts an
  * album's files. fromFolder keeps the files of a MediaStoreFolders folder,
- * sorted the same way. startOf finds where to begin; requireAllowed holds
+ * sorted the same way. startOf finds where to begin, a file gone from the
+ * folder falling back to another or to the first; only keeps the one
+ * file a song played alone queues; requireAllowed holds
  * every URI to the library's guard before anything is queued; title names
  * a file from its tag or its name.
  */
@@ -78,12 +80,40 @@ final class AlbumQueue {
 
     /** startFile's index with positionMs; (0, 0) when startFile is null or not in items. */
     static Start startOf(List<Item> items, String startFile, long positionMs) {
-        if (startFile != null) {
-            for (int i = 0; i < items.size(); i++) {
-                if (items.get(i).fileName.equals(startFile)) return new Start(i, Math.max(0L, positionMs));
-            }
+        return startOf(items, startFile, positionMs, null);
+    }
+
+    /**
+     * startFile's index with positionMs; when startFile is null or not in
+     * items, fallbackFile's index at 0; (0, 0) when neither is in items.
+     */
+    static Start startOf(List<Item> items, String startFile, long positionMs, String fallbackFile) {
+        int index = indexOf(items, startFile);
+        if (index >= 0) return new Start(index, Math.max(0L, positionMs));
+        return new Start(Math.max(0, indexOf(items, fallbackFile)), 0L);
+    }
+
+    /** The index of fileName in items; -1 when fileName is null or absent. */
+    private static int indexOf(List<Item> items, String fileName) {
+        if (fileName == null) return -1;
+        for (int i = 0; i < items.size(); i++) {
+            if (items.get(i).fileName.equals(fileName)) return i;
         }
-        return new Start(0, 0L);
+        return -1;
+    }
+
+    /**
+     * The queue of one song played alone: the item named fileName, the
+     * first item when fileName is null, nothing when the name is not in
+     * items or items is empty.
+     */
+    static List<Item> only(List<Item> items, String fileName) {
+        if (items.isEmpty()) return Collections.emptyList();
+        if (fileName == null) return Collections.singletonList(items.get(0));
+        for (Item item : items) {
+            if (item.fileName.equals(fileName)) return Collections.singletonList(item);
+        }
+        return Collections.emptyList();
     }
 
     /** Throws PlayerCommands.NotAllowed when check refuses the URI of any item. */

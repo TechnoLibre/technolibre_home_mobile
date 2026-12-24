@@ -2,6 +2,7 @@ package ca.erplibre.home.media;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -12,7 +13,10 @@ import org.junit.Test;
 import java.util.Collections;
 import java.util.Map;
 
-/** The last queue the player kept: it reads back as written, titled like the notification. */
+/**
+ * The last queue the player kept: it reads back as written, titled like
+ * the notification, and says whether it was one song played alone.
+ */
 public class LastSessionTest {
 
     private static final String TREE = "content://com.android.externalstorage.documents/tree/primary%3AMusic";
@@ -74,6 +78,21 @@ public class LastSessionTest {
                 assertEquals("invalid_arguments", e.getMessage());
             }
         }
+    }
+
+    @Test
+    public void single_round_trips_and_defaults_to_false() throws JSONException {
+        LastSession plain = session(Collections.<String, String[]>emptyMap());
+        assertFalse(plain.single);
+        assertFalse(plain.toJson().has("single"));
+        assertFalse(LastSession.parse(plain.toJson().toString()).single);
+        LastSession alone = new LastSession(album(), "10 a.flac", 5_000, false, "off",
+            Collections.<String, String[]>emptyMap(), true);
+        assertTrue(alone.toJson().getBoolean("single"));
+        LastSession back = LastSession.parse(alone.toJson().toString());
+        assertTrue(back.single);
+        assertEquals("10 a.flac", back.fileName);
+        assertEquals(5_000, back.positionMs);
     }
 
     @Test

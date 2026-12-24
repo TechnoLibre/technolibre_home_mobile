@@ -55,10 +55,15 @@ export function stillMasked(item: { writerId: string; draft: any; masked?: boole
   return item.writerId === "wifi" && item.draft.security !== "open" && item.draft.password === "";
 }
 
-/** The decoded text of a textual record (text, vCard, JSON, URI), null for any other. */
+/**
+ * The decoded text of a textual record (text, vCard, JSON, media tag, URI),
+ * null for any other.
+ */
 function textOf(record: WireRecord): string | null {
   const decoded = decodeRecord(fromWire(record));
-  if (decoded.kind === "text" || decoded.kind === "vcard" || decoded.kind === "json") return decoded.text;
+  if (decoded.kind === "text" || decoded.kind === "vcard" || decoded.kind === "json" || decoded.kind === "media") {
+    return decoded.text;
+  }
   if (decoded.kind === "uri") return decoded.uri;
   return null;
 }

@@ -40,6 +40,10 @@ import ca.erplibre.home.PipAspect;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+
 /**
  * The app's side of MediaPlaybackService: a Media3 MediaController bound
  * to the service, which this plugin drives for the WebView.
@@ -70,7 +74,14 @@ import org.json.JSONObject;
  * controller as they are; seekTo, setShuffle and setRepeat reject
  * invalid_arguments for a missing or bad value. volume and adjustVolume
  * read and step Android's music stream, with its volume panel shown, and
- * need no service.
+ * need no service. tagAction runs a media tag's action as a tag touched
+ * with the app closed does: its volume steps the stream without the
+ * service, its other actions go to the service's TAG. mirrorLibrary
+ * writes the library's roots and albums (LibraryMirror) and the player's
+ * texts on a background executor, for the media tags read with the app
+ * closed, and binds nothing. tagLock and setTagLock read and write the
+ * mode of those tags on a locked phone (TagLock) in the player's prefs,
+ * and bind nothing.
  *
  * Video: setVideoMode places the current video in a VideoOverlay above
  * the WebView, made with the connected controller at the first mode that
@@ -106,6 +117,9 @@ public class MediaPlayerPlugin extends Plugin {
     private static final String INVALID = "invalid_arguments";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
+
+    /** Writes the library's mirror off the main looper, one at a time and in the order sent. */
+    private final ExecutorService mirrors = Executors.newSingleThreadExecutor();
 
     /** The connection under way or made; null when none. Main looper only. */
     private ListenableFuture<MediaController> controllerFuture;
@@ -155,6 +169,7 @@ public class MediaPlayerPlugin extends Plugin {
     @Override
     protected void handleOnDestroy() {
         destroyed = true;
+        mirrors.shutdown();
         releaseOverlay();
         ListenableFuture<MediaController> future = controllerFuture;
         connected = null;
@@ -313,11 +328,17 @@ public class MediaPlayerPlugin extends Plugin {
 
     /** Resolves call once the session answers result: success resolves, a failure rejects its KEY_CODE. */
     private void settle(PluginCall call, ListenableFuture<SessionResult> result) {
+        settle(call, result, null);
+    }
+
+    /** As settle(call, result), success resolving ok when it is not null. */
+    private void settle(PluginCall call, ListenableFuture<SessionResult> result, JSObject ok) {
         Futures.addCallback(result, new FutureCallback<SessionResult>() {
             @Override
             public void onSuccess(SessionResult r) {
                 if (r.resultCode == SessionResult.RESULT_SUCCESS) {
-                    call.resolve();
+                    if (ok == null) call.resolve();
+                    else call.resolve(ok);
                     return;
                 }
                 String code = r.extras.getString(PlayerCommands.KEY_CODE);
@@ -451,7 +472,7 @@ public class MediaPlayerPlugin extends Plugin {
         call.resolve(new JSObject().put("positions", positions));
     }
 
-    /** The last session kept in the service's prefs, or null; starts nothing. */
+    /** The last session kept in the service's prefs, single when it is one song alone, or null; starts nothing. */
     @PluginMethod
     public void lastSession(PluginCall call) {
         LastSession last = new ResumeStore(PlayerPrefs.of(getContext())).last();
@@ -465,6 +486,7 @@ public class MediaPlayerPlugin extends Plugin {
             .put("positionMs", last.positionMs)
             .put("shuffle", last.shuffle)
             .put("repeat", last.repeat)
+            .put("single", last.single)
             .put("title", last.title())));
     }
 
@@ -527,6 +549,68 @@ public class MediaPlayerPlugin extends Plugin {
             onMain(call, controller -> settle(call, controller.sendCustomCommand(
                 new SessionCommand(PlayerCommands.DISMISS, Bundle.EMPTY), Bundle.EMPTY)));
         });
+    }
+
+    /**
+     * Copies the library for the media tags read with the app closed:
+     * roots [{id, kind, uri, name}] and albums [{id, rootId, relPath,
+     * name}] into LibraryMirror, the texts of strings into PlayerStrings.
+     * Writes on the mirrors executor, one write after the other, and
+     * resolves once both are stored; never binds the service. Rejects
+     * invalid_arguments for a missing array or more than
+     * LibraryMirror.MAX_ALBUMS albums, failed once the plugin is destroyed.
+     */
+    @PluginMethod
+    public void mirrorLibrary(PluginCall call) {
+        JSArray roots = call.getArray("roots");
+        JSArray albums = call.getArray("albums");
+        JSObject strings = call.getObject("strings");
+        if (roots == null || albums == null || albums.length() > LibraryMirror.MAX_ALBUMS) {
+            call.reject(INVALID, INVALID);
+            return;
+        }
+        Context context = getContext().getApplicationContext();
+        try {
+            mirrors.execute(() -> {
+                try {
+                    LibraryMirror.of(context).write(roots, albums, System.currentTimeMillis());
+                    PlayerStrings.write(PlayerPrefs.of(context), PlayRequest.strings(strings));
+                } catch (IllegalArgumentException e) {
+                    call.reject(INVALID, INVALID);
+                    return;
+                }
+                call.resolve();
+            });
+        } catch (RejectedExecutionException e) {
+            call.reject("failed", "failed");
+        }
+    }
+
+    /**
+     * The mode of a media tag touched on a locked phone, {mode: "play" |
+     * "unlock"}, "play" when none was stored; reads the player's prefs and
+     * binds nothing.
+     */
+    @PluginMethod
+    public void tagLock(PluginCall call) {
+        call.resolve(new JSObject().put("mode", TagLock.read(PlayerPrefs.of(getContext()))));
+    }
+
+    /**
+     * Stores the mode of a media tag touched on a locked phone, read by
+     * MediaTagActivity with the app closed. Rejects invalid_arguments,
+     * writing nothing, for a mode other than "play" or "unlock"; binds
+     * nothing.
+     */
+    @PluginMethod
+    public void setTagLock(PluginCall call) {
+        String mode = call.getString("mode");
+        if (!TagLock.isMode(mode)) {
+            call.reject(INVALID, INVALID);
+            return;
+        }
+        TagLock.write(PlayerPrefs.of(getContext()), mode);
+        call.resolve();
     }
 
     /**
@@ -606,9 +690,20 @@ public class MediaPlayerPlugin extends Plugin {
 
     @PluginMethod
     public void adjustVolume(PluginCall call) {
+        stepVolume(call, call.getString("direction"), null);
+    }
+
+    /**
+     * Steps the music stream once in direction ("up" or "down"), Android's
+     * volume panel shown, and resolves call with the new {level, max},
+     * plus done when it is not null. Rejects invalid_arguments for another
+     * direction, unavailable without an AudioManager, denied when Android
+     * refuses the change. Needs no service.
+     */
+    private void stepVolume(PluginCall call, String direction, String done) {
         int step;
         try {
-            step = VolumeStep.adjustOf(call.getString("direction"));
+            step = VolumeStep.adjustOf(direction);
         } catch (IllegalArgumentException e) {
             call.reject(INVALID, INVALID);
             return;
@@ -624,7 +719,53 @@ public class MediaPlayerPlugin extends Plugin {
             call.reject("denied", "denied");
             return;
         }
-        call.resolve(level(audio));
+        JSObject out = level(audio);
+        if (done != null) out.put("done", done);
+        call.resolve(out);
+    }
+
+    /**
+     * Runs the action of the media tag text, as a tag touched with the app
+     * closed does (TagRoute): volume down or up steps the music stream and
+     * resolves {done: "volume", level, max} without the service; next and
+     * previous with no service running reject nothing_playing; the other
+     * actions go to the service's TAG with the text as it is, which parses
+     * it again, and resolve {done: "session"} or reject the service's
+     * code (nothing_playing, or a resumed queue's not_found, denied,
+     * uri_not_allowed, empty, superseded, failed). A text MediaTag
+     * refuses rejects invalid_arguments before any binding.
+     */
+    @PluginMethod
+    public void tagAction(PluginCall call) {
+        String text = call.getString("text");
+        MediaTag tag;
+        try {
+            tag = MediaTag.parse(text);
+        } catch (IllegalArgumentException e) {
+            call.reject(INVALID, INVALID);
+            return;
+        }
+        switch (TagRoute.of(tag.action, MediaPlaybackService.running())) {
+            case UP:
+                stepVolume(call, "up", "volume");
+                return;
+            case DOWN:
+                stepVolume(call, "down", "volume");
+                return;
+            case NOTHING:
+                call.reject("nothing_playing", "nothing_playing");
+                return;
+            case SESSION:
+            default:
+                String json = new JSObject().put("text", text).toString();
+                onMain(call, controller -> {
+                    Bundle args = new Bundle();
+                    args.putString(PlayerCommands.KEY_JSON, json);
+                    settle(call, controller.sendCustomCommand(
+                        new SessionCommand(PlayerCommands.TAG, Bundle.EMPTY), args),
+                        new JSObject().put("done", "session"));
+                });
+        }
     }
 
     private AudioManager audio() {

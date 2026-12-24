@@ -34,7 +34,15 @@ import java.util.regex.Pattern;
  * playing or while CallPause watches, and heard at once on API 31+; a
  * command of the person cancels the resume that follows the call and
  * stands until the call ends; headphones gone or the audio focus lost for
- * good cancel that resume too.
+ * good cancel that resume too. A media tag's command and its cancel are
+ * offered to the app alone, and its play/pause with nothing queued
+ * resumes the last queue through resumeLast, never queuing files itself.
+ * A tag's album is found in the mirror off the main looper and plays
+ * through playAlbum, whose queue saves the album it replaces; the queued
+ * album resumes as it is; a tag queue plays in order, once; a song played
+ * alone writes no album position and its last session rebuilds that one
+ * file; a cancel supersedes only the tag still pending and never stops
+ * what plays.
  */
 public class MediaPlaybackServiceSourceTest {
 
@@ -63,6 +71,22 @@ public class MediaPlaybackServiceSourceTest {
 
     private static String read(Path path) throws IOException {
         return new String(Files.readAllBytes(path), StandardCharsets.UTF_8);
+    }
+
+    /**
+     * From {@code start} in src up to the brace that closes the block it
+     * opens, braces counted from the first one after it.
+     */
+    private static String block(String src, String start) {
+        int at = src.indexOf(start);
+        assertTrue(start + " exists", at >= 0);
+        int depth = 0;
+        for (int i = src.indexOf('{', at); i < src.length(); i++) {
+            char c = src.charAt(i);
+            if (c == '{') depth++;
+            if (c == '}' && --depth == 0) return src.substring(at, i + 1);
+        }
+        throw new AssertionError(start + " has no closing brace");
     }
 
     /**
@@ -305,6 +329,166 @@ public class MediaPlaybackServiceSourceTest {
     }
 
     @Test
+    public void tag_is_offered_only_to_the_app() throws IOException {
+        String connect = body(SERVICE, "public MediaSession.ConnectionResult onConnect(");
+        String own = connect.substring(connect.indexOf("if (ownApp) {"));
+        own = own.substring(0, own.indexOf('}') + 1);
+        assertTrue(own.contains("PlayerCommands.TAG"));
+        assertEquals(1, count(connect, "PlayerCommands.TAG,"));
+        String custom = body(SERVICE, "public ListenableFuture<SessionResult> onCustomCommand(");
+        String branch = custom.substring(custom.indexOf("PlayerCommands.TAG.equals(action)"));
+        assertTrue(branch.contains("tag(AlbumRef.string(o, \"text\"))"));
+        assertTrue("the arguments are read first",
+            custom.indexOf("argsOf(args)") < custom.indexOf("PlayerCommands.TAG.equals(action)"));
+    }
+
+    @Test
+    public void tag_toggle_resumes_the_last_queue_when_nothing_is_queued() throws IOException {
+        String tag = body(SERVICE, "private ListenableFuture<SessionResult> tag(");
+        assertTrue(tag.contains("MediaTag.parse("));
+        assertTrue(tag.contains("\"invalid_arguments\""));
+        assertTrue(tag.contains("resumeLast()"));
+        assertTrue(tag.contains("\"nothing_playing\""));
+        assertTrue(tag.contains("\"no_session\""));
+        assertTrue(tag.contains("Player.STATE_ENDED"));
+        assertTrue(tag.contains("player.seekTo(0, 0)"));
+        assertTrue(tag.contains("player.prepare()"));
+        assertTrue(tag.contains("player.hasNextMediaItem()"));
+        assertTrue(tag.contains("player.seekToNextMediaItem()"));
+        assertTrue(tag.contains("player.seekToPrevious()"));
+        assertFalse("a tag queues files only through resumeLast", tag.contains("setMediaItems("));
+    }
+
+    @Test
+    public void a_single_song_writes_no_album_position() throws IOException {
+        String save = body(SERVICE, "private void savePosition(");
+        int alone = save.indexOf("if (single)");
+        assertTrue(alone >= 0);
+        assertTrue(alone < save.indexOf("store.savePosition("));
+        assertTrue(alone < save.indexOf("store.finish("));
+        String branch = block(save, "if (single)");
+        assertTrue(branch.contains("store.saveLast("));
+        assertTrue(branch.contains("return;"));
+        assertFalse(branch.contains("tellSaved("));
+        assertFalse(branch.contains("ended("));
+        String error = body(SERVICE, "public void onPlayerError(");
+        assertTrue("an unreadable song alone leaves no tombstone",
+            error.contains("action == SkipPolicy.Action.END && album != null && !single"));
+        assertTrue(body(SERVICE, "private LastSession lastAt(").contains(", single)"));
+    }
+
+    @Test
+    public void a_tag_album_saves_what_it_replaces_through_queue() throws IOException {
+        assertTrue(body(SERVICE, "private ListenableFuture<SessionResult> tag(").contains("tagAlbum(tag)"));
+        String album = body(SERVICE, "private ListenableFuture<SessionResult> tagAlbum(");
+        assertTrue(album.contains("int mine = ++generation;"));
+        assertTrue(album.contains("TagAlbumResolver.resolve("));
+        assertTrue(album.contains("LibraryMirror.of("));
+        int resolved = album.indexOf("TagAlbumResolver.resolve(");
+        int posted = album.indexOf("main.post(");
+        assertTrue("the mirror is read off the main looper", posted > resolved);
+        assertTrue(album.indexOf("\"superseded\"") > posted);
+        assertTrue(album.indexOf("playAlbum(") > album.indexOf("\"superseded\""));
+        assertFalse(album.contains("setMediaItems("));
+        assertTrue(body(SERVICE, "private void queue(").trim()
+            .startsWith("private void queue(PlayRequest request, List<AlbumQueue.Item> items, Uri artwork) {\n"
+                + "        savePosition();"));
+    }
+
+    @Test
+    public void a_tag_on_the_queued_album_resumes_it() throws IOException {
+        String album = body(SERVICE, "private ListenableFuture<SessionResult> tagAlbum(");
+        int same = album.indexOf("TagStart.sameQueue(");
+        assertTrue(same >= 0);
+        String resume = block(album, "if (TagStart.sameQueue(");
+        assertTrue(resume.contains("player.prepare()"));
+        assertTrue(resume.contains("player.play()"));
+        assertFalse(resume.contains("setMediaItems("));
+        assertFalse(resume.contains("seekTo"));
+        assertFalse(resume.contains("playAlbum("));
+        assertTrue(album.indexOf("TagStart.continueStart(") > same);
+        assertTrue(album.indexOf("TagStart.singleStart(") > same);
+        assertTrue("a queue ended on its unreadable last file is not resumed",
+            album.contains("finished ? Player.STATE_ENDED : player.getPlaybackState()"));
+    }
+
+    @Test
+    public void a_single_last_session_rebuilds_one_file() throws IOException {
+        String play = body(SERVICE, "private ListenableFuture<SessionResult> playAlbum(");
+        assertTrue(play.contains("AlbumQueue.only("));
+        assertTrue(play.contains("\"not_found\""));
+        String resume = body(SERVICE, "private ListenableFuture<SessionResult> resumeLast(");
+        assertTrue(resume.contains("last.single"));
+        assertTrue(resume.contains("new PlayRequest.Modes(last.shuffle, last.repeat)"));
+        String resumption = body(SERVICE,
+            "public ListenableFuture<MediaSession.MediaItemsWithStartPosition> onPlaybackResumption(");
+        assertTrue(resumption.contains("AlbumQueue.only("));
+        assertTrue(resumption.contains("current(last.album, last.tags, last.single);"));
+    }
+
+    @Test
+    public void a_single_tag_without_a_file_names_the_first_before_matching() throws IOException {
+        String album = body(SERVICE, "private ListenableFuture<SessionResult> tagAlbum(");
+        int first = album.indexOf("firstFile(resolved.album)");
+        int posted = album.indexOf("main.post(");
+        assertTrue("the album is listed off the main looper", first >= 0 && first < posted);
+        assertTrue(album.contains("tag.single && tag.file == null"));
+        int same = album.indexOf("TagStart.sameQueue(");
+        assertTrue(same > posted);
+        assertTrue("sameQueue reads the named file", album.contains("ref.albumId, tag.single, file)"));
+        assertTrue(album.contains("TagStart.singleStart(ref.albumId, file, store.last())"));
+        assertTrue(album.contains("TagStart.continueStart(file, saved)"));
+        assertTrue("the tag's track is the start of a gone file", album.contains("PlayRequest.Modes.OFF, file)"));
+        String firstFile = body(SERVICE, "private TagTrack firstFile(");
+        assertTrue(firstFile.contains("AlbumLoader.load(this, album)"));
+        assertTrue(firstFile.contains("AlbumQueue.only(listed, null)"));
+        assertTrue(firstFile.contains("PlayerCommands.codeOf(e)"));
+        assertTrue(firstFile.contains("\"empty\""));
+    }
+
+    @Test
+    public void a_queue_starts_at_the_fallback_when_its_file_is_gone() throws IOException {
+        assertTrue(body(SERVICE, "private void queue(")
+            .contains("AlbumQueue.startOf(items, request.startFile, request.positionMs,\n            request.fallbackFile)"));
+    }
+
+    @Test
+    public void a_tag_queue_plays_in_order_once() throws IOException {
+        String album = body(SERVICE, "private ListenableFuture<SessionResult> tagAlbum(");
+        assertTrue(album.contains("PlayRequest.Modes.OFF"));
+        String queue = body(SERVICE, "private void queue(");
+        int modes = queue.indexOf("if (request.modes != null)");
+        assertTrue(modes >= 0);
+        assertTrue(queue.indexOf("player.setMediaItems(") > modes);
+    }
+
+    @Test
+    public void tag_cancel_supersedes_only_the_pending_tag() throws IOException {
+        String custom = body(SERVICE, "public ListenableFuture<SessionResult> onCustomCommand(");
+        String cancel = block(custom, "if (PlayerCommands.TAG_CANCEL.equals(action))");
+        int pending = cancel.indexOf("tagPending == generation");
+        assertTrue(pending >= 0);
+        assertTrue(cancel.indexOf("++generation") > pending);
+        for (String stops : new String[] {"pause(", "stop(", "clearMediaItems("}) {
+            assertFalse(stops, cancel.contains(stops));
+        }
+        assertTrue("a cancel is no command of the person",
+            custom.indexOf("PlayerCommands.TAG_CANCEL.equals(action)") < custom.indexOf("personActed()"));
+        String connect = body(SERVICE, "public MediaSession.ConnectionResult onConnect(");
+        String own = connect.substring(connect.indexOf("if (ownApp) {"));
+        own = own.substring(0, own.indexOf('}') + 1);
+        assertTrue(own.contains("PlayerCommands.TAG_CANCEL"));
+        assertEquals(1, count(connect, "PlayerCommands.TAG_CANCEL"));
+        String tag = body(SERVICE, "private ListenableFuture<SessionResult> tag(");
+        assertTrue("the toggle's resume is pending too", tag.contains("pendingTag("));
+        assertEquals("pending while it resolves, then while it loads",
+            2, count(body(SERVICE, "private ListenableFuture<SessionResult> tagAlbum("), "pendingTag("));
+        String mark = body(SERVICE, "private void pendingTag(");
+        assertTrue(mark.contains("tagPending = generation;"));
+        assertTrue(mark.contains("if (tagPending == mark) tagPending = 0;"));
+    }
+
+    @Test
     public void saved_positions_reach_the_app_only() throws IOException {
         String src = read(SERVICE);
         assertTrue(src.contains("sendToApp(new SessionCommand(PlayerCommands.POSITION_SAVED"));
@@ -383,7 +567,7 @@ public class MediaPlaybackServiceSourceTest {
         String queue = body(SERVICE, "private void queue(");
         int saved = queue.indexOf("savePosition();");
         assertTrue(saved >= 0);
-        int made = queue.indexOf("current(request.album, request.tags);");
+        int made = queue.indexOf("current(request.album, request.tags, request.single);");
         assertTrue(made > saved);
         assertTrue(queue.indexOf("player.setMediaItems(") > made);
     }

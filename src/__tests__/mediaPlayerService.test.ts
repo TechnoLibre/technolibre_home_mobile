@@ -16,10 +16,14 @@ import type {
     AlbumRef,
     LastSession,
     MediaPlayerPluginApi,
+    MirrorAlbum,
+    MirrorRoot,
     PlayAlbumRequest,
     PlayerState,
     PlayerStringsMap,
     SavedPosition,
+    TagActionDone,
+    TagLockMode,
     TrackSkipped,
     VideoModeChange,
     VideoModeRequest,
@@ -116,7 +120,7 @@ function fakePlayer() {
     const skipListeners: ((s: TrackSkipped) => void)[] = [];
     const savedListeners: ((p: SavedPosition) => void)[] = [];
     const videoListeners: ((e: VideoModeChange) => void)[] = [];
-    const current = { state: state(), playError: null as unknown };
+    const current = { state: state(), playError: null as unknown, tagError: null as unknown };
     const level: VolumeLevel = { level: 7, max: 15 };
     const api = {
         state: vi.fn(async (): Promise<PlayerState> => current.state),
@@ -139,6 +143,13 @@ function fakePlayer() {
         forgetRoot: vi.fn(async (_o: { rootId: string }): Promise<void> => undefined),
         dismiss: vi.fn(async (): Promise<void> => undefined),
         setVideoMode: vi.fn(async (_o: VideoModeRequest): Promise<void> => undefined),
+        mirrorLibrary: vi.fn(async (_o: { roots: MirrorRoot[]; albums: MirrorAlbum[]; strings: PlayerStringsMap }): Promise<void> => undefined),
+        tagAction: vi.fn(async (_o: { text: string }): Promise<TagActionDone> => {
+            if (current.tagError !== null) throw current.tagError;
+            return { done: "session" };
+        }),
+        tagLock: vi.fn(async (): Promise<{ mode: TagLockMode }> => ({ mode: "play" })),
+        setTagLock: vi.fn(async (_o: { mode: TagLockMode }): Promise<void> => undefined),
         addListener: vi.fn(async (
             event: "state" | "trackSkipped" | "positionSaved" | "videoMode",
             fn:
@@ -233,8 +244,26 @@ describe("MediaPlayerService.playAlbum", () => {
                 full_screen: t("media.player.full_screen"),
                 move_left: t("media.native.move_left"),
                 move_right: t("media.native.move_right"),
+                tag_not_found: t("media.native.tag_not_found", { name: "{name}" }),
+                tag_ambiguous: t("media.native.tag_ambiguous", { name: "{name}" }),
+                tag_unreadable: t("media.native.tag_unreadable"),
+                tag_denied: t("media.native.tag_denied"),
+                tag_failed: t("media.native.tag_failed"),
+                tag_nothing: t("media.native.tag_nothing"),
+                tag_unlock_first: t("media.native.tag_unlock_first"),
             },
         });
+    });
+
+    it("playerStrings carries the tag texts with their {name} placeholder", () => {
+        const s = playerStrings();
+        expect(s.tag_not_found).toBe("Album introuvable : {name}");
+        expect(s.tag_ambiguous).toBe("Plusieurs albums « {name} » : ouvrez l'appli pour choisir.");
+        expect(s.tag_unreadable).toBe("Ce tag média n'est pas lisible.");
+        expect(s.tag_denied).toBe("L'accès au dossier de l'album a été retiré : ouvrez l'appli.");
+        expect(s.tag_failed).toBe("Le tag média n'a pas pu lancer la lecture.");
+        expect(s.tag_nothing).toBe("Rien ne joue.");
+        expect(s.tag_unlock_first).toBe("Déverrouillez le téléphone, puis touchez le tag à nouveau.");
     });
 
     it("a track asked starts there; a stored position resumes; from the start ignores it", async () => {
@@ -285,6 +314,23 @@ describe("MediaPlayerService snapshot", () => {
         unsubscribe();
         fake.emitState(live());
         expect(seen).toHaveLength(2);
+    });
+
+    it("start mirrors the library once and plays nothing", async () => {
+        const { fake, service, id } = await setup();
+        await service.start();
+        expect(fake.api.mirrorLibrary).toHaveBeenCalledTimes(1);
+        expect(fake.api.mirrorLibrary.mock.calls[0][0]).toEqual({
+            roots: [{ id: ROOT_ID, kind: "saf", uri: ROOT_URI, name: "Music" }],
+            albums: [{ id, rootId: ROOT_ID, relPath: "Disc 2", name: "Disc 2" }],
+            strings: playerStrings(),
+        });
+        expect(fake.api.playAlbum).not.toHaveBeenCalled();
+        expect(fake.api.play).not.toHaveBeenCalled();
+        expect(fake.api.resumeLast).not.toHaveBeenCalled();
+        await service.mirrorLibrary();
+        expect(fake.api.mirrorLibrary).toHaveBeenCalledTimes(2);
+        expect(fake.api.playAlbum).not.toHaveBeenCalled();
     });
 
     it("start reads the state once and plays nothing", async () => {
@@ -384,6 +430,19 @@ describe("MediaPlayerService commands", () => {
         expect(await service.volume("up")).toEqual({ level: 7, max: 15 });
         expect(fake.api.adjustVolume).toHaveBeenCalledWith({ direction: "up" });
     });
+
+    it("tagAction passes the text and maps a refusal to its code", async () => {
+        const { fake, service } = await setup();
+        const text = '{"t":"erplibre.media","v":1,"a":"toggle"}';
+        expect(await service.tagAction(text)).toEqual({ kind: "playing" });
+        expect(fake.api.tagAction).toHaveBeenCalledWith({ text });
+        fake.current.tagError = { code: "nothing_playing" };
+        expect(await service.tagAction(text)).toEqual({ kind: "failed", code: "nothing_playing" });
+        fake.current.tagError = new Error("x");
+        expect(await service.tagAction(text)).toEqual({ kind: "failed", code: "failed" });
+        expect(fake.api.playAlbum).not.toHaveBeenCalled();
+        expect(fake.api.play).not.toHaveBeenCalled();
+    });
 });
 
 describe("MediaPlayerService resume", () => {
@@ -394,6 +453,7 @@ describe("MediaPlayerService resume", () => {
         shuffle: false,
         repeat: "all",
         title: "Dix",
+        single: false,
     });
 
     const refOf = (id: string, rootId = ROOT_ID): AlbumRef => ({
@@ -515,6 +575,21 @@ describe("MediaPlayerService resume", () => {
         expect(service.snapshot().phase).toBe("restored");
         fake.emitState(live({ album: refOf(id) }));
         expect(service.snapshot().lastError).toBeNull();
+    });
+
+    it("a restored single session shows and resumes like any other", async () => {
+        const { fake, service, id } = await setup();
+        const alone: LastSession = { ...session(refOf(id)), single: true };
+        fake.api.lastSession.mockResolvedValue({ session: alone });
+        await service.start();
+        const s = service.snapshot();
+        expect(s.phase).toBe("restored");
+        expect(s.item?.fileName).toBe("10 a.flac");
+        expect(s.positionMs).toBe(61_000);
+        expect(s.lastError).toBeNull();
+        await service.toggle();
+        expect(fake.api.resumeLast).toHaveBeenCalledTimes(1);
+        expect(fake.api.playAlbum).not.toHaveBeenCalled();
     });
 
     it("dismiss empties the bar", async () => {

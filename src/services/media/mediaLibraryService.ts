@@ -19,6 +19,9 @@
  * its makeCover settles. A run that stops before a cover leaves that album's
  * signature unmatched, so the next run plans its cover again.
  *
+ * After each run and each removal, onIndexChanged lets the player mirror
+ * the index natively.
+ *
  * Removal and a run: every write of a run for a root goes through
  * write(rootId, fn), which checks `removed` and calls fn in the same
  * synchronous turn and keeps its promise in `inflight`. removeRoot adds the
@@ -132,6 +135,12 @@ export class MediaLibraryService {
      * is logged and the removal still resolves.
      */
     onRootRemoved: ((rootId: string) => Promise<void>) | null = null;
+    /**
+     * Called once when each run ends and at the end of each removal, so the
+     * player's native copy of the library follows the index; a rejection
+     * is logged and neither the run nor the removal fails for it.
+     */
+    onIndexChanged: (() => Promise<void>) | null = null;
 
     constructor(
         readonly store: MediaLibraryStore,
@@ -256,6 +265,7 @@ export class MediaLibraryService {
         } finally {
             this.removing.delete(id);
         }
+        await this.indexChanged();
     }
 
     /**
@@ -299,6 +309,7 @@ export class MediaLibraryService {
     private start(): Promise<ScanSummary> {
         const run = this.run().finally(() => {
             if (this.running === run) this.running = null;
+            void this.indexChanged();
         });
         this.running = run;
         return run;
@@ -325,6 +336,16 @@ export class MediaLibraryService {
         } finally {
             this.current = null;
             this.setState(IDLE);
+        }
+    }
+
+    /** Calls onIndexChanged, if set; a rejection is logged by its kind. */
+    private async indexChanged(): Promise<void> {
+        if (!this.onIndexChanged) return;
+        try {
+            await this.onIndexChanged();
+        } catch (e) {
+            warn("onIndexChanged", e);
         }
     }
 

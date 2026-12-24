@@ -48,15 +48,8 @@ final class AlbumRef {
         String rootKind = string(o, "rootKind");
         String rootUri = string(o, "rootUri");
         String relPath = string(o, "relPath");
-        if (!MediaCovers.isAlbumId(albumId) || rootId == null || rootId.isEmpty() || rootUri == null
-            || relPath == null || !safePath(relPath)) {
-            throw invalid();
-        }
-        if (SAF.equals(rootKind)) {
-            if (!rootUri.startsWith("content://")) throw invalid();
-        } else if (MEDIASTORE.equals(rootKind)) {
-            if (!MEDIASTORE_URI.equals(rootUri)) throw invalid();
-        } else {
+        if (!MediaCovers.isAlbumId(albumId) || !validRoot(rootId, rootKind, rootUri) || relPath == null
+            || !safePath(relPath)) {
             throw invalid();
         }
         return new AlbumRef(albumId, albumName == null ? "" : albumName, rootId, rootKind, rootUri, relPath);
@@ -75,6 +68,16 @@ final class AlbumRef {
             throw new IllegalStateException(e);
         }
         return o;
+    }
+
+    /**
+     * Whether a root passes parse's rule: a non-empty id, kind "saf" with a
+     * content:// URI or "mediastore" with MEDIASTORE_URI.
+     */
+    static boolean validRoot(String rootId, String rootKind, String rootUri) {
+        if (rootId == null || rootId.isEmpty() || rootUri == null) return false;
+        if (SAF.equals(rootKind)) return rootUri.startsWith("content://");
+        return MEDIASTORE.equals(rootKind) && MEDIASTORE_URI.equals(rootUri);
     }
 
     /** Whether path is "" or segments joined by « / », none empty, "." or "..". */

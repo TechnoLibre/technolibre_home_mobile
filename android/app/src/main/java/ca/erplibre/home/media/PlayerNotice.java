@@ -33,11 +33,16 @@ import ca.erplibre.home.R;
  * opens the app, where the person resumes by hand. resumeFailedNotice
  * builds that notice alone, for a service that must show it in the
  * foreground before it stops.
+ *
+ * tagFailed posts, under TAG_FAILED_ID, what a media tag touched with the
+ * app closed could not do (album not found, folder access withdrawn…),
+ * on the same channel; one tap opens the app.
  */
 final class PlayerNotice {
 
     static final int ID = 9401;
     static final int RESUME_FAILED_ID = 9402;
+    static final int TAG_FAILED_ID = 9403;
     static final String CHANNEL_ID = "erplibre_media";
 
     private PlayerNotice() {}
@@ -82,6 +87,35 @@ final class PlayerNotice {
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
         }
         return b.build();
+    }
+
+    /**
+     * Says text on the player's channel (made first, in the mirrored
+     * language) under TAG_FAILED_ID, when the app may post notifications:
+     * a later tag's notice replaces an earlier one. The notice opens the
+     * app and goes away once touched. Any thread.
+     */
+    static void tagFailed(Context c, PlayerStrings strings, String text) {
+        NotificationManagerCompat manager = NotificationManagerCompat.from(c);
+        if (!manager.areNotificationsEnabled()) return;
+        ForegroundNotice.ensureChannel(c, channel(strings.get("channel")));
+        NotificationCompat.Builder b = new NotificationCompat.Builder(c, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_media_play)
+            .setContentText(text)
+            .setStyle(new NotificationCompat.BigTextStyle().bigText(text))
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_ERROR)
+            .setPriority(NotificationCompat.PRIORITY_LOW);
+        Intent launch = c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
+        if (launch != null) {
+            b.setContentIntent(PendingIntent.getActivity(c, TAG_FAILED_ID, launch,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
+        }
+        try {
+            manager.notify(TAG_FAILED_ID, b.build());
+        } catch (SecurityException e) {
+            // The notification permission was withdrawn after the check: nothing to say it with.
+        }
     }
 
     /** Media3's provider under ID and CHANNEL_ID, titled by AlbumQueue.title. */

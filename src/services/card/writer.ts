@@ -51,7 +51,10 @@ export type WriterError =
   | "not_synced"
   | "no_records"
   | "missing_ssid"
-  | "missing_password";
+  | "missing_password"
+  | "no_album"
+  | "media_too_long"
+  | "media_unsupported_name";
 
 /**
  * Which phones other than the writer's read a content alone on a card,
@@ -72,8 +75,10 @@ export type WriterCompose = { ok: true; contents: CardContent[] } | { ok: false;
  * than adding a content. `media` lists the media the writer is offered on.
  * `recognize` turns one of its own contents back into a draft, or returns
  * null for any other content. `reach` is null when the draft's contents are
- * not the writer's own kind and say nothing fixed. `offersOpenApp` and
- * `wantsFirst` concern NFC only.
+ * not the writer's own kind and say nothing fixed. `offersOpenApp`,
+ * `wantsFirst` and `firstHintKey` concern NFC only: `firstHintKey` is the
+ * i18n key of the hint shown when a content that wants to come first is not
+ * first, `nfc.write.json_first` when the writer gives none.
  */
 export interface WriterLogic<D> {
   id: string;
@@ -95,6 +100,7 @@ export interface WriterLogic<D> {
   offersOpenApp(draft: D): boolean;
   reach(draft: D, medium: Medium): WriterReach | null;
   wantsFirst?(draft: D): boolean;
+  firstHintKey?: string;
   recognize?(c: CardContent): D | null;
 }
 

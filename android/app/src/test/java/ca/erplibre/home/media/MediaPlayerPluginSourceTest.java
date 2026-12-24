@@ -21,10 +21,13 @@ import java.util.regex.Pattern;
  * for the main looper; the service is bound only for a command, or when it
  * already runs; a disconnection releases the controller and says the
  * player is inactive; the volume is the music stream's; an album is sent as
- * one JSON custom command. The saved positions and the last session are
- * read from the player's prefs without binding the service; forgetting a
+ * one JSON custom command. A media tag's volume steps the stream without
+ * the service, and only its other actions reach the session. The saved positions and the last session are
+ * read from the player's prefs without binding the service, the last
+ * session with whether it is one song alone; forgetting a
  * root or putting the last queue away writes the prefs directly when no
- * service runs. The video overlay plays a closed video as sound only,
+ * service runs, and the library's mirror and the tags' locked-phone mode
+ * are written to prefs without binding it. The video overlay plays a closed video as sound only,
  * leaves full screen with Back, snaps and taps its floating window, names
  * and sizes its buttons, offers TalkBack its moves and stays over the
  * WebView's own rect. Every plugin method has its bridge function, and the
@@ -82,7 +85,7 @@ public class MediaPlayerPluginSourceTest {
             methods++;
             assertTrue(m.group(1) + " is in the bridge", bridge.contains(m.group(1) + "("));
         }
-        assertEquals("the plugin declares its eighteen methods", 18, methods);
+        assertEquals("the plugin declares its twenty-two methods", 22, methods);
     }
 
     @Test
@@ -126,10 +129,28 @@ public class MediaPlayerPluginSourceTest {
 
     @Test
     public void volume_is_the_music_stream() throws IOException {
-        String adjust = body(PLUGIN, "public void adjustVolume(PluginCall call)");
-        assertTrue(adjust.contains("AudioManager.STREAM_MUSIC"));
-        assertTrue(adjust.contains("VolumeStep.adjustOf("));
-        assertTrue(adjust.contains("AudioManager.FLAG_SHOW_UI"));
+        assertTrue(body(PLUGIN, "public void adjustVolume(PluginCall call)").contains("stepVolume(call, "));
+        String step = body(PLUGIN, "private void stepVolume(");
+        assertTrue(step.contains("adjustStreamVolume(AudioManager.STREAM_MUSIC"));
+        assertTrue(step.contains("VolumeStep.adjustOf("));
+        assertTrue(step.contains("AudioManager.FLAG_SHOW_UI"));
+    }
+
+    @Test
+    public void tag_action_steps_the_volume_without_the_service() throws IOException {
+        String tag = body(PLUGIN, "public void tagAction(PluginCall call)");
+        assertTrue(tag.contains("MediaTag.parse("));
+        assertTrue(tag.contains("TagRoute.of("));
+        assertTrue(tag.contains("MediaPlaybackService.running()"));
+        int session = tag.indexOf("case SESSION:");
+        assertTrue("the session case exists", session >= 0);
+        assertTrue("the volume is stepped before the session case",
+            tag.indexOf("stepVolume(call, ") >= 0 && tag.indexOf("stepVolume(call, ") < session);
+        assertTrue("only the session case binds", tag.indexOf("onMain(") > session);
+        assertEquals(1, count(tag, "onMain("));
+        assertTrue(tag.substring(session).contains("PlayerCommands.TAG"));
+        assertTrue(tag.substring(session).contains("PlayerCommands.KEY_JSON"));
+        assertTrue(tag.contains("\"nothing_playing\""));
     }
 
     @Test
@@ -165,6 +186,13 @@ public class MediaPlayerPluginSourceTest {
     }
 
     @Test
+    public void last_session_says_whether_it_is_single() throws IOException {
+        String last = body(PLUGIN, "public void lastSession(PluginCall call)");
+        assertTrue(last.contains(".put(\"single\", last.single)"));
+        assertTrue(read(BRIDGE).contains("single: boolean;"));
+    }
+
+    @Test
     public void forget_root_without_a_service_writes_the_prefs() throws IOException {
         String forget = body(PLUGIN, "public void forgetRoot(PluginCall call)");
         assertTrue(forget.contains("MediaPlaybackService.running()"));
@@ -174,6 +202,33 @@ public class MediaPlayerPluginSourceTest {
         assertTrue(dismiss.contains("MediaPlaybackService.running()"));
         assertTrue(dismiss.contains(".clearLast()"));
         assertTrue(dismiss.contains("PlayerCommands.DISMISS"));
+    }
+
+    @Test
+    public void mirror_library_writes_prefs_without_binding_the_service() throws IOException {
+        String mirror = body(PLUGIN, "public void mirrorLibrary(PluginCall call)");
+        assertTrue(mirror.contains("LibraryMirror"));
+        assertTrue(mirror.contains("PlayerStrings.write"));
+        assertTrue(mirror.contains("mirrors.execute("));
+        assertFalse(mirror.contains("connect()"));
+        assertFalse(mirror.contains("onMain("));
+        assertFalse(mirror.contains("sendCustomCommand("));
+    }
+
+    @Test
+    public void the_tag_lock_mode_is_in_the_prefs_without_binding_the_service() throws IOException {
+        String read = body(PLUGIN, "public void tagLock(PluginCall call)");
+        assertTrue(read.contains("TagLock.read(PlayerPrefs.of("));
+        String write = body(PLUGIN, "public void setTagLock(PluginCall call)");
+        int check = write.indexOf("TagLock.isMode(");
+        int reject = write.indexOf("call.reject(INVALID, INVALID)");
+        int store = write.indexOf("TagLock.write(PlayerPrefs.of(");
+        assertTrue("another mode is refused before any write", check >= 0 && reject > check && store > reject);
+        for (String method : new String[] {read, write}) {
+            assertFalse(method.contains("connect()"));
+            assertFalse(method.contains("onMain("));
+            assertFalse(method.contains("sendCustomCommand("));
+        }
     }
 
     @Test

@@ -1,6 +1,10 @@
 // NDEF record codec and message size, pure (no Capacitor, no DOM).
 // WireRecord is the plugin's format: type, id and payload as base64.
 
+import { MEDIA_TAG_TYPE } from "../media/mediaTag";
+
+export { MEDIA_TAG_TYPE };
+
 export const TNF = {
   EMPTY: 0,
   WELL_KNOWN: 1,
@@ -42,6 +46,9 @@ export type DecodedRecord =
   | { kind: "json"; text: string }
   | { kind: "aar"; pkg: string }
   | { kind: "open_app" }
+  // A media tag record: `text` is its payload decoded as the Java reader
+  // decodes it (mediaText), which parseMediaTag has not checked yet.
+  | { kind: "media"; text: string }
   | { kind: "uri"; uri: string }
   | { kind: "empty" }
   | { kind: "other"; tnf: number; type: string; hex: string; text: string | null };
@@ -169,11 +176,30 @@ export function openAppRecord(): NdefRecord {
   return { tnf: TNF.EXTERNAL, type: utf8(OPEN_APP_TYPE), id: new Uint8Array(), payload: new Uint8Array([OPEN_APP_VERSION]) };
 }
 
+// Media tag: external type MEDIA_TAG_TYPE, the tag's text as UTF-8 payload.
+// First on the card, it is the record Android dispatches on; the text is not
+// checked here (parseMediaTag).
+export function mediaTagRecord(text: string): NdefRecord {
+  return { tnf: TNF.EXTERNAL, type: utf8(MEDIA_TAG_TYPE), id: new Uint8Array(), payload: utf8(text) };
+}
+
 // Strict UTF-8 decode; null when the bytes are not valid UTF-8 or hold U+FFFD.
 function strictText(b: Uint8Array): string | null {
   try {
     const s = new TextDecoder("utf-8", { fatal: true }).decode(b);
     return s.includes("�") ? null : s;
+  } catch {
+    return null;
+  }
+}
+
+// A media tag's payload decoded as Java's UTF-8 CharsetDecoder with REPORT
+// does: null for malformed bytes, a leading BOM kept as U+FEFF and a literal
+// U+FFFD kept, so parseMediaTag refuses or accepts the same text as the
+// native reader.
+function mediaText(b: Uint8Array): string | null {
+  try {
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(b);
   } catch {
     return null;
   }
@@ -222,6 +248,11 @@ export function decodeRecord(r: NdefRecord): DecodedRecord {
   }
   // Any payload: a later version of the marker still opens the app.
   if (r.tnf === TNF.EXTERNAL && sameBytes(r.type, OPEN_APP_TYPE)) return { kind: "open_app" };
+  // Decoded as the Java reader decodes it: malformed UTF-8 stays `other`.
+  if (r.tnf === TNF.EXTERNAL && sameBytes(r.type, MEDIA_TAG_TYPE)) {
+    const text = mediaText(r.payload);
+    if (text !== null) return { kind: "media", text };
+  }
   return {
     kind: "other",
     tnf: r.tnf,

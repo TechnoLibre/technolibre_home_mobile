@@ -10,7 +10,9 @@ import type { MediaKind, MediaRootKind } from "../services/media/mediaLibrarySto
  * (started by a headset or Android's media card); state() with no service
  * answers an inactive state without binding it, and nothing here plays
  * without a call to playAlbum(), play() or resumeLast(). positions() and
- * lastSession() read the phone's storage, never the service.
+ * lastSession() read the phone's storage, never the service, and
+ * mirrorLibrary() writes there; so do tagLock() and setTagLock(), the mode
+ * of a media tag touched on a locked phone.
  *
  * Video: setVideoMode() places the current video in a native view above
  * the WebView, which reads files of any size in place: "inline" over the
@@ -25,8 +27,9 @@ import type { MediaKind, MediaRootKind } from "../services/media/mediaLibrarySto
  * file the library's guard refuses), "empty" (the folder holds no media
  * any more), "superseded" (a Stop, a pause or another album came while
  * this one was loading), "unavailable" (no connection to the service
- * within 5 s), "no_session" (resumeLast() with no last session), "failed"
- * (anything else).
+ * within 5 s), "no_session" (resumeLast() with no last session),
+ * "nothing_playing" (a media tag's play/pause, next or previous with
+ * nothing to act on), "failed" (anything else).
  */
 
 export type RepeatMode = "off" | "all" | "one";
@@ -47,8 +50,9 @@ export interface AlbumRef {
 /**
  * Texts the native side shows without the WebView: the notification
  * channel's name, the Stop button, the notice of a resume Android refused,
- * and the labels of the video window, of its buttons and of its TalkBack
- * actions.
+ * the labels of the video window, of its buttons and of its TalkBack
+ * actions, and the notices of a media tag (tag_*), where "{name}" stands
+ * for the album name the tag carries and is replaced natively.
  */
 export interface PlayerStringsMap {
     channel: string;
@@ -61,6 +65,29 @@ export interface PlayerStringsMap {
     full_screen: string;
     move_left: string;
     move_right: string;
+    tag_not_found: string;
+    tag_ambiguous: string;
+    tag_unreadable: string;
+    tag_denied: string;
+    tag_failed: string;
+    tag_nothing: string;
+    tag_unlock_first: string;
+}
+
+/** A root of the library as mirrored natively: its id, kind, URI (tree or "mediastore:external") and name. */
+export interface MirrorRoot {
+    id: string;
+    kind: MediaRootKind;
+    uri: string;
+    name: string;
+}
+
+/** An album of the library as mirrored natively: its id, root, folder path under the root and name. */
+export interface MirrorAlbum {
+    id: string;
+    rootId: string;
+    relPath: string;
+    name: string;
 }
 
 /**
@@ -160,8 +187,9 @@ export interface SavedPosition {
 
 /**
  * The last queue the service kept: its album, the file and position to
- * resume at, its modes, and the title of that file (tag, else file name
- * without extension).
+ * resume at, its modes, the title of that file (tag, else file name
+ * without extension), and whether that file alone was queued (single: a
+ * song a media tag played alone, which resumes alone).
  */
 export interface LastSession {
     album: AlbumRef;
@@ -170,6 +198,7 @@ export interface LastSession {
     shuffle: boolean;
     repeat: RepeatMode;
     title: string;
+    single: boolean;
 }
 
 /** The music stream's volume, 0 to max steps. */
@@ -177,6 +206,23 @@ export interface VolumeLevel {
     level: number;
     max: number;
 }
+
+/**
+ * What a media tag's action did: "volume" stepped the music stream (with
+ * its new level and max), "session" went to the player's service.
+ */
+export interface TagActionDone {
+    done: "volume" | "session";
+    level?: number;
+    max?: number;
+}
+
+/**
+ * What a media tag touched on a locked phone does: "play" runs it over the
+ * lock screen and the phone stays locked; "unlock" asks Android to unlock
+ * first and runs it only once unlocked.
+ */
+export type TagLockMode = "play" | "unlock";
 
 export interface MediaPlayerPluginApi {
     /** The player's state; inactive, without binding, when the service does not run. */
@@ -217,6 +263,28 @@ export interface MediaPlayerPluginApi {
      * the window and binds nothing.
      */
     setVideoMode(o: VideoModeRequest): Promise<void>;
+    /**
+     * Copies the library's roots and albums (at most 20 000) and the
+     * player's texts into the phone's storage, where a media tag read with
+     * the app closed finds its album; binds nothing and plays nothing.
+     * Rejects "invalid_arguments" for a missing list or more albums.
+     */
+    mirrorLibrary(o: { roots: MirrorRoot[]; albums: MirrorAlbum[]; strings: PlayerStringsMap }): Promise<void>;
+    /**
+     * Runs the action of a media tag's text as a tag touched with the app
+     * closed does: volume down or up steps the music stream without the
+     * service; next and previous with no service reject "nothing_playing";
+     * the other actions go to the service, which parses the text again.
+     * Rejects "invalid_arguments" for a text that is not a media tag.
+     */
+    tagAction(o: { text: string }): Promise<TagActionDone>;
+    /** The locked-phone mode of the media tags, "play" when none was chosen; reads the phone's storage. */
+    tagLock(): Promise<{ mode: TagLockMode }>;
+    /**
+     * Stores the locked-phone mode, read natively by a tag touched with the
+     * app closed; binds nothing. Rejects "invalid_arguments" for another mode.
+     */
+    setTagLock(o: { mode: TagLockMode }): Promise<void>;
     addListener(event: "state", fn: (s: PlayerState) => void): Promise<PluginListenerHandle>;
     addListener(event: "trackSkipped", fn: (s: TrackSkipped) => void): Promise<PluginListenerHandle>;
     /**

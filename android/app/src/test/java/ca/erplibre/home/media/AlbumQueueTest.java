@@ -1,6 +1,7 @@
 package ca.erplibre.home.media;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import org.json.JSONArray;
@@ -20,7 +21,8 @@ import java.util.List;
 /**
  * The native queue holds the files the album page shows, in the order it
  * shows them: the scan's filters and NaturalOrder.compareFiles, over a
- * folder's listing or a MediaStore folder alike.
+ * folder's listing or a MediaStore folder alike. A song played alone
+ * keeps only its own file.
  */
 public class AlbumQueueTest {
 
@@ -117,6 +119,28 @@ public class AlbumQueueTest {
         AlbumQueue.Start none = AlbumQueue.startOf(twoFlacs(), null, 61_000);
         assertEquals(0, none.index);
         assertEquals(0L, none.positionMs);
+    }
+
+    @Test
+    public void start_of_a_missing_file_falls_back_at_zero() {
+        AlbumQueue.Start back = AlbumQueue.startOf(twoFlacs(), "gone.flac", 61_000, "10 a.flac");
+        assertEquals(1, back.index);
+        assertEquals(0L, back.positionMs);
+        AlbumQueue.Start kept = AlbumQueue.startOf(twoFlacs(), "2 b.flac", 61_000, "10 a.flac");
+        assertEquals(0, kept.index);
+        assertEquals(61_000L, kept.positionMs);
+        AlbumQueue.Start neither = AlbumQueue.startOf(twoFlacs(), "gone.flac", 61_000, "also gone.flac");
+        assertEquals(0, neither.index);
+        assertEquals(0L, neither.positionMs);
+    }
+
+    @Test
+    public void only_keeps_the_named_file_or_the_first() {
+        List<AlbumQueue.Item> items = twoFlacs();
+        assertEquals(Collections.singletonList("10 a.flac"), names(AlbumQueue.only(items, "10 a.flac")));
+        assertEquals(Collections.singletonList("2 b.flac"), names(AlbumQueue.only(items, null)));
+        assertTrue(AlbumQueue.only(items, "gone.flac").isEmpty());
+        assertTrue(AlbumQueue.only(Collections.<AlbumQueue.Item>emptyList(), null).isEmpty());
     }
 
     @Test

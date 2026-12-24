@@ -106,6 +106,20 @@ describe("golden NFC bytes", () => {
     });
   }
 
+  it("a media tag content", () => {
+    // The control example of the media tag format: 41 bytes of text, an NDEF message of 61.
+    const record = toNdef({ kind: "media", text: '{"t":"erplibre.media","v":1,"a":"toggle"}' });
+    expect({ wire: toWire(record), size: messageSize([record]) }).toEqual({
+      wire: {
+        tnf: 4,
+        type: "ZXJwbGlicmUuY2E6bWVkaWE=",
+        id: "",
+        payload: "eyJ0IjoiZXJwbGlicmUubWVkaWEiLCJ2IjoxLCJhIjoidG9nZ2xlIn0=",
+      },
+      size: 61,
+    });
+  });
+
   it("measurePart contact and note", () => {
     const measures = {
       tel: measurePart(contactWriter, CONTACT_FULL, "tel", "nfc"),

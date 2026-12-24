@@ -59,6 +59,17 @@ public class PlayerStringsTest {
     }
 
     @Test
+    public void the_media_tag_texts_fall_back_to_french() {
+        PlayerStrings s = new PlayerStrings(null);
+        assertEquals("Album introuvable : {name}", s.get("tag_not_found"));
+        assertEquals("Plusieurs albums « {name} » : ouvrez l'appli pour choisir.", s.get("tag_ambiguous"));
+        assertEquals("Ce tag média n'est pas lisible.", s.get("tag_unreadable"));
+        assertEquals("L'accès au dossier de l'album a été retiré : ouvrez l'appli.", s.get("tag_denied"));
+        assertEquals("Le tag média n'a pas pu lancer la lecture.", s.get("tag_failed"));
+        assertEquals("Rien ne joue.", s.get("tag_nothing"));
+    }
+
+    @Test
     public void a_mirrored_value_wins_unless_empty() {
         Map<String, String> mirrored = new HashMap<>();
         mirrored.put("stop", "Stop");
