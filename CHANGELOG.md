@@ -21,6 +21,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and the full-screen view of a note's photo offer « Send to a phone ».
 - **Send by NFC from any app** — « ERPLibre — send by NFC » in Android's
   share menu, for a picture or a song.
+- **Shrink a photo before sending it by NFC** — a photo above the NFC
+  threshold can be shrunk to 2048 px on its long side (its location and
+  camera data are dropped) to stay on NFC.
 - **Model import from a file** — with no internet, Options › Transcription
   and Options › Translation offer « Import a file » beside each model's
   download: a `ggml-<model>.bin` for Whisper, a `.zip` holding

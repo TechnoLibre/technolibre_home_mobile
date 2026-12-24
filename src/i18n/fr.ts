@@ -5095,5 +5095,9 @@ export const translations: Record<string, string> = {
   "nfc_transfer.send.connected_to": "Envoi à {name}",
   "nfc_transfer.send_by_nfc": "Envoyer à un téléphone",
   "nfc_transfer.send_track": "Envoyer « {title} » à un téléphone",
+  "nfc_transfer.reduce.ask": "Cette photo fait {size} : la réduire (2048 px de côté) pour l'envoyer vite en NFC ?",
+  "nfc_transfer.reduce.yes": "Réduire",
+  "nfc_transfer.reduce.no": "Envoyer telle quelle",
+  "nfc_transfer.reduce.still_large": "Encore {size} après réduction : l'envoi sera plus long ou passera par le Wi-Fi Direct.",
   ...(__CALL_SPIKE__ ? CALL_PROBE_TRANSLATIONS : {}),
 };

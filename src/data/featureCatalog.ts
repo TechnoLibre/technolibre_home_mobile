@@ -12078,7 +12078,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "the file once, off the main thread, into the app's private work folder, outside "
                         + "backups and never emptied by Android, hashing and counting it as it goes; the type "
                         + "read from the copy's bytes, not the provider's, is the one announced, and anything "
-                        + "but a picture or a sound is refused. A local path is sent only from the app's own "
+                        + "but a picture or a sound is refused. A newer file or a cancel cuts a copy still "
+                        + "running, and so do 30 s without a byte from the source, so a provider that never "
+                        + "answers holds no later file. A local path is sent only from the app's own "
                         + "folders. Arming offers that copy to the card emulation service while the app is in "
                         + "front: leaving it stops new sessions (a transfer under way goes on), and coming back "
                         + "lets them in again. From Android 15 an armed phone looks for no tag meanwhile, so it "
@@ -12098,7 +12100,10 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "de l'app, hors des sauvegardes et jamais vidé par Android, en le hachant et en le "
                         + "comptant au passage ; le type lu dans les octets de la copie, et non celui du "
                         + "fournisseur, est celui annoncé, et tout ce qui n'est ni une image ni un son est "
-                        + "refusé. Un chemin local n'est envoyé que depuis les dossiers de l'app elle-même. "
+                        + "refusé. Un fichier plus récent ou une annulation coupe une copie encore en cours, de "
+                        + "même que 30 s sans un octet de la source : un fournisseur qui ne répond jamais ne "
+                        + "retient aucun fichier suivant. Un chemin local n'est envoyé que depuis les dossiers "
+                        + "de l'app elle-même. "
                         + "Armer offre cette copie au service d'émulation de carte tant que l'app est au "
                         + "premier plan : la quitter arrête les nouvelles sessions (un transfert en cours "
                         + "continue), et y revenir les laisse entrer de nouveau. Dès Android 15, un téléphone "
@@ -12355,6 +12360,48 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "android/app/src/test/java/ca/erplibre/home/nfctransfer/NfcTransferPluginSourceTest.java",
                     "src/__tests__/nfcTransferShare.test.ts",
                     "src/__tests__/nfcTransferSend.test.ts",
+                ],
+            },
+            {
+                id: "nfc-transfer.reduce",
+                label: { en: "Shrink a photo before sending it by NFC", fr: "Réduire une photo avant de l'envoyer par NFC" },
+                description: {
+                    en: "A photo above the NFC threshold can be shrunk to 2048 px on its long side to stay on NFC.",
+                    fr: "Une photo au-dessus du seuil NFC peut être réduite à 2048 px de côté pour rester en NFC.",
+                },
+                howItWorks: {
+                    en: "When the file prepared on the send screen is a picture above this phone's NFC threshold "
+                        + "and larger than 2048 px on its long side, the screen asks whether to shrink it, with its "
+                        + "size; a GIF or an animated WebP is never offered, its frames would be lost. « Shrink » "
+                        + "decodes it at a reduced scale, brings its long side to 2048 px, turns it as its EXIF "
+                        + "orientation says, and writes a JPEG at quality 85 (a WebP stays a WebP, a transparent "
+                        + "picture is drawn on white for the JPEG) as a new copy in the app's private folder, which "
+                        + "replaces the original copy; no EXIF is written, so the location and camera data are "
+                        + "dropped. The new size is shown, with a note when it is still above the threshold. "
+                        + "« Send as is » sends the original. A photo that cannot be decoded keeps the original "
+                        + "ready, with the reason.",
+                    fr: "Quand le fichier préparé sur l'écran d'envoi est une image au-dessus du seuil NFC de ce "
+                        + "téléphone et de plus de 2048 px sur son grand côté, l'écran demande s'il faut la réduire, "
+                        + "avec sa taille ; un GIF ou un WebP animé n'est jamais proposé, ses images seraient "
+                        + "perdues. « Réduire » la décode à échelle réduite, ramène son grand côté à 2048 px, la "
+                        + "tourne comme le dit son orientation EXIF et écrit un JPEG de qualité 85 (un WebP reste un "
+                        + "WebP, une image transparente est dessinée sur du blanc pour le JPEG) comme nouvelle copie "
+                        + "dans le dossier privé de l'appli, qui remplace la copie d'origine ; aucun EXIF n'est "
+                        + "écrit, la position et les données d'appareil photo partent donc. La nouvelle taille "
+                        + "s'affiche, avec une note quand elle reste au-dessus du seuil. « Envoyer telle quelle » "
+                        + "envoie l'originale. Une photo qui ne peut pas être décodée garde l'originale prête, avec "
+                        + "la raison.",
+                },
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/ReduceMath.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/ImageReducer.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/NfcTransferPlugin.java",
+                    "src/components/nfc_transfer/send/nfc_transfer_send_component.ts",
+                ],
+                tests: [
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/ReduceMathTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/NfcTransferPluginSourceTest.java",
+                    "src/__tests__/nfcTransferReduce.test.ts",
                 ],
             },
         ],

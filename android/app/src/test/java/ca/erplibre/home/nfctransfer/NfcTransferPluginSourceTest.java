@@ -19,7 +19,8 @@ import org.junit.Test;
  * the NFC service to run. A -PnoNfcTransfer build rejects every method but
  * getStatus with « removed »; reader mode reads NFC-A and B with no NDEF
  * check and is off while paused, never on for a sender; a file is
- * prepared off the main thread; the storage grant of Android 7 to 9 is
+ * prepared, and a photo shrunk, off the main thread, the shrunk copy
+ * replacing only the file still prepared; the storage grant of Android 7 to 9 is
  * asked before any contact; pausing stops new sender sessions and keeps
  * the sender in its slot, and a resume undoes only that stop, never arming
  * again; from Android 15 a resumed sender polls for no tag, through one
@@ -145,10 +146,50 @@ public class NfcTransferPluginSourceTest {
     @Test
     public void prepare_off_the_main_thread() throws Exception {
         String src = source();
-        assertTrue(src.contains("private final ExecutorService prep"));
+        assertTrue(src.contains("private final ExecutorService copies"));
         String prepare = body(src, "public void prepareSend(PluginCall call)");
-        assertTrue(prepare, prepare.contains("prep.execute("));
+        assertTrue(prepare, prepare.contains("copies.execute("));
         assertFalse(prepare, prepare.contains("SendPrep.copy("));
+    }
+
+    @Test
+    public void a_stalled_or_replaced_copy_holds_nothing() throws Exception {
+        String src = source();
+        // Each copy has its own thread: a provider that never answers blocks no later call.
+        assertTrue(src.contains("Executors.newCachedThreadPool(r -> new Thread(r, \"nfc-transfer-copy\"))"));
+        String prepareSend = body(src, "public void prepareSend(PluginCall call)");
+        assertFalse(prepareSend, prepareSend.contains("prep.execute("));
+        before(prepareSend, "ticket = newCopy();", "copies.execute(");
+        String newCopy = body(src, "private static long newCopy()");
+        before(newCopy, "copyStream = null;", "return ++copyTicket;");
+        assertTrue(body(src, "public void cancelSend(PluginCall call)").contains("newCopy();"));
+        String prepare = body(src, "private void prepare(PluginCall call, String text, long threshold, long ticket)");
+        before(prepare, "new SendPrep.Watched(", "SendPrep.copy(watched,");
+        before(prepare, "copyStream = watched;", "SendPrep.copy(watched,");
+        before(prepare, "scheduleWithFixedDelay(watched::cutIfStalled", "SendPrep.copy(watched,");
+        before(prepare, "SendPrep.copy(watched,", "watch.cancel(false);");
+        // A copy replaced or cancelled meanwhile is dropped, never made the prepared file.
+        before(prepare, "if (ticket != copyTicket) throw new Refusal(\"read_failed\");", "keepPrepared(f);");
+        assertTrue(body(src, "private static Set<String> liveIds()").contains("copyId"));
+    }
+
+    @Test
+    public void reduce_off_the_main_thread_and_only_for_the_file_still_prepared() throws Exception {
+        String src = source();
+        String reduce = body(src, "public void reduceImage(PluginCall call)");
+        assertTrue(reduce, reduce.contains("prep.execute("));
+        assertFalse(reduce, reduce.contains("ImageReducer.reduce("));
+        String shrink = body(src, "private void shrink(PluginCall call, String sendId)");
+        before(shrink, "prepared.sendId.equals(sendId)", "ImageReducer.reduce(");
+        // The result replaces the original only if no cancel or other file came during the work.
+        before(shrink, "if (prepared != in) throw new Refusal(\"unknown_send\");", "keepPrepared(reduced);");
+        assertTrue(shrink, shrink.contains("OutOfMemoryError"));
+        before(shrink, "finally", "deleteQuietly(reduced.file)");
+        String prepare = body(src, "private void prepare(PluginCall call, String text, long threshold, long ticket)");
+        assertTrue(prepare, prepare.contains("reducible(f, type.family, threshold, copied.head())"));
+        String reducible = body(src, "private static boolean reducible(SendFile f, String family, long threshold");
+        before(reducible, "threshold < 0", "ImageReducer.bounds(");
+        before(reducible, "ReduceMath.animatedWebp(head)", "ImageReducer.bounds(");
     }
 
     @Test
@@ -326,9 +367,10 @@ public class NfcTransferPluginSourceTest {
 
     @Test
     public void prepare_answers_every_fault() throws Exception {
-        String prepare = body(source(), "private void prepare(PluginCall call, String text)");
+        String prepare = body(source(), "private void prepare(PluginCall call, String text, long threshold, long ticket)");
         assertTrue(prepare, prepare.contains("catch (IOException | RuntimeException e)"));
-        before(prepare, "catch (IOException | RuntimeException e)", "\"read_failed\"");
+        String fault = prepare.substring(prepare.indexOf("catch (IOException | RuntimeException e)"));
+        assertTrue(fault, fault.contains("call.reject(\"read_failed\", \"read_failed\");"));
         assertTrue(prepare, prepare.contains("finally"));
     }
 
@@ -451,7 +493,7 @@ public class NfcTransferPluginSourceTest {
         before(take, "Uri data = Uri.parse(received.toString());", "ShareForward.readable(data.getScheme(), data.getAuthority()");
         before(take, "ShareForward.readable(", "uri = data.toString();");
         String prepareSend = body(src, "public void prepareSend(PluginCall call)");
-        before(prepareSend, "SHARE_ORIGIN.equals(call.getString(\"origin\"))", "prep.execute(");
+        before(prepareSend, "SHARE_ORIGIN.equals(call.getString(\"origin\"))", "copies.execute(");
         assertTrue(prepareSend, prepareSend.contains("ShareForward.foreign(parsed.getScheme(), parsed.getAuthority(), "
             + "getContext().getPackageName())"));
         assertTrue(src.contains("private static final String SHARE_ORIGIN = \"share\";"));

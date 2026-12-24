@@ -32,11 +32,12 @@ import { formatBytes } from "../../../utils/formatBytes";
 /**
  * What the screen shows; the root's data-state. unavailable: not Android;
  * removed: a -PnoNfcTransfer build; no_hce: a phone that cannot emulate a
- * card, so it cannot send. arm_expired also stands for too_many_attempts
- * (state.pause tells which).
+ * card, so it cannot send. reduce: a photo just prepared that may be
+ * shrunk, the question asked. arm_expired also stands for
+ * too_many_attempts (state.pause tells which).
  */
 export type SendView =
-	| "unavailable" | "removed" | "no_hce" | "empty" | "preparing" | "ready" | "armed" | "arm_expired"
+	| "unavailable" | "removed" | "no_hce" | "empty" | "preparing" | "reduce" | "ready" | "armed" | "arm_expired"
 	| "other_receiver" | "connected" | "peer_deciding" | "sending" | "link_lost" | "done" | "refused" | "failed"
 	| "cancelled";
 
@@ -89,7 +90,13 @@ interface SendState {
  * -PnoNfcTransfer build, or a phone without card emulation, is said so,
  * with no picker and nothing prepared. Otherwise it listens to the
  * plugin's "transfer" events (send role only) and prepares the request,
- * or offers the picker. « Envoyer » arms the prepared file with the
+ * or offers the picker. A photo above the NFC threshold and larger than
+ * 2048 px (prepareSend's `reducible`, measured against the sender's
+ * threshold) brings a question first: « Réduire » shrinks it natively and
+ * shows the new copy ready, with a note when it is still above the
+ * threshold; « Envoyer telle quelle » arms the original at once; a
+ * failure of the shrinking keeps the original ready with its reason.
+ * « Envoyer » arms the prepared file with the
  * transfer settings (device check, announced name); the screen stays on
  * from then until the session ends (keep-awake read first, given back as
  * it was, released while the app is paused).
@@ -158,6 +165,24 @@ export class NfcTransferSendComponent extends EnhancedComponent {
 
         <t t-elif="state.view === 'preparing'">
           <p class="nfc-transfer-send__message" t-esc="t('nfc_transfer.send.preparing')" />
+        </t>
+
+        <t t-elif="state.view === 'reduce' and state.file">
+          <div id="nfc-transfer-file" class="nfc-transfer-send__card">
+            <p class="nfc-transfer-send__name" t-esc="state.file.name" />
+            <p class="nfc-transfer-send__meta">
+              <span t-esc="familyLabel" /> · <span t-esc="size(state.file.size)" />
+            </p>
+          </div>
+          <div class="nfc-transfer-send__question" role="group" aria-labelledby="nfc-transfer-reduce-ask">
+            <p id="nfc-transfer-reduce-ask" class="nfc-transfer-send__message" t-esc="reduceAsk" />
+            <div class="nfc-transfer-send__actions">
+              <button type="button" id="nfc-transfer-reduce-no" class="nfc__btn"
+                      t-on-click="sendAsIs" t-esc="t('nfc_transfer.reduce.no')" />
+              <button type="button" id="nfc-transfer-reduce-yes" class="nfc__btn nfc__btn--primary"
+                      t-on-click="reduce" t-esc="t('nfc_transfer.reduce.yes')" />
+            </div>
+          </div>
         </t>
 
         <t t-elif="state.view === 'ready' and state.file">
@@ -293,6 +318,8 @@ export class NfcTransferSendComponent extends EnhancedComponent {
 	private unwatch: (() => void) | null = null;
 	private native = nfcTransferAvailable();
 	private gone = false;
+	/** Counts the prepareSend calls: only the answer to the last one is shown. */
+	private prepareSeq = 0;
 	/** The user tapped Cancel: every cancelled event from then on is theirs. */
 	private userCancel = false;
 	/** The session the user answered « Différent » for: its cancelled event is theirs, a takeover's is not. */
@@ -346,6 +373,11 @@ export class NfcTransferSendComponent extends EnhancedComponent {
 		return this.state.file?.kind === "image" ? this.t("nfc_transfer.family.image") : this.t("nfc_transfer.family.audio");
 	}
 
+	/** The question of the reduce view, with the photo's size. */
+	get reduceAsk(): string {
+		return this.t("nfc_transfer.reduce.ask", { size: this.size(this.state.file?.size ?? 0) });
+	}
+
 	/** The device check waits for this phone's answer to the code shown. */
 	get codeAsked(): boolean {
 		return this.settings.verifyDevice && !!this.state.code && !this.state.codeAnswered;
@@ -368,6 +400,8 @@ export class NfcTransferSendComponent extends EnhancedComponent {
 				return this.t("nfc_transfer.no_hce");
 			case "preparing":
 				return this.t("nfc_transfer.send.preparing");
+			case "reduce":
+				return this.reduceAsk;
 			case "ready":
 				return s.file ? s.file.name : "";
 			case "armed":
@@ -645,21 +679,24 @@ export class NfcTransferSendComponent extends EnhancedComponent {
 	// User actions
 
 	/**
-	 * Copies the file of `uri` natively and shows it ready, or the reason it
-	 * cannot be sent. `origin` goes to prepareSend, which checks a shared URI
-	 * again.
+	 * Copies the file of `uri` natively and shows it ready, or asks first
+	 * whether to shrink it, or shows the reason it cannot be sent. `origin`
+	 * goes to prepareSend, which checks a shared URI again. A newer call
+	 * makes the plugin cut this copy, and its answer, whenever it comes, is
+	 * ignored.
 	 */
 	private async prepare(uri: string, origin: SendOrigin): Promise<void> {
+		const seq = ++this.prepareSeq;
 		this.show("preparing");
 		try {
-			const file = await NfcTransferPlugin.prepareSend({ uri, origin });
-			if (this.gone) return;
+			const file = await NfcTransferPlugin.prepareSend({ uri, threshold: this.settings.threshold, origin });
+			if (this.gone || seq !== this.prepareSeq) return;
 			this.state.file = file;
 			this.newSession(null);
 			this.state.pause = null;
-			this.show("ready");
+			this.show(file.reducible ? "reduce" : "ready");
 		} catch (e) {
-			if (this.gone) return;
+			if (this.gone || seq !== this.prepareSeq) return;
 			this.state.file = null;
 			this.state.failure = failureText(this.t, failureOf(e));
 			this.show("failed");
@@ -713,6 +750,47 @@ export class NfcTransferSendComponent extends EnhancedComponent {
 			if (this.gone) return;
 		}
 		await this.prepare(uri, origin);
+	}
+
+	/**
+	 * « Réduire »: the shrunk copy replaces the photo shown, ready to send,
+	 * with a note when it is still above the threshold. A result that comes
+	 * after another file replaced the photo is ignored. When shrinking
+	 * fails the original stays ready with the reason as a note, unless the
+	 * plugin no longer holds it (unknown_send), which is a failure.
+	 */
+	async reduce(): Promise<void> {
+		const file = this.state.file;
+		if (!file || this.state.view !== "reduce") return;
+		const sendId = file.sendId;
+		this.show("preparing");
+		try {
+			const reduced = await NfcTransferPlugin.reduceImage({ sendId });
+			if (this.gone || this.state.file?.sendId !== sendId) return;
+			this.state.file = reduced;
+			this.newSession(null);
+			if (reduced.size > this.settings.threshold) {
+				this.state.notice = this.t("nfc_transfer.reduce.still_large", { size: this.size(reduced.size) });
+			}
+			this.show("ready");
+		} catch (e) {
+			if (this.gone || this.state.file?.sendId !== sendId) return;
+			const reason = failureOf(e);
+			if (reason === "unknown_send") {
+				this.state.file = null;
+				this.state.failure = failureText(this.t, reason);
+				this.show("failed");
+				return;
+			}
+			this.state.notice = failureText(this.t, reason);
+			this.show("ready");
+		}
+	}
+
+	/** « Envoyer telle quelle »: the original is armed as « Envoyer » would. */
+	async sendAsIs(): Promise<void> {
+		if (this.state.view !== "reduce") return;
+		await this.arm();
 	}
 
 	/** « Envoyer », « Envoyer à un autre téléphone », and the re-arm of an app resume. */

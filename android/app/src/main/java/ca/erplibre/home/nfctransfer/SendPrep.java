@@ -2,6 +2,7 @@ package ca.erplibre.home.nfctransfer;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -15,6 +16,13 @@ import java.util.List;
  * sent, the one copy into the work folder (hashed and counted while it is
  * written), the bounds of that copy, and the name the offer announces.
  * The plugin opens the streams and reads the provider's columns.
+ *
+ * A provider's stream may stall, or trickle bytes and never end: the
+ * plugin reads it through Watched, which it cuts once STALL_MS pass with
+ * no byte, or at once when a newer prepareSend or a cancel makes the copy
+ * useless. A cut closes the source, which on Android ends a read blocked
+ * on its descriptor, and every read after it throws, so copy deletes the
+ * partial file instead of keeping a truncated one.
  */
 public final class SendPrep {
 
@@ -24,9 +32,69 @@ public final class SendPrep {
     /** The announced name when neither the provider nor the path gives a usable one. */
     static final String FALLBACK_NAME = "fichier";
 
+    /** The longest wait for a byte of the source before the copy is cut. */
+    static final long STALL_MS = 30_000L;
+
     private static final int BUFFER = 64 * 1024;
 
     private SendPrep() {}
+
+    /**
+     * The source of a copy, whose reads another thread may end: cut closes
+     * it, and cutIfStalled does so once STALL_MS pass since it was opened
+     * or since its last byte. After a cut, every read throws, including
+     * one that the source ends quietly with -1.
+     */
+    public static final class Watched extends FilterInputStream {
+        private final Clock clock;
+        private volatile long lastByteAt;
+        private volatile boolean cut;
+
+        public Watched(InputStream in, Clock clock) {
+            super(in);
+            this.clock = clock;
+            this.lastByteAt = clock.now();
+        }
+
+        @Override
+        public int read() throws IOException {
+            checkCut();
+            int b = super.read();
+            checkCut();
+            if (b >= 0) lastByteAt = clock.now();
+            return b;
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) throws IOException {
+            checkCut();
+            int n = super.read(b, off, len);
+            checkCut();
+            if (n > 0) lastByteAt = clock.now();
+            return n;
+        }
+
+        /** Closes the source, once; the reads in progress and to come throw. */
+        public void cut() {
+            if (cut) return;
+            cut = true;
+            try {
+                in.close();
+            } catch (IOException e) {
+                // Closed or not, the cut flag already fails every read.
+            }
+        }
+
+        /** Cuts the copy when no byte came for more than STALL_MS; true once it is cut. */
+        public boolean cutIfStalled() {
+            if (!cut && clock.now() - lastByteAt > STALL_MS) cut();
+            return cut;
+        }
+
+        private void checkCut() throws IOException {
+            if (cut) throw new IOException("copy cut");
+        }
+    }
 
     /** What copy wrote: the byte count, the SHA-256 and the first SNIFF_BYTES bytes. */
     public static final class Copied {

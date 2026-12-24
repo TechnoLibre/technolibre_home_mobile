@@ -52,6 +52,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -61,8 +62,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * to the receive session (receiver), and reports both roles through one
  * event, « transfer ». No byte of a file crosses the bridge.
  *
- * Sender: prepareSend copies the file once into the work folder, on the
- * prep thread, and reads its type from its bytes; armSend puts a
+ * Sender: prepareSend copies the file once into the work folder, on a
+ * thread of its own, and reads its type from its bytes; a newer
+ * prepareSend or cancelSend cuts a copy still running, and so does a
+ * source that gives no byte for SendPrep.STALL_MS, so a provider that
+ * never answers holds no later call. reduceImage shrinks a prepared
+ * photo on the prep thread into a new copy that replaces it; armSend puts a
  * TransferSender in OutgoingSlot, which TransferHceService answers with.
  * Arming lasts while the activity is resumed: a pause stops new sessions
  * (a live one goes on) and keeps the sender in its slot; a resume lets new
@@ -149,6 +154,15 @@ public class NfcTransferPlugin extends Plugin {
     private static String receiveParams;
     /** The URI of the last share forwarded by TransferShareActivity, until takePendingShare takes it. */
     private static String pendingShare;
+    /**
+     * Counts prepareSend and cancelSend calls: a copy whose ticket is no
+     * longer this one is dropped. Under FILES, as are copyStream and copyId.
+     */
+    private static long copyTicket;
+    /** The source of the copy in progress, which newCopy cuts; null between copies. */
+    private static SendPrep.Watched copyStream;
+    /** The sendId of the copy in progress, whose file a sweep keeps. */
+    private static String copyId;
     /** The receive session whose contact lost the tag at the PROBE: its next contacts send none. */
     private static volatile ReceiveSession shortFrameFor;
 
@@ -160,6 +174,11 @@ public class NfcTransferPlugin extends Plugin {
     private static volatile Context appContext;
 
     private final ExecutorService prep = Executors.newSingleThreadExecutor(r -> new Thread(r, "nfc-transfer-prep"));
+    /**
+     * One thread per copy of prepareSend: a provider that never answers its
+     * query or its stream keeps only its own thread, whose result is dropped.
+     */
+    private final ExecutorService copies = Executors.newCachedThreadPool(r -> new Thread(r, "nfc-transfer-copy"));
     private final ExecutorService receive =
         Executors.newSingleThreadExecutor(r -> new Thread(r, "nfc-transfer-receive"));
     private final ScheduledExecutorService scheduler =
@@ -201,6 +220,7 @@ public class NfcTransferPlugin extends Plugin {
     @Override
     protected void handleOnDestroy() {
         prep.shutdown();
+        copies.shutdown();
         receive.shutdown();
         scheduler.shutdownNow();
         if (current == this) current = null;
@@ -322,14 +342,19 @@ public class NfcTransferPlugin extends Plugin {
     // Sender
 
     /**
-     * Copies the file of { uri, origin? } into out/ on the prep thread and
-     * resolves { sendId, name, mime, kind, size, reducible }. uri is a
+     * Copies the file of { uri, threshold?, origin? } into out/ on a thread of its own
+     * and resolves { sendId, name, mime, kind, size, reducible }. uri is a
      * content:// URI, or a file:// URI or absolute path under the app's own
-     * folders. With origin « share » (a URI another app shared), uri is
+     * folders. reducible tells that reduceImage may shrink the copy: a
+     * photo above threshold (the sender's NFC threshold, in bytes) whose
+     * long side is above ReduceMath.LONG_SIDE; false without a threshold.
+     * With origin « share » (a URI another app shared), uri is
      * uri_not_allowed unless ShareForward.foreign accepts it: a provider of
      * this app is never read for another app, whatever path led here.
      * Rejects uri_not_allowed, read_failed, not_media (the type read from
-     * the copy is no picture or sound), too_large, no_space.
+     * the copy is no picture or sound), too_large, no_space. A copy still
+     * running is cut first and rejects read_failed, as does one whose
+     * source gives no byte for SendPrep.STALL_MS.
      */
     @PluginMethod
     public void prepareSend(PluginCall call) {
@@ -346,8 +371,36 @@ public class NfcTransferPlugin extends Plugin {
                 return;
             }
         }
+        long threshold = call.getData().optLong("threshold", -1);
+        long ticket;
+        synchronized (FILES) {
+            ticket = newCopy();
+        }
         try {
-            prep.execute(() -> prepare(call, uri));
+            copies.execute(() -> prepare(call, uri, threshold, ticket));
+        } catch (RejectedExecutionException e) {
+            call.reject("read_failed", "read_failed");
+        }
+    }
+
+    /**
+     * Shrinks the prepared photo { sendId } on the prep thread and resolves
+     * the shrunk copy as prepareSend does, reducible false; it replaces the
+     * original as the prepared file, whose copy is deleted unless a sender
+     * still holds it. Rejects unknown_send when sendId is not the file
+     * prepared last (replaced or cancelled, before or while it is shrunk),
+     * no_space, and read_failed when Android cannot decode or write it.
+     */
+    @PluginMethod
+    public void reduceImage(PluginCall call) {
+        if (removed(call)) return;
+        String sendId = call.getString("sendId");
+        if (sendId == null || sendId.isEmpty()) {
+            call.reject("invalid_arguments", "invalid_arguments");
+            return;
+        }
+        try {
+            prep.execute(() -> shrink(call, sendId));
         } catch (RejectedExecutionException e) {
             call.reject("read_failed", "read_failed");
         }
@@ -440,6 +493,7 @@ public class NfcTransferPlugin extends Plugin {
         if (removed(call)) return;
         TransferSender s;
         synchronized (FILES) {
+            newCopy();
             s = OutgoingSlot.get();
             if (s != null) {
                 sendCancelled = true;
@@ -940,7 +994,19 @@ public class NfcTransferPlugin extends Plugin {
         }
     }
 
-    private void prepare(PluginCall call, String text) {
+    /**
+     * Cuts the copy in progress, if any, and returns the ticket of the next
+     * one; under FILES. The cut closes the provider's stream, which takes no
+     * lock and does not wait on it.
+     */
+    private static long newCopy() {
+        if (copyStream != null) copyStream.cut();
+        copyStream = null;
+        copyId = null;
+        return ++copyTicket;
+    }
+
+    private void prepare(PluginCall call, String text, long threshold, long ticket) {
         File out = null;
         try {
             Source src = source(text);
@@ -954,7 +1020,26 @@ public class NfcTransferPlugin extends Plugin {
             out = new File(outDir, sendId + ".bin");
             SendPrep.Copied copied;
             try (InputStream in = src.open()) {
-                copied = SendPrep.copy(in, out, SendPrep.cap(usable));
+                SendPrep.Watched watched = new SendPrep.Watched(in, Clock.SYSTEM);
+                synchronized (FILES) {
+                    // Replaced or cancelled while the provider answered its query or opened its stream.
+                    if (ticket != copyTicket) throw new Refusal("read_failed");
+                    copyStream = watched;
+                    copyId = sendId;
+                }
+                ScheduledFuture<?> watch = scheduler.scheduleWithFixedDelay(watched::cutIfStalled, 1, 1,
+                    TimeUnit.SECONDS);
+                try {
+                    copied = SendPrep.copy(watched, out, SendPrep.cap(usable));
+                } finally {
+                    watch.cancel(false);
+                    synchronized (FILES) {
+                        if (copyStream == watched) {
+                            copyStream = null;
+                            copyId = null;
+                        }
+                    }
+                }
             } catch (SendPrep.TooLarge e) {
                 throw new Refusal(SendPrep.overCap(e.cap));
             }
@@ -966,16 +1051,13 @@ public class NfcTransferPlugin extends Plugin {
             if (type == null) throw new Refusal("not_media");
             SendFile f = new SendFile(sendId, out, SendPrep.nameFrom(src.displayName, src.path), type.mime,
                 copied.size, copied.sha256());
-            keepPrepared(f);
+            boolean reducible = reducible(f, type.family, threshold, copied.head());
+            synchronized (FILES) {
+                if (ticket != copyTicket) throw new Refusal("read_failed");
+                keepPrepared(f);
+            }
             out = null;
-            JSObject ret = new JSObject();
-            ret.put("sendId", sendId);
-            ret.put("name", f.name);
-            ret.put("mime", f.mime);
-            ret.put("kind", type.family);
-            ret.put("size", f.size);
-            ret.put("reducible", false);
-            call.resolve(ret);
+            call.resolve(preparedJson(f, type.family, reducible));
         } catch (Refusal r) {
             call.reject(r.code, r.code);
         } catch (IOException | RuntimeException e) {
@@ -985,6 +1067,69 @@ public class NfcTransferPlugin extends Plugin {
         } finally {
             if (out != null) deleteQuietly(out);
         }
+    }
+
+    /**
+     * The rules of ReduceMath.reducible, the decoder's bounds read only for
+     * a picture above the threshold; an animated WebP is never reducible.
+     */
+    private static boolean reducible(SendFile f, String family, long threshold, byte[] head) {
+        if (!"image".equals(family) || threshold < 0 || f.size <= threshold) return false;
+        if (ReduceMath.animatedWebp(head)) return false;
+        int[] wh = ImageReducer.bounds(f.file);
+        return ReduceMath.reducible(family, f.mime, f.size, threshold, wh[0], wh[1]);
+    }
+
+    /**
+     * Writes the shrunk copy of the file prepared as sendId, then makes it
+     * the prepared file only if that file is still the one prepared: a
+     * cancel or another file during the work drops the result.
+     */
+    private void shrink(PluginCall call, String sendId) {
+        SendFile in;
+        synchronized (FILES) {
+            in = prepared != null && prepared.sendId.equals(sendId) ? prepared : null;
+        }
+        if (in == null) {
+            call.reject("unknown_send", "unknown_send");
+            return;
+        }
+        SendFile reduced = null;
+        try {
+            File outDir = TransferCache.dir(workDir(), TransferCache.OUT);
+            String early = SendPrep.precheck(in.size, outDir.getUsableSpace());
+            if (early != null) throw new Refusal(early);
+            byte[] id = new byte[SEND_ID_BYTES];
+            RANDOM.nextBytes(id);
+            reduced = ImageReducer.reduce(in, TransferSender.hex(id), outDir);
+            synchronized (FILES) {
+                if (prepared != in) throw new Refusal("unknown_send");
+                keepPrepared(reduced);
+            }
+            SendFile kept = reduced;
+            reduced = null;
+            call.resolve(preparedJson(kept, "image", false));
+        } catch (Refusal r) {
+            call.reject(r.code, r.code);
+        } catch (IOException | RuntimeException | OutOfMemoryError e) {
+            // A photo too large to decode in memory ends like an unreadable one; the original stays prepared.
+            Log.w(TAG, "reduceImage: " + e);
+            call.reject("read_failed", "read_failed");
+        } finally {
+            if (reduced != null) deleteQuietly(reduced.file);
+        }
+    }
+
+    /** What prepareSend and reduceImage resolve for f. */
+    private static JSObject preparedJson(SendFile f, String family, boolean reducible) {
+        JSObject ret = new JSObject();
+        ret.put("sendId", f.sendId);
+        ret.put("name", f.name);
+        ret.put("mime", f.mime);
+        ret.put("kind", family);
+        ret.put("size", f.size);
+        ret.put("reducible", reducible);
+        return ret;
     }
 
     /** The newest prepared file replaces the previous one, whose copy is deleted unless it is armed. */
@@ -1086,6 +1231,7 @@ public class NfcTransferPlugin extends Plugin {
         synchronized (FILES) {
             if (prepared != null) ids.add(prepared.sendId);
             if (armedFile != null) ids.add(armedFile.sendId);
+            if (copyId != null) ids.add(copyId);
         }
         return ids;
     }

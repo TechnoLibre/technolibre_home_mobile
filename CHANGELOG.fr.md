@@ -24,6 +24,9 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   « Envoyer à un téléphone ».
 - **Envoyer par NFC depuis toute appli** — « ERPLibre — envoyer par NFC »
   dans le menu Partager d'Android, pour une image ou une musique.
+- **Réduire une photo avant de l'envoyer par NFC** — une photo au-dessus du
+  seuil NFC peut être réduite à 2048 px de côté (sa position et ses données
+  d'appareil photo partent) pour rester en NFC.
 - **Import d'un modèle depuis un fichier** — sans internet, Options ›
   Transcription et Options › Traduction offrent « Importer un fichier » à
   côté du téléchargement de chaque modèle : un `ggml-<modèle>.bin` pour

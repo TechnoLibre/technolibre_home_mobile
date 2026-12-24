@@ -63,6 +63,13 @@
 		justify-content: center;
 	}
 
+	// The shrink question: its line and its two answers, spaced as the block.
+	&__question {
+		display: flex;
+		flex-direction: column;
+		gap: 0.75rem;
+	}
+
 	&__bar {
 		background: var(--surface-subtle);
 		border-radius: 0.5rem;

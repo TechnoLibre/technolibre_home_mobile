@@ -64,6 +64,11 @@ export interface PreparedFile {
     mime: string;
     kind: TransferFamily;
     size: number;
+    /**
+     * A photo above the threshold given to prepareSend whose long side is
+     * above 2048 px (not a GIF, nor an animated WebP): reduceImage can
+     * shrink it. Always false from reduceImage, and without a threshold.
+     */
     reducible: boolean;
 }
 
@@ -127,11 +132,22 @@ export interface NfcTransferPluginApi {
     getStatus(): Promise<TransferStatus>;
     openNfcSettings(): Promise<void>;
     /**
-     * Copies the file once into the app's private work folder; origin
-     * "share" makes a URI of the app's own providers uri_not_allowed.
-     * Rejects uri_not_allowed, read_failed, not_media, too_large, no_space.
+     * Copies the file once into the app's private work folder; threshold is
+     * the sender's NFC threshold in bytes, which `reducible` is measured
+     * against; origin "share" makes a URI of the app's own providers
+     * uri_not_allowed. Rejects uri_not_allowed, read_failed, not_media,
+     * too_large, no_space. A newer call or cancelSend cuts a copy still
+     * running, which then rejects read_failed.
      */
-    prepareSend(o: { uri: string; origin?: SendOrigin }): Promise<PreparedFile>;
+    prepareSend(o: { uri: string; threshold?: number; origin?: SendOrigin }): Promise<PreparedFile>;
+    /**
+     * Shrinks the prepared photo sendId to 2048 px on its long side (JPEG, or
+     * WebP for a WebP; its EXIF, location included, dropped) into a new copy
+     * that replaces it. Rejects unknown_send when sendId is no longer the
+     * file prepared, no_space, read_failed; the original stays prepared on
+     * read_failed and no_space.
+     */
+    reduceImage(o: { sendId: string }): Promise<PreparedFile>;
     /** Offers the prepared file to the next phone that touches this one, while the app is in front; rejects no_hce, unknown_send. */
     armSend(o: { sendId: string; verifyDevice: boolean; deviceName: string; wifiDirect: boolean }): Promise<void>;
     /** The answer to the code shown for sessionId; another session's id changes nothing. same false cancels it, the copy kept. */

@@ -210,7 +210,7 @@ describe("NFC send screen", () => {
     it("prepares a pending request and shows its name, type and size", async () => {
         putSendRequest({ uri: "content://media/external/audio/media/7", origin: "media" });
         await mountScreen();
-        expect(calls.prepareSend).toHaveBeenCalledWith({ uri: "content://media/external/audio/media/7", origin: "media" });
+        expect(calls.prepareSend).toHaveBeenCalledWith({ uri: "content://media/external/audio/media/7", threshold: 1_048_576, origin: "media" });
         expect(view()).toBe("ready");
         const card = el("nfc-transfer-file")!;
         expect(card.textContent).toContain("Chanson Exemple.mp3");
@@ -239,7 +239,7 @@ describe("NFC send screen", () => {
         expect(el("nfc-transfer-pick")!.textContent).toContain(fr["nfc_transfer.send.pick"]);
         await click("nfc-transfer-pick");
         expect(calls.pickFile).toHaveBeenCalledOnce();
-        expect(calls.prepareSend).toHaveBeenCalledWith({ uri: "content://picker/doc/9", origin: "picker" });
+        expect(calls.prepareSend).toHaveBeenCalledWith({ uri: "content://picker/doc/9", threshold: 1_048_576, origin: "picker" });
         expect(view()).toBe("ready");
     });
 
@@ -744,7 +744,7 @@ describe("NFC send screen", () => {
         expect(calls.cancelSend).toHaveBeenCalledOnce();
         // This user's cancel, not a takeover that would show the screen waiting for a phone.
         expect(between).toBe("cancelled");
-        expect(calls.prepareSend).toHaveBeenLastCalledWith({ uri: "content://com.example.gallery.provider/item/12", origin: "share" });
+        expect(calls.prepareSend).toHaveBeenLastCalledWith({ uri: "content://com.example.gallery.provider/item/12", threshold: 1_048_576, origin: "share" });
         expect(view()).toBe("ready");
         expect(el("nfc-transfer-share-ask")).toBeNull();
         // Armed again, a takeover's cancel is no longer read as this user's.
@@ -754,12 +754,37 @@ describe("NFC send screen", () => {
         expect(view()).toBe("armed");
     });
 
+    it("a copy cut by a newer request is ignored, whenever it answers", async () => {
+        const answers: Array<{ resolve: (f: PreparedFile) => void; reject: (e: unknown) => void }> = [];
+        calls.prepareSend.mockImplementation(() => new Promise<PreparedFile>((resolve, reject) => {
+            answers.push({ resolve, reject });
+        }));
+        putSendRequest({ uri: "content://media/external/audio/media/7", origin: "media" });
+        await mountScreen();
+        expect(view()).toBe("preparing");
+        putSendRequest({ uri: "content://com.example.gallery.provider/item/12", origin: "share" });
+        await flush();
+        expect(calls.prepareSend).toHaveBeenCalledTimes(2);
+        answers[1].resolve({ ...FILE, sendId: "5e12", name: "Photo Exemple.jpg", mime: "image/jpeg", kind: "image" });
+        await flush();
+        // The first copy, cut by the plugin, answers last.
+        answers[0].reject({ code: "read_failed" });
+        await flush();
+        expect(view()).toBe("ready");
+        expect(el("nfc-transfer-file")!.textContent).toContain("Photo Exemple.jpg");
+        answers[0].resolve(FILE);
+        await flush();
+        expect(el("nfc-transfer-file")!.textContent).toContain("Photo Exemple.jpg");
+        await click("nfc-transfer-arm");
+        expect(calls.armSend).toHaveBeenCalledWith(expect.objectContaining({ sendId: "5e12" }));
+    });
+
     it("a share while the screen is empty prepares it", async () => {
         await mountScreen();
         putSendRequest({ uri: "content://com.example.gallery.provider/item/12", origin: "share" });
         await flush();
         expect(calls.cancelSend).not.toHaveBeenCalled();
-        expect(calls.prepareSend).toHaveBeenCalledWith({ uri: "content://com.example.gallery.provider/item/12", origin: "share" });
+        expect(calls.prepareSend).toHaveBeenCalledWith({ uri: "content://com.example.gallery.provider/item/12", threshold: 1_048_576, origin: "share" });
         expect(view()).toBe("ready");
     });
 
@@ -772,7 +797,7 @@ describe("NFC send screen", () => {
         status(STATUS);
         await flush();
         expect(calls.prepareSend).toHaveBeenCalledOnce();
-        expect(calls.prepareSend).toHaveBeenCalledWith({ uri: "content://com.example.gallery.provider/item/12", origin: "share" });
+        expect(calls.prepareSend).toHaveBeenCalledWith({ uri: "content://com.example.gallery.provider/item/12", threshold: 1_048_576, origin: "share" });
     });
 
     it("leaves a request put after it is gone for the next visit", async () => {
