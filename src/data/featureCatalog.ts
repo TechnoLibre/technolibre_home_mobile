@@ -12291,7 +12291,7 @@ export const FEATURE_TREE: FeatureNode[] = [
                 howItWorks: {
                     en: "On an album page of the media library, each song has an NFC button beside it, named "
                         + "« Send « title » by NFC »; videos have none, the transfer carries pictures and songs only. "
-                        + "The full-screen view of a note's photo shows « Send by NFC » when the photo is a file of "
+                        + "The full-screen view of a note's photo shows « Send to a phone » when the photo is a file of "
                         + "the phone or a link to one. Either hands the file to the send screen and opens it, which "
                         + "copies the file, reads its type from its bytes and offers « Send ». Off the Android app "
                         + "neither button shows.",
@@ -12309,6 +12309,53 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/components/note_entry/photo/note_entry_photo_component.ts",
                 ],
                 tests: ["src/__tests__/nfcTransferEntries.test.ts"],
+            },
+            {
+                id: "nfc-transfer.share",
+                label: { en: "Send by NFC from any app", fr: "Envoyer par NFC depuis toute appli" },
+                description: {
+                    en: "« ERPLibre — send by NFC » in Android's share menu opens the NFC send screen with the picture or song shared.",
+                    fr: "« ERPLibre — envoyer par NFC » dans le menu Partager d'Android ouvre l'écran d'envoi NFC avec l'image ou la musique partagée.",
+                },
+                howItWorks: {
+                    en: "A share entry of its own takes one picture or one sound, never a video. It shows nothing: a "
+                        + "content: URI under the sending app's read grant, from a provider that is not the app's own, "
+                        + "goes to the app with an action of its own, so the share path of notes never sees it, and "
+                        + "the read grant is passed on; any other share is dropped with a short notice. The plugin "
+                        + "checks the forwarded intent again, since the app's main screen may be started by any app, "
+                        + "keeps the URI once per intent, and tells the web layer, which takes it once and opens the "
+                        + "send screen; that screen copies the file and reads its type from its bytes as for any other "
+                        + "file. A share made while the send screen shows replaces the file shown, as a pick does, "
+                        + "unless that file is armed or being sent: since any app may start a share, the screen then "
+                        + "asks the user whether to stop that sending for the shared file, and changes nothing until "
+                        + "the answer. A build made with -PnoNfcTransfer removes the share entry.",
+                    fr: "Une entrée de partage à elle prend une image ou un son, jamais une vidéo. Elle n'affiche "
+                        + "rien : un URI content: couvert par l'autorisation de lecture de l'appli qui partage, d'un "
+                        + "fournisseur qui n'est pas celui de l'app, part vers l'app avec une action à elle, que le "
+                        + "partage des notes ne voit donc jamais, et l'autorisation de lecture suit ; tout autre "
+                        + "partage est écarté avec un court avis. Le plugin vérifie de nouveau l'intent transmis, "
+                        + "puisque n'importe quelle appli peut lancer l'écran principal de l'app, garde l'URI une "
+                        + "fois par intent et prévient la couche web, qui le prend une fois et ouvre l'écran "
+                        + "d'envoi ; cet écran copie le fichier et lit son type dans ses octets comme pour tout "
+                        + "autre fichier. Un partage fait pendant que l'écran d'envoi s'affiche remplace le fichier "
+                        + "affiché, comme un choix de fichier, sauf si ce fichier est armé ou en cours d'envoi : "
+                        + "comme n'importe quelle appli peut lancer un partage, l'écran demande alors à "
+                        + "l'utilisateur s'il arrête cet envoi pour le fichier partagé, et ne change rien avant la "
+                        + "réponse. Une version construite avec -PnoNfcTransfer retire l'entrée de partage.",
+                },
+                files: [
+                    "android/app/src/nfctransfer/java/ca/erplibre/home/nfctransfer/TransferShareActivity.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/ShareForward.java",
+                    "src/services/nfcTransfer/transferShare.ts",
+                ],
+                tests: [
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/ShareForwardTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/TransferShareActivitySourceTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/TransferManifestTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/NfcTransferPluginSourceTest.java",
+                    "src/__tests__/nfcTransferShare.test.ts",
+                    "src/__tests__/nfcTransferSend.test.ts",
+                ],
             },
         ],
     },

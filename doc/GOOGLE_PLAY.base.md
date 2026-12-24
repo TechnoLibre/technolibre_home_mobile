@@ -120,13 +120,18 @@ that only the NFC service may bind (`BIND_NFC_SERVICE`), registered for
 ERPLibre's own AID in the « other » category, never for payment, and
 answered only while the phone is unlocked. With no file armed, it answers
 « not sending » and nothing else. `android.hardware.nfc.hce` is declared
-not required, so a phone without HCE still installs the app.
+not required, so a phone without HCE still installs the app. The main
+manifest also declares `TransferShareActivity`, the share entry « ERPLibre
+— envoyer par NFC », exported for an `ACTION_SEND` of `image/*` or
+`audio/*` only: it shows nothing and hands a stream the sending app granted
+to the send screen, which sends it only once armed by the user.
 
 `-PnoNfcTransfer` stacks the manifest of `src/nonfctransfer`, which removes
-the service (`tools:node="remove"`), compiles `src/nonfctransfer/java`
-instead of `src/nfctransfer/java`, whose `TransferRadio` stub names no card
-emulation class, and sets `BuildConfig.NFC_TRANSFER` to false. No
-permission changes: `NFC` stays for the NFC card tool.
+the service and the share entry (`tools:node="remove"`), compiles
+`src/nonfctransfer/java` instead of `src/nfctransfer/java`, whose
+`TransferRadio` stub names no card emulation class, and sets
+`BuildConfig.NFC_TRANSFER` to false. No permission changes: `NFC` stays for
+the NFC card tool.
 
 ## If a Play build keeps levels 1 and 2
 
@@ -352,13 +357,19 @@ service NFC peut se lier (`BIND_NFC_SERVICE`), enregistré pour l'AID propre
 à ERPLibre dans la catégorie « other », jamais pour le paiement, et qui ne
 répond que quand le téléphone est déverrouillé. Sans fichier armé, il
 répond « n'envoie rien » et rien d'autre. `android.hardware.nfc.hce` est
-déclaré non requis : un téléphone sans HCE installe quand même l'app.
+déclaré non requis : un téléphone sans HCE installe quand même l'app. Le
+manifeste principal déclare aussi `TransferShareActivity`, l'entrée de
+partage « ERPLibre — envoyer par NFC », exportée pour un `ACTION_SEND` de
+type `image/*` ou `audio/*` seulement : elle n'affiche rien et confie un
+flux que l'appli qui partage a autorisé à l'écran d'envoi, qui ne l'envoie
+qu'une fois armé par l'utilisateur.
 
 `-PnoNfcTransfer` empile le manifeste de `src/nonfctransfer`, qui retire le
-service (`tools:node="remove"`), compile `src/nonfctransfer/java` au lieu
-de `src/nfctransfer/java`, dont le bouchon `TransferRadio` ne nomme aucune
-classe d'émulation de carte, et met `BuildConfig.NFC_TRANSFER` à false.
-Aucune permission ne change : `NFC` reste pour l'outil des cartes NFC.
+service et l'entrée de partage (`tools:node="remove"`), compile
+`src/nonfctransfer/java` au lieu de `src/nfctransfer/java`, dont le bouchon
+`TransferRadio` ne nomme aucune classe d'émulation de carte, et met
+`BuildConfig.NFC_TRANSFER` à false. Aucune permission ne change : `NFC`
+reste pour l'outil des cartes NFC.
 
 ## Si une construction Play garde les niveaux 1 et 2
 

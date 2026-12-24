@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it } from "vitest";
-import { nativeUri, putSendRequest, takeSendRequest } from "../services/nfcTransfer/sendRequest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { nativeUri, putSendRequest, takeSendRequest, watchSendRequests } from "../services/nfcTransfer/sendRequest";
 
 describe("NFC send request hand-off", () => {
     beforeEach(() => {
@@ -16,6 +16,31 @@ describe("NFC send request hand-off", () => {
         putSendRequest({ uri: "file:///data/a.jpg", origin: "note" });
         putSendRequest({ uri: "content://x/2", origin: "share" });
         expect(takeSendRequest()).toEqual({ uri: "content://x/2", origin: "share" });
+    });
+
+    it("tells each watcher of every request put, until it stops watching", () => {
+        const seen: string[] = [];
+        const stop = watchSendRequests(() => seen.push(takeSendRequest()?.uri ?? "none"));
+        putSendRequest({ uri: "content://x/1", origin: "share" });
+        putSendRequest({ uri: "content://x/2", origin: "media" });
+        stop();
+        putSendRequest({ uri: "content://x/3", origin: "share" });
+        expect(seen).toEqual(["content://x/1", "content://x/2"]);
+        expect(takeSendRequest()).toEqual({ uri: "content://x/3", origin: "share" });
+    });
+
+    it("keeps the request when a watcher throws, and still tells the others", () => {
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+        const seen: string[] = [];
+        const stopA = watchSendRequests(() => { throw new Error("watcher"); });
+        const stopB = watchSendRequests(() => seen.push("b"));
+        putSendRequest({ uri: "content://x/1", origin: "share" });
+        stopA();
+        stopB();
+        expect(seen).toEqual(["b"]);
+        expect(warn).toHaveBeenCalled();
+        expect(takeSendRequest()).toEqual({ uri: "content://x/1", origin: "share" });
+        warn.mockRestore();
     });
 
     it("answers null with no request", () => {

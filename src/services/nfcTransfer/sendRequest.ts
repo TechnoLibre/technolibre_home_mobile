@@ -1,22 +1,43 @@
+import type { SendOrigin } from "../../plugins/nfcTransferPlugin";
+
 /**
  * The file a screen asks the NFC send screen to send, handed over across
  * one navigation: the album page, a note's photo or Android's share menu
  * puts a request, then navigates to /nfc_transfer/send, which takes it on
  * mount. One request at a time, kept in memory only; a request is taken
  * once, so coming back to the send screen later starts from the picker.
+ * A send screen already open watches the requests: a share made from
+ * another app while it shows reaches it without a new mount.
  */
 
 export interface SendRequest {
     /** What NfcTransferPlugin.prepareSend reads: a content:// or file:// URI, or an absolute path. */
     uri: string;
-    origin: "picker" | "media" | "note" | "share";
+    origin: SendOrigin;
 }
 
 let pending: SendRequest | null = null;
+const watchers = new Set<() => void>();
 
-/** Replaces any request not taken yet. */
+/** Replaces any request not taken yet, then tells each watcher; one that throws is logged and the others still told. */
 export function putSendRequest(r: SendRequest): void {
     pending = { uri: r.uri, origin: r.origin };
+    for (const watcher of [...watchers]) {
+        try {
+            watcher();
+        } catch (error) {
+            console.warn("[nfc-transfer] send request watcher failed:", error);
+        }
+    }
+}
+
+/** Calls `fn` after each putSendRequest until the function returned is called; `fn` takes the request itself. */
+export function watchSendRequests(fn: () => void): () => void {
+    const watcher = () => fn();
+    watchers.add(watcher);
+    return () => {
+        watchers.delete(watcher);
+    };
 }
 
 /** The pending request, removed; null when there is none. */

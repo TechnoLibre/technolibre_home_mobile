@@ -210,7 +210,7 @@ describe("NFC send screen", () => {
     it("prepares a pending request and shows its name, type and size", async () => {
         putSendRequest({ uri: "content://media/external/audio/media/7", origin: "media" });
         await mountScreen();
-        expect(calls.prepareSend).toHaveBeenCalledWith({ uri: "content://media/external/audio/media/7" });
+        expect(calls.prepareSend).toHaveBeenCalledWith({ uri: "content://media/external/audio/media/7", origin: "media" });
         expect(view()).toBe("ready");
         const card = el("nfc-transfer-file")!;
         expect(card.textContent).toContain("Chanson Exemple.mp3");
@@ -239,7 +239,7 @@ describe("NFC send screen", () => {
         expect(el("nfc-transfer-pick")!.textContent).toContain(fr["nfc_transfer.send.pick"]);
         await click("nfc-transfer-pick");
         expect(calls.pickFile).toHaveBeenCalledOnce();
-        expect(calls.prepareSend).toHaveBeenCalledWith({ uri: "content://picker/doc/9" });
+        expect(calls.prepareSend).toHaveBeenCalledWith({ uri: "content://picker/doc/9", origin: "picker" });
         expect(view()).toBe("ready");
     });
 
@@ -684,6 +684,104 @@ describe("NFC send screen", () => {
         await fire({ ...CONNECTED, role: "receive" } as TransferEvent);
         await fire({ type: "shared", uri: "content://x/2" });
         expect(view()).toBe("armed");
+    });
+
+    it("a share while a file is ready replaces it, the shown file's copy dropped first", async () => {
+        putSendRequest({ uri: "content://media/external/audio/media/7", origin: "media" });
+        await mountScreen();
+        expect(view()).toBe("ready");
+        const order: string[] = [];
+        calls.cancelSend.mockImplementation(async () => { order.push("cancelSend"); });
+        calls.prepareSend.mockImplementation(async (o: { uri: string }) => {
+            order.push("prepareSend " + o.uri);
+            return { ...FILE, sendId: "5e12", name: "Photo Exemple.jpg", mime: "image/jpeg", kind: "image" };
+        });
+        putSendRequest({ uri: "content://com.example.gallery.provider/item/12", origin: "share" });
+        await flush();
+        expect(order).toEqual(["cancelSend", "prepareSend content://com.example.gallery.provider/item/12"]);
+        expect(view()).toBe("ready");
+        expect(el("nfc-transfer-share-ask")).toBeNull();
+        expect(el("nfc-transfer-file")!.textContent).toContain("Photo Exemple.jpg");
+        expect(takeSendRequest()).toBeNull();
+    });
+
+    it("a share while armed or during a session asks first and changes nothing until answered", async () => {
+        await armed();
+        putSendRequest({ uri: "content://other.example/x", origin: "share" });
+        await flush();
+        expect(view()).toBe("armed");
+        expect(calls.cancelSend).not.toHaveBeenCalled();
+        expect(calls.prepareSend).toHaveBeenCalledOnce();
+        expect(el("nfc-transfer-share-ask")!.textContent).toContain(FILE.name);
+        await fire(CONNECTED);
+        putSendRequest({ uri: "content://other.example/y", origin: "share" });
+        await flush();
+        expect(view()).toBe("connected");
+        expect(calls.cancelSend).not.toHaveBeenCalled();
+        expect(calls.prepareSend).toHaveBeenCalledOnce();
+        await click("nfc-transfer-share-keep");
+        expect(el("nfc-transfer-share-ask")).toBeNull();
+        expect(view()).toBe("connected");
+        expect(calls.cancelSend).not.toHaveBeenCalled();
+        expect(calls.prepareSend).toHaveBeenCalledOnce();
+    });
+
+    it("a share during a session, once replaced by the user, ends it as this user's cancel", async () => {
+        await armed();
+        await fire(CONNECTED);
+        let between = "";
+        calls.cancelSend.mockImplementation(async () => {
+            // The plugin reports the cancel before the call resolves; the screen may render in between.
+            listener!({ type: "cancelled", role: "send", byPeer: false });
+            await flush();
+            between = view()!;
+        });
+        putSendRequest({ uri: "content://com.example.gallery.provider/item/12", origin: "share" });
+        await flush();
+        expect(calls.cancelSend).not.toHaveBeenCalled();
+        await click("nfc-transfer-share-replace");
+        await flush();
+        expect(calls.cancelSend).toHaveBeenCalledOnce();
+        // This user's cancel, not a takeover that would show the screen waiting for a phone.
+        expect(between).toBe("cancelled");
+        expect(calls.prepareSend).toHaveBeenLastCalledWith({ uri: "content://com.example.gallery.provider/item/12", origin: "share" });
+        expect(view()).toBe("ready");
+        expect(el("nfc-transfer-share-ask")).toBeNull();
+        // Armed again, a takeover's cancel is no longer read as this user's.
+        await click("nfc-transfer-arm");
+        await fire(CONNECTED);
+        await fire({ type: "cancelled", role: "send", byPeer: false });
+        expect(view()).toBe("armed");
+    });
+
+    it("a share while the screen is empty prepares it", async () => {
+        await mountScreen();
+        putSendRequest({ uri: "content://com.example.gallery.provider/item/12", origin: "share" });
+        await flush();
+        expect(calls.cancelSend).not.toHaveBeenCalled();
+        expect(calls.prepareSend).toHaveBeenCalledWith({ uri: "content://com.example.gallery.provider/item/12", origin: "share" });
+        expect(view()).toBe("ready");
+    });
+
+    it("a request put while the status is read is the one prepared", async () => {
+        let status: (s: TransferStatus) => void = () => undefined;
+        installPlugin({ getStatus: vi.fn(() => new Promise<TransferStatus>((r) => { status = r; })) });
+        putSendRequest({ uri: "content://media/external/audio/media/7", origin: "media" });
+        await mountScreen();
+        putSendRequest({ uri: "content://com.example.gallery.provider/item/12", origin: "share" });
+        status(STATUS);
+        await flush();
+        expect(calls.prepareSend).toHaveBeenCalledOnce();
+        expect(calls.prepareSend).toHaveBeenCalledWith({ uri: "content://com.example.gallery.provider/item/12", origin: "share" });
+    });
+
+    it("leaves a request put after it is gone for the next visit", async () => {
+        await mountScreen();
+        await unmountScreen();
+        putSendRequest({ uri: "content://com.example.gallery.provider/item/12", origin: "share" });
+        await flush();
+        expect(calls.prepareSend).not.toHaveBeenCalled();
+        expect(takeSendRequest()).toEqual({ uri: "content://com.example.gallery.provider/item/12", origin: "share" });
     });
 
     it("cancels the sending, removes its listeners and gives the screen back when left", async () => {

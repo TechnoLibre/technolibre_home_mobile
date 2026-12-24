@@ -3,6 +3,7 @@ package ca.erplibre.home.nfctransfer;
 import android.Manifest;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
@@ -22,6 +23,7 @@ import androidx.annotation.RequiresApi;
 import androidx.core.content.ContextCompat;
 
 import ca.erplibre.home.BuildConfig;
+import ca.erplibre.home.nfc.NfcLaunchGuard;
 
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
@@ -75,6 +77,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * slot is cleared, and the copy deleted after cancelSend only. cancelSend
  * also deletes the copies no sender in the slot holds.
  *
+ * Share: TransferShareActivity forwards a picture or a sound shared by
+ * another app with ShareForward.ACTION; load and handleOnNewIntent keep its
+ * URI as the pending share, once per intent and only under the checks of
+ * ShareForward, and emit « shared », retained until a listener exists. The
+ * web layer takes it with takePendingShare, once.
+ *
  * Receiver: startReceive asks the storage grant of Android 7 to 9 first
  * (its dialog pauses the activity, which stops reader mode), then turns
  * reader mode on while the activity is resumed. Each tag opens an
@@ -113,13 +121,15 @@ public class NfcTransferPlugin extends Plugin {
         | NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK;
 
     private static final String WORK_DIR = "nfctransfer";
+    /** prepareSend's origin for a URI another app shared, which the web layer passes on. */
+    private static final String SHARE_ORIGIN = "share";
     private static final int SEND_ID_BYTES = 16;
 
     private static final SecureRandom RANDOM = new SecureRandom();
 
     /**
-     * Guards prepared, armedFile, armedEvents, sendCancelled, deleteOnRelease, armedVerify, armedName and
-     * receiveParams. Taken before a sender's own lock, never inside it.
+     * Guards prepared, armedFile, armedEvents, sendCancelled, deleteOnRelease, armedVerify, armedName,
+     * receiveParams and pendingShare. Taken before a sender's own lock, never inside it.
      */
     private static final Object FILES = new Object();
     /** The file the send screen prepared last, kept for armSend and a re-arm after a pause. */
@@ -137,6 +147,8 @@ public class NfcTransferPlugin extends Plugin {
     private static String armedName;
     /** maxBytes, threshold, name and device check of ReceiveSlot's receiver. */
     private static String receiveParams;
+    /** The URI of the last share forwarded by TransferShareActivity, until takePendingShare takes it. */
+    private static String pendingShare;
     /** The receive session whose contact lost the tag at the PROBE: its next contacts send none. */
     private static volatile ReceiveSession shortFrameFor;
 
@@ -176,6 +188,14 @@ public class NfcTransferPlugin extends Plugin {
         });
         scheduler.scheduleAtFixedRate(this::sweepIdle, TransferProtocol.EXPIRY_SWEEP_MS,
             TransferProtocol.EXPIRY_SWEEP_MS, TimeUnit.MILLISECONDS);
+        Activity activity = getActivity();
+        if (activity != null) takeShare(activity.getIntent());
+    }
+
+    @Override
+    protected void handleOnNewIntent(Intent intent) {
+        super.handleOnNewIntent(intent);
+        takeShare(intent);
     }
 
     @Override
@@ -302,9 +322,12 @@ public class NfcTransferPlugin extends Plugin {
     // Sender
 
     /**
-     * Copies the file of { uri } into out/ on the prep thread and resolves
-     * { sendId, name, mime, kind, size, reducible }. uri is a content://
-     * URI, or a file:// URI or absolute path under the app's own folders.
+     * Copies the file of { uri, origin? } into out/ on the prep thread and
+     * resolves { sendId, name, mime, kind, size, reducible }. uri is a
+     * content:// URI, or a file:// URI or absolute path under the app's own
+     * folders. With origin « share » (a URI another app shared), uri is
+     * uri_not_allowed unless ShareForward.foreign accepts it: a provider of
+     * this app is never read for another app, whatever path led here.
      * Rejects uri_not_allowed, read_failed, not_media (the type read from
      * the copy is no picture or sound), too_large, no_space.
      */
@@ -315,6 +338,13 @@ public class NfcTransferPlugin extends Plugin {
         if (uri == null || uri.isEmpty()) {
             call.reject("invalid_arguments", "invalid_arguments");
             return;
+        }
+        if (SHARE_ORIGIN.equals(call.getString("origin"))) {
+            Uri parsed = Uri.parse(uri);
+            if (!ShareForward.foreign(parsed.getScheme(), parsed.getAuthority(), getContext().getPackageName())) {
+                call.reject("uri_not_allowed", "uri_not_allowed");
+                return;
+            }
         }
         try {
             prep.execute(() -> prepare(call, uri));
@@ -467,6 +497,79 @@ public class NfcTransferPlugin extends Plugin {
             ret.put("uri", uri.toString());
         }
         call.resolve(ret);
+    }
+
+    // ------------------------------------------------------------------
+    // Share
+
+    /** { uri }: the share forwarded last, or null; taken once, so a second call answers null. */
+    @PluginMethod
+    public void takePendingShare(PluginCall call) {
+        if (removed(call)) return;
+        String uri;
+        synchronized (FILES) {
+            uri = pendingShare;
+            pendingShare = null;
+        }
+        JSObject ret = new JSObject();
+        ret.put("uri", uri == null ? JSONObject.NULL : uri);
+        call.resolve(ret);
+    }
+
+    /**
+     * Keeps the data URI of an intent of TransferShareActivity as the
+     * pending share and emits it. An intent relaunched from Recents, or
+     * already taken (marked in place, or by MainActivity for an activity
+     * rebuilt from saved state), is skipped, as is a URI ShareForward
+     * refuses, checked on the URI parsed again from its string: MainActivity
+     * is exported, so any app may send this action. Extras that throw while
+     * unparcelled drop the intent.
+     */
+    private void takeShare(Intent intent) {
+        if (!BuildConfig.NFC_TRANSFER || intent == null || !ShareForward.ACTION.equals(intent.getAction())) return;
+        String uri;
+        try {
+            boolean handled = intent.getBooleanExtra(NfcLaunchGuard.EXTRA_HANDLED, false);
+            if (!NfcLaunchGuard.isFresh(intent.getFlags(), handled)) return;
+            intent.putExtra(NfcLaunchGuard.EXTRA_HANDLED, true);
+            Uri received = intent.getData();
+            if (received == null) return;
+            // Parsed again from its string, the form kept and later opened (see ShareForward).
+            Uri data = Uri.parse(received.toString());
+            boolean covered = ShareForward.covered(data.toString(), clipUris(intent));
+            if (!ShareForward.readable(data.getScheme(), data.getAuthority(), intent.getFlags(), covered,
+                getContext().getPackageName())) {
+                Log.w(TAG, "shared uri refused");
+                return;
+            }
+            uri = data.toString();
+        } catch (RuntimeException e) {
+            Log.w(TAG, "shared intent: " + e);
+            return;
+        }
+        synchronized (FILES) {
+            pendingShare = uri;
+        }
+        emitShared(uri);
+    }
+
+    /** « shared », retained until a listener exists: a share made while the app was closed waits for the web layer. */
+    private void emitShared(String uri) {
+        JSObject ev = new JSObject();
+        ev.put("type", "shared");
+        ev.put("uri", uri);
+        notifyListeners("transfer", ev, true);
+    }
+
+    /** The ClipData items' URIs as strings, null for an item without one. */
+    private static List<String> clipUris(Intent intent) {
+        List<String> out = new ArrayList<>();
+        ClipData clip = intent.getClipData();
+        for (int i = 0; clip != null && i < clip.getItemCount(); i++) {
+            Uri uri = clip.getItemAt(i).getUri();
+            out.add(uri == null ? null : uri.toString());
+        }
+        return out;
     }
 
     // ------------------------------------------------------------------

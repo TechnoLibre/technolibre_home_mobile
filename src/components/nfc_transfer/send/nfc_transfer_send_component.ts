@@ -10,6 +10,7 @@ import {
 	failureOf,
 	nfcTransferAvailable,
 	type PreparedFile,
+	type SendOrigin,
 	type TransferEvent,
 	type TransferLink,
 	type TransferRoleState,
@@ -24,7 +25,7 @@ import {
 	rate,
 	type RateSample,
 } from "../../../services/nfcTransfer/progress";
-import { takeSendRequest } from "../../../services/nfcTransfer/sendRequest";
+import { takeSendRequest, watchSendRequests, type SendRequest } from "../../../services/nfcTransfer/sendRequest";
 import { getTransferSettings, type TransferSettings } from "../../../services/nfcTransfer/transferSettings";
 import { formatBytes } from "../../../utils/formatBytes";
 
@@ -44,6 +45,9 @@ const LIVE: ReadonlySet<SendView> = new Set(["other_receiver", "connected", "pee
 
 /** Views that keep the screen on: armed, and every view of a live session. */
 const AWAKE: ReadonlySet<SendView> = new Set(["armed", ...LIVE]);
+
+/** Views in which a send request waits for the user's answer instead of replacing the file: armed, or live. */
+const ASK_FIRST: ReadonlySet<SendView> = AWAKE;
 
 /** Why new sessions stopped while the file stays prepared. */
 type PauseReason = "arm_expired" | "too_many_attempts";
@@ -69,6 +73,8 @@ interface SendState {
 	notice: string | null;
 	/** Set once the plugin stopped new sessions, until the next arming. */
 	pause: PauseReason | null;
+	/** A request that came while the file was armed or live: replaced only once the user says so. */
+	shareAsk: SendRequest | null;
 	failure: string;
 	byPeer: boolean;
 }
@@ -104,6 +110,14 @@ interface SendState {
  * the screen waits for that receiver's connected event. On unmount, and
  * before another file is prepared, cancelSend, which tells a live
  * session's receiver and deletes the copy.
+ *
+ * While shown, it watches the send requests: a file shared from another
+ * app (Android's share menu) replaces the one shown as a pick does while
+ * nothing is armed. While the file is armed or a session is live, the
+ * request waits for the user, since any app may start a share: « Garder
+ * l'envoi » drops it, « Remplacer » cancels the live session as this
+ * user's own and prepares the shared file. A newer request takes the
+ * place of one still asked, and another file chosen drops it.
  */
 export class NfcTransferSendComponent extends EnhancedComponent {
 	static template = xml`
@@ -112,6 +126,16 @@ export class NfcTransferSendComponent extends EnhancedComponent {
       <section class="nfc-transfer-send">
         <p class="sr-only" role="status" aria-live="polite" aria-atomic="true" t-esc="statusText" />
         <p class="nfc-transfer-send__notice" t-if="state.notice" t-esc="state.notice" />
+        <div id="nfc-transfer-share-ask" class="nfc-transfer-send__question" t-if="state.shareAsk"
+             role="group" aria-labelledby="nfc-transfer-share-ask-text">
+          <p id="nfc-transfer-share-ask-text" class="nfc-transfer-send__message" role="alert" t-esc="shareAskText" />
+          <div class="nfc-transfer-send__actions">
+            <button type="button" id="nfc-transfer-share-keep" class="nfc__btn"
+                    t-on-click="shareKeep" t-esc="t('nfc_transfer.send.share_keep')" />
+            <button type="button" id="nfc-transfer-share-replace" class="nfc__btn nfc__btn--primary"
+                    t-on-click="shareReplace" t-esc="t('nfc_transfer.send.share_replace')" />
+          </div>
+        </div>
 
         <t t-if="state.view === 'unavailable'">
           <p class="nfc-transfer-send__message" t-esc="t('nfc_transfer.android_only')" />
@@ -265,6 +289,8 @@ export class NfcTransferSendComponent extends EnhancedComponent {
 	/** The app is in the background: nothing holds the screen until it comes back. */
 	private paused = false;
 	private handles: Promise<PluginListenerHandle>[] = [];
+	/** Stops watching the send requests; set once the screen can prepare a file. */
+	private unwatch: (() => void) | null = null;
 	private native = nfcTransferAvailable();
 	private gone = false;
 	/** The user tapped Cancel: every cancelled event from then on is theirs. */
@@ -295,6 +321,7 @@ export class NfcTransferSendComponent extends EnhancedComponent {
 			etaText: null,
 			notice: null,
 			pause: null,
+			shareAsk: null,
 			failure: "",
 			byPeer: false,
 		});
@@ -308,6 +335,11 @@ export class NfcTransferSendComponent extends EnhancedComponent {
 	/** The receiver's announced name, or « Appareil sans nom ». */
 	get peerLabel(): string {
 		return this.state.peerName ? this.state.peerName : this.t("nfc_transfer.no_name");
+	}
+
+	/** The question asked for a share that came while the file shown is armed or live. */
+	get shareAskText(): string {
+		return this.t("nfc_transfer.send.share_ask", { name: this.state.file?.name ?? "" });
 	}
 
 	get familyLabel(): string {
@@ -403,7 +435,26 @@ export class NfcTransferSendComponent extends EnhancedComponent {
 			this.syncScreen();
 			void this.onResume();
 		}));
-		if (request) await this.prepare(request.uri);
+		this.unwatch = watchSendRequests(() => void this.onRequest());
+		// A request put while the status was read is the newer one.
+		const latest = takeSendRequest() ?? request;
+		if (latest) await this.prepare(latest.uri, latest.origin);
+	}
+
+	/**
+	 * A request put while the screen is shown replaces the file shown, as a
+	 * pick does, unless that file is armed or live: then it waits for the
+	 * user's answer (shareAsk).
+	 */
+	private async onRequest(): Promise<void> {
+		if (this.gone) return;
+		const request = takeSendRequest();
+		if (!request) return;
+		if (ASK_FIRST.has(this.state.view)) {
+			this.state.shareAsk = request;
+			return;
+		}
+		await this.replaceWith(request.uri, request.origin);
 	}
 
 	/**
@@ -424,6 +475,8 @@ export class NfcTransferSendComponent extends EnhancedComponent {
 
 	private stop(): void {
 		this.gone = true;
+		this.unwatch?.();
+		this.unwatch = null;
 		for (const handle of this.handles) {
 			void handle.then((h) => h.remove()).catch(() => undefined);
 		}
@@ -591,11 +644,15 @@ export class NfcTransferSendComponent extends EnhancedComponent {
 	// ------------------------------------------------------------------
 	// User actions
 
-	/** Copies the file of `uri` natively and shows it ready, or the reason it cannot be sent. */
-	private async prepare(uri: string): Promise<void> {
+	/**
+	 * Copies the file of `uri` natively and shows it ready, or the reason it
+	 * cannot be sent. `origin` goes to prepareSend, which checks a shared URI
+	 * again.
+	 */
+	private async prepare(uri: string, origin: SendOrigin): Promise<void> {
 		this.show("preparing");
 		try {
-			const file = await NfcTransferPlugin.prepareSend({ uri });
+			const file = await NfcTransferPlugin.prepareSend({ uri, origin });
 			if (this.gone) return;
 			this.state.file = file;
 			this.newSession(null);
@@ -626,13 +683,36 @@ export class NfcTransferSendComponent extends EnhancedComponent {
 			return;
 		}
 		if (this.gone || !picked.uri) return;
+		await this.replaceWith(picked.uri, "picker");
+	}
+
+	/** « Garder l'envoi »: the shared file is dropped, the file shown goes on. */
+	shareKeep(): void {
+		this.state.shareAsk = null;
+	}
+
+	/** « Remplacer »: the file shown goes as after a pick, then the shared file is prepared. */
+	async shareReplace(): Promise<void> {
+		const request = this.state.shareAsk;
+		if (!request) return;
+		this.state.shareAsk = null;
+		await this.replaceWith(request.uri, request.origin);
+	}
+
+	/**
+	 * Prepares `uri` in place of the file shown. That file goes first: its
+	 * sender stops (a live session's cancelled event is this user's, as
+	 * after « Annuler ») and the plugin deletes its copy.
+	 */
+	private async replaceWith(uri: string, origin: SendOrigin): Promise<void> {
+		this.state.shareAsk = null;
 		if (this.state.file) {
-			// The file shown before goes: its sender stops and the plugin deletes its copy.
 			this.state.file = null;
+			this.userCancel = true;
 			await NfcTransferPlugin.cancelSend().catch((error) => console.warn("[nfc-transfer] cancelSend failed:", error));
 			if (this.gone) return;
 		}
-		await this.prepare(picked.uri);
+		await this.prepare(uri, origin);
 	}
 
 	/** « Envoyer », « Envoyer à un autre téléphone », and the re-arm of an app resume. */

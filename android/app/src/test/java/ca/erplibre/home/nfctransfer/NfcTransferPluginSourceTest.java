@@ -31,7 +31,11 @@ import org.junit.Test;
  * that lost the tag keeps the session's next contacts in short frames.
  * getState shows a receive session only while it is live; the receiver
  * honours the device check it is started with; a sender is reused only
- * with the device check and name it was armed with.
+ * with the device check and name it was armed with. A share forwarded by
+ * TransferShareActivity is kept once, from a fresh intent only, when its
+ * content: URI, parsed again from its string, is under the sender's grant
+ * and not of this app's own providers, and taken once; prepareSend checks
+ * a shared URI's provider again.
  */
 public class NfcTransferPluginSourceTest {
 
@@ -432,5 +436,42 @@ public class NfcTransferPluginSourceTest {
         before(arm, "name.equals(armedName)", "cur.resumeAccepting()");
         before(arm, "armedVerify = verify", "new TransferSender(f, verify, name, ");
         before(arm, "armedName = name", "new TransferSender(f, verify, name, ");
+    }
+
+    @Test
+    public void shared_uri_checked() throws Exception {
+        String src = source();
+        String take = body(src, "private void takeShare(Intent intent)");
+        before(take, "!BuildConfig.NFC_TRANSFER", "ShareForward.ACTION.equals(intent.getAction())");
+        before(take, "ShareForward.ACTION.equals(intent.getAction())", "NfcLaunchGuard.isFresh(");
+        before(take, "NfcLaunchGuard.isFresh(", "intent.putExtra(NfcLaunchGuard.EXTRA_HANDLED, true)");
+        before(take, "ShareForward.readable(", "pendingShare = ");
+        // The checks and the stored string use the URI parsed again from its string form.
+        before(take, "Uri data = Uri.parse(received.toString());", "ShareForward.covered(");
+        before(take, "Uri data = Uri.parse(received.toString());", "ShareForward.readable(data.getScheme(), data.getAuthority()");
+        before(take, "ShareForward.readable(", "uri = data.toString();");
+        String prepareSend = body(src, "public void prepareSend(PluginCall call)");
+        before(prepareSend, "SHARE_ORIGIN.equals(call.getString(\"origin\"))", "prep.execute(");
+        assertTrue(prepareSend, prepareSend.contains("ShareForward.foreign(parsed.getScheme(), parsed.getAuthority(), "
+            + "getContext().getPackageName())"));
+        assertTrue(src.contains("private static final String SHARE_ORIGIN = \"share\";"));
+        assertTrue(take, take.contains("ShareForward.covered("));
+        assertTrue(take, take.contains("getContext().getPackageName()"));
+        assertTrue(take, take.contains("catch (RuntimeException e)"));
+        before(take, "pendingShare = ", "emitShared(");
+        assertTrue(body(src, "public void load()").contains("takeShare(activity.getIntent())"));
+        String onNew = body(src, "protected void handleOnNewIntent(Intent intent)");
+        before(onNew, "super.handleOnNewIntent(intent)", "takeShare(intent)");
+        String emit = body(src, "private void emitShared(String uri)");
+        assertTrue(emit, emit.contains("\"shared\""));
+        assertTrue(emit, emit.contains("notifyListeners(\"transfer\", ev, true)"));
+    }
+
+    @Test
+    public void pending_share_taken_once() throws Exception {
+        String take = body(source(), "public void takePendingShare(PluginCall call)");
+        before(take, "synchronized (FILES)", "uri = pendingShare");
+        before(take, "uri = pendingShare", "pendingShare = null");
+        assertTrue(take, take.contains("ret.put(\"uri\", uri == null ? JSONObject.NULL : uri)"));
     }
 }

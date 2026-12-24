@@ -161,6 +161,28 @@
                 android:resource="@xml/nfc_transfer_apdu_service" />
         </service>
 
+        <!-- File transfer by NFC, the share entry « ERPLibre — envoyer
+             par NFC » for one picture or one sound of another app; never a
+             video, which the transfer does not carry. It shows nothing and
+             forwards an accepted share to MainActivity under an action of
+             the app's own, which the send-intent plugin does not read. A
+             -PnoNfcTransfer build removes it. -->
+        <activity
+            android:name=".nfctransfer.TransferShareActivity"
+            android:label="@string/nfc_transfer_share_label"
+            android:exported="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity="">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="audio/*" />
+            </intent-filter>
+        </activity>
+
         <service
             android:name=".WhisperDownloadService"
             android:foregroundServiceType="dataSync"

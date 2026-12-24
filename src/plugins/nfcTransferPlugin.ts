@@ -15,7 +15,10 @@ import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor
  *
  * Events: one listener event, "transfer", typed TransferEvent. They are
  * not retained but "shared": a screen that mounts or resumes calls
- * getState() for what it missed.
+ * getState() for what it missed. "shared" tells that Android's share menu
+ * gave a file to send (« ERPLibre — envoyer par NFC »); it is retained
+ * until a listener exists, and the file is the one takePendingShare()
+ * hands over, once.
  */
 
 export type TransferRole = "send" | "receive";
@@ -113,11 +116,22 @@ export interface TransferRoleState {
     accepted?: boolean;
 }
 
+/**
+ * Where the file to send comes from: the file picker, an album's track, a
+ * note's photo, or Android's share menu. With "share", prepareSend refuses
+ * a URI of the app's own providers again.
+ */
+export type SendOrigin = "picker" | "media" | "note" | "share";
+
 export interface NfcTransferPluginApi {
     getStatus(): Promise<TransferStatus>;
     openNfcSettings(): Promise<void>;
-    /** Copies the file once into the app's private work folder; rejects uri_not_allowed, read_failed, not_media, too_large, no_space. */
-    prepareSend(o: { uri: string }): Promise<PreparedFile>;
+    /**
+     * Copies the file once into the app's private work folder; origin
+     * "share" makes a URI of the app's own providers uri_not_allowed.
+     * Rejects uri_not_allowed, read_failed, not_media, too_large, no_space.
+     */
+    prepareSend(o: { uri: string; origin?: SendOrigin }): Promise<PreparedFile>;
     /** Offers the prepared file to the next phone that touches this one, while the app is in front; rejects no_hce, unknown_send. */
     armSend(o: { sendId: string; verifyDevice: boolean; deviceName: string; wifiDirect: boolean }): Promise<void>;
     /** The answer to the code shown for sessionId; another session's id changes nothing. same false cancels it, the copy kept. */
@@ -134,6 +148,8 @@ export interface NfcTransferPluginApi {
     replaceReceive(o: { sessionId: string }): Promise<void>;
     pickFile(): Promise<{ uri?: string; cancelled?: boolean }>;
     getState(): Promise<{ send: TransferRoleState | null; receive: TransferRoleState | null }>;
+    /** The content: URI of the last file shared from another app, or null; taken once. */
+    takePendingShare(): Promise<{ uri: string | null }>;
     addListener(e: "transfer", cb: (ev: TransferEvent) => void): Promise<PluginListenerHandle>;
 }
 

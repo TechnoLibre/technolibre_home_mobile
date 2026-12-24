@@ -1,12 +1,14 @@
 <?xml version='1.0' encoding='utf-8' ?>
 <!-- English names of the call notification channels, shown in Android's
-     notification settings, and of the file transfer's card emulation
-     service, shown in its NFC settings; the other native texts exist in
-     French only. -->
+     notification settings, of the file transfer's card emulation service,
+     shown in its NFC settings, and of its share entry, shown in Android's
+     share menu; the other native texts exist in French only. -->
 <resources>
     <string name="call_channel_incoming">Incoming calls</string>
     <string name="call_channel_silent">Silent incoming calls</string>
     <string name="call_channel_ongoing">Ongoing call</string>
     <string name="nfc_transfer_service">ERPLibre file transfer</string>
     <string name="nfc_transfer_aid_group">Sending a file to another ERPLibre phone</string>
+    <string name="nfc_transfer_share_label">ERPLibre — send by NFC</string>
+    <string name="nfc_transfer_share_refused">This file cannot be sent by NFC</string>
 </resources>

@@ -1,6 +1,7 @@
 package ca.erplibre.home.nfctransfer;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
@@ -8,6 +9,7 @@ import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -22,7 +24,8 @@ import org.w3c.dom.NodeList;
  * The manifest declarations of the card emulation service: bound by the
  * NFC service only, routed by the protocol's AID in the « other » category
  * behind an unlocked screen, HCE not required to install, and removed from
- * a -PnoNfcTransfer build by the manifest that build stacks.
+ * a -PnoNfcTransfer build by the manifest that build stacks. The share
+ * entry takes a picture or a sound only, never a video, and goes with it.
  */
 public class TransferManifestTest {
 
@@ -35,6 +38,7 @@ public class TransferManifestTest {
     private static final File GRADLE = new File("build.gradle");
     private static final String NAMESPACE = "ca.erplibre.home";
     private static final String SERVICE = NAMESPACE + ".nfctransfer.TransferHceService";
+    private static final String SHARE = NAMESPACE + ".nfctransfer.TransferShareActivity";
 
     private static Document parse(File file) throws Exception {
         assertTrue(file.getAbsolutePath(), file.isFile());
@@ -131,6 +135,44 @@ public class TransferManifestTest {
     public void removal_manifest_removes_the_service() throws Exception {
         Element service = only(components(parse(REMOVAL), "service", SERVICE), "removed HCE service");
         assertEquals("remove", service.getAttribute("tools:node"));
+    }
+
+    @Test
+    public void share_activity_filters() throws Exception {
+        Element activity = only(components(parse(MANIFEST), "activity", SHARE), "share activity");
+        assertEquals("true", activity.getAttribute("android:exported"));
+        assertEquals("@string/nfc_transfer_share_label", activity.getAttribute("android:label"));
+        assertEquals("@android:style/Theme.Translucent.NoTitleBar", activity.getAttribute("android:theme"));
+        assertEquals("true", activity.getAttribute("android:excludeFromRecents"));
+        assertEquals("true", activity.getAttribute("android:noHistory"));
+        assertTrue("own task affinity", activity.hasAttribute("android:taskAffinity"));
+        assertEquals("", activity.getAttribute("android:taskAffinity"));
+        Element filter = only(children(activity, "intent-filter"), "intent filters");
+        Element action = only(children(filter, "action"), "actions");
+        assertEquals("android.intent.action.SEND", action.getAttribute("android:name"));
+        Element category = only(children(filter, "category"), "categories");
+        assertEquals("android.intent.category.DEFAULT", category.getAttribute("android:name"));
+        List<String> types = new ArrayList<>();
+        for (Element data : children(filter, "data")) {
+            assertEquals("a MIME type only", 1, data.getAttributes().getLength());
+            types.add(data.getAttribute("android:mimeType"));
+        }
+        assertEquals(Arrays.asList("image/*", "audio/*"), types);
+        assertFalse("no video", types.contains("video/*"));
+    }
+
+    @Test
+    public void share_label_exists_in_both_languages() throws Exception {
+        assertEquals("ERPLibre — envoyer par NFC", string(parse(STRINGS_FR), "nfc_transfer_share_label"));
+        assertEquals("ERPLibre — send by NFC", string(parse(STRINGS_EN), "nfc_transfer_share_label"));
+        assertNotNull(string(parse(STRINGS_FR), "nfc_transfer_share_refused"));
+        assertNotNull(string(parse(STRINGS_EN), "nfc_transfer_share_refused"));
+    }
+
+    @Test
+    public void removal_manifest_removes_the_share_activity() throws Exception {
+        Element activity = only(components(parse(REMOVAL), "activity", SHARE), "removed share activity");
+        assertEquals("remove", activity.getAttribute("tools:node"));
     }
 
     @Test

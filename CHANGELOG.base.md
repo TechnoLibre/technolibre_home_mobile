@@ -24,7 +24,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   progress, rate and time left show on both phones, either may cancel, and
   the same file can then go to another phone.
 - **Send by NFC from the library and notes** — each song of an album page
-  and the full-screen view of a note's photo offer « Send by NFC ».
+  and the full-screen view of a note's photo offer « Send to a phone ».
+- **Send by NFC from any app** — « ERPLibre — send by NFC » in Android's
+  share menu, for a picture or a song.
 - **Model import from a file** — with no internet, Options › Transcription
   and Options › Translation offer « Import a file » beside each model's
   download: a `ggml-<model>.bin` for Whisper, a `.zip` holding
@@ -2204,7 +2206,9 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   ensuite partir vers un autre téléphone.
 - **Envoyer par NFC depuis la bibliothèque et les notes** — chaque chanson
   d'une page d'album et la vue plein écran de la photo d'une note proposent
-  « Envoyer par NFC ».
+  « Envoyer à un téléphone ».
+- **Envoyer par NFC depuis toute appli** — « ERPLibre — envoyer par NFC »
+  dans le menu Partager d'Android, pour une image ou une musique.
 - **Import d'un modèle depuis un fichier** — sans internet, Options ›
   Transcription et Options › Traduction offrent « Importer un fichier » à
   côté du téléchargement de chaque modèle : un `ggml-<modèle>.bin` pour
