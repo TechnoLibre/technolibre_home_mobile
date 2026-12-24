@@ -32,6 +32,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   (Android 9 or earlier, Wi-Fi or location off, permission refused, a
   sender that does not offer it), the transfer goes over NFC and both
   phones say why.
+- **Received songs in the media library** — a song received by NFC appears
+  under the « Received » source of the media library, without the « All
+  phone media » permission.
 - **Model import from a file** — with no internet, Options › Transcription
   and Options › Translation offer « Import a file » beside each model's
   download: a `ggml-<model>.bin` for Whisper, a `.zip` holding

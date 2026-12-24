@@ -35,6 +35,9 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   démarrer (Android 9 ou moins, Wi-Fi ou localisation coupés, permission
   refusée, émetteur qui ne le propose pas), le transfert passe par le NFC et
   les deux téléphones disent pourquoi.
+- **Musiques reçues dans la bibliothèque média** — une musique reçue par NFC
+  apparaît dans la source « Reçus » de la bibliothèque média, sans la
+  permission « Tous les médias du téléphone ».
 - **Import d'un modèle depuis un fichier** — sans internet, Options ›
   Transcription et Options › Traduction offrent « Importer un fichier » à
   côté du téléchargement de chaque modèle : un `ggml-<modèle>.bin` pour

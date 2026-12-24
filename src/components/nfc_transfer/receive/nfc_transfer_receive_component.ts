@@ -18,6 +18,7 @@ import {
 	wifiReasonOf,
 } from "../../../plugins/nfcTransferPlugin";
 import { ScreenHold } from "../../../services/card/screenHold";
+import type { MediaLibraryService } from "../../../services/media/mediaLibraryService";
 import { failureText } from "../../../services/nfcTransfer/failureText";
 import {
 	etaSeconds,
@@ -27,6 +28,7 @@ import {
 	rate,
 	type RateSample,
 } from "../../../services/nfcTransfer/progress";
+import { ensureReceivedRoot } from "../../../services/nfcTransfer/receivedRoot";
 import { getTransferSettings, type TransferSettings } from "../../../services/nfcTransfer/transferSettings";
 import { wifiReasonText } from "../../../services/nfcTransfer/wifiReasonText";
 import { formatBytes } from "../../../utils/formatBytes";
@@ -605,6 +607,7 @@ export class NfcTransferReceiveComponent extends EnhancedComponent {
 				this.state.doneName = ev.name;
 				this.state.doneFamily = ev.mime.startsWith("image/") ? "image" : "audio";
 				this.state.view = "done";
+				if (this.state.doneFamily === "audio") this.addReceivedSong(ev.name);
 				break;
 			case "failed":
 				if (ev.reason === "wifi_failed") {
@@ -621,6 +624,16 @@ export class NfcTransferReceiveComponent extends EnhancedComponent {
 			default:
 				break;
 		}
+	}
+
+	/**
+	 * Makes the song saved as fileName show in the media library: stores
+	 * the « Reçus » source and rescans it in the background. A screen whose
+	 * env holds no media library adds nothing.
+	 */
+	private addReceivedSong(fileName: string): void {
+		const library = this.env.mediaLibrary as MediaLibraryService | undefined;
+		if (library) void ensureReceivedRoot(library, this.t("media.received_root"), fileName);
 	}
 
 	/** Starts the figures over for another session. */

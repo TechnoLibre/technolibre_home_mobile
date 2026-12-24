@@ -12498,6 +12498,70 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/permissionsAudit.test.ts",
                 ],
             },
+            {
+                id: "nfc-transfer.received-root",
+                label: { en: "Received songs in the media library", fr: "Musiques reçues dans la bibliothèque média" },
+                description: {
+                    en: "A song received by NFC appears under the « Received » source of the media library.",
+                    fr: "Une musique reçue par NFC apparaît dans la source « Reçus » de la bibliothèque média.",
+                },
+                howItWorks: {
+                    en: "Once a received song is saved, the receive screen adds the « Received » source to the "
+                        + "media library, if it is not there yet, and rescans that source alone in the background. "
+                        + "That source reads only the songs of Music › ERPLibre › Reçus in Android's media index: "
+                        + "from Android 10 only the files the app saved there itself, since any app may add a song "
+                        + "to that folder, read with their tags and covers without the « All phone media » "
+                        + "permission; on Android 7 to 9, every file of the folder, with the storage permission the "
+                        + "reception already asks. There the media scanner lists a saved song a moment later, so "
+                        + "the source is rescanned up to three more times, two seconds apart, until the song shows. "
+                        + "While « All phone media » is on with its audio permission, that source already lists the "
+                        + "folder: no « Received » source is added, the phone source is rescanned instead. Its songs "
+                        + "play like those of any album. The media library's sources page shows it and can remove "
+                        + "it; that deletes no file, and the next song received adds it again. When the storage "
+                        + "permission is withdrawn, the page and the player say to tap Receive again or to allow "
+                        + "storage in Android's settings, and offer no folder to choose. Received pictures go to "
+                        + "Pictures › ERPLibre › Reçus and show in the phone's gallery.",
+                    fr: "Une fois une musique reçue enregistrée, l'écran de réception ajoute la source « Reçus » "
+                        + "à la bibliothèque média, si elle n'y est pas encore, et relance l'analyse de cette "
+                        + "seule source en arrière-plan. Cette source ne lit que les musiques de Musique › "
+                        + "ERPLibre › Reçus dans l'index des médias d'Android : dès Android 10, seulement les "
+                        + "fichiers que l'appli y a enregistrés elle-même, puisque toute appli peut ajouter une "
+                        + "musique à ce dossier, lus avec leurs étiquettes et leurs pochettes sans la permission "
+                        + "« Tous les médias du téléphone » ; sur Android 7 à 9, tous les fichiers du dossier, avec "
+                        + "la permission de stockage que la réception demande déjà. Là, l'analyseur de médias liste une musique "
+                        + "enregistrée un instant plus tard : la source est réanalysée jusqu'à trois fois de plus, "
+                        + "à deux secondes d'intervalle, jusqu'à ce que la musique paraisse. Tant que « Tous les "
+                        + "médias du téléphone » est activé avec sa permission audio, cette source liste déjà le "
+                        + "dossier : aucune source « Reçus » n'est ajoutée, la source du téléphone est réanalysée "
+                        + "à la place. Ses musiques se jouent comme celles de tout album. La page des sources de "
+                        + "la bibliothèque média l'affiche et peut la retirer ; cela ne supprime aucun fichier, et "
+                        + "la musique reçue suivante la rajoute. Quand la permission de stockage est retirée, la "
+                        + "page et le lecteur disent de toucher Recevoir de nouveau ou d'autoriser le stockage "
+                        + "dans les réglages d'Android, sans proposer de dossier à choisir. Les images reçues vont "
+                        + "dans Images › ERPLibre › Reçus et s'affichent dans la galerie du téléphone.",
+                },
+                files: [
+                    "src/services/nfcTransfer/receivedRoot.ts",
+                    "src/components/nfc_transfer/receive/nfc_transfer_receive_component.ts",
+                    "src/services/media/mediaLibraryStore.ts",
+                    "src/services/media/mediaLibraryService.ts",
+                    "src/plugins/mediaLibraryPlugin.ts",
+                    "android/app/src/main/java/ca/erplibre/home/media/MediaLibraryPlugin.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/MediaStoreQuery.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/MediaAccess.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/AlbumRef.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/AlbumLoader.java",
+                    "src/components/media/roots/media_roots_component.ts",
+                    "src/components/media/player/media_player_component.ts",
+                ],
+                tests: [
+                    "src/__tests__/nfcTransferReceivedRoot.test.ts",
+                    "src/__tests__/nfcTransferReceive.test.ts",
+                    "src/__tests__/mediaRoots.test.ts",
+                    "src/__tests__/mediaPlayerScreen.test.ts",
+                    "android/app/src/test/java/ca/erplibre/home/media/MediaStoreReceivedTest.java",
+                ],
+            },
         ],
     },
     {

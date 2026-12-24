@@ -5114,5 +5114,7 @@ export const translations: Record<string, string> = {
   "nfc_transfer.wifi_reason.send.location_off": "The other phone's location is off, which Android 10 to 12 needs for Wi-Fi Direct: the transfer goes on over NFC, more slowly.",
   "nfc_transfer.wifi_reason.send.permission": "Wi-Fi Direct is not allowed on the other phone: the transfer goes on over NFC, more slowly.",
   "nfc_transfer.wifi_reason.send.sender_cannot": "This phone does not offer Wi-Fi Direct for this sending (Wi-Fi, permission, location or NFC threshold): the transfer goes on over NFC, more slowly.",
+  "media.received_root": "Received",
+  "media.received_root.denied": "Storage access withdrawn: tap Receive in Options › NFC transfer, which asks for it again, or allow storage in Android's settings.",
   ...(__CALL_SPIKE__ ? CALL_PROBE_TRANSLATIONS : {}),
 };

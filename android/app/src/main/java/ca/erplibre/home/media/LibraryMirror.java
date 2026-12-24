@@ -39,7 +39,7 @@ final class LibraryMirror {
     static final String KEY_ALBUMS = "albums";
     static final String KEY_UPDATED = "updatedAt";
 
-    /** A root as the library stores it: its id, kind ("saf" or "mediastore"), URI and name. */
+    /** A root as the library stores it: its id, kind ("saf", "mediastore" or "received"), URI and name. */
     static final class Root {
         final String id;
         final String kind;

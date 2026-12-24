@@ -17,6 +17,7 @@ import android.content.ActivityNotFoundException;
 import android.content.ContentResolver;
 import android.content.Intent;
 import android.content.UriPermission;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -32,6 +33,7 @@ import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 
 import androidx.activity.result.ActivityResult;
+import androidx.core.content.ContextCompat;
 
 import ca.erplibre.home.notefile.NoteFilePaths;
 
@@ -88,9 +90,12 @@ import java.util.concurrent.atomic.AtomicReference;
  * Every URI these methods open passes MediaUris first, against the
  * persisted tree grants and the media permissions held at the call: a
  * document of a held tree (the tree itself for a scan), or a MediaStore
- * item of a granted kind. Any other URI is refused with uri_not_allowed,
- * so a page script cannot have the plugin read a file the person never
- * granted, such as one of the app's own files.
+ * item of a granted kind; an audio item also wherever the « Reçus » source
+ * is readable (MediaAccess.audioItemsOpen): from Android 10 the provider
+ * opens only the app's own rows to a caller without the permission. Any
+ * other URI is refused with uri_not_allowed, so a page script cannot have
+ * the plugin read a file the person never granted, such as one of the
+ * app's own files.
  *
  * readTags({uris}) reads duration, title, artist and album of each URI
  * with MediaMetadataRetriever, in order, one answer per URI; an unreadable
@@ -117,6 +122,16 @@ import java.util.concurrent.atomic.AtomicReference;
  * (MediaStoreFolders), each file with its tags, and answers the kinds it
  * read; it rejects denied when neither kind is granted or the provider
  * refuses the query, so the index is kept.
+ *
+ * The « Reçus » source reads the songs the NFC transfer saved:
+ * scan({scanId, source: "received"}) queries the audio collection under
+ * Music/ERPLibre/Reçus/ only (MediaStoreQuery.receivedRows) and answers
+ * like the phone source, kinds {audio: true, video: false}. From Android
+ * 10 it asks and checks no permission and lists only the rows this app
+ * owns, whether or not the audio permission would show other apps' rows
+ * there; below, it rejects denied unless READ_EXTERNAL_STORAGE or the
+ * WRITE_EXTERNAL_STORAGE grant of the NFC reception is held, and lists
+ * every file of that folder, the index having no owner.
  *
  * This plugin is the second taker of persistable grants, beside
  * NoteFilePlugin. At start, releaseUnusedGrants gives back every grant no
@@ -172,8 +187,9 @@ public class MediaLibraryPlugin extends Plugin {
 
     /**
      * The URIs this plugin may open now: the trees of the app's persisted
-     * read grants, and the MediaStore collections of the kinds whose
-     * permission is granted.
+     * read grants, the MediaStore audio items when MediaAccess.audioItemsOpen
+     * allows them (the audio permission, or the « Reçus » source readable),
+     * and the video items when the video permission is granted.
      */
     private MediaUris.Allowed allowed() {
         List<String> trees = new ArrayList<>();
@@ -182,9 +198,17 @@ public class MediaLibraryPlugin extends Plugin {
         }
         return new MediaUris.Allowed(trees, getContext().getPackageName(),
             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI.toString(),
-            getPermissionState(MediaAccess.audioAlias(Build.VERSION.SDK_INT)) == PermissionState.GRANTED,
+            MediaAccess.audioItemsOpen(Build.VERSION.SDK_INT,
+                getPermissionState(MediaAccess.audioAlias(Build.VERSION.SDK_INT)) == PermissionState.GRANTED,
+                getPermissionState(MediaAccess.STORAGE) == PermissionState.GRANTED, writeGranted()),
             MediaStore.Video.Media.EXTERNAL_CONTENT_URI.toString(),
             getPermissionState(MediaAccess.videoAlias(Build.VERSION.SDK_INT)) == PermissionState.GRANTED);
+    }
+
+    /** Whether WRITE_EXTERNAL_STORAGE, which the NFC reception asks below Android 10, is granted. */
+    private boolean writeGranted() {
+        return ContextCompat.checkSelfPermission(getContext(), Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            == PackageManager.PERMISSION_GRANTED;
     }
 
     @PluginMethod
@@ -337,12 +361,14 @@ public class MediaLibraryPlugin extends Plugin {
 
     /**
      * Walks the tree of uri (source "saf"), or reads the media index
-     * (source "mediastore"), on the scans thread. Rejects invalid_arguments
-     * without scanId, without uri for "saf" or with another source,
-     * uri_not_allowed for a "saf" uri that is not a held tree, denied for
-     * "mediastore" when neither kind is granted, busy while another scan
-     * runs. The answer comes after runningScan is cleared, so a scan
-     * asked as soon as one resolves is accepted.
+     * (source "mediastore", or "received" for the received songs), on the
+     * scans thread. Rejects invalid_arguments without scanId, without uri
+     * for "saf" or with another source, uri_not_allowed for a "saf" uri
+     * that is not a held tree, denied for "mediastore" when neither kind
+     * is granted and for "received" when MediaAccess.receivedReadable
+     * refuses, busy while another scan runs. The answer comes after
+     * runningScan is cleared, so a scan asked as soon as one resolves is
+     * accepted.
      */
     @PluginMethod
     public void scan(PluginCall call) {
@@ -350,17 +376,23 @@ public class MediaLibraryPlugin extends Plugin {
         String source = call.getString("source");
         String uri = call.getString("uri");
         boolean phone = "mediastore".equals(source);
+        boolean received = "received".equals(source);
         if (scanId == null || scanId.isEmpty()
-            || !(phone || ("saf".equals(source) && uri != null && !uri.isEmpty()))) {
+            || !(phone || received || ("saf".equals(source) && uri != null && !uri.isEmpty()))) {
             call.reject("invalid_arguments", "invalid_arguments");
             return;
         }
-        if (!phone && !allowed().tree(uri)) {
+        if (!phone && !received && !allowed().tree(uri)) {
             call.reject(MediaUris.NOT_ALLOWED, MediaUris.NOT_ALLOWED);
             return;
         }
-        boolean audio = phone
-            && getPermissionState(MediaAccess.audioAlias(Build.VERSION.SDK_INT)) == PermissionState.GRANTED;
+        if (received && !MediaAccess.receivedReadable(Build.VERSION.SDK_INT,
+            getPermissionState(MediaAccess.STORAGE) == PermissionState.GRANTED, writeGranted())) {
+            call.reject("denied", "denied");
+            return;
+        }
+        boolean audio = received || (phone
+            && getPermissionState(MediaAccess.audioAlias(Build.VERSION.SDK_INT)) == PermissionState.GRANTED);
         boolean video = phone
             && getPermissionState(MediaAccess.videoAlias(Build.VERSION.SDK_INT)) == PermissionState.GRANTED;
         if (phone && !audio && !video) {
@@ -374,8 +406,8 @@ public class MediaLibraryPlugin extends Plugin {
         AtomicBoolean cancelled = new AtomicBoolean(false);
         cancels.put(scanId, cancelled);
         try {
-            if (phone) {
-                scans.execute(() -> runPhoneScan(call, scanId, audio, video, cancelled));
+            if (phone || received) {
+                scans.execute(() -> runPhoneScan(call, scanId, received, audio, video, cancelled));
             } else {
                 scans.execute(() -> runScan(call, scanId, Uri.parse(uri), cancelled));
             }
@@ -422,19 +454,22 @@ public class MediaLibraryPlugin extends Plugin {
     }
 
     /**
-     * Reads the granted collections of the media index and answers their
-     * folders, each file with its tags, and kinds {audio, video}, the
-     * collections read. cancelScan stops the read at its next row. A
-     * refused query rejects denied; a missing cursor or anything else,
-     * failed.
+     * Reads the granted collections of the media index, or with
+     * receivedOnly the received songs only, and answers their folders,
+     * each file with its tags, and kinds {audio, video}, the collections
+     * read. cancelScan stops the read at its next row. A refused query
+     * rejects denied; a missing cursor or anything else, failed.
      */
-    private void runPhoneScan(PluginCall call, String scanId, boolean audio, boolean video,
+    private void runPhoneScan(PluginCall call, String scanId, boolean receivedOnly, boolean audio, boolean video,
                               AtomicBoolean cancelled) {
         JSObject answer = null;
         String code;
         String message;
         try {
-            List<MediaStoreFolders.Row> rows = MediaStoreQuery.rows(resolver(), Build.VERSION.SDK_INT, audio, video,
+            List<MediaStoreFolders.Row> rows = receivedOnly
+                ? MediaStoreQuery.receivedRows(resolver(), Build.VERSION.SDK_INT,
+                    getContext().getPackageName(), cancelled)
+                : MediaStoreQuery.rows(resolver(), Build.VERSION.SDK_INT, audio, video,
                 cancelled);
             List<TreeWalk.Folder> folders = MediaStoreFolders.group(rows, MediaStoreFolders.primaryRoot());
             progressOf(scanId).at(folders.size(), rows.size());

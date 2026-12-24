@@ -5114,5 +5114,7 @@ export const translations: Record<string, string> = {
   "nfc_transfer.wifi_reason.send.location_off": "La localisation de l'autre téléphone est coupée, et Android 10 à 12 la demande pour le Wi-Fi Direct : le transfert continue en NFC, plus lentement.",
   "nfc_transfer.wifi_reason.send.permission": "Le Wi-Fi Direct n'est pas autorisé sur l'autre téléphone : le transfert continue en NFC, plus lentement.",
   "nfc_transfer.wifi_reason.send.sender_cannot": "Ce téléphone ne propose pas le Wi-Fi Direct pour cet envoi (Wi-Fi, permission, localisation ou seuil NFC) : le transfert continue en NFC, plus lentement.",
+  "media.received_root": "Reçus",
+  "media.received_root.denied": "Accès au stockage retiré : touchez Recevoir dans Options › Transfert NFC, qui le demande de nouveau, ou autorisez le stockage dans les réglages d'Android.",
   ...(__CALL_SPIKE__ ? CALL_PROBE_TRANSLATIONS : {}),
 };

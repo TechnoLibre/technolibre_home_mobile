@@ -3,9 +3,11 @@
  * 2026122203, DatabaseService.createMediaLibraryTables).
  *
  * - `media_roots`: one row per source, a folder tree chosen in Android's
- *   picker (`saf`, its tree URI as the persisted grant stores it) or the
- *   phone's whole MediaStore (`mediastore`); when it was last scanned and
- *   how that scan failed (`denied`, `gone`, `failed`), null when it did not.
+ *   picker (`saf`, its tree URI as the persisted grant stores it), the
+ *   phone's whole MediaStore (`mediastore`) or the songs received by NFC
+ *   (`received`, the MediaStore rows under Music/ERPLibre/Reçus/); when it
+ *   was last scanned and how that scan failed (`denied`, `gone`,
+ *   `failed`), null when it did not.
  * - `media_albums`: one row per folder holding audio or video, with its
  *   counts, total duration, cover, the signature a rescan compares and the
  *   folded text the search reads.
@@ -24,7 +26,7 @@
 import { DatabaseService } from "../databaseService";
 import { fileOrder, naturalCompare, sortedBy } from "./naturalOrder";
 
-export type MediaRootKind = "saf" | "mediastore";
+export type MediaRootKind = "saf" | "mediastore" | "received";
 export type MediaScanError = "denied" | "gone" | "failed";
 export type MediaKind = "audio" | "video";
 export type TagState = "pending" | "done" | "failed";

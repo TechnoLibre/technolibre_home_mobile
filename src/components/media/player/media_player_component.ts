@@ -22,12 +22,15 @@ import {
  * is what the library's guard answers for a root whose grant or permission
  * is gone, so it reads as "denied". A "denied" of the phone source
  * (rootKind "mediastore") is a withdrawn media permission, which only
- * turning « All phone media » on again asks back; a "denied" of a chosen
- * folder is a lost grant, given back by choosing the folder again.
+ * turning « All phone media » on again asks back; a "denied" of the
+ * « Reçus » source (rootKind "received", Android 7 to 9) is a withdrawn
+ * storage permission, which the NFC reception asks again; a "denied" of a
+ * chosen folder is a lost grant, given back by choosing the folder again.
  */
 export function errorText(code: string, rootKind: MediaRootKind | null): string {
     const lost = code === "denied" || code === "uri_not_allowed";
     if (lost && rootKind === "mediastore") return t("media.player.error.denied_phone");
+    if (lost && rootKind === "received") return t("media.received_root.denied");
     if (lost) return t("media.player.error.denied");
     switch (code) {
         case "not_found":

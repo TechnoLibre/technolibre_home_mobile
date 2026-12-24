@@ -96,9 +96,9 @@ function installPlugin(overrides: Record<string, unknown> = {}): void {
     });
 }
 
-async function mountScreen(): Promise<void> {
+async function mountScreen(extraEnv: Record<string, unknown> = {}): Promise<void> {
     const eventBus = new EventBus();
-    const c = (await mount(NfcTransferReceiveComponent as never, host, { props: {}, env: { eventBus } } as never)) as {
+    const c = (await mount(NfcTransferReceiveComponent as never, host, { props: {}, env: { eventBus, ...extraEnv } } as never)) as {
         __owl__: { app: { destroy(): void } };
     };
     destroy = () => c.__owl__.app.destroy();
@@ -474,6 +474,29 @@ describe("NFC reception screen", () => {
         el<HTMLButtonElement>("nfc-transfer-cancel")!.click();
         await flush();
         expect(calls.cancelReceive).toHaveBeenCalledWith({ sessionId: "aa11" });
+    });
+
+    it.each([
+        ["audio/mpeg", 1],
+        ["image/jpeg", 0],
+    ])("a received %s adds the « Reçus » library source %i time(s)", async (mime, times) => {
+        const stored: unknown[] = [];
+        const mediaLibrary = {
+            store: {
+                getRoot: vi.fn(async () => null),
+                putRoot: vi.fn(async (r: unknown) => { stored.push(r); }),
+                rootTracks: vi.fn(async () => [{ fileName: "Chanson Exemple.mp3" }]),
+            },
+            rescanRoot: vi.fn(async () => ({ roots: 1, albums: 1, failed: [] })),
+        };
+        await mountScreen({ mediaLibrary });
+        await fire({ type: "offer", role: "receive", ...OFFER });
+        await fire({ type: "done", role: "receive", name: "Chanson Exemple.mp3", mime, uri: "content://media/1" });
+        expect(view()).toBe("done");
+        expect(stored).toHaveLength(times);
+        await vi.waitFor(() => expect(mediaLibrary.rescanRoot).toHaveBeenCalledTimes(times));
+        if (times) expect(mediaLibrary.rescanRoot).toHaveBeenCalledWith("received");
+        if (times) expect(stored[0]).toMatchObject({ id: "received", kind: "received", name: fr["media.received_root"] });
     });
 
     it.each([
