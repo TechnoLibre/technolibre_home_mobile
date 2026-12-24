@@ -47,6 +47,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   received and sent, with their link and how they ended; a received file
   opens from its row, and a received picture goes to the ERPLibre gallery
   as a note « Received by NFC — name ».
+- **UI check of the NFC transfer** — the `nfc_transfer_ui` scenario of
+  `test-uiautomator` opens the hub, the receive screen, the settings and
+  the send screen, and lists the two-phone checks.
 - **Model import from a file** — with no internet, Options › Transcription
   and Options › Translation offer « Import a file » beside each model's
   download: a `ggml-<model>.bin` for Whisper, a `.zip` holding
@@ -2250,6 +2253,9 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   derniers fichiers reçus et envoyés, avec leur lien et leur fin ; un
   fichier reçu s'ouvre depuis sa ligne, et une image reçue va dans la
   galerie ERPLibre en note « Reçu par NFC — nom ».
+- **Vérification UI du transfert NFC** — le scénario `nfc_transfer_ui` de
+  `test-uiautomator` ouvre le hub, l'écran de réception, les réglages et
+  l'écran d'envoi, et liste les essais à deux téléphones.
 - **Import d'un modèle depuis un fichier** — sans internet, Options ›
   Transcription et Options › Traduction offrent « Importer un fichier » à
   côté du téléchargement de chaque modèle : un `ggml-<modèle>.bin` pour

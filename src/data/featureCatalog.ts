@@ -11676,6 +11676,10 @@ export const FEATURE_TREE: FeatureNode[] = [
         status: "experimental",
         permissions: ["nfc"],
         demo: { kind: "route", url: "/nfc_transfer" },
+        tests: [
+            "test-uiautomator/tests/test_nfc_transfer_ui.py",
+            "test-uiautomator/scenarios/nfc_transfer_ui.py",
+        ],
         children: [
             {
                 id: "nfc-transfer.protocol",

@@ -45,6 +45,9 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   derniers fichiers reçus et envoyés, avec leur lien et leur fin ; un
   fichier reçu s'ouvre depuis sa ligne, et une image reçue va dans la
   galerie ERPLibre en note « Reçu par NFC — nom ».
+- **Vérification UI du transfert NFC** — le scénario `nfc_transfer_ui` de
+  `test-uiautomator` ouvre le hub, l'écran de réception, les réglages et
+  l'écran d'envoi, et liste les essais à deux téléphones.
 - **Import d'un modèle depuis un fichier** — sans internet, Options ›
   Transcription et Options › Traduction offrent « Importer un fichier » à
   côté du téléchargement de chaque modèle : un `ggml-<modèle>.bin` pour
