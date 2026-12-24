@@ -3,7 +3,8 @@ import { SecureStoragePlugin } from "../__mocks__/capacitor-secure-storage-plugi
 import { Capacitor } from "@capacitor/core";
 import { __clearPluginMocks, __setPluginMock } from "../__mocks__/@capacitor/core";
 import {
-  isServerUnreachable, OdooRpcClient, OdooRpcError, RequestNotSentError, ServerUnreachableError, SessionRequiredError,
+  isServerUnreachable, OdooRpcClient, OdooRpcError, RequestNotSentError, ServerUnreachableError, SessionExpiredError,
+  SessionRequiredError,
   SyncCredentials, syncSessionKey,
 } from "../services/odoo/odooRpcClient";
 import { ALLOW_HTTP_KEY } from "../services/odoo/httpPolicy";
@@ -131,17 +132,17 @@ describe("OdooRpcClient session hooks", () => {
 
   it("storedSession reads the stored session without logging in, null when absent, stale or expired", async () => {
     const calls = server(() => ({ result: { uid: 2, session_id: "sid-new", server_version_info: [18, 0, 0, "final", 0] } }));
-    const rpc = new OdooRpcClient();
-    expect(await rpc.storedSession(CREDS)).toBeNull();
+    // A client per value: one keeps what it read, and the store is written here behind its back
+    expect(await new OdooRpcClient().storedSession(CREDS)).toBeNull();
     await storeSession(18);
-    expect(await rpc.storedSession(CREDS)).toMatchObject({ sessionId: "sid", odooMajorVersion: 18 });
+    expect(await new OdooRpcClient().storedSession(CREDS)).toMatchObject({ sessionId: "sid", odooMajorVersion: 18 });
     await SecureStoragePlugin.set({ key: syncSessionKey(CREDS), value: "plain-sid" });
-    expect(await rpc.storedSession(CREDS)).toBeNull();
+    expect(await new OdooRpcClient().storedSession(CREDS)).toBeNull();
     await SecureStoragePlugin.set({
       key: syncSessionKey(CREDS),
       value: JSON.stringify({ sessionId: "sid", odooMajorVersion: 18, createdAt: new Date(Date.now() - 25 * 3600 * 1000).toISOString() }),
     });
-    expect(await rpc.storedSession(CREDS)).toBeNull();
+    expect(await new OdooRpcClient().storedSession(CREDS)).toBeNull();
     expect(calls).toEqual([]);
   });
 
@@ -515,5 +516,122 @@ describe("isServerUnreachable", () => {
   it("is false for a programming TypeError that names a fetch or network property", () => {
     expect(isServerUnreachable(new TypeError("this.fetchTasks is not a function"))).toBe(false);
     expect(isServerUnreachable(new TypeError("Cannot read properties of undefined (reading 'network')"))).toBe(false);
+  });
+});
+
+describe("OdooRpcClient session cache", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    SecureStoragePlugin._store.clear();
+  });
+
+  /** Counts the secure-storage reads of the session key of CREDS. */
+  function sessionGets() {
+    const get = vi.spyOn(SecureStoragePlugin, "get");
+    return () => get.mock.calls.filter(([arg]) => arg.key === syncSessionKey(CREDS)).length;
+  }
+
+  /** fetch answering /web/session/authenticate with the session id `sid`. */
+  function authServer(sid: string) {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      const headers = new Headers();
+      if (url.endsWith("/web/session/authenticate")) headers.append("set-cookie", `session_id=${sid}; Path=/`);
+      const result = { uid: 2, server_version_info: [17, 0, 0, "final", 0] };
+      return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result }), { status: 200, headers });
+    }));
+  }
+
+  it("reads the stored session once for many calls", async () => {
+    await storeSession(17);
+    const gets = sessionGets();
+    const client = new OdooRpcClient();
+    const seen: string[] = [];
+    for (let i = 0; i < 20; i++) await client.callWithAuth(CREDS, async (sid) => { seen.push(sid); });
+    await client.getSession(CREDS);
+    expect(gets()).toBe(1);
+    expect(new Set(seen)).toEqual(new Set(["sid"]));
+  });
+
+  it("reads it once for calls made at the same time", async () => {
+    await storeSession(17);
+    const gets = sessionGets();
+    const client = new OdooRpcClient();
+    await Promise.all(Array.from({ length: 5 }, () => client.getSession(CREDS)));
+    expect(gets()).toBe(1);
+  });
+
+  it("serves the session authenticate stored without reading it back", async () => {
+    authServer("NEW");
+    const client = new OdooRpcClient();
+    await client.authenticate(CREDS);
+    const gets = sessionGets();
+    expect((await client.getSession(CREDS)).sessionId).toBe("NEW");
+    expect(gets()).toBe(0);
+  });
+
+  it("reads the store again after forgetSession", async () => {
+    await storeSession(17);
+    const client = new OdooRpcClient();
+    await client.getSession(CREDS);
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 200 })));
+    await client.forgetSession(CREDS);
+    SecureStoragePlugin._store.set(syncSessionKey(CREDS), JSON.stringify({
+      sessionId: "OTHER", odooMajorVersion: 17, createdAt: new Date().toISOString(),
+    }));
+    expect((await client.storedSession(CREDS))?.sessionId).toBe("OTHER");
+  });
+
+  it("drops the cached session the server refused and keeps the renewed one", async () => {
+    await storeSession(17);
+    authServer("RENEWED");
+    const client = new OdooRpcClient();
+    const seen: string[] = [];
+    await client.callWithAuth(CREDS, async (sid) => {
+      seen.push(sid);
+      if (sid === "sid") throw new SessionExpiredError("expired");
+    });
+    const gets = sessionGets();
+    await client.callWithAuth(CREDS, async (sid) => { seen.push(sid); });
+    expect(seen).toEqual(["sid", "RENEWED", "RENEWED"]);
+    expect(gets()).toBe(0);
+  });
+
+  it("does not cache a session whose write a forgetSession overtook", async () => {
+    authServer("NEW");
+    const realSet = SecureStoragePlugin.set.bind(SecureStoragePlugin);
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    vi.spyOn(SecureStoragePlugin, "set").mockImplementation(async (arg) => {
+      const done = await realSet(arg);
+      if (arg.key === syncSessionKey(CREDS)) await held;
+      return done;
+    });
+    const client = new OdooRpcClient();
+    const auth = client.authenticate(CREDS);
+    await vi.waitFor(() => expect(SecureStoragePlugin._store.has(syncSessionKey(CREDS))).toBe(true));
+    await client.forgetSession(CREDS);
+    release();
+    await auth;
+    expect(SecureStoragePlugin._store.has(syncSessionKey(CREDS))).toBe(false);
+    expect(await client.storedSession(CREDS)).toBeNull();
+  });
+
+  it("does not keep a missing session, so one stored later is read", async () => {
+    const client = new OdooRpcClient();
+    expect(await client.storedSession(CREDS)).toBeNull();
+    await storeSession(17);
+    expect((await client.storedSession(CREDS))?.sessionId).toBe("sid");
+  });
+
+  it("drops a session past its age from the cache with the store", async () => {
+    SecureStoragePlugin._store.set(syncSessionKey(CREDS), JSON.stringify({
+      sessionId: "OLD", odooMajorVersion: 17, createdAt: new Date(Date.now() - 48 * 3600 * 1000).toISOString(),
+    }));
+    const client = new OdooRpcClient();
+    expect(await client.storedSession(CREDS)).toBeNull();
+    expect(SecureStoragePlugin._store.has(syncSessionKey(CREDS))).toBe(false);
+    await storeSession(17);
+    expect((await client.storedSession(CREDS))?.sessionId).toBe("sid");
   });
 });

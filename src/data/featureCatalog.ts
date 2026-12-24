@@ -2219,8 +2219,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                 howItWorks: {
                     en: "OdooRpcClient talks to Odoo 16 to 18 through the standard routes "
                         + "only (session/authenticate, dataset/call_kw), keeps one session per "
-                        + "url, user and database and re-authenticates once on code 100 or HTTP "
-                        + "401. Helpers: searchRead, nameSearch, fieldsGet, defaultGet, "
+                        + "url, user and database in secure storage, read once then served from "
+                        + "memory until it is written or removed, and re-authenticates once on "
+                        + "code 100 or HTTP 401. Helpers: searchRead, nameSearch, fieldsGet, defaultGet, "
                         + "checkAccess (has_access on 18, check_access_rights otherwise; null "
                         + "when neither answers) and messagePost. CapabilityService probes a "
                         + "model with fields_get (an unknown model answers KeyError), the three rights "
@@ -2241,8 +2242,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "costs one request and not one per module.",
                     fr: "OdooRpcClient parle à Odoo 16 à 18 par les seules routes standard "
                         + "(session/authenticate, dataset/call_kw), garde une session par url, "
-                        + "utilisateur et base, et se reconnecte une fois sur le code 100 ou un "
-                        + "HTTP 401. Aides : searchRead, nameSearch, fieldsGet, defaultGet, "
+                        + "utilisateur et base dans le stockage sécurisé, lue une fois puis "
+                        + "servie depuis la mémoire jusqu'à son écriture ou sa suppression, et "
+                        + "se reconnecte une fois sur le code 100 ou un HTTP 401. Aides : searchRead, nameSearch, fieldsGet, defaultGet, "
                         + "checkAccess (has_access en 18, check_access_rights sinon ; null si "
                         + "aucun ne répond) et messagePost. CapabilityService sonde un modèle "
                         + "par fields_get (un modèle inconnu répond KeyError), les trois droits et "
@@ -7012,26 +7014,38 @@ export const FEATURE_TREE: FeatureNode[] = [
                 status: "stable",
                 howItWorks: {
                     en: "MigrationService runs an ordered list of (version, fn) at boot. "
-                        + "Current version is read from a meta row; each fn that hasn't yet run "
-                        + "is invoked, then the version is bumped after the last success. "
-                        + "Failure aborts the boot with a popup (migrationPopup) so the user has "
-                        + "explicit context.",
-                    fr: "MigrationService run une liste ordonnée de (version, fn) au boot. La "
-                        + "version courante est lue depuis une ligne meta; chaque fn pas encore "
-                        + "exécutée est invoquée, puis la version est bumpée après le dernier "
-                        + "succès. Un échec abort le boot avec un popup (migrationPopup) pour "
-                        + "que l'user ait le contexte explicite.",
+                        + "The schema version lives in secure storage: it is read once, then "
+                        + "each pending fn is invoked in version order and its version written "
+                        + "after it succeeds (before it runs for a versionFirst one), then its "
+                        + "row inserted in the migration_history table. The boot screen "
+                        + "announces the start and the end of the run and shows \"Migration "
+                        + "i/N\" in an aria-hidden line, so a screen reader is not read every "
+                        + "rank. Failure aborts the boot with a popup (migrationPopup) so the "
+                        + "user has explicit context.",
+                    fr: "MigrationService exécute une liste ordonnée de (version, fn) au "
+                        + "démarrage. La version du schéma est dans le stockage sécurisé : lue "
+                        + "une fois, puis chaque fn en attente est appelée dans l'ordre des "
+                        + "versions et sa version écrite après son succès (avant son exécution "
+                        + "pour une migration versionFirst), puis sa ligne insérée dans la "
+                        + "table migration_history. L'écran de démarrage annonce le début et "
+                        + "la fin de la série et affiche « Migration i/N » dans une ligne "
+                        + "aria-hidden, pour qu'un lecteur d'écran ne lise pas chaque rang. Un "
+                        + "échec interrompt le démarrage avec un popup (migrationPopup) pour "
+                        + "que l'utilisateur ait le contexte explicite.",
                 },
                 demo: NONE_BG,
                 files: [
                     "src/services/migrationService.ts",
                     "src/services/migrations/index.ts",
                     "src/services/dataMigration.ts",
+                    "src/services/databaseService.ts",
+                    "src/js/bootMigrationProgress.ts",
                 ],
                 tests: [
                     "src/__tests__/migrationService.test.ts",
                     "src/__tests__/dataMigration.test.ts",
                     "src/__tests__/migrationPopup.test.ts",
+                    "src/__tests__/bootMigrationProgress.test.ts",
                 ],
             },
             {
@@ -7070,17 +7084,26 @@ export const FEATURE_TREE: FeatureNode[] = [
                 status: "stable",
                 howItWorks: {
                     en: "Lists every migration that ran on the local DB with its timestamp and "
-                        + "result counts. Read-only — populated by MigrationService as each step "
-                        + "runs at boot. Surfaces silent migrations the user didn't notice (e.g. "
-                        + "backfills for sync columns).",
+                        + "result counts. Read-only — the rows of the migration_history table "
+                        + "of the encrypted database, one inserted by MigrationService as each "
+                        + "migration succeeds. A history an older build kept in secure storage "
+                        + "is imported once into it, then its key removed. Surfaces silent "
+                        + "migrations the user didn't notice (e.g. backfills for sync columns).",
                     fr: "Liste chaque migration qui a tourné sur la DB locale avec son "
-                        + "timestamp et ses compteurs de résultat. Read-only — peuplé par "
-                        + "MigrationService au boot pendant que chaque step tourne. Surfacie les "
-                        + "migrations silencieuses (ex. backfills pour les colonnes sync).",
+                        + "timestamp et ses compteurs de résultat. Lecture seule — les lignes "
+                        + "de la table migration_history de la base chiffrée, une insérée par "
+                        + "MigrationService au succès de chaque migration. Un historique "
+                        + "qu'une version antérieure gardait dans le stockage sécurisé y est "
+                        + "importé une fois, puis sa clé supprimée. Fait voir les migrations "
+                        + "silencieuses (ex. backfills pour les colonnes sync).",
                 },
                 dependsOn: ["data.migrations"],
                 demo: { kind: "options", sectionId: "migration-history" },
-                files: ["src/components/options/migration_history/options_migration_history_component.ts"],
+                files: [
+                    "src/components/options/migration_history/options_migration_history_component.ts",
+                    "src/services/databaseService.ts",
+                ],
+                tests: ["src/__tests__/optionsMigrationHistory.test.ts"],
             },
             {
                 id: "data.clear-cache",

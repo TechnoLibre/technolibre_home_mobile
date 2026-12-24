@@ -161,6 +161,7 @@
       @keyframes logo-rotate { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
       #boot-logo { transition: transform 0.1s; cursor: pointer; user-select: none; }
       #boot-logo.spinning { animation: logo-rotate 0.6s ease-in-out forwards; }
+      #boot-progress:empty { display: none; }
     </style>
     <div id="boot-screen" role="status" aria-live="polite" aria-label="Chargement de l'application" style="
       position: fixed; inset: 0;
@@ -191,6 +192,15 @@
         "></div>
         <span id="boot-step">Démarrage…</span>
       </div>
+      <!-- The rank of the migration under way (bootMigrationProgress.ts). It
+           changes at every migration: aria-hidden keeps it out of the live
+           region, which announces only the start and the end of the run. -->
+      <div id="boot-progress" aria-hidden="true" style="
+        text-align: center;
+        max-width: 80%;
+        color: #cfcfcf;
+        font-size: 12px;
+      "></div>
       <!-- Le resume des migrations s'affiche ici et y RESTE : les etapes de
            demarrage se remplacent l'une l'autre, et ce texte serait efface
            avant d'avoir ete lu. Il part avec l'ecran de demarrage. -->

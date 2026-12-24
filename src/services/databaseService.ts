@@ -23,6 +23,7 @@ import type { NewSyncHistoryEntry, SyncHistoryEntry } from "./syncHistory";
 import { SECURITY_LOG_DAYS } from "./security/securityLog";
 import type { NewSecurityLogEntry, SecurityLogEntry, SecurityLogKind, SecurityLogSeverity, TlsSeen } from "./security/securityLog";
 import { v4 as uuidv4 } from "uuid";
+import type { MigrationHistoryEntry } from "./migrationService";
 
 export type SyncStatus = "local" | "pending" | "synced" | "conflict" | "error";
 
@@ -681,6 +682,71 @@ export class DatabaseService {
         await this.db.execute(`ALTER TABLE applications ADD COLUMN ${col} INTEGER`);
       }
     }
+  }
+
+  /**
+   * Creates the migration_history table when it is absent: one row per
+   * migration that ran, keyed on its version and the moment it ran, so a
+   * row inserted twice (an import replayed after a stop) is kept once.
+   * Called by runMigrations before any migration: the runner's own record,
+   * which no migration creates, since the migrations are what it records.
+   */
+  async createMigrationHistoryTable(): Promise<void> {
+    await this.db.execute(`
+      CREATE TABLE IF NOT EXISTS migration_history (
+        version INTEGER NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        executed_at TEXT NOT NULL,
+        duration_ms INTEGER NOT NULL DEFAULT 0,
+        from_version INTEGER NOT NULL DEFAULT 0,
+        counts TEXT NOT NULL DEFAULT '{}',
+        PRIMARY KEY (version, executed_at)
+      )
+    `);
+  }
+
+  /**
+   * Adds `entries` to migration_history in one transaction: all of them
+   * or none. An entry whose version and executedAt are already there is
+   * skipped. `counts` is stored as JSON.
+   */
+  async addMigrationHistory(entries: MigrationHistoryEntry[]): Promise<void> {
+    if (entries.length === 0) return;
+    await this.db.executeSet(entries.map((e) => ({
+      statement: "INSERT OR IGNORE INTO migration_history"
+        + " (version, description, executed_at, duration_ms, from_version, counts) VALUES (?, ?, ?, ?, ?, ?)",
+      values: [e.version, e.description, e.executedAt, e.durationMs, e.fromVersion, JSON.stringify(e.counts)],
+    })), true);
+  }
+
+  /**
+   * Every row of migration_history in the order it was inserted, which is
+   * the order the migrations ran: an imported history first, then each
+   * run's rows. Not by executed_at, which follows the device clock. A
+   * `counts` that does not parse reads as no counts.
+   */
+  async getMigrationHistory(): Promise<MigrationHistoryEntry[]> {
+    const result = await this.db.query(
+      "SELECT version, description, executed_at, duration_ms, from_version, counts FROM migration_history ORDER BY rowid"
+    );
+    const rows: Record<string, unknown>[] = result.values ?? [];
+    return rows.map((row) => {
+      let counts: MigrationHistoryEntry["counts"] = {};
+      try {
+        const parsed: unknown = JSON.parse(String(row.counts ?? "{}"));
+        if (parsed && typeof parsed === "object") counts = parsed as MigrationHistoryEntry["counts"];
+      } catch {
+        // Stays empty
+      }
+      return {
+        version: Number(row.version),
+        description: String(row.description ?? ""),
+        executedAt: String(row.executed_at),
+        durationMs: Number(row.duration_ms ?? 0),
+        fromVersion: Number(row.from_version ?? 0),
+        counts,
+      };
+    });
   }
 
   /** Direct query access for migrations. Returns raw row objects. */

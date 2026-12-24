@@ -417,7 +417,7 @@ export class OdooRpcClient {
     this._lastAuthDiag = diag.join("\n");
     const odooMajorVersion: number = json.result?.server_version_info?.[0] ?? 18;
     const stored: StoredSession = { sessionId, odooMajorVersion, createdAt: new Date().toISOString() };
-    await SecureStoragePlugin.set({ key: syncSessionKey(creds), value: JSON.stringify(stored) });
+    await this.writeStored(syncSessionKey(creds), JSON.stringify(stored));
     try {
       this.onSessionStored?.(creds, stored);
     } catch (e) {
@@ -441,7 +441,7 @@ export class OdooRpcClient {
       this.jsonRoute(creds.odooUrl, stored.sessionId, "/web/session/destroy", {}).catch((e) =>
         console.warn("[sync] session not ended on the server:", e instanceof Error ? e.name : e));
     }
-    await SecureStoragePlugin.remove({ key: syncSessionKey({ ...creds, password: "" }) }).catch(() => {});
+    await this.removeStored(syncSessionKey({ ...creds, password: "" }));
     this._sessions.delete(`${creds.odooUrl}|${creds.username}|${creds.database}`);
   }
 
@@ -460,13 +460,15 @@ export class OdooRpcClient {
   async storedSession(creds: SyncCredentials): Promise<StoredSession | null> {
     let parsed: any;
     try {
-      parsed = JSON.parse((await SecureStoragePlugin.get({ key: syncSessionKey(creds) })).value);
+      const value = await this.readStored(syncSessionKey(creds));
+      if (value === null) return null;
+      parsed = JSON.parse(value);
     } catch {
       return null;
     }
     if (!parsed?.sessionId || !parsed?.odooMajorVersion) return null;
     if (parsed.createdAt && Date.now() - new Date(parsed.createdAt).getTime() > SESSION_MAX_AGE_MS) {
-      await SecureStoragePlugin.remove({ key: syncSessionKey(creds) }).catch(() => {});
+      await this.removeStored(syncSessionKey(creds));
       return null;
     }
     return parsed as StoredSession;
@@ -510,7 +512,7 @@ export class OdooRpcClient {
       const msg = e instanceof Error ? e.message : String(e);
       if (e instanceof SessionExpiredError || /^HTTP 401\b/.test(msg)) {
         // Invalidate stale cached session before re-authenticating
-        await SecureStoragePlugin.remove({ key: syncSessionKey(creds) }).catch(() => {});
+        await this.removeStored(syncSessionKey(creds));
         let renewed: StoredSession;
         try {
           renewed = await this.authenticate(creds);
@@ -531,6 +533,50 @@ export class OdooRpcClient {
       }
       throw new Error(`erreur (session ${sid}…): ${msg}`);
     }
+  }
+
+  /**
+   * The value SecureStorage holds under each session key, as this client
+   * last read or wrote it, so a run of calls decrypts the key once: every
+   * write and removal of these keys goes through writeStored and
+   * removeStored, which keep it in step. Calls made together share one
+   * read. A key read as absent or unreadable is not kept, so a session
+   * stored later is read.
+   */
+  private _storedValues = new Map<string, Promise<string | null>>();
+
+  /** The value under `key`, from the cache or else read once from SecureStorage; null when there is none. */
+  private readStored(key: string): Promise<string | null> {
+    const known = this._storedValues.get(key);
+    if (known) return known;
+    const read = SecureStoragePlugin.get({ key }).then((r) => r.value, () => null);
+    this._storedValues.set(key, read);
+    void read.then((value) => {
+      if (value === null && this._storedValues.get(key) === read) this._storedValues.delete(key);
+    });
+    return read;
+  }
+
+  /** How many removals each key has seen, so a write that a removal overtakes does not cache what the store no longer holds. */
+  private _removals = new Map<string, number>();
+
+  /**
+   * Writes `value` under `key` in SecureStorage, then in the cache; a failed
+   * write leaves the cache as it was. The native calls run in order, so a
+   * removal made while the write is in flight leaves the store empty: the
+   * value is then not cached either.
+   */
+  private async writeStored(key: string, value: string): Promise<void> {
+    const removals = this._removals.get(key) ?? 0;
+    await SecureStoragePlugin.set({ key, value });
+    if ((this._removals.get(key) ?? 0) === removals) this._storedValues.set(key, Promise.resolve(value));
+  }
+
+  /** Removes `key` from the cache and from SecureStorage; a key already absent is no error. */
+  private async removeStored(key: string): Promise<void> {
+    this._removals.set(key, (this._removals.get(key) ?? 0) + 1);
+    this._storedValues.delete(key);
+    await SecureStoragePlugin.remove({ key }).catch(() => {});
   }
 
   /** Sets the guard that key-mode calls ask for a usable key; null makes them fail. */

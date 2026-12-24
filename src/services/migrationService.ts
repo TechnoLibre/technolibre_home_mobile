@@ -2,7 +2,10 @@ import { SecureStoragePlugin } from "capacitor-secure-storage-plugin";
 import { DatabaseService } from "./databaseService";
 
 const SCHEMA_VERSION_KEY = "schema_version";
+/** Secure-storage key where older builds keep the history; read once to import it into migration_history. */
 const MIGRATION_HISTORY_KEY = "migration_history";
+/** The shortest value that still parses as a history: one block for remove() to decrypt. */
+const EMPTY_HISTORY = "[]";
 
 /**
  * Version format: YYYYMMDDNN (10 digits).
@@ -92,22 +95,75 @@ export async function setSchemaVersion(version: number): Promise<void> {
   });
 }
 
-export async function getMigrationHistory(): Promise<MigrationHistoryEntry[]> {
+/**
+ * Reads a history as the secure store held it, a JSON array of entries:
+ * entries without a numeric version are left out, missing fields take
+ * their empty value. Anything else than an array reads as no entry.
+ */
+function parseLegacyHistory(raw: string): MigrationHistoryEntry[] {
+  let parsed: unknown;
   try {
-    const result = await SecureStoragePlugin.get({ key: MIGRATION_HISTORY_KEY });
-    return JSON.parse(result.value);
+    parsed = JSON.parse(raw);
   } catch {
     return [];
   }
+  if (!Array.isArray(parsed)) return [];
+  const entries: MigrationHistoryEntry[] = [];
+  for (const item of parsed as Partial<MigrationHistoryEntry>[]) {
+    if (!item || typeof item.version !== "number" || !Number.isFinite(item.version)) continue;
+    entries.push({
+      version: item.version,
+      description: typeof item.description === "string" ? item.description : "",
+      executedAt: typeof item.executedAt === "string" ? item.executedAt : "",
+      durationMs: typeof item.durationMs === "number" ? item.durationMs : 0,
+      fromVersion: typeof item.fromVersion === "number" ? item.fromVersion : 0,
+      counts: item.counts && typeof item.counts === "object" ? item.counts : {},
+    });
+  }
+  return entries;
 }
 
-async function appendMigrationHistory(entry: MigrationHistoryEntry): Promise<void> {
-  const history = await getMigrationHistory();
-  history.push(entry);
-  await SecureStoragePlugin.set({
-    key: MIGRATION_HISTORY_KEY,
-    value: JSON.stringify(history),
-  });
+/**
+ * Moves the history the secure store holds under MIGRATION_HISTORY_KEY,
+ * if any, into the migration_history table, then removes the key.
+ *
+ * keys() lists the store without decrypting anything, so an install that
+ * never had the key pays nothing. Otherwise the value is read once, its
+ * entries inserted in one transaction, and only then the key emptied:
+ * remove() decrypts the whole value before removing it, so the value is
+ * first replaced by "[]", one block, and then removed. A stop at any
+ * point leaves the key with either the whole history, imported again at
+ * the next start without a second row (the table skips a version and
+ * executedAt it holds), or "[]", which is only removed. A value that does
+ * not parse is removed the same way. A failure is logged and leaves the
+ * key for the next start: the history only informs.
+ */
+async function importLegacyHistory(db: DatabaseService): Promise<void> {
+  try {
+    const { value: keys } = await SecureStoragePlugin.keys();
+    if (!keys.includes(MIGRATION_HISTORY_KEY)) return;
+    const { value: raw } = await SecureStoragePlugin.get({ key: MIGRATION_HISTORY_KEY });
+    await db.addMigrationHistory(parseLegacyHistory(raw));
+    if (raw !== EMPTY_HISTORY) {
+      await SecureStoragePlugin.set({ key: MIGRATION_HISTORY_KEY, value: EMPTY_HISTORY });
+    }
+    await SecureStoragePlugin.remove({ key: MIGRATION_HISTORY_KEY });
+  } catch (error) {
+    console.warn("Migration history import from secure storage failed:", error);
+  }
+}
+
+/**
+ * Inserts the row of one migration that ran. A failed insert is logged
+ * and not rethrown: the history only informs, and the schema version,
+ * which decides what runs, is already stored.
+ */
+async function recordMigration(db: DatabaseService, entry: MigrationHistoryEntry): Promise<void> {
+  try {
+    await db.addMigrationHistory([entry]);
+  } catch (error) {
+    console.error(`Migration history row of v${entry.version} not written:`, error);
+  }
 }
 
 /**
@@ -117,7 +173,9 @@ async function appendMigrationHistory(entry: MigrationHistoryEntry): Promise<voi
  * migration stopped midway runs again at the next start: every migration
  * is written to be run twice (a column added only when PRAGMA table_info
  * lacks it, IF NOT EXISTS, rows already converted skipped), except those
- * marked versionFirst. A failed run leaves the version before it.
+ * marked versionFirst. A failed run leaves the version before it. The
+ * version is a single small value, written once per migration; it is read
+ * once, before the loop.
  *
  * `annoncer` receives that summary, or nothing is shown. It MUST NOT wait for
  * the user: boot calls this before the interface is painted, and a modal
@@ -125,52 +183,62 @@ async function appendMigrationHistory(entry: MigrationHistoryEntry): Promise<voi
  * Boot then waits forever on a tap that cannot happen — the application stays
  * on its starting screen with no error anywhere.
  *
+ * `onProgress` receives the rank (from 1), the number of pending migrations
+ * and the description of each migration just before it runs, so the boot
+ * screen can show which one is under way.
+ *
  * The summary is also written to the console, so a build with no reporter
- * still leaves a trace. The durable record is elsewhere and unconditional:
- * every migration is appended to the history before this returns.
+ * still leaves a trace. The durable record is the migration_history table
+ * of the database, created here before the loop (importLegacyHistory moves
+ * an older history into it): each migration that succeeds has its row
+ * inserted right after its version is written, so a stop of the
+ * application leaves a row for every stored version except, at most, the
+ * last one. One insert costs the same however long the history is.
  */
 export async function runMigrations(
   db: DatabaseService,
   migrations: Migration[],
-  annoncer?: (resume: string) => void
+  annoncer?: (resume: string) => void,
+  onProgress?: (current: number, total: number, description: string) => void
 ): Promise<void> {
-  const currentVersion = await getSchemaVersion();
+  await db.createMigrationHistoryTable();
+  await importLegacyHistory(db);
+
+  let version = await getSchemaVersion();
 
   const pending = migrations
-    .filter((m) => m.version > currentVersion)
+    .filter((m) => m.version > version)
     .sort((a, b) => a.version - b.version);
 
   const executedEntries: MigrationHistoryEntry[] = [];
 
-  for (const migration of pending) {
-    const fromVersion = await getSchemaVersion();
+  for (const [index, migration] of pending.entries()) {
+    const fromVersion = version;
+    onProgress?.(index + 1, pending.length, migration.description ?? "");
     const startMs = Date.now();
-    // Written once the run succeeded: a migration stopped midway (the app killed) stays pending and runs again
+    // Any other one has its version written after its run, so one stopped midway (the app killed) stays pending
     if (migration.versionFirst) await setSchemaVersion(migration.version);
 
     let result: MigrationResult | void;
     try {
       result = await migration.run(db);
     } catch (error) {
-      await setSchemaVersion(fromVersion);
+      if (migration.versionFirst) await setSchemaVersion(fromVersion);
       console.error(`Migration v${migration.version} failed:`, error);
       throw error;
     }
     if (!migration.versionFirst) await setSchemaVersion(migration.version);
-
-    const durationMs = Date.now() - startMs;
-    const counts = (result as MigrationResult)?.counts ?? {};
+    version = migration.version;
 
     const entry: MigrationHistoryEntry = {
       version: migration.version,
       description: migration.description ?? "",
       executedAt: new Date().toISOString(),
-      durationMs,
+      durationMs: Date.now() - startMs,
       fromVersion,
-      counts,
+      counts: (result as MigrationResult)?.counts ?? {},
     };
-
-    await appendMigrationHistory(entry);
+    await recordMigration(db, entry);
     executedEntries.push(entry);
   }
 
