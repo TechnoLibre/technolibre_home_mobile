@@ -17,7 +17,8 @@ const BREADCRUMBS = [
  * once; the tool screen reads them when it mounts, and the tool switch
  * also sets the card alias (syncCardAlias), which its hint
  * (`nfc.setting.tool_hint`) describes. Reached from the gear button of the
- * NFC cards screen, shown even when the tool is off.
+ * NFC cards screen, shown even when the tool is off. The section ends with a
+ * link to the file transfer settings (/options/nfc_transfer_settings).
  */
 export class OptionsNfcSettingsComponent extends EnhancedComponent {
 	static template = xml`
@@ -33,6 +34,8 @@ export class OptionsNfcSettingsComponent extends EnhancedComponent {
           </label>
           <p class="options-check__hint" t-if="key === 'tool'" t-esc="t('nfc.setting.tool_hint')" />
         </t>
+        <button type="button" id="nfc-transfer-settings-link" class="nfc__btn nfc__settings-link"
+                t-on-click="openTransferSettings" t-esc="t('nfc_transfer.settings.link')" />
       </section>
     </div>
   `;
@@ -56,5 +59,9 @@ export class OptionsNfcSettingsComponent extends EnhancedComponent {
 		setNfcSetting(key, on);
 		this.state.settings[key] = on;
 		if (key === "tool") void syncCardAlias(on);
+	}
+
+	openTransferSettings(): void {
+		this.navigate("/options/nfc_transfer_settings");
 	}
 }

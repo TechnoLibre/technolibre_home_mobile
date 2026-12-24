@@ -12134,6 +12134,44 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/nfcTransferPlugin.test.ts",
                 ],
             },
+            {
+                id: "nfc-transfer.settings",
+                label: { en: "Transfer settings", fr: "Réglages du transfert" },
+                description: {
+                    en: "The size above which Wi-Fi Direct is offered, the largest file accepted, the device check and the name announced.",
+                    fr: "La taille au-delà de laquelle le Wi-Fi Direct est proposé, le plus gros fichier accepté, la vérification de l'appareil et le nom annoncé.",
+                },
+                howItWorks: {
+                    en: "Options › NFC › NFC settings › File transfer. Four values, kept on this phone and read "
+                        + "by the transfer screens when they start: the threshold (256 KB to 5 MB, 1 MB by "
+                        + "default) above which the receiver suggests Wi-Fi Direct, a file of exactly that size "
+                        + "staying on NFC; the largest file accepted (10 to 500 MB, 50 MB by default), a larger "
+                        + "offer being shown with « Refuse » only; the device check, off by default, which makes "
+                        + "both phones confirm the 4-digit code before any data; and the name announced to the "
+                        + "other phone, cut to 40 bytes, empty meaning the phone's own name. A stored value "
+                        + "outside its list reads as the default, and the NFC switches are not affected.",
+                    fr: "Options › NFC › Réglages NFC › Transfert de fichier. Quatre valeurs, gardées sur ce "
+                        + "téléphone et lues par les écrans du transfert à leur ouverture : le seuil (256 Ko à "
+                        + "5 Mo, 1 Mo par défaut) au-delà duquel le récepteur propose le Wi-Fi Direct, un fichier "
+                        + "de cette taille exacte restant en NFC ; le plus gros fichier accepté (10 à 500 Mo, "
+                        + "50 Mo par défaut), une offre plus grosse ne proposant que « Refuser » ; la "
+                        + "vérification de l'appareil, désactivée par défaut, qui fait confirmer le code à 4 "
+                        + "chiffres sur les deux téléphones avant toute donnée ; et le nom annoncé à l'autre "
+                        + "téléphone, coupé à 40 octets, vide pour le nom du téléphone. Une valeur enregistrée "
+                        + "hors de sa liste se lit comme la valeur par défaut, et les interrupteurs NFC n'en "
+                        + "sont pas touchés.",
+                },
+                demo: { kind: "route", url: "/options/nfc_transfer_settings" },
+                files: [
+                    "src/services/nfcTransfer/transferSettings.ts",
+                    "src/components/nfc_transfer/settings/nfc_transfer_settings_component.ts",
+                    "src/components/nfc_transfer/settings/nfc_transfer_settings_component.scss",
+                ],
+                tests: [
+                    "src/__tests__/nfcTransferSettings.test.ts",
+                    "src/__tests__/nfcTransferSettingsMount.test.ts",
+                ],
+            },
         ],
     },
     {
