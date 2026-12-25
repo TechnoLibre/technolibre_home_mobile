@@ -35,6 +35,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Received songs in the media library** — a song received by NFC appears
   under the « Received » source of the media library, without the « All
   phone media » permission.
+- **Open a received file** — « Open » at the end of a receive shows the
+  picture in the phone's viewer or plays the song in ERPLibre's player.
 - **Model import from a file** — with no internet, Options › Transcription
   and Options › Translation offer « Import a file » beside each model's
   download: a `ggml-<model>.bin` for Whisper, a `.zip` holding

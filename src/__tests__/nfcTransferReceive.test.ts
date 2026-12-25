@@ -31,6 +31,7 @@ import { Capacitor } from "@capacitor/core";
 import { __clearPluginMocks, __setPluginMock } from "../__mocks__/@capacitor/core";
 import { NfcTransferReceiveComponent } from "../components/nfc_transfer/receive/nfc_transfer_receive_component";
 import { routes } from "../js/routes";
+import { Events } from "../constants/events";
 import { translations as fr } from "../i18n/fr";
 import { translations as en } from "../i18n/en";
 import { formatBytes } from "../utils/formatBytes";
@@ -97,7 +98,7 @@ function installPlugin(overrides: Record<string, unknown> = {}): void {
 }
 
 async function mountScreen(extraEnv: Record<string, unknown> = {}): Promise<void> {
-    const eventBus = new EventBus();
+    const eventBus = (extraEnv.eventBus as EventBus | undefined) ?? new EventBus();
     const c = (await mount(NfcTransferReceiveComponent as never, host, { props: {}, env: { eventBus, ...extraEnv } } as never)) as {
         __owl__: { app: { destroy(): void } };
     };
@@ -514,6 +515,78 @@ describe("NFC reception screen", () => {
         again.click();
         await flush();
         expect(view()).toBe("waiting");
+    });
+
+    it("opens a received picture in Android's viewer by its content URI", async () => {
+        const open = vi.fn(async () => undefined);
+        __setPluginMock("NoteFile", { open });
+        await mountScreen();
+        await fire({ type: "offer", role: "receive", ...OFFER, family: "image", mime: "image/jpeg", name: "Photo Exemple.jpg" });
+        await fire({ type: "done", role: "receive", name: "Photo Exemple.jpg", mime: "image/jpeg",
+            uri: "content://media/external_primary/images/media/41" });
+        const button = el<HTMLButtonElement>("nfc-transfer-open")!;
+        expect(button.textContent!.trim()).toBe(fr["nfc_transfer.open"]);
+        expect(text()).toContain(fr["nfc_transfer.saved_pictures"]);
+        button.click();
+        await flush();
+        expect(open).toHaveBeenCalledWith({ path: "content://media/external_primary/images/media/41", mimeType: "image/jpeg" });
+    });
+
+    it("opens a picture saved on Android 7 to 9 by the URI of the row its save inserted", async () => {
+        const open = vi.fn(async () => undefined);
+        __setPluginMock("NoteFile", { open });
+        await mountScreen();
+        await fire({ type: "offer", role: "receive", ...OFFER, family: "image", mime: "image/png", name: "Photo Exemple.png" });
+        // Below API 29 the saver names the row by its path, in the collection of the volume « external ».
+        await fire({ type: "done", role: "receive", name: "Photo Exemple (2).png", mime: "image/png",
+            uri: "content://media/external/images/media/12" });
+        expect(text()).toContain("Photo Exemple (2).png reçu.");
+        el<HTMLButtonElement>("nfc-transfer-open")!.click();
+        await flush();
+        expect(open).toHaveBeenCalledWith({ path: "content://media/external/images/media/12", mimeType: "image/png" });
+    });
+
+    it("offers no Ouvrir when the save gave no URI", async () => {
+        await mountScreen();
+        await fire({ type: "done", role: "receive", name: "Chanson Exemple.mp3", mime: "audio/mpeg", uri: null });
+        expect(view()).toBe("done");
+        expect(el("nfc-transfer-open")).toBeNull();
+    });
+
+    it("plays a received song in the app's player once the library lists it", async () => {
+        const open = vi.fn(async () => undefined);
+        __setPluginMock("NoteFile", { open });
+        const track = { albumId: "received:Music/ERPLibre/Reçus", fileName: "Chanson Exemple.mp3", rootId: "received",
+            uri: "content://media/external/audio/media/7" };
+        const mediaLibraryStore = { rootTracks: vi.fn(async (root: string) => (root === "received" ? [track] : [])) };
+        const playAlbum = vi.fn(async () => ({ kind: "playing" }));
+        const urls: string[] = [];
+        const eventBus = new EventBus();
+        eventBus.addEventListener(Events.ROUTER_NAVIGATION, (ev: Event) => urls.push((ev as CustomEvent).detail.url));
+        await mountScreen({ eventBus, mediaLibraryStore, mediaPlayer: { playAlbum } });
+        await fire({ type: "done", role: "receive", name: "Chanson Exemple.mp3", mime: "audio/mpeg",
+            uri: "content://media/external_primary/audio/media/7" });
+        el<HTMLButtonElement>("nfc-transfer-open")!.click();
+        await flush();
+        expect(playAlbum).toHaveBeenCalledWith(track.albumId, { startFile: "Chanson Exemple.mp3" });
+        expect(urls).toEqual(["/media/player"]);
+        expect(open).not.toHaveBeenCalled();
+    });
+
+    it("hands a song the library does not list yet to Android, and says when no app opens it", async () => {
+        const open = vi.fn(async () => { throw new Error("no app"); });
+        __setPluginMock("NoteFile", { open });
+        const playAlbum = vi.fn(async () => ({ kind: "playing" }));
+        await mountScreen({ mediaLibraryStore: { rootTracks: vi.fn(async () => []) }, mediaPlayer: { playAlbum } });
+        await fire({ type: "done", role: "receive", name: "Chanson Exemple.mp3", mime: "audio/mpeg",
+            uri: "content://media/external_primary/audio/media/7" });
+        el<HTMLButtonElement>("nfc-transfer-open")!.click();
+        await flush();
+        expect(playAlbum).not.toHaveBeenCalled();
+        expect(open).toHaveBeenCalledWith({ path: "content://media/external_primary/audio/media/7", mimeType: "audio/mpeg" });
+        expect(text()).toContain(fr["nfc_transfer.open_failed"]);
+        expect(en["nfc_transfer.open_failed"]).toBeTruthy();
+        expect(en["nfc_transfer.open"]).toBe("Open");
     });
 
     it("has a message for every failure, in both languages", () => {

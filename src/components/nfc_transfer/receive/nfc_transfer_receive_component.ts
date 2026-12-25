@@ -5,6 +5,7 @@ import { EnhancedComponent } from "../../../js/enhancedComponent";
 import { HeadingComponent } from "../../heading/heading_component";
 import { getCurrentLocale } from "../../../i18n";
 import { KeepAwakePlugin } from "../../../plugins/keepAwakePlugin";
+import { NoteFile } from "../../../plugins/noteFilePlugin";
 import {
 	NfcTransferPlugin,
 	failureOf,
@@ -19,7 +20,10 @@ import {
 } from "../../../plugins/nfcTransferPlugin";
 import { ScreenHold } from "../../../services/card/screenHold";
 import type { MediaLibraryService } from "../../../services/media/mediaLibraryService";
+import type { MediaLibraryStore } from "../../../services/media/mediaLibraryStore";
+import type { MediaPlayerService } from "../../../services/media/mediaPlayerService";
 import { failureText } from "../../../services/nfcTransfer/failureText";
+import { openReceived, type OpenReceivedDeps } from "../../../services/nfcTransfer/openReceived";
 import {
 	etaSeconds,
 	formatEta,
@@ -86,6 +90,9 @@ interface ReceiveState {
 	blocked: boolean;
 	doneName: string;
 	doneFamily: TransferFamily;
+	/** The saved file's MediaStore content URI and type, for « Ouvrir »; null when the save gave none. */
+	doneUri: string | null;
+	doneMime: string;
 	byPeer: boolean;
 }
 
@@ -108,6 +115,10 @@ interface ReceiveState {
  * waiting comes. On
  * unmount: stopReceive (a live session stays native for its next contact),
  * listeners removed, screen given back.
+ *
+ * The end of a receive offers « Ouvrir » when the save gave the file's
+ * content URI: openReceived shows a picture in Android's viewer and plays
+ * a song in ERPLibre's player.
  *
  * Every decision passes the sessionId of the offer shown, so an answer
  * never applies to another session. With the device check on, « Accepter »
@@ -270,6 +281,8 @@ export class NfcTransferReceiveComponent extends EnhancedComponent {
              t-esc="t('nfc_transfer.saved_pictures')" />
           <p class="nfc-transfer-receive__message" t-else="" t-esc="t('nfc_transfer.saved_music')" />
           <div class="nfc-transfer-receive__actions">
+            <button type="button" id="nfc-transfer-open" class="nfc__btn" t-if="state.doneUri"
+                    t-on-click="openDone" t-esc="t('nfc_transfer.open')" />
             <button type="button" id="nfc-transfer-again" class="nfc__btn nfc__btn--primary"
                     t-on-click="again" t-esc="t('nfc_transfer.receive.again')" />
           </div>
@@ -344,6 +357,8 @@ export class NfcTransferReceiveComponent extends EnhancedComponent {
 			blocked: false,
 			doneName: "",
 			doneFamily: "image",
+			doneUri: null,
+			doneMime: "",
 			byPeer: false,
 		});
 		onMounted(() => void this.start());
@@ -606,6 +621,8 @@ export class NfcTransferReceiveComponent extends EnhancedComponent {
 			case "done":
 				this.state.doneName = ev.name;
 				this.state.doneFamily = ev.mime.startsWith("image/") ? "image" : "audio";
+				this.state.doneUri = ev.uri;
+				this.state.doneMime = ev.mime;
 				this.state.view = "done";
 				if (this.state.doneFamily === "audio") this.addReceivedSong(ev.name);
 				break;
@@ -756,6 +773,33 @@ export class NfcTransferReceiveComponent extends EnhancedComponent {
 	again(): void {
 		this.newSession(null);
 		this.state.view = "waiting";
+	}
+
+	/**
+	 * « Ouvrir » after a receive: the picture in Android's viewer, the song
+	 * in ERPLibre's player (openReceived); a file no app opens says so.
+	 */
+	async openDone(): Promise<void> {
+		const uri = this.state.doneUri;
+		if (!uri) return;
+		try {
+			await openReceived({ uri, mime: this.state.doneMime, name: this.state.doneName }, this.openDeps());
+		} catch (e) {
+			console.warn("[nfc-transfer] open failed:", e instanceof Error ? e.name : typeof e);
+			if (!this.gone) this.state.notice = this.t("nfc_transfer.open_failed");
+		}
+	}
+
+	/** Android's chooser, and the media library and player of this screen's env when it holds them. */
+	private openDeps(): OpenReceivedDeps {
+		const store = this.env.mediaLibraryStore as MediaLibraryStore | undefined;
+		const player = this.env.mediaPlayer as MediaPlayerService | undefined;
+		return {
+			open: (o) => NoteFile.open(o),
+			store,
+			play: player ? (albumId, startFile) => player.playAlbum(albumId, { startFile }) : undefined,
+			showPlayer: () => this.navigate("/media/player"),
+		};
 	}
 
 	/** A rejected call shows its failure; the screen stays usable. */

@@ -38,6 +38,9 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Musiques reçues dans la bibliothèque média** — une musique reçue par NFC
   apparaît dans la source « Reçus » de la bibliothèque média, sans la
   permission « Tous les médias du téléphone ».
+- **Ouvrir un fichier reçu** — « Ouvrir » à la fin d'une réception montre
+  l'image dans la visionneuse du téléphone ou joue la musique dans le
+  lecteur d'ERPLibre.
 - **Import d'un modèle depuis un fichier** — sans internet, Options ›
   Transcription et Options › Traduction offrent « Importer un fichier » à
   côté du téléchargement de chaque modèle : un `ggml-<modèle>.bin` pour

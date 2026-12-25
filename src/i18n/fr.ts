@@ -5039,6 +5039,8 @@ export const translations: Record<string, string> = {
   "nfc_transfer.receive.done": "{name} reçu.",
   "nfc_transfer.saved_pictures": "Enregistré dans Images › ERPLibre › Reçus.",
   "nfc_transfer.saved_music": "Enregistré dans Musique › ERPLibre › Reçus.",
+  "nfc_transfer.open": "Ouvrir",
+  "nfc_transfer.open_failed": "Aucune appli de ce téléphone ne peut ouvrir ce fichier.",
   "nfc_transfer.receive.again": "Recevoir un autre fichier",
   "nfc_transfer.cancelled.self": "Transfert annulé.",
   "nfc_transfer.cancelled.peer": "L'autre téléphone a annulé.",

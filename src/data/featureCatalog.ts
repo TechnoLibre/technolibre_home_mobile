@@ -12562,6 +12562,40 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "android/app/src/test/java/ca/erplibre/home/media/MediaStoreReceivedTest.java",
                 ],
             },
+            {
+                id: "nfc-transfer.open",
+                label: { en: "Open a received file", fr: "Ouvrir un fichier reçu" },
+                description: {
+                    en: "« Open » at the end of a receive shows the picture in the phone's viewer or plays the song in ERPLibre's player.",
+                    fr: "« Ouvrir » à la fin d'une réception montre l'image dans la visionneuse du téléphone ou joue la musique dans le lecteur d'ERPLibre.",
+                },
+                howItWorks: {
+                    en: "Once a received file is saved, the end of the receive offers « Open » beside the line "
+                        + "that says where it went. A picture goes to Android's « open with » chooser by its "
+                        + "content URI in Android's media index, handed over with a read permission for that file "
+                        + "alone. A song is looked for in the media library, under the « Received » source or the "
+                        + "phone source, by its row of the media index, then by its name: found, its album plays "
+                        + "from that song and the player opens; not listed yet, it goes to Android's chooser like "
+                        + "a picture. When no app can open the file, the screen says so.",
+                    fr: "Une fois un fichier reçu enregistré, la fin de la réception propose « Ouvrir » à côté de "
+                        + "la ligne qui dit où il est allé. Une image part vers le sélecteur « Ouvrir avec » "
+                        + "d'Android par son URI de contenu dans l'index des médias d'Android, transmise avec une "
+                        + "permission de lecture pour ce seul fichier. Une musique est cherchée dans la "
+                        + "bibliothèque média, dans la source « Reçus » ou celle du téléphone, par sa ligne de "
+                        + "l'index des médias, puis par son nom : trouvée, son album joue à partir d'elle et le "
+                        + "lecteur s'ouvre ; pas encore listée, elle part vers le sélecteur d'Android comme une "
+                        + "image. Quand aucune appli ne peut ouvrir le fichier, l'écran le dit.",
+                },
+                files: [
+                    "src/services/nfcTransfer/openReceived.ts",
+                    "src/components/nfc_transfer/receive/nfc_transfer_receive_component.ts",
+                    "src/plugins/noteFilePlugin.ts",
+                ],
+                tests: [
+                    "src/__tests__/nfcTransferOpen.test.ts",
+                    "src/__tests__/nfcTransferReceive.test.ts",
+                ],
+            },
         ],
     },
     {
