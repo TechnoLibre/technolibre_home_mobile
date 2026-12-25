@@ -1540,6 +1540,16 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   verrouillage, où Android cache un Toast
 
 ### Modifié
+- **`install-android.sh` installe sur apt, dnf, pacman et zypper, et se
+  relance** — il installe le JDK avec lequel le projet compile (21) et la
+  plateforme et les build-tools de `compileSdkVersion` (36) au lieu de
+  Java 17 et de l'API 34, seulement quand ils manquent ; le SDK va dans
+  `~/Android/Sdk` à moins que `ANDROID_HOME`, `ANDROID_SDK_ROOT` ou un
+  `~/android` antérieur n'en désigne un autre ; les exports de `~/.bashrc`
+  forment un bloc, remplacé à chaque passage. `--print-sdk-root` et
+  `--print-java-home` désignent le SDK et le JDK, et `--check` chaque pièce
+  absente, sans rien installer ; `--no-system` et `--no-bashrc` sautent une
+  étape
 - **Session Odoo lue une fois par série d'appels** — la synchro, le
   clavardage et chaque message envoyé lisent la session Odoo du stockage
   sécurisé une fois, puis depuis la mémoire jusqu'à ce qu'elle soit

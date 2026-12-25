@@ -1368,6 +1368,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   lock screen, where Android hides a Toast
 
 ### Changed
+- **`install-android.sh` installs on apt, dnf, pacman and zypper, and runs
+  again** — it installs the JDK the project compiles with (21) and the
+  platform and build-tools of `compileSdkVersion` (36) instead of Java 17
+  and API 34, only when they are missing; the SDK goes to `~/Android/Sdk`
+  unless `ANDROID_HOME`, `ANDROID_SDK_ROOT` or an earlier `~/android` names
+  another; the `~/.bashrc` exports are one block, replaced at each run.
+  `--print-sdk-root` and `--print-java-home` name the SDK and the JDK, and
+  `--check` each missing piece, without installing anything; `--no-system`
+  and `--no-bashrc` skip a step
 - **Odoo session read once per run of calls** — the sync, the chat and
   each message sent read the stored Odoo session from the secure store
   once, then from memory until it is renewed, forgotten or refused by
