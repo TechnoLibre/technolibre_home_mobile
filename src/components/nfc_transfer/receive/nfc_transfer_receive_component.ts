@@ -24,6 +24,7 @@ import type { MediaLibraryStore } from "../../../services/media/mediaLibraryStor
 import type { MediaPlayerService } from "../../../services/media/mediaPlayerService";
 import { failureText } from "../../../services/nfcTransfer/failureText";
 import { openReceived, type OpenReceivedDeps } from "../../../services/nfcTransfer/openReceived";
+import { transferJournal } from "../../../services/nfcTransfer/transferJournal";
 import {
 	etaSeconds,
 	formatEta,
@@ -119,6 +120,10 @@ interface ReceiveState {
  * The end of a receive offers « Ouvrir » when the save gave the file's
  * content URI: openReceived shows a picture in Android's viewer and plays
  * a song in ERPLibre's player.
+ *
+ * The transfer history is written by transferJournal, from the plugin's
+ * events, whether this screen is shown or not; a refusal here, which the
+ * plugin does not report, is told to it.
  *
  * Every decision passes the sessionId of the offer shown, so an answer
  * never applies to another session. With the device check on, « Accepter »
@@ -734,6 +739,7 @@ export class NfcTransferReceiveComponent extends EnhancedComponent {
 	async refuse(): Promise<void> {
 		const offer = this.state.offer;
 		if (!offer) return;
+		void transferJournal.refused(offer.sessionId);
 		this.dropped.add(offer.sessionId);
 		this.newSession(null);
 		this.state.view = "waiting";

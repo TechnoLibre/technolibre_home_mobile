@@ -41,6 +41,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Ouvrir un fichier reçu** — « Ouvrir » à la fin d'une réception montre
   l'image dans la visionneuse du téléphone ou joue la musique dans le
   lecteur d'ERPLibre.
+- **Historique du transfert NFC** — l'accueil du transfert liste les 200
+  derniers fichiers reçus et envoyés, avec leur lien et leur fin ; un
+  fichier reçu s'ouvre depuis sa ligne, et une image reçue va dans la
+  galerie ERPLibre en note « Reçu par NFC — nom ».
 - **Import d'un modèle depuis un fichier** — sans internet, Options ›
   Transcription et Options › Traduction offrent « Importer un fichier » à
   côté du téléchargement de chaque modèle : un `ggml-<modèle>.bin` pour

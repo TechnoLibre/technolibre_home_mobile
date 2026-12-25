@@ -43,6 +43,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   phone media » permission.
 - **Open a received file** — « Open » at the end of a receive shows the
   picture in the phone's viewer or plays the song in ERPLibre's player.
+- **NFC transfer history** — the transfer hub lists the 200 last files
+  received and sent, with their link and how they ended; a received file
+  opens from its row, and a received picture goes to the ERPLibre gallery
+  as a note « Received by NFC — name ».
 - **Model import from a file** — with no internet, Options › Transcription
   and Options › Translation offer « Import a file » beside each model's
   download: a `ggml-<model>.bin` for Whisper, a `.zip` holding
@@ -2242,6 +2246,10 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Ouvrir un fichier reçu** — « Ouvrir » à la fin d'une réception montre
   l'image dans la visionneuse du téléphone ou joue la musique dans le
   lecteur d'ERPLibre.
+- **Historique du transfert NFC** — l'accueil du transfert liste les 200
+  derniers fichiers reçus et envoyés, avec leur lien et leur fin ; un
+  fichier reçu s'ouvre depuis sa ligne, et une image reçue va dans la
+  galerie ERPLibre en note « Reçu par NFC — nom ».
 - **Import d'un modèle depuis un fichier** — sans internet, Options ›
   Transcription et Options › Traduction offrent « Importer un fichier » à
   côté du téléchargement de chaque modèle : un `ggml-<modèle>.bin` pour

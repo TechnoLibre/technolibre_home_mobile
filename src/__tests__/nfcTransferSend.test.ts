@@ -35,6 +35,11 @@ import { translations as fr } from "../i18n/fr";
 import { translations as en } from "../i18n/en";
 import { formatBytes } from "../utils/formatBytes";
 import { putSendRequest, takeSendRequest } from "../services/nfcTransfer/sendRequest";
+import { SecureStoragePlugin } from "../__mocks__/capacitor-secure-storage-plugin";
+import { DatabaseService } from "../services/databaseService";
+import { addNfcTransferHistoryTable } from "../services/migrations/addNfcTransferHistoryTable";
+import { TransferHistoryStore } from "../services/nfcTransfer/transferHistory";
+import { transferJournal } from "../services/nfcTransfer/transferJournal";
 import { WIFI_REASONS, type PreparedFile, type TransferEvent, type TransferRoleState, type TransferStatus } from "../plugins/nfcTransferPlugin";
 
 let host: HTMLElement;
@@ -99,9 +104,12 @@ function installPlugin(overrides: Record<string, unknown> = {}): void {
     });
 }
 
+/** The env's database of the next mount, for the history; none by default. */
+let envDb: DatabaseService | undefined;
+
 async function mountScreen(): Promise<void> {
     const eventBus = new EventBus();
-    const c = (await mount(NfcTransferSendComponent as never, host, { props: {}, env: { eventBus } } as never)) as {
+    const c = (await mount(NfcTransferSendComponent as never, host, { props: {}, env: { eventBus, databaseService: envDb } } as never)) as {
         __owl__: { app: { destroy(): void } };
     };
     destroy = () => c.__owl__.app.destroy();
@@ -140,6 +148,7 @@ const el = <T extends HTMLElement = HTMLElement>(id: string) => host.querySelect
 const text = () => root().textContent!.replace(/[ \t\n\r]+/g, " ");
 
 beforeEach(() => {
+    envDb = undefined;
     localStorage.clear();
     localStorage.setItem("app_lang", "fr");
     __clearPluginMocks();
@@ -921,3 +930,92 @@ describe("NFC send screen", () => {
         }
     });
 });
+
+describe("NFC sending in the transfer history", () => {
+    let store: TransferHistoryStore;
+
+    beforeEach(async () => {
+        SecureStoragePlugin._store.clear();
+        const db = new DatabaseService();
+        await db.initialize();
+        await addNfcTransferHistoryTable(db);
+        envDb = db;
+        store = new TransferHistoryStore(db);
+        transferJournal.reset();
+        transferJournal.use(db);
+    });
+
+    afterEach(() => {
+        envDb = undefined;
+        transferJournal.use(undefined);
+        transferJournal.reset();
+    });
+
+    /** ev to the app's journal, then to the screen while it listens, as the plugin gives it to both. */
+    async function fireAll(ev: TransferEvent): Promise<void> {
+        await transferJournal.handle(ev);
+        if (listener && !listenerRemoved) listener(ev);
+        await flush();
+    }
+
+    const rows = async () => {
+        await flush();
+        return store.list();
+    };
+
+    it("writes one row for a file sent, with the link that carried it", async () => {
+        await armed();
+        await fireAll(CONNECTED);
+        await fireAll({ type: "progress", role: "send", done: 4_000, total: FILE.size, link: "wifi" });
+        await fireAll({ type: "done", role: "send", name: FILE.name, mime: FILE.mime, uri: null });
+        await fireAll({ type: "done", role: "send", name: FILE.name, mime: FILE.mime, uri: null });
+        const written = await rows();
+        expect(written).toHaveLength(1);
+        expect(written[0]).toMatchObject({
+            direction: "sent", name: FILE.name, mime: FILE.mime, size: FILE.size, link: "wifi", outcome: "done",
+            reason: null, uri: null,
+        });
+    });
+
+    it("writes a refusal, a failure and a cancel by the other phone, never a takeover", async () => {
+        await armed();
+        await fireAll(CONNECTED);
+        await fireAll({ type: "refused", role: "send" });
+        await fireAll({ ...CONNECTED, sessionId: "bb22" } as TransferEvent);
+        // A new receiver takes the session over: no end.
+        await fireAll({ type: "cancelled", role: "send", byPeer: false, takeover: true });
+        await fireAll({ ...CONNECTED, sessionId: "cc33" } as TransferEvent);
+        await fireAll({ type: "failed", role: "send", reason: "wifi_failed" });
+        await fireAll({ type: "failed", role: "send", reason: "link" });
+        await fireAll({ ...CONNECTED, sessionId: "dd44" } as TransferEvent);
+        await fireAll({ type: "cancelled", role: "send", byPeer: true });
+        const written = await rows();
+        expect(written.map((r) => [r.outcome, r.reason]).sort()).toEqual(
+            [["cancelled", "peer"], ["failed", "link"], ["refused", null]].sort());
+    });
+
+    it("writes nothing for an arming that no phone touched", async () => {
+        await armed();
+        await click("nfc-transfer-cancel");
+        await fireAll({ type: "failed", role: "send", reason: "no_hce" });
+        expect(await rows()).toEqual([]);
+    });
+
+    it("writes the cancel of a session the user left the screen on", async () => {
+        // The plugin tells the receiver, then reports the cancel, to the journal alone once the screen is gone.
+        installPlugin({
+            cancelSend: vi.fn(async () => {
+                void transferJournal.handle({ type: "cancelled", role: "send", byPeer: false, takeover: false });
+            }),
+        });
+        await armed();
+        await fireAll(CONNECTED);
+        await fireAll({ type: "progress", role: "send", done: 4_000, total: FILE.size, link: "nfc" });
+        await unmountScreen();
+        expect(calls.cancelSend).toHaveBeenCalled();
+        const written = await rows();
+        expect(written).toHaveLength(1);
+        expect(written[0]).toMatchObject({ direction: "sent", name: FILE.name, outcome: "cancelled", reason: null });
+    });
+});
+

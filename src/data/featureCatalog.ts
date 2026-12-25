@@ -12596,6 +12596,66 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/__tests__/nfcTransferReceive.test.ts",
                 ],
             },
+            {
+                id: "nfc-transfer.history",
+                label: { en: "Transfer history", fr: "Historique des transferts" },
+                description: {
+                    en: "The files received and sent by NFC, on the transfer hub, with « Open » and « Add to the ERPLibre gallery » for a received picture.",
+                    fr: "Les fichiers reçus et envoyés par NFC, sur l'accueil du transfert, avec « Ouvrir » et « Ajouter à la galerie ERPLibre » pour une image reçue.",
+                },
+                howItWorks: {
+                    en: "Each transfer that ends leaves one row in the app's database, written by one listener "
+                        + "of the transfer's events for the app's whole life, so a transfer that ends after its "
+                        + "screen was left (a receive finished over Wi-Fi Direct, a send cancelled by leaving) "
+                        + "has its row too: received or sent, the file's name (control characters removed, 96 characters "
+                        + "at most), type and size, the date, the link (NFC or Wi-Fi Direct) and how it ended: "
+                        + "done, refused, cancelled (by the other phone or not) or failed with its reason. The 200 "
+                        + "newest rows are kept, the oldest going first. The hub lists them every time it opens, "
+                        + "the app comes back or a row is written. A received file saved on the phone offers « Open »; a picture also "
+                        + "offers « Add to the ERPLibre gallery », which creates a note « Received by NFC — "
+                        + "name » holding a copy of the picture in the notes' folder, as a picked picture is "
+                        + "stored, so it shows in Applications › Gallery; the row then offers « In the gallery », "
+                        + "which opens that note, while it exists. A file deleted from the phone is said so. "
+                        + "« Delete » removes one row and « Clear all », once confirmed, every row; neither "
+                        + "deletes a file.",
+                    fr: "Chaque transfert qui se termine laisse une ligne dans la base de l'appli, écrite par une "
+                        + "seule écoute des événements du transfert pour toute la vie de l'appli, si bien qu'un "
+                        + "transfert fini après avoir quitté son écran (une réception finie en Wi-Fi Direct, un "
+                        + "envoi annulé en quittant) a aussi la sienne : reçu ou envoyé, le nom du fichier (sans caractères de contrôle, 96 "
+                        + "caractères au plus), son type et sa taille, la date, le lien (NFC ou Wi-Fi Direct) et "
+                        + "sa fin : terminé, refusé, annulé (par l'autre téléphone ou non) ou en échec avec sa "
+                        + "raison. Les 200 lignes les plus récentes sont gardées, les plus anciennes partant "
+                        + "d'abord. L'accueil les liste chaque fois qu'il s'ouvre, que l'appli revient ou qu'une "
+                        + "ligne est écrite. Un "
+                        + "fichier reçu enregistré sur le téléphone propose « Ouvrir » ; une image propose aussi "
+                        + "« Ajouter à la galerie ERPLibre », qui crée une note « Reçu par NFC — nom » contenant "
+                        + "une copie de l'image dans le dossier des notes, comme une image choisie est rangée, si "
+                        + "bien qu'elle paraît dans Applications › Galerie ; la ligne propose alors « Dans la "
+                        + "galerie », qui ouvre cette note, tant qu'elle existe. Un fichier supprimé du téléphone "
+                        + "est signalé. « Supprimer » retire une ligne et « Tout effacer », une fois confirmé, "
+                        + "toutes ; ni l'un ni l'autre ne supprime de fichier.",
+                },
+                demo: { kind: "route", url: "/nfc_transfer" },
+                files: [
+                    "src/services/nfcTransfer/transferHistory.ts",
+                    "src/services/nfcTransfer/transferJournal.ts",
+                    "src/services/nfcTransfer/receivedToGallery.ts",
+                    "src/services/migrations/addNfcTransferHistoryTable.ts",
+                    "src/services/databaseService.ts",
+                    "src/components/nfc_transfer/hub/nfc_transfer_hub_component.ts",
+                    "src/components/nfc_transfer/hub/nfc_transfer_hub_component.scss",
+                    "src/components/nfc_transfer/receive/nfc_transfer_receive_component.ts",
+                    "src/components/nfc_transfer/send/nfc_transfer_send_component.ts",
+                ],
+                tests: [
+                    "src/__tests__/nfcTransferHistory.test.ts",
+                    "src/__tests__/nfcTransferJournal.test.ts",
+                    "src/__tests__/nfcTransferHub.test.ts",
+                    "src/__tests__/nfcTransferReceive.test.ts",
+                    "src/__tests__/nfcTransferSend.test.ts",
+                    "src/__tests__/migrations.test.ts",
+                ],
+            },
         ],
     },
     {

@@ -32,6 +32,11 @@ import { __clearPluginMocks, __setPluginMock } from "../__mocks__/@capacitor/cor
 import { NfcTransferReceiveComponent } from "../components/nfc_transfer/receive/nfc_transfer_receive_component";
 import { routes } from "../js/routes";
 import { Events } from "../constants/events";
+import { SecureStoragePlugin } from "../__mocks__/capacitor-secure-storage-plugin";
+import { DatabaseService } from "../services/databaseService";
+import { addNfcTransferHistoryTable } from "../services/migrations/addNfcTransferHistoryTable";
+import { TransferHistoryStore } from "../services/nfcTransfer/transferHistory";
+import { transferJournal } from "../services/nfcTransfer/transferJournal";
 import { translations as fr } from "../i18n/fr";
 import { translations as en } from "../i18n/en";
 import { formatBytes } from "../utils/formatBytes";
@@ -937,3 +942,97 @@ describe("NFC reception screen", () => {
         expect(calls.startReceive).not.toHaveBeenCalled();
     });
 });
+
+describe("NFC reception in the transfer history", () => {
+    let db: DatabaseService;
+    let store: TransferHistoryStore;
+
+    beforeEach(async () => {
+        SecureStoragePlugin._store.clear();
+        db = new DatabaseService();
+        await db.initialize();
+        await addNfcTransferHistoryTable(db);
+        store = new TransferHistoryStore(db);
+        transferJournal.reset();
+        transferJournal.use(db);
+    });
+
+    afterEach(() => {
+        transferJournal.use(undefined);
+        transferJournal.reset();
+    });
+
+    /** ev to the app's journal, then to the screen while it listens, as the plugin gives it to both. */
+    async function fireAll(ev: TransferEvent): Promise<void> {
+        await transferJournal.handle(ev);
+        if (listener && !listenerRemoved) listener(ev);
+        await flush();
+    }
+
+    const rows = async () => {
+        await flush();
+        return store.list();
+    };
+
+    it("writes one row for a file received, with its link and saved URI", async () => {
+        await mountScreen({ databaseService: db });
+        await fireAll({ type: "offer", role: "receive", ...OFFER });
+        el<HTMLButtonElement>("nfc-transfer-accept")!.click();
+        await flush();
+        await fireAll({ type: "progress", role: "receive", done: 4_000, total: OFFER.size, link: "wifi" });
+        const done: TransferEvent = { type: "done", role: "receive", name: "Chanson Exemple (1).mp3", mime: "audio/mpeg",
+            uri: "content://media/external_primary/audio/media/7" };
+        await fireAll(done);
+        await fireAll(done);
+        const written = await rows();
+        expect(written).toHaveLength(1);
+        expect(written[0]).toMatchObject({
+            direction: "received", name: "Chanson Exemple (1).mp3", mime: "audio/mpeg", size: OFFER.size, link: "wifi",
+            outcome: "done", reason: null, uri: "content://media/external_primary/audio/media/7", galleryNoteId: null,
+        });
+    });
+
+    it("writes a refusal, a failure with its reason and a cancel by the other phone", async () => {
+        await mountScreen({ databaseService: db });
+        await fireAll({ type: "offer", role: "receive", ...OFFER, sessionId: "s1" });
+        el<HTMLButtonElement>("nfc-transfer-refuse")!.click();
+        await flush();
+        await fireAll({ type: "offer", role: "receive", ...OFFER, sessionId: "s2" });
+        await fireAll({ type: "failed", role: "receive", reason: "wifi_failed" });
+        await fireAll({ type: "failed", role: "receive", reason: "sha_mismatch" });
+        await fireAll({ type: "offer", role: "receive", ...OFFER, sessionId: "s3" });
+        await fireAll({ type: "cancelled", role: "receive", byPeer: true });
+        const written = await rows();
+        expect(written.map((r) => [r.outcome, r.reason])).toEqual(
+            expect.arrayContaining([["refused", null], ["failed", "sha_mismatch"], ["cancelled", "peer"]]));
+        expect(written).toHaveLength(3);
+        expect(written.every((r) => r.direction === "received" && r.name === OFFER.name && r.uri === null)).toBe(true);
+    });
+
+    it("writes nothing for a failure before any offer", async () => {
+        await mountScreen({ databaseService: db });
+        await fireAll({ type: "failed", role: "receive", reason: "not_erplibre" });
+        expect(await rows()).toEqual([]);
+    });
+
+    it("writes the row of a file whose receive ends after the screen was left", async () => {
+        await mountScreen({ databaseService: db });
+        await fireAll({ type: "offer", role: "receive", ...OFFER });
+        el<HTMLButtonElement>("nfc-transfer-accept")!.click();
+        await flush();
+        await fireAll({ type: "progress", role: "receive", done: 4_000, total: OFFER.size, link: "wifi" });
+        destroy!();
+        destroy = null;
+        await flush();
+        // The native session lives on: stopReceive leaves it, and Wi-Fi Direct finishes it.
+        expect(calls.stopReceive).toHaveBeenCalled();
+        expect(listenerRemoved).toBe(true);
+        await fireAll({ type: "done", role: "receive", name: OFFER.name, mime: OFFER.mime,
+            uri: "content://media/external_primary/audio/media/7" });
+        const written = await rows();
+        expect(written).toHaveLength(1);
+        expect(written[0]).toMatchObject({ outcome: "done", link: "wifi", size: OFFER.size,
+            uri: "content://media/external_primary/audio/media/7" });
+    });
+});
+

@@ -29,6 +29,7 @@ import {
 	type RateSample,
 } from "../../../services/nfcTransfer/progress";
 import { takeSendRequest, watchSendRequests, type SendRequest } from "../../../services/nfcTransfer/sendRequest";
+import { transferJournal } from "../../../services/nfcTransfer/transferJournal";
 import { getTransferSettings, type TransferSettings } from "../../../services/nfcTransfer/transferSettings";
 import { wifiReasonText } from "../../../services/nfcTransfer/wifiReasonText";
 import { formatBytes } from "../../../utils/formatBytes";
@@ -134,6 +135,11 @@ interface SendState {
  * together. When the receiver takes a file above its threshold over NFC,
  * the link event its acceptance brings names why (the reason its ACCEPT
  * carries), and the progress shows it.
+ *
+ * The transfer history is written by transferJournal, from the plugin's
+ * events, whether this screen is shown or not: each arming tells it the
+ * file, which no send event names. A session cancelled by leaving the
+ * screen ends there too.
  *
  * While shown, it watches the send requests: a file shared from another
  * app (Android's share menu) replaces the one shown as a pick does while
@@ -855,6 +861,7 @@ export class NfcTransferSendComponent extends EnhancedComponent {
 		this.state.pause = null;
 		this.userCancel = false;
 		this.codeCancelFor = null;
+		transferJournal.armed(file);
 		// Shown before the call: a phone may connect before it resolves.
 		this.show("armed");
 		const s = this.settings;
