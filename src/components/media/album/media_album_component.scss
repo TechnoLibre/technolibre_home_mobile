@@ -85,6 +85,27 @@
 		list-style: none;
 	}
 
+	// A row holds the track button and, for a song, its « Send by NFC » button
+	&__tracks > li {
+		display: flex;
+		align-items: stretch;
+	}
+
+	&__send {
+		display: flex;
+		flex: none;
+		align-items: center;
+		justify-content: center;
+		min-width: 48px;
+		min-height: 48px;
+		padding: 0;
+		border: 0;
+		border-bottom: 1px solid var(--section-border-color);
+		background: transparent;
+		color: var(--text);
+		cursor: pointer;
+	}
+
 	&__hint {
 		margin: 0;
 		color: var(--text-greyed-out);

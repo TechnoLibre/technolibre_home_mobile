@@ -345,6 +345,7 @@ class ScenarioRegistryTest(unittest.TestCase):
                 "sync_stars",
                 "chat_push",
                 "nfc_ui",
+                "nfc_transfer_ui",
                 "maps",
                 "nfc_card",
                 "nfc_read_actions",

@@ -8,6 +8,42 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **File transfer by NFC: receiving** — Options › NFC transfer › Receive:
+  hold the phone against another ERPLibre phone; the picture or song it
+  sends is shown (name, type, size, device, code) and comes only once
+  accepted, checked piece by piece and as a whole, then saved in Pictures or
+  Music › ERPLibre › Reçus. Parted phones resume where they stopped.
+- **File transfer by NFC: sending** — Options › NFC transfer › Send a file:
+  choose a picture or a song and hold the phone against the receiving one;
+  progress, rate and time left show on both phones, either may cancel, and
+  the same file can then go to another phone.
+- **Send by NFC from the library and notes** — each song of an album page
+  and the full-screen view of a note's photo offer « Send to a phone ».
+- **Send by NFC from any app** — « ERPLibre — send by NFC » in Android's
+  share menu, for a picture or a song.
+- **Shrink a photo before sending it by NFC** — a photo above the NFC
+  threshold can be shrunk to 2048 px on its long side (its location and
+  camera data are dropped) to stay on NFC.
+- **File transfer by NFC: Wi-Fi Direct for large files** — above the NFC
+  threshold (1 MB by default), the NFC touch starts a Wi-Fi Direct link
+  (Android 10 and later) that carries the same checked pieces much faster,
+  the phones free to move apart; if Wi-Fi Direct is refused or fails, the
+  transfer continues over NFC where it stopped. When it cannot start
+  (Android 9 or earlier, Wi-Fi or location off, permission refused, a
+  sender that does not offer it), the transfer goes over NFC and both
+  phones say why.
+- **Received songs in the media library** — a song received by NFC appears
+  under the « Received » source of the media library, without the « All
+  phone media » permission.
+- **Open a received file** — « Open » at the end of a receive shows the
+  picture in the phone's viewer or plays the song in ERPLibre's player.
+- **NFC transfer history** — the transfer hub lists the 200 last files
+  received and sent, with their link and how they ended; a received file
+  opens from its row, and a received picture goes to the ERPLibre gallery
+  as a note « Received by NFC — name ».
+- **UI check of the NFC transfer** — the `nfc_transfer_ui` scenario of
+  `test-uiautomator` opens the hub, the receive screen, the settings and
+  the send screen, and lists the two-phone checks.
 - **Model import from a file** — with no internet, Options › Transcription
   and Options › Translation offer « Import a file » beside each model's
   download: a `ggml-<model>.bin` for Whisper, a `.zip` holding

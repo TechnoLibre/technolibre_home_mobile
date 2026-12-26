@@ -57,6 +57,7 @@ import { addNoteDates } from "../services/migrations/addNoteDates";
 import { addSecurityLogTable } from "../services/migrations/addSecurityLogTable";
 import { addSecurityTlsSeenTable } from "../services/migrations/addSecurityTlsSeenTable";
 import { addMediaLibraryTables } from "../services/migrations/addMediaLibraryTables";
+import { addNfcTransferHistoryTable } from "../services/migrations/addNfcTransferHistoryTable";
 import { encryptExistingCredentials } from "../services/migrations/encryptExistingCredentials";
 import { runMigrations } from "../services/migrationService";
 
@@ -117,6 +118,7 @@ const cases: Array<{
     { name: "addSecurityLogTable",        migration: addSecurityLogTable,        method: "createSecurityLogTable" },
     { name: "addSecurityTlsSeenTable",    migration: addSecurityTlsSeenTable,    method: "createSecurityTlsSeenTable" },
     { name: "addMediaLibraryTables",      migration: addMediaLibraryTables,      method: "createMediaLibraryTables" },
+    { name: "addNfcTransferHistoryTable", migration: addNfcTransferHistoryTable, method: "createNfcTransferHistoryTable" },
 ];
 
 describe("schema migrations (one-method wrappers)", () => {
@@ -201,10 +203,9 @@ describe("2026122202 last seen certificates", () => {
 });
 
 describe("2026122203 media library", () => {
-    it("is the last migration, after 2026122202, and runs twice without loss", async () => {
+    it("follows 2026122202, and runs twice without loss", async () => {
         const versions = APP_MIGRATIONS.map((m) => m.version);
-        expect(versions[versions.length - 1]).toBe(2026122203);
-        expect(versions[versions.length - 2]).toBe(2026122202);
+        expect(versions[versions.indexOf(2026122203) - 1]).toBe(2026122202);
         expect(new Set(versions).size).toBe(versions.length);
         expect([...versions].sort((a, b) => a - b)).toEqual(versions);
         const migration = APP_MIGRATIONS.find((m) => m.version === 2026122203)!;

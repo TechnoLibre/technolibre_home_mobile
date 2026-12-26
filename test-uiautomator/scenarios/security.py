@@ -128,7 +128,10 @@ PORTS_TOOL_RE = re.compile(r"^\s*Ports du téléphone(\s|$)")
 PORTS_START_RE = re.compile(r"^\s*Balayer (les ports|de nouveau)\s*›?\s*$")
 #: The status line of a finished scan (security.ports.status.done).
 PORTS_DONE_RE = re.compile(r"^\s*Balayage terminé\b")
-PORTS_APP_NONE = "ERPLibre n'ouvre lui-même aucun port d'écoute."  # security.ports.app_none
+PORTS_APP_NONE = (  # security.ports.app_none
+    "ERPLibre n'ouvre lui-même aucun port d'écoute, sauf pendant qu'il envoie un fichier par Wi-Fi Direct, "
+    "sur ce seul lien."
+)
 #: Seconds a full phone scan may take: 65535 ports, each on the loopback and the Wi-Fi address.
 PORT_SCAN_WAIT = 180
 #: The local network's tool: its title, alone or followed by its line (security.lan.title, security.tools.lan).

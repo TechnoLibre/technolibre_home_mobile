@@ -6,8 +6,11 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.provider.MediaStore;
 
+import ca.erplibre.home.nfctransfer.ReceivedPlace;
+
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -27,6 +30,16 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * phone; a refused permission throws SecurityException. The cancel flag
  * is read before each query and each row: once set, the read throws
  * CancellationException, so a large index does not hold the scans thread.
+ *
+ * The « Reçus » source reads the audio collection only, its rows under
+ * the folder where the NFC transfer saves a song (ReceivedPlace): from
+ * Android 10, RELATIVE_PATH equal to it and OWNER_PACKAGE_NAME this app's,
+ * since any app may insert a row under that folder and a query with the
+ * audio permission answers other apps' rows too; without the permission
+ * the query answers the app's own rows alone. A song the app saved before
+ * it was uninstalled has no owner any more and is not listed. Below
+ * Android 10, DATA containing that folder: the index has no owner there,
+ * and an app with the storage permission may put a file in that folder.
  */
 final class MediaStoreQuery {
 
@@ -42,17 +55,48 @@ final class MediaStoreQuery {
         boolean scoped = sdk >= 29;
         if (audio) {
             read(r, MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, scoped,
-                MediaStore.Audio.AudioColumns.ARTIST, MediaStore.Audio.AudioColumns.ALBUM, cancelled, rows);
+                MediaStore.Audio.AudioColumns.ARTIST, MediaStore.Audio.AudioColumns.ALBUM, null, cancelled, rows);
         }
         if (video) {
             read(r, MediaStore.Video.Media.EXTERNAL_CONTENT_URI, scoped,
-                MediaStore.Video.VideoColumns.ARTIST, MediaStore.Video.VideoColumns.ALBUM, cancelled, rows);
+                MediaStore.Video.VideoColumns.ARTIST, MediaStore.Video.VideoColumns.ALBUM, null, cancelled, rows);
         }
         return rows;
     }
 
+    /**
+     * The rows of the audio collection under the received music folder that
+     * ownPackage (this app) owns; their order is not the scan's.
+     */
+    static List<MediaStoreFolders.Row> receivedRows(ContentResolver r, int sdk, String ownPackage,
+                                                    AtomicBoolean cancelled) throws IOException {
+        List<MediaStoreFolders.Row> rows = new ArrayList<>();
+        read(r, MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, sdk >= 29,
+            MediaStore.Audio.AudioColumns.ARTIST, MediaStore.Audio.AudioColumns.ALBUM,
+            receivedSelection(sdk, ownPackage), cancelled, rows);
+        return rows;
+    }
+
+    /**
+     * {selection, arguments...} of the received music folder: from sdk 29
+     * RELATIVE_PATH equal to ReceivedPlace.RELATIVE_MUSIC and
+     * OWNER_PACKAGE_NAME equal to ownPackage, else DATA LIKE
+     * « %/Music/ERPLibre/Reçus/% », the folder at any storage root.
+     */
+    static String[] receivedSelection(int sdk, String ownPackage) {
+        if (sdk >= 29) {
+            return new String[] {
+                MediaStore.MediaColumns.RELATIVE_PATH + " = ? AND " + MediaStore.MediaColumns.OWNER_PACKAGE_NAME
+                    + " = ?",
+                ReceivedPlace.RELATIVE_MUSIC, ownPackage};
+        }
+        return new String[] {MediaStore.MediaColumns.DATA + " LIKE ?", "%/" + ReceivedPlace.legacyDir("audio") + "/%"};
+    }
+
+    /** selection: {selection, arguments...}, or null for every row of the collection. */
     private static void read(ContentResolver r, Uri collection, boolean scoped, String artistColumn,
-                             String albumColumn, AtomicBoolean cancelled, List<MediaStoreFolders.Row> into)
+                             String albumColumn, String[] selection, AtomicBoolean cancelled,
+                             List<MediaStoreFolders.Row> into)
             throws IOException {
         if (cancelled.get()) throw new CancellationException();
         String[] projection = scoped
@@ -68,7 +112,9 @@ final class MediaStoreQuery {
                 MediaStore.MediaColumns.DATE_MODIFIED, DURATION, MediaStore.MediaColumns.TITLE,
                 artistColumn, albumColumn,
                 MediaStore.MediaColumns.DATA};
-        try (Cursor c = r.query(collection, projection, null, null, null)) {
+        String where = selection == null ? null : selection[0];
+        String[] args = selection == null ? null : Arrays.copyOfRange(selection, 1, selection.length);
+        try (Cursor c = r.query(collection, projection, where, args, null)) {
             if (c == null) throw new IOException("no cursor");
             while (c.moveToNext()) {
                 if (cancelled.get()) throw new CancellationException();

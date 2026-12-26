@@ -6,7 +6,9 @@
  * new or changed files in batches of TAG_BATCH, makes the covers of the new
  * or changed albums, then deletes the cover files of albums no longer
  * indexed. One run at a time: a call during a run gets the one follow-up
- * run queued behind it, shared by every such call.
+ * run queued behind it, shared by every such call. rescanRoot runs the
+ * same way over one root; a follow-up run scans every root as soon as one
+ * of its calls is rescanAll, else the roots its rescanRoot calls named.
  *
  * A root whose scan fails keeps its albums and tracks; only its scanError
  * (denied, gone, failed) and scannedAt change. A store write that rejects
@@ -118,6 +120,12 @@ function warn(what: string, e: unknown): void {
 export class MediaLibraryService {
     private running: Promise<ScanSummary> | null = null;
     private followUp: Promise<ScanSummary> | null = null;
+    /** The roots the queued follow-up run scans, null for every root. */
+    private followUpRoots: Set<string> | null = null;
+    /** The roots the run being started scans, null for every root; run() takes it at its start. */
+    private nextRoots: ReadonlySet<string> | null = null;
+    /** The roots the run under way scans, null for every root. */
+    private runRoots: ReadonlySet<string> | null = null;
     /** Roots whose writes the current run refuses. */
     private removed = new Set<string>();
     /** Roots whose removeRoot has not finished. */
@@ -162,10 +170,35 @@ export class MediaLibraryService {
 
     /** Scans every root. During a run, answers the one follow-up run queued behind it. */
     rescanAll(): Promise<ScanSummary> {
-        if (this.followUp) return this.followUp;
-        if (!this.running) return this.start();
+        return this.queue(null);
+    }
+
+    /**
+     * Scans the root id alone (none when it is not stored). During a run,
+     * answers the one follow-up run queued behind it, which then scans id
+     * too.
+     */
+    rescanRoot(id: string): Promise<ScanSummary> {
+        return this.queue(id);
+    }
+
+    /** Starts a run over id, or every root for null, or adds it to the follow-up run. */
+    private queue(id: string | null): Promise<ScanSummary> {
+        if (this.followUp) {
+            if (id === null) this.followUpRoots = null;
+            else this.followUpRoots?.add(id);
+            return this.followUp;
+        }
+        const roots = id === null ? null : new Set([id]);
+        if (!this.running) {
+            this.nextRoots = roots;
+            return this.start();
+        }
+        this.followUpRoots = roots;
         this.followUp = this.running.catch(() => undefined).then(() => {
+            this.nextRoots = this.followUpRoots;
             this.followUp = null;
+            this.followUpRoots = null;
             return this.start();
         });
         return this.followUp;
@@ -174,11 +207,12 @@ export class MediaLibraryService {
     /**
      * Runs rescanAll when a root was never scanned or was scanned more than
      * MEDIA_RESCAN_AFTER_MS ago (or at a time ahead of the clock); answers
-     * null when none was. During a run, answers that run.
+     * null when none was. During a run of every root, answers that run; a
+     * run of some roots only (rescanRoot) is answered when none is stale.
      */
     async rescanIfStale(): Promise<ScanSummary | null> {
-        if (this.followUp) return this.followUp;
-        if (this.running) return this.running;
+        if (this.followUp && this.followUpRoots === null) return this.followUp;
+        if (this.running && this.runRoots === null) return this.followUp ?? this.running;
         const now = this.now().getTime();
         const roots = await this.store.listRoots();
         const stale = roots.some((r) => {
@@ -186,7 +220,8 @@ export class MediaLibraryService {
             const age = now - Date.parse(r.scannedAt);
             return !(age >= 0 && age <= MEDIA_RESCAN_AFTER_MS);
         });
-        return stale ? this.rescanAll() : null;
+        if (stale) return this.rescanAll();
+        return this.followUp ?? this.running ?? null;
     }
 
     /**
@@ -316,11 +351,15 @@ export class MediaLibraryService {
     }
 
     private async run(): Promise<ScanSummary> {
+        const only = this.nextRoots;
+        this.nextRoots = null;
+        this.runRoots = only;
         this.removed = new Set(this.removing);
         const failed: ScanSummary["failed"] = [];
         try {
             await this.listen();
-            const roots = (await this.store.listRoots()).filter((r) => !this.removed.has(r.id));
+            const roots = (await this.store.listRoots())
+                .filter((r) => !this.removed.has(r.id) && (only === null || only.has(r.id)));
             for (const root of roots) {
                 let error: MediaScanError | null;
                 try {
@@ -397,7 +436,9 @@ export class MediaLibraryService {
         try {
             const source: ScanSource = root.kind === "mediastore"
                 ? { scanId, source: "mediastore" }
-                : { scanId, source: "saf", uri: root.uri };
+                : root.kind === "received"
+                    ? { scanId, source: "received" }
+                    : { scanId, source: "saf", uri: root.uri };
             result = await this.plugin.scan(source);
         } catch (e) {
             if (this.removed.has(id)) return null;

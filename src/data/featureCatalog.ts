@@ -4480,7 +4480,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "state reaches the page as scanProgress events and through getScan; the scan goes "
                         + "on when the page closes. ports_check.ts turns it into findings, a partial scan "
                         + "never reading « nothing open ». A JUnit source check keeps the app and its "
-                        + "plugins free of any listening socket.",
+                        + "plugins free of any listening socket but one: the Wi-Fi Direct group of the file "
+                        + "transfer by NFC, bound to the group's own address for one accepted transfer and "
+                        + "absent from a -PnoNfcTransfer build.",
                     fr: "SecurityPlugin.startPhoneScan commence un balayage par SecurityScans, qui n'en "
                         + "permet qu'un à la fois (ScanLock) et garde le dernier état de chaque sorte. "
                         + "PhoneScan sonde chaque port par une connexion TCP (PortScanner, 200 ms, 64 fils) "
@@ -4492,7 +4494,9 @@ export const FEATURE_TREE: FeatureNode[] = [
                         + "sonde terminé. L'état arrive à la page par les événements scanProgress et par "
                         + "getScan ; le balayage continue quand la page se ferme. ports_check.ts en fait des "
                         + "constats, un balayage partiel ne disant jamais « rien d'ouvert ». Un test JUnit "
-                        + "de source garde l'appli et ses greffons sans aucune socket d'écoute.",
+                        + "de source garde l'appli et ses greffons sans aucune socket d'écoute sauf une : le "
+                        + "groupe Wi-Fi Direct du transfert de fichier par NFC, liée à l'adresse du groupe "
+                        + "pour un seul transfert accepté et absente d'une version -PnoNfcTransfer.",
                 },
                 demo: { kind: "route", url: "/options/security/ports" },
                 files: [
@@ -11659,6 +11663,1002 @@ export const FEATURE_TREE: FeatureNode[] = [
                     "src/services/nfc/nfcSettings.ts",
                 ],
                 tests: ["src/__tests__/nfcSettings.test.ts"],
+            },
+        ],
+    },
+    {
+        id: "nfc-transfer",
+        label: { en: "File transfer by NFC", fr: "Transfert de fichier par NFC" },
+        description: {
+            en: "Send a picture or a song from one ERPLibre phone to another by holding them together, with no network.",
+            fr: "Envoyer une image ou une musique d'un téléphone ERPLibre à un autre en les approchant, sans réseau.",
+        },
+        status: "experimental",
+        permissions: ["nfc"],
+        demo: { kind: "route", url: "/nfc_transfer" },
+        tests: [
+            "test-uiautomator/tests/test_nfc_transfer_ui.py",
+            "test-uiautomator/scenarios/nfc_transfer_ui.py",
+        ],
+        children: [
+            {
+                id: "nfc-transfer.protocol",
+                label: { en: "Transfer routine", fr: "Routine de transfert" },
+                description: {
+                    en: "Frames, APDUs, field bounds and encryption of the segmented transfer between two phones.",
+                    fr: "Trames, APDU, bornes des champs et chiffrement du transfert en segments entre deux téléphones.",
+                },
+                howItWorks: {
+                    en: "The receiver reads the sender's phone as a card: a SELECT of the ERPLibre AID, then "
+                        + "one EXCHANGE APDU per frame, short (256-byte answers) or extended (2048) once a "
+                        + "PROBE has shown it passes. Every frame starts with its version and type; a version "
+                        + "outside the supported range is answered VERSION, an unknown type, a field past the "
+                        + "end, a trailing byte, invalid UTF-8 or a value outside its bound is answered "
+                        + "BAD_FRAME, and the encoders refuse the same values, so neither side writes a frame "
+                        + "the other cannot read. Names are bounded (40 bytes for a device, 96 for a file, 64 "
+                        + "for a type). Sealed frames carry a 6-byte header that starts their authenticated "
+                        + "data; a DATA frame ends with a CRC32 that catches a link error before decryption. "
+                        + "Keys: each phone draws a fresh P-256 key pair per session (ECDH, kept in memory "
+                        + "only). The receiver first sends only a commitment, the SHA-256 of its public key and "
+                        + "a random nonce; the sender answers with its own key and a session id; the receiver "
+                        + "then reveals its key and nonce, and the sender ends the session if they do not match "
+                        + "the commitment. HKDF-SHA256 over the shared secret, salted by the session id and bound "
+                        + "to the hash of these three frames, gives one AES-256-GCM key per direction and a "
+                        + "4-digit code shown on both screens: a frame altered in transit gives the two phones "
+                        + "different keys, and a party in the middle, which must fix its key before it sees the "
+                        + "receiver's, makes the two codes agree only by chance, once in 10,000. Every sealed "
+                        + "frame is authenticated with its header and the session id; its nonce is its "
+                        + "direction, type and index, and one index always carries the same bytes. Threat "
+                        + "model: the encryption keeps the content from a passive listener and from anyone who "
+                        + "did not run the exchange. With device verification off, nothing authenticates the "
+                        + "other phone: the few centimetres of NFC range, the sender's unlocked screen and the "
+                        + "receiver's confirmation are the only protection, and a party in the middle within "
+                        + "range goes unnoticed. With it on, on either phone, a party in the middle that runs "
+                        + "its own exchange with each phone passes once in 10,000 attempts; since it can compute "
+                        + "the sender's code from each answer to a new handshake, the sender, whatever its own "
+                        + "setting, answers at most three handshakes per arming that are not accepted (and, with "
+                        + "its own check on, confirmed), and more attempts take a new arming by its user. A "
+                        + "relay that forwards the frames unchanged is not detected by "
+                        + "the code, with or without device verification, but it reads nothing: the keys stay "
+                        + "between the two phones.",
+                    fr: "Le récepteur lit le téléphone émetteur comme une carte : un SELECT de l'AID ERPLibre, "
+                        + "puis un APDU EXCHANGE par trame, court (réponses de 256 octets) ou étendu (2048) "
+                        + "dès qu'un PROBE a montré qu'il passe. Chaque trame commence par sa version et son "
+                        + "type ; une version hors de la plage prise en charge reçoit VERSION, un type inconnu, "
+                        + "un champ qui dépasse la fin, un octet de trop, de l'UTF-8 invalide ou une valeur hors "
+                        + "borne reçoivent BAD_FRAME, et les encodeurs refusent les mêmes valeurs : aucun côté "
+                        + "n'écrit une trame que l'autre ne sait pas lire. Les noms sont bornés (40 octets pour "
+                        + "un appareil, 96 pour un fichier, 64 pour un type). Les trames scellées portent un "
+                        + "en-tête de 6 octets qui ouvre leurs données authentifiées ; une trame DATA finit par "
+                        + "un CRC32 qui repère une erreur de lien avant le déchiffrement. Clés : chaque "
+                        + "téléphone tire une paire de clés P-256 neuve par session (ECDH, gardée en mémoire "
+                        + "seulement). Le récepteur n'envoie d'abord qu'un engagement, le SHA-256 de sa clé "
+                        + "publique et d'un nonce aléatoire ; l'émetteur répond par sa propre clé et un "
+                        + "identifiant de session ; le récepteur révèle alors sa clé et son nonce, et "
+                        + "l'émetteur met fin à la session s'ils ne correspondent pas à l'engagement. HKDF-SHA256 "
+                        + "sur le secret partagé, salé par l'identifiant de session et lié au hachage de ces "
+                        + "trois trames, donne une clé AES-256-GCM par sens et un code à 4 chiffres affiché sur "
+                        + "les deux écrans : une trame modifiée en route donne des clés différentes aux deux "
+                        + "téléphones, et un intermédiaire, qui doit fixer sa clé avant de voir celle du "
+                        + "récepteur, ne fait coïncider les deux codes que par hasard, une fois sur 10 000. "
+                        + "Chaque trame scellée est authentifiée avec son en-tête et l'identifiant de session ; "
+                        + "son nonce est son sens, son type et son index, et un index porte toujours les mêmes "
+                        + "octets. Modèle de menace : le chiffrement protège le contenu d'une écoute passive et "
+                        + "de quiconque n'a pas fait l'échange. Sans la vérification de l'appareil, rien "
+                        + "n'authentifie l'autre téléphone : les quelques centimètres de portée du NFC, l'écran "
+                        + "déverrouillé de l'émetteur et la confirmation du récepteur sont la seule protection, "
+                        + "et un intermédiaire à portée passe inaperçu. Avec elle, sur l'un ou l'autre "
+                        + "téléphone, un intermédiaire qui fait son propre échange avec chaque téléphone ne passe "
+                        + "qu'une tentative sur 10 000 ; comme il peut calculer le code de l'émetteur dès sa "
+                        + "réponse à une nouvelle poignée de main, l'émetteur, quel que soit son propre réglage, "
+                        + "répond à trois poignées de main au plus par armement qui ne sont pas acceptées (et, "
+                        + "avec sa propre vérification, confirmées), et d'autres tentatives exigent un nouvel "
+                        + "armement par son utilisateur. Un relais qui "
+                        + "transmet les trames sans les changer n'est pas détecté par le code, avec ou sans "
+                        + "vérification, mais il ne lit rien : les clés restent entre les deux téléphones.",
+                },
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/TransferProtocol.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/Frames.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/FrameException.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/Apdu.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/TransferCrypto.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/SessionKeys.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/AuthException.java",
+                ],
+                tests: [
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/FramesTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/ApduTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/TransferCryptoTest.java",
+                ],
+            },
+            {
+                id: "nfc-transfer.checks",
+                label: { en: "Checks of the received file", fr: "Contrôles du fichier reçu" },
+                description: {
+                    en: "The file's type read from its bytes, the names cleaned and the offer's fields bounded.",
+                    fr: "Le type du fichier lu dans ses octets, les noms nettoyés et les champs de l'offre bornés.",
+                },
+                howItWorks: {
+                    en: "The type of a file comes from its first 64 bytes, never from its name nor from the "
+                        + "type the other phone announces: JPEG, PNG, GIF, WebP, BMP, HEIC, AVIF for pictures; "
+                        + "MP3, AAC, M4A, FLAC, WAV, Ogg (Vorbis, Opus, FLAC), AMR, MIDI for sounds. Anything "
+                        + "else is not sent and not saved: a video, an SVG (it may hold a script), Matroska or "
+                        + "WebM, an Ogg video. MP4 and 3GP files of a generic brand name audio and video alike, "
+                        + "so their boxes are walked, wherever « moov » sits: the file passes only with a sound "
+                        + "track and no video track, and the walk is bounded (a « moov » of 16 MiB at most, 64 "
+                        + "top-level and 4,096 nested boxes, every size checked against its parent). A name "
+                        + "from the other phone is normalised (NFC), stripped of control characters, path "
+                        + "characters and direction marks (which can make « gpj.exe » read « exe.jpg »), its "
+                        + "spaces collapsed, its leading and trailing dots removed, and cut on a whole "
+                        + "character to 96 bytes (40 for a device name). The saved file takes the extension of "
+                        + "the type read from its bytes. Before an offer is shown, its name, type, size and "
+                        + "segments are checked: a type that is not « image/ » or « audio/ », a size of 0 or "
+                        + "above 512 MiB, a segment size the session's frame cannot carry or a segment count "
+                        + "that does not match the size ends the session; a file above the receiver's maximum "
+                        + "is shown with « Refuser » only.",
+                    fr: "Le type d'un fichier vient de ses 64 premiers octets, jamais de son nom ni du type "
+                        + "qu'annonce l'autre téléphone : JPEG, PNG, GIF, WebP, BMP, HEIC, AVIF pour les "
+                        + "images ; MP3, AAC, M4A, FLAC, WAV, Ogg (Vorbis, Opus, FLAC), AMR, MIDI pour les sons. "
+                        + "Tout le reste n'est ni envoyé ni enregistré : une vidéo, un SVG (il peut contenir un "
+                        + "script), du Matroska ou du WebM, une vidéo Ogg. Les fichiers MP4 et 3GP d'une marque "
+                        + "générique désignent aussi bien l'audio que la vidéo : leurs boîtes sont parcourues, "
+                        + "où que se trouve « moov », et le fichier ne passe qu'avec une piste son et aucune "
+                        + "piste vidéo ; le parcours est borné (un « moov » de 16 Mio au plus, 64 boîtes de "
+                        + "premier niveau et 4 096 imbriquées, chaque taille vérifiée contre celle de son "
+                        + "parent). Un nom venu de l'autre téléphone est normalisé (NFC), privé des caractères "
+                        + "de contrôle, des caractères de chemin et des marques de direction (qui peuvent faire "
+                        + "lire « exe.jpg » pour « gpj.exe »), ses espaces regroupés, ses points de début et de "
+                        + "fin retirés, et coupé sur un caractère entier à 96 octets (40 pour un nom "
+                        + "d'appareil). Le fichier enregistré prend l'extension du type lu dans ses octets. "
+                        + "Avant qu'une offre soit montrée, son nom, son type, sa taille et ses segments sont "
+                        + "vérifiés : un type qui n'est ni « image/ » ni « audio/ », une taille nulle ou de plus "
+                        + "de 512 Mio, une taille de segment que la trame de la session ne porte pas ou un "
+                        + "nombre de segments qui ne correspond pas à la taille met fin à la session ; un "
+                        + "fichier au-delà du maximum du récepteur est montré avec « Refuser » seulement.",
+                },
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/ContentSniff.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/Mp4Boxes.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/ByteSource.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/SafeName.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/OfferCheck.java",
+                ],
+                tests: [
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/ContentSniffTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/Mp4BoxesTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/SafeNameTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/OfferCheckTest.java",
+                ],
+            },
+            {
+                id: "nfc-transfer.send-core",
+                label: { en: "Sender", fr: "Émetteur" },
+                description: {
+                    en: "The sending phone's side of a session: one answer per frame, from the handshake to the last segment.",
+                    fr: "Le côté du téléphone qui envoie : une réponse par trame, de la poignée de main au dernier segment.",
+                },
+                howItWorks: {
+                    en: "The sending phone answers each APDU with one frame and holds one session at a time. A "
+                        + "new receiver's HELLO, which carries only a commitment, gets a fresh key pair and session "
+                        + "id; until the receiver reveals the key that matches it, every other frame is refused, "
+                        + "and a key that does not match ends the session. The offer then names the file, its type "
+                        + "read from its bytes, its size, its SHA-256 and its segments, whose size is fixed by the "
+                        + "first contact's frame for the whole session. No segment is sent before the receiver "
+                        + "accepts, nor, with device verification on, before this phone's user confirms the code "
+                        + "of that very session; the Wi-Fi Direct credentials wait for the same two steps. Each "
+                        + "touch starts with a HELLO: a frame of a touch that skipped it is refused and changes "
+                        + "nothing. "
+                        + "Each segment is sealed once per request and always gives the same bytes; a later "
+                        + "contact with a smaller frame gets slices of that same frame. When the phones part, the "
+                        + "session waits: a touch with the same session id and commitment resumes it with its keys. "
+                        + "A second phone during an accepted transfer is answered BUSY and the screen is told; a "
+                        + "receiver that restarted takes over a session not yet accepted, or idle for 30 s. "
+                        + "Leaving the send screen, 2 minutes after arming whatever touches came since, or three "
+                        + "handshakes not accepted (and, with device verification on, confirmed) stops new sessions "
+                        + "until the user arms again, while a started transfer goes on; so does a session that "
+                        + "ends (sent, refused, cancelled by the receiver, failed), and coming back to the screen "
+                        + "lifts only the stop of leaving it. A cancel is told to the receiver at its next frame, the end of a "
+                        + "session is kept so that a frame sent again gets the same answer, and 10 minutes without "
+                        + "a frame end the session without waiting for one.",
+                    fr: "Le téléphone qui envoie répond à chaque APDU par une trame et tient une session à la fois. "
+                        + "Le HELLO d'un nouveau récepteur, qui ne porte qu'un engagement, reçoit une paire de clés "
+                        + "et un identifiant de session neufs ; tant que le récepteur n'a pas révélé la clé qui lui "
+                        + "correspond, toute autre trame est refusée, et une clé qui ne correspond pas met fin à la "
+                        + "session. L'offre nomme ensuite le fichier, son type lu dans ses octets, sa taille, son "
+                        + "SHA-256 et ses segments, dont la taille est fixée par la trame du premier contact pour "
+                        + "toute la session. Aucun segment ne part avant que le récepteur accepte, ni, avec la "
+                        + "vérification de l'appareil, avant que l'utilisateur de ce téléphone confirme le code "
+                        + "de cette session même ; les identifiants Wi-Fi Direct attendent les mêmes deux étapes. "
+                        + "Chaque contact commence par un HELLO : une trame d'un contact qui l'a sauté est refusée "
+                        + "et ne change rien. "
+                        + "Chaque segment est scellé une fois par demande et donne toujours les mêmes octets ; un "
+                        + "contact suivant dont la trame est plus petite en reçoit des tranches. Quand les téléphones "
+                        + "se séparent, la session attend : un contact avec le même identifiant et le même "
+                        + "engagement la reprend avec ses clés. Un deuxième téléphone pendant un transfert accepté "
+                        + "reçoit BUSY et l'écran en est averti ; un récepteur redémarré reprend une session pas "
+                        + "encore acceptée, ou inactive depuis 30 s. Quitter l'écran d'envoi, 2 minutes après "
+                        + "l'armement quels que soient les contacts depuis, ou trois poignées de main non "
+                        + "acceptées (et, avec la vérification de l'appareil, non confirmées) arrêtent les nouvelles "
+                        + "sessions jusqu'à ce que l'utilisateur arme de nouveau, sans couper un transfert "
+                        + "commencé ; une session qui se termine (envoyée, refusée, annulée par le récepteur, "
+                        + "échouée) fait de même, et revenir à l'écran ne lève que l'arrêt causé en le quittant. "
+                        + "Une annulation "
+                        + "est transmise au récepteur à sa trame suivante, la fin d'une session est gardée pour "
+                        + "qu'une trame renvoyée reçoive la même réponse, et 10 minutes sans trame mettent fin à la "
+                        + "session sans en attendre une.",
+                },
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/Clock.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/SendFile.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/SegmentSource.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/SenderListener.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/TransferSender.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/ApduRouter.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/OutgoingSlot.java",
+                ],
+                tests: [
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/TransferSenderTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/ApduRouterTest.java",
+                ],
+            },
+            {
+                id: "nfc-transfer.receive-core",
+                label: { en: "Receiver", fr: "Récepteur" },
+                description: {
+                    en: "The receiving phone's side of a session: each segment checked, the whole file verified, resumed after the phones part.",
+                    fr: "Le côté du téléphone qui reçoit : chaque segment contrôlé, le fichier entier vérifié, repris quand les téléphones se séparent.",
+                },
+                howItWorks: {
+                    en: "Each touch selects the ERPLibre application, then opens or resumes the session: a "
+                        + "commitment, the sender's key, the reveal, then the offer. The offer's name, type, "
+                        + "size and segments are bounded, and the free space checked, before the user sees it; "
+                        + "an offer above the maximum can only be refused. While the user decides, the receiver "
+                        + "keeps the touch alive and asks for nothing: no segment is requested before « Accepter ». "
+                        + "Each answer names the session it was shown for, and another session's is ignored; "
+                        + "with the device check on, an acceptance counts only once that session's code is "
+                        + "confirmed. "
+                        + "Segments then come one at a time; each passes its CRC32, the length of its index and "
+                        + "its AES-GCM tag under its own index before it is stored, still encrypted, in the "
+                        + "app's private work folder; a segment that fails is asked again, and three failures "
+                        + "in a row end the transfer. A touch whose frame is smaller than the first one fetches "
+                        + "each segment in slices of the same sealed bytes. When the phones part, the next touch "
+                        + "resumes at the first missing segment; a touch with another phone, or one that sends "
+                        + "nothing, keeps the partial file until the user replaces it or 10 minutes pass "
+                        + "without a frame, which deletes it. Once complete, the file is decrypted, its SHA-256 "
+                        + "compared with the offer and its type read from its bytes; only then does it leave the "
+                        + "work folder, and any other result deletes every copy. The last frame of a session (done, "
+                        + "cancel, refusal) is sealed once and sent again, byte-identical, at the next touch "
+                        + "with that sender until it answers; a touch with another sending phone drops it and "
+                        + "opens a new session. A plain error frame, which any phone can send, never ends a "
+                        + "session that is resuming: only a sealed cancel from its sender does.",
+                    fr: "Chaque contact sélectionne l'application ERPLibre, puis ouvre ou reprend la session : "
+                        + "un engagement, la clé de l'émetteur, la révélation, puis l'offre. Le nom, le type, "
+                        + "la taille et les segments de l'offre sont bornés, et l'espace libre vérifié, avant "
+                        + "que l'utilisateur la voie ; une offre au-dessus du maximum ne peut qu'être refusée. "
+                        + "Pendant que l'utilisateur décide, le récepteur garde le contact et ne demande rien : "
+                        + "aucun segment n'est demandé avant « Accepter ». Chaque réponse nomme la session pour "
+                        + "laquelle elle a été montrée, et celle d'une autre session est ignorée ; avec la "
+                        + "vérification de l'appareil, une acceptation ne compte qu'une fois le code de cette "
+                        + "session confirmé. Les segments arrivent ensuite un à "
+                        + "un ; chacun passe son CRC32, la longueur de son indice et son étiquette AES-GCM sous "
+                        + "son propre indice avant d'être rangé, encore chiffré, dans le dossier de travail "
+                        + "privé de l'app ; un segment en échec est redemandé, et trois échecs de suite "
+                        + "mettent fin au transfert. Un contact dont la trame est plus petite que celle du "
+                        + "premier reçoit chaque segment en tranches des mêmes octets scellés. Quand les "
+                        + "téléphones se séparent, le contact suivant reprend au premier segment manquant ; "
+                        + "un contact avec un autre téléphone, ou avec un téléphone qui n'envoie rien, garde le "
+                        + "fichier partiel jusqu'à ce que l'utilisateur le remplace ou que 10 minutes passent "
+                        + "sans trame, ce qui le supprime. Une fois complet, le fichier est déchiffré, son "
+                        + "SHA-256 comparé à l'offre et son type lu dans ses octets ; alors seulement il quitte "
+                        + "le dossier de travail, et tout autre résultat en supprime chaque copie. La dernière "
+                        + "trame d'une session (fin, annulation, refus) est scellée une fois et renvoyée, "
+                        + "identique, au contact suivant avec cet émetteur jusqu'à ce qu'il y réponde ; un "
+                        + "contact avec un autre téléphone qui envoie l'abandonne et ouvre une nouvelle session. "
+                        + "Une simple trame d'erreur, que tout téléphone peut envoyer, ne met jamais fin à une "
+                        + "session qui reprend : seule une annulation scellée de son émetteur le fait.",
+                },
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/Link.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/SelectInfo.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/PartialStore.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/Verifier.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/Saver.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/ReceiverListener.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/ReceiveSession.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/ReceiveSlot.java",
+                ],
+                tests: [
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/ReceiveSessionTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/PartialStoreTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/VerifierTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/NonceLedgerTest.java",
+                ],
+            },
+            {
+                id: "nfc-transfer.hce",
+                label: { en: "Card emulation", fr: "Émulation de carte" },
+                description: {
+                    en: "The sending phone answers as a card the APDUs of the ERPLibre AID that the receiving phone sends.",
+                    fr: "Le téléphone qui envoie répond comme une carte aux APDU de l'AID ERPLibre qu'envoie le téléphone qui reçoit.",
+                },
+                howItWorks: {
+                    en: "A card emulation service (HCE), always enabled, registers the AID F04552504C4942524501 "
+                        + "(F0 for a proprietary AID, « ERPLIBRE », generation 01) in the « other » category, so "
+                        + "no payment setting applies, and Android routes it only while the phone is unlocked; "
+                        + "only the NFC service may bind it. A SELECT of that AID is answered « EL », the "
+                        + "supported versions and an ARMED flag, armed or not, so the receiver tells « not an "
+                        + "ERPLibre phone » (another status word or no answer) from « ERPLibre, not sending »; "
+                        + "each EXCHANGE APDU goes to the armed sender, or gets NOT_ARMED. The service answers "
+                        + "off the main thread, which the app's screen shares: each APDU is handed to one "
+                        + "dedicated thread that routes it and sends the response, and the field's loss goes "
+                        + "through the same thread, after the last APDU. While the send screen is in the "
+                        + "foreground it asks Android to prefer this service, so another app with the same AID "
+                        + "does not take the receiver's SELECT. A build made with -PnoNfcTransfer removes the "
+                        + "service from the manifest and compiles a stub of its radios that answers « no HCE ».",
+                    fr: "Un service d'émulation de carte (HCE), toujours actif, enregistre l'AID "
+                        + "F04552504C4942524501 (F0 pour un AID propriétaire, « ERPLIBRE », génération 01) dans "
+                        + "la catégorie « other », si bien qu'aucun réglage de paiement ne s'applique, et "
+                        + "Android ne le route que quand le téléphone est déverrouillé ; seul le service NFC "
+                        + "peut s'y lier. Un SELECT de cet AID reçoit « EL », les versions prises en charge et "
+                        + "un indicateur ARMED, armé ou non, pour que le récepteur distingue « pas un téléphone "
+                        + "ERPLibre » (un autre mot d'état ou aucune réponse) de « ERPLibre, n'envoie rien » ; "
+                        + "chaque APDU EXCHANGE va à l'émetteur armé, ou reçoit NOT_ARMED. Le service répond hors du "
+                        + "fil principal, que partage l'écran de l'app : chaque APDU est confié à un fil dédié "
+                        + "qui le route et envoie la réponse, et la perte du champ passe par ce même fil, après "
+                        + "le dernier APDU. Tant que l'écran d'envoi est au premier plan, il demande à Android "
+                        + "de préférer ce service, pour qu'une autre app au même AID ne prenne pas le SELECT du "
+                        + "récepteur. Une version construite avec -PnoNfcTransfer retire le service du "
+                        + "manifeste et compile un bouchon de ses radios qui répond « pas de HCE ».",
+                },
+                files: [
+                    "android/app/src/nfctransfer/java/ca/erplibre/home/nfctransfer/TransferHceService.java",
+                    "android/app/src/nfctransfer/java/ca/erplibre/home/nfctransfer/TransferRadio.java",
+                    "android/app/src/nonfctransfer/java/ca/erplibre/home/nfctransfer/TransferRadio.java",
+                    "android/app/src/main/res/xml/nfc_transfer_apdu_service.xml",
+                    "android/app/src/nonfctransfer/AndroidManifest.xml",
+                ],
+                tests: [
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/TransferManifestTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/TransferRadioStubTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/TransferHceServiceSourceTest.java",
+                    "src/__tests__/permissionsAudit.test.ts",
+                ],
+            },
+            {
+                id: "nfc-transfer.save",
+                label: { en: "Saving the received file", fr: "Enregistrement du fichier reçu" },
+                description: {
+                    en: "A verified picture goes to Pictures/ERPLibre/Reçus, a verified song to Music/ERPLibre/Reçus.",
+                    fr: "Une image vérifiée va dans Pictures/ERPLibre/Reçus, une musique vérifiée dans Music/ERPLibre/Reçus.",
+                },
+                howItWorks: {
+                    en: "The file leaves the app's private work folder only once its SHA-256 equals the offer's "
+                        + "and the type read from its bytes is the announced image or sound; that type, not the "
+                        + "sender's, gives the saved file its MIME type and extension. From Android 10, the file "
+                        + "becomes a MediaStore row of the pictures or the music, inserted pending (hidden from "
+                        + "other apps), filled, then published; MediaStore renames a duplicate name, and a "
+                        + "failure after the insert deletes the row, so no half-written file shows in the gallery. "
+                        + "The app's own rows need no permission. On Android 7 to 9, the file is written in the "
+                        + "public folder of the same name, which needs the storage permission: the receive screen "
+                        + "asks for it before any touch, because a permission dialog stops the NFC reading, and "
+                        + "the save only reads the grant; without it the transfer fails and the sender is told. "
+                        + "The file takes a free name there (« name (1).ext », …, then 12 random hex digits), gets "
+                        + "its MediaStore row at once, named by its path, so its content URI opens it as from "
+                        + "Android 10, and is handed to the media scanner, which fills that row. The work copy is "
+                        + "deleted whatever the outcome.",
+                    fr: "Le fichier ne quitte le dossier de travail privé de l'app qu'une fois son SHA-256 égal "
+                        + "à celui de l'offre et son type lu dans ses octets égal à l'image ou au son annoncé ; "
+                        + "ce type, et non celui de l'émetteur, donne au fichier enregistré son type MIME et son "
+                        + "extension. À partir d'Android 10, le fichier devient une ligne MediaStore des images ou "
+                        + "de la musique, insérée en attente (cachée aux autres apps), remplie, puis publiée ; "
+                        + "MediaStore renomme un nom en double, et un échec après l'insertion supprime la ligne, "
+                        + "si bien qu'aucun fichier à moitié écrit n'apparaît dans la galerie. Les lignes de l'app "
+                        + "elle-même ne demandent aucune permission. Sur Android 7 à 9, le fichier est écrit dans "
+                        + "le dossier public du même nom, ce qui demande la permission de stockage : l'écran de "
+                        + "réception la demande avant tout contact, car une boîte de permission arrête la lecture "
+                        + "NFC, et l'enregistrement ne fait que lire l'autorisation ; sans elle le transfert "
+                        + "échoue et l'émetteur en est averti. Le fichier y prend un nom libre (« nom (1).ext », "
+                        + "…, puis 12 chiffres hexadécimaux au hasard), reçoit aussitôt sa ligne MediaStore, "
+                        + "nommée par son chemin, si bien que son URI de contenu l'ouvre comme dès Android 10, et "
+                        + "est confié au scanner de médias, qui remplit cette ligne. La copie de travail est "
+                        + "supprimée quel que soit le résultat.",
+                },
+                permissions: ["storage"],
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/ReceivedPlace.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/MediaStoreSaver.java",
+                ],
+                tests: [
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/ReceivedPlaceTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/MediaStoreSaverSourceTest.java",
+                ],
+            },
+            {
+                id: "nfc-transfer.bridge",
+                label: { en: "Transfer bridge", fr: "Pont du transfert" },
+                description: {
+                    en: "The native plugin between the screens and the transfer: files prepared, reader mode, events.",
+                    fr: "Le plugin natif entre les écrans et le transfert : fichiers préparés, mode lecteur, événements.",
+                },
+                howItWorks: {
+                    en: "No byte of the file crosses the bridge: the screen passes a URI, and the plugin copies "
+                        + "the file once, off the main thread, into the app's private work folder, outside "
+                        + "backups and never emptied by Android, hashing and counting it as it goes; the type "
+                        + "read from the copy's bytes, not the provider's, is the one announced, and anything "
+                        + "but a picture or a sound is refused. A newer file or a cancel cuts a copy still "
+                        + "running, and so do 30 s without a byte from the source, so a provider that never "
+                        + "answers holds no later file. A local path is sent only from the app's own "
+                        + "folders. Arming offers that copy to the card emulation service while the app is in "
+                        + "front: leaving it stops new sessions (a transfer under way goes on), and coming back "
+                        + "lets them in again. From Android 15 an armed phone looks for no tag meanwhile, so it "
+                        + "never reads as a tag a receiving phone whose screen went off, and Android shows no "
+                        + "unknown-tag message; before Android 15 only reader mode stops that search, and it "
+                        + "would stop card emulation as well, so the phone keeps searching. To receive, the plugin first asks the storage permission of "
+                        + "Android 7 to 9, before any touch, then reads NFC-A and NFC-B tags in reader mode, "
+                        + "checking every second that the other phone is still there; each touch runs one "
+                        + "exchange on its own thread, and a touch during one is ignored. A cancel stays in "
+                        + "memory until the other phone is told. Every 30 s a check ends sessions idle for "
+                        + "10 minutes, with no touch needed, and at start the files of sessions that no longer "
+                        + "exist are deleted. Both phones vibrate at the end. One « transfer » event reports "
+                        + "both roles; a screen that comes back reads the current state. A build made with "
+                        + "-PnoNfcTransfer rejects every call but the status, which says « removed ».",
+                    fr: "Aucun octet du fichier ne traverse le pont : l'écran passe une URI, et le plugin copie "
+                        + "le fichier une seule fois, hors du fil principal, dans le dossier de travail privé "
+                        + "de l'app, hors des sauvegardes et jamais vidé par Android, en le hachant et en le "
+                        + "comptant au passage ; le type lu dans les octets de la copie, et non celui du "
+                        + "fournisseur, est celui annoncé, et tout ce qui n'est ni une image ni un son est "
+                        + "refusé. Un fichier plus récent ou une annulation coupe une copie encore en cours, de "
+                        + "même que 30 s sans un octet de la source : un fournisseur qui ne répond jamais ne "
+                        + "retient aucun fichier suivant. Un chemin local n'est envoyé que depuis les dossiers "
+                        + "de l'app elle-même. "
+                        + "Armer offre cette copie au service d'émulation de carte tant que l'app est au "
+                        + "premier plan : la quitter arrête les nouvelles sessions (un transfert en cours "
+                        + "continue), et y revenir les laisse entrer de nouveau. Dès Android 15, un téléphone "
+                        + "armé ne cherche aucune puce entre-temps : il ne lit jamais comme une puce un "
+                        + "téléphone récepteur dont l'écran s'est éteint, et Android n'affiche aucun message de "
+                        + "puce inconnue ; avant Android 15, seul le mode lecteur arrête cette recherche, et il "
+                        + "arrêterait aussi l'émulation de carte : le téléphone continue de chercher. Pour "
+                        + "recevoir, le plugin "
+                        + "demande d'abord la permission de stockage d'Android 7 à 9, avant tout contact, puis "
+                        + "lit les puces NFC-A et NFC-B en mode lecteur, en vérifiant chaque seconde que "
+                        + "l'autre téléphone est toujours là ; chaque contact mène un échange sur son propre "
+                        + "fil, et un contact pendant l'un d'eux est ignoré. Une annulation reste en mémoire "
+                        + "jusqu'à ce que l'autre téléphone en soit averti. Toutes les 30 s, une vérification "
+                        + "termine les sessions inactives depuis 10 minutes, sans contact nécessaire, et au "
+                        + "démarrage les fichiers des sessions qui n'existent plus sont supprimés. Les deux "
+                        + "téléphones vibrent à la fin. Un seul événement « transfer » rend compte des deux "
+                        + "rôles ; un écran qui revient lit l'état courant. Une version construite avec "
+                        + "-PnoNfcTransfer refuse tout appel sauf l'état, qui répond « retiré ».",
+                },
+                permissions: ["nfc", "vibrate"],
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/NfcTransferPlugin.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/IsoDepLink.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/SendPrep.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/TransferCache.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/TransferBuzz.java",
+                    "src/plugins/nfcTransferPlugin.ts",
+                ],
+                tests: [
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/SendPrepTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/TransferCacheTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/NfcTransferPluginSourceTest.java",
+                    "src/__tests__/nfcTransferPlugin.test.ts",
+                ],
+            },
+            {
+                id: "nfc-transfer.settings",
+                label: { en: "Transfer settings", fr: "Réglages du transfert" },
+                description: {
+                    en: "The size above which Wi-Fi Direct is offered, the largest file accepted, the device check and the name announced.",
+                    fr: "La taille au-delà de laquelle le Wi-Fi Direct est proposé, le plus gros fichier accepté, la vérification de l'appareil et le nom annoncé.",
+                },
+                howItWorks: {
+                    en: "Options › NFC › NFC settings › File transfer. Four values, kept on this phone and read "
+                        + "by the transfer screens when they start: the threshold (256 KB to 5 MB, 1 MB by "
+                        + "default) above which the receiver suggests Wi-Fi Direct, a file of exactly that size "
+                        + "staying on NFC; the largest file accepted (10 to 500 MB, 50 MB by default), a larger "
+                        + "offer being shown with « Refuse » only; the device check, off by default, which makes "
+                        + "both phones confirm the 4-digit code before any data; and the name announced to the "
+                        + "other phone, cut to 40 bytes, empty meaning the phone's own name. A stored value "
+                        + "outside its list reads as the default, and the NFC switches are not affected.",
+                    fr: "Options › NFC › Réglages NFC › Transfert de fichier. Quatre valeurs, gardées sur ce "
+                        + "téléphone et lues par les écrans du transfert à leur ouverture : le seuil (256 Ko à "
+                        + "5 Mo, 1 Mo par défaut) au-delà duquel le récepteur propose le Wi-Fi Direct, un fichier "
+                        + "de cette taille exacte restant en NFC ; le plus gros fichier accepté (10 à 500 Mo, "
+                        + "50 Mo par défaut), une offre plus grosse ne proposant que « Refuser » ; la "
+                        + "vérification de l'appareil, désactivée par défaut, qui fait confirmer le code à 4 "
+                        + "chiffres sur les deux téléphones avant toute donnée ; et le nom annoncé à l'autre "
+                        + "téléphone, coupé à 40 octets, vide pour le nom du téléphone. Une valeur enregistrée "
+                        + "hors de sa liste se lit comme la valeur par défaut, et les interrupteurs NFC n'en "
+                        + "sont pas touchés.",
+                },
+                demo: { kind: "route", url: "/options/nfc_transfer_settings" },
+                files: [
+                    "src/services/nfcTransfer/transferSettings.ts",
+                    "src/components/nfc_transfer/settings/nfc_transfer_settings_component.ts",
+                    "src/components/nfc_transfer/settings/nfc_transfer_settings_component.scss",
+                ],
+                tests: [
+                    "src/__tests__/nfcTransferSettings.test.ts",
+                    "src/__tests__/nfcTransferSettingsMount.test.ts",
+                ],
+            },
+            {
+                id: "nfc-transfer.receive",
+                label: { en: "NFC reception", fr: "Réception NFC" },
+                description: {
+                    en: "Receive a picture or a song from another ERPLibre phone, shown and accepted before it comes.",
+                    fr: "Recevoir une image ou une musique d'un autre téléphone ERPLibre, montrée et acceptée avant qu'elle arrive.",
+                },
+                howItWorks: {
+                    en: "Options › NFC transfer opens the hub, which says what this phone can do: no NFC, NFC "
+                        + "off (with a button to the system settings), or a phone that can receive but not send. "
+                        + "Receive reads the other phone in reader mode while the screen is shown, and keeps the "
+                        + "screen on. A phone that sends nothing is told apart from an ERPLibre phone that is "
+                        + "sending. The offer shows the name, type, size, the device announced and the 4-digit "
+                        + "code; nothing of the file comes before « Accept », which with the device check waits "
+                        + "for « the code is the same » to be ticked; a file above the maximum offers « Refuse » "
+                        + "only. While it comes, a bar, the amount, the rate over the last 3 s and the time left "
+                        + "show. Phones that part keep the pieces received, and touching again resumes; another "
+                        + "sending phone may replace the reception or be ignored, and a sender that stopped "
+                        + "sending can be given up. Every answer carries the session it was shown for. A screen "
+                        + "left and opened again shows the session still under way. Back in the app, or on the "
+                        + "screen, during a transfer over NFC, it asks to hold the phones together again, with "
+                        + "the amount received so far and no rate: leaving the app (a screen gone off included) "
+                        + "turned reader mode off and ended the touch. The file is saved in "
+                        + "Pictures or Music › ERPLibre › Reçus only once checked, and each failure has its own "
+                        + "message.",
+                    fr: "Options › Transfert NFC ouvre l'accueil, qui dit ce que ce téléphone peut faire : pas de "
+                        + "NFC, NFC désactivé (avec un bouton vers les réglages du système), ou un téléphone qui "
+                        + "peut recevoir mais pas envoyer. Recevoir lit l'autre téléphone en mode lecteur tant "
+                        + "que l'écran est affiché, et garde l'écran allumé. Un téléphone qui n'envoie rien est "
+                        + "distingué d'un téléphone ERPLibre qui envoie. L'offre montre le nom, le type, la "
+                        + "taille, l'appareil annoncé et le code à 4 chiffres ; rien du fichier n'arrive avant "
+                        + "« Accepter », qui, avec la vérification de l'appareil, attend que « le code est "
+                        + "identique » soit coché ; un fichier au-delà du maximum ne propose que « Refuser ». "
+                        + "Pendant la réception, une barre, la quantité, le débit des 3 dernières secondes et le "
+                        + "temps restant s'affichent. Des téléphones éloignés gardent les segments reçus, et un "
+                        + "nouveau contact reprend ; un autre téléphone qui envoie peut remplacer la réception ou "
+                        + "être ignoré, et un émetteur qui n'envoie plus peut être abandonné. Chaque réponse "
+                        + "porte la session pour laquelle elle a été montrée. Un écran quitté puis rouvert montre "
+                        + "la session encore en cours. De retour dans l'appli, ou sur l'écran, pendant un "
+                        + "transfert en NFC, il demande de rapprocher à nouveau les téléphones, avec la quantité "
+                        + "déjà reçue et sans débit : quitter l'appli (un écran éteint compris) a coupé le mode "
+                        + "lecteur et terminé le contact. Le fichier n'est enregistré dans Images ou Musique › "
+                        + "ERPLibre › Reçus qu'une fois vérifié, et chaque échec a son propre message.",
+                },
+                demo: { kind: "route", url: "/nfc_transfer/receive" },
+                files: [
+                    "src/services/nfcTransfer/progress.ts",
+                    "src/services/nfcTransfer/failureText.ts",
+                    "src/components/nfc_transfer/hub/nfc_transfer_hub_component.ts",
+                    "src/components/nfc_transfer/hub/nfc_transfer_hub_component.scss",
+                    "src/components/nfc_transfer/receive/nfc_transfer_receive_component.ts",
+                    "src/components/nfc_transfer/receive/nfc_transfer_receive_component.scss",
+                ],
+                tests: [
+                    "src/__tests__/nfcTransferProgress.test.ts",
+                    "src/__tests__/nfcTransferHub.test.ts",
+                    "src/__tests__/nfcTransferReceive.test.ts",
+                ],
+            },
+            {
+                id: "nfc-transfer.send",
+                label: { en: "NFC sending", fr: "Envoi NFC" },
+                description: {
+                    en: "Send a picture or a song to another ERPLibre phone held against this one.",
+                    fr: "Envoyer une image ou une musique à un autre téléphone ERPLibre approché de celui-ci.",
+                },
+                howItWorks: {
+                    en: "Options › NFC transfer › Send a file, or a screen that hands a file over, opens the "
+                        + "send screen; in a build without the transfer, or on a phone that cannot emulate a "
+                        + "card, it says so and offers no file. A picture or a song is chosen with the system picker and copied once "
+                        + "into the app's private folder, its type read from its bytes; anything else is "
+                        + "refused with its reason. « Send » offers it to the next phone that touches this one, "
+                        + "while the screen is in front and for 2 minutes at most, and keeps the screen on. "
+                        + "The receiving phone's name shows with « Cancel » before any data, and the 4-digit "
+                        + "code beside it; with the device check, « Same code » lets the data go and "
+                        + "« Different » cancels. Leaving the app stops new phones; coming back lets them in "
+                        + "again within the same 2 minutes, never as a new arming. The progress, rate and time left show as on the receiving phone; parted "
+                        + "phones resume, a third phone touching during a transfer brings up « Start over with "
+                        + "that phone ». A session that ends takes no other phone: « Send to another phone » "
+                        + "offers the same file again. Leaving the screen, or choosing another file, cancels and deletes the "
+                        + "copy.",
+                    fr: "Options › Transfert NFC › Envoyer un fichier, ou un écran qui confie un fichier, ouvre "
+                        + "l'écran d'envoi ; dans une version sans le transfert, ou sur un téléphone qui ne peut "
+                        + "pas émuler de carte, il le dit et n'offre aucun fichier. Une image ou une musique est choisie avec le sélecteur du système "
+                        + "et copiée une fois dans le dossier privé de l'appli, son type lu dans ses octets ; "
+                        + "tout autre fichier est refusé avec sa raison. « Envoyer » l'offre au prochain "
+                        + "téléphone qui touche celui-ci, tant que l'écran est au premier plan et 2 minutes au "
+                        + "plus, et garde l'écran allumé. Le nom du téléphone qui reçoit s'affiche avec "
+                        + "« Annuler » avant toute donnée, et le code à 4 chiffres à côté ; avec la vérification "
+                        + "de l'appareil, « Code identique » laisse partir les données et « Différent » annule. "
+                        + "Quitter l'appli arrête les nouveaux téléphones ; y revenir les laisse entrer de "
+                        + "nouveau dans les mêmes 2 minutes, jamais comme un nouvel armement. La progression, le débit et le temps restant s'affichent comme sur le "
+                        + "téléphone qui reçoit ; des téléphones éloignés reprennent, un troisième téléphone "
+                        + "qui touche pendant un transfert fait apparaître ici « Recommencer avec ce "
+                        + "téléphone ». Une session terminée ne prend aucun autre téléphone : « Envoyer à un "
+                        + "autre téléphone » offre de nouveau le même fichier. Quitter l'écran, ou choisir un "
+                        + "autre fichier, annule et supprime la copie.",
+                },
+                demo: { kind: "route", url: "/nfc_transfer/send" },
+                files: [
+                    "src/services/nfcTransfer/sendRequest.ts",
+                    "src/components/nfc_transfer/send/nfc_transfer_send_component.ts",
+                    "src/components/nfc_transfer/send/nfc_transfer_send_component.scss",
+                ],
+                tests: [
+                    "src/__tests__/nfcTransferSendRequest.test.ts",
+                    "src/__tests__/nfcTransferSend.test.ts",
+                ],
+            },
+            {
+                id: "nfc-transfer.entries",
+                label: { en: "Send by NFC from the library and notes", fr: "Envoyer par NFC depuis la bibliothèque et les notes" },
+                description: {
+                    en: "A song of an album page, or a note's photo seen full screen, goes to the NFC send screen in one touch.",
+                    fr: "Une chanson d'une page d'album, ou la photo d'une note vue en plein écran, part vers l'écran d'envoi NFC d'un toucher.",
+                },
+                howItWorks: {
+                    en: "On an album page of the media library, each song has an NFC button beside it, named "
+                        + "« Send « title » by NFC »; videos have none, the transfer carries pictures and songs only. "
+                        + "The full-screen view of a note's photo shows « Send to a phone » when the photo is a file of "
+                        + "the phone or a link to one. Either hands the file to the send screen and opens it, which "
+                        + "copies the file, reads its type from its bytes and offers « Send ». Off the Android app "
+                        + "neither button shows.",
+                    fr: "Sur une page d'album de la bibliothèque média, chaque chanson a un bouton NFC à côté, "
+                        + "nommé « Envoyer « titre » par NFC » ; les vidéos n'en ont pas, le transfert ne porte que "
+                        + "des images et des musiques. La vue plein écran de la photo d'une note affiche « Envoyer "
+                        + "par NFC » quand la photo est un fichier du téléphone ou un lien vers un fichier. L'un ou "
+                        + "l'autre confie le fichier à l'écran d'envoi et l'ouvre, qui copie le fichier, lit son type "
+                        + "dans ses octets et propose « Envoyer ». Hors de l'appli Android, aucun des deux boutons "
+                        + "n'apparaît.",
+                },
+                demo: { kind: "route", url: "/media" },
+                files: [
+                    "src/components/media/album/media_album_component.ts",
+                    "src/components/note_entry/photo/note_entry_photo_component.ts",
+                ],
+                tests: ["src/__tests__/nfcTransferEntries.test.ts"],
+            },
+            {
+                id: "nfc-transfer.share",
+                label: { en: "Send by NFC from any app", fr: "Envoyer par NFC depuis toute appli" },
+                description: {
+                    en: "« ERPLibre — send by NFC » in Android's share menu opens the NFC send screen with the picture or song shared.",
+                    fr: "« ERPLibre — envoyer par NFC » dans le menu Partager d'Android ouvre l'écran d'envoi NFC avec l'image ou la musique partagée.",
+                },
+                howItWorks: {
+                    en: "A share entry of its own takes one picture or one sound, never a video. It shows nothing: a "
+                        + "content: URI under the sending app's read grant, from a provider that is not the app's own, "
+                        + "goes to the app with an action of its own, so the share path of notes never sees it, and "
+                        + "the read grant is passed on; any other share is dropped with a short notice. The plugin "
+                        + "checks the forwarded intent again, since the app's main screen may be started by any app, "
+                        + "keeps the URI once per intent, and tells the web layer, which takes it once and opens the "
+                        + "send screen; that screen copies the file and reads its type from its bytes as for any other "
+                        + "file. A share made while the send screen shows replaces the file shown, as a pick does, "
+                        + "unless that file is armed or being sent: since any app may start a share, the screen then "
+                        + "asks the user whether to stop that sending for the shared file, and changes nothing until "
+                        + "the answer. A build made with -PnoNfcTransfer removes the share entry.",
+                    fr: "Une entrée de partage à elle prend une image ou un son, jamais une vidéo. Elle n'affiche "
+                        + "rien : un URI content: couvert par l'autorisation de lecture de l'appli qui partage, d'un "
+                        + "fournisseur qui n'est pas celui de l'app, part vers l'app avec une action à elle, que le "
+                        + "partage des notes ne voit donc jamais, et l'autorisation de lecture suit ; tout autre "
+                        + "partage est écarté avec un court avis. Le plugin vérifie de nouveau l'intent transmis, "
+                        + "puisque n'importe quelle appli peut lancer l'écran principal de l'app, garde l'URI une "
+                        + "fois par intent et prévient la couche web, qui le prend une fois et ouvre l'écran "
+                        + "d'envoi ; cet écran copie le fichier et lit son type dans ses octets comme pour tout "
+                        + "autre fichier. Un partage fait pendant que l'écran d'envoi s'affiche remplace le fichier "
+                        + "affiché, comme un choix de fichier, sauf si ce fichier est armé ou en cours d'envoi : "
+                        + "comme n'importe quelle appli peut lancer un partage, l'écran demande alors à "
+                        + "l'utilisateur s'il arrête cet envoi pour le fichier partagé, et ne change rien avant la "
+                        + "réponse. Une version construite avec -PnoNfcTransfer retire l'entrée de partage.",
+                },
+                files: [
+                    "android/app/src/nfctransfer/java/ca/erplibre/home/nfctransfer/TransferShareActivity.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/ShareForward.java",
+                    "src/services/nfcTransfer/transferShare.ts",
+                ],
+                tests: [
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/ShareForwardTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/TransferShareActivitySourceTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/TransferManifestTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/NfcTransferPluginSourceTest.java",
+                    "src/__tests__/nfcTransferShare.test.ts",
+                    "src/__tests__/nfcTransferSend.test.ts",
+                ],
+            },
+            {
+                id: "nfc-transfer.reduce",
+                label: { en: "Shrink a photo before sending it by NFC", fr: "Réduire une photo avant de l'envoyer par NFC" },
+                description: {
+                    en: "A photo above the NFC threshold can be shrunk to 2048 px on its long side to stay on NFC.",
+                    fr: "Une photo au-dessus du seuil NFC peut être réduite à 2048 px de côté pour rester en NFC.",
+                },
+                howItWorks: {
+                    en: "When the file prepared on the send screen is a picture above this phone's NFC threshold "
+                        + "and larger than 2048 px on its long side, the screen asks whether to shrink it, with its "
+                        + "size; a GIF or an animated WebP is never offered, its frames would be lost. « Shrink » "
+                        + "decodes it at a reduced scale, brings its long side to 2048 px, turns it as its EXIF "
+                        + "orientation says, and writes a JPEG at quality 85 (a WebP stays a WebP, a transparent "
+                        + "picture is drawn on white for the JPEG) as a new copy in the app's private folder, which "
+                        + "replaces the original copy; no EXIF is written, so the location and camera data are "
+                        + "dropped. The new size is shown, with a note when it is still above the threshold. "
+                        + "« Send as is » sends the original. A photo that cannot be decoded keeps the original "
+                        + "ready, with the reason.",
+                    fr: "Quand le fichier préparé sur l'écran d'envoi est une image au-dessus du seuil NFC de ce "
+                        + "téléphone et de plus de 2048 px sur son grand côté, l'écran demande s'il faut la réduire, "
+                        + "avec sa taille ; un GIF ou un WebP animé n'est jamais proposé, ses images seraient "
+                        + "perdues. « Réduire » la décode à échelle réduite, ramène son grand côté à 2048 px, la "
+                        + "tourne comme le dit son orientation EXIF et écrit un JPEG de qualité 85 (un WebP reste un "
+                        + "WebP, une image transparente est dessinée sur du blanc pour le JPEG) comme nouvelle copie "
+                        + "dans le dossier privé de l'appli, qui remplace la copie d'origine ; aucun EXIF n'est "
+                        + "écrit, la position et les données d'appareil photo partent donc. La nouvelle taille "
+                        + "s'affiche, avec une note quand elle reste au-dessus du seuil. « Envoyer telle quelle » "
+                        + "envoie l'originale. Une photo qui ne peut pas être décodée garde l'originale prête, avec "
+                        + "la raison.",
+                },
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/ReduceMath.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/ImageReducer.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/NfcTransferPlugin.java",
+                    "src/components/nfc_transfer/send/nfc_transfer_send_component.ts",
+                ],
+                tests: [
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/ReduceMathTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/NfcTransferPluginSourceTest.java",
+                    "src/__tests__/nfcTransferReduce.test.ts",
+                ],
+            },
+            {
+                id: "nfc-transfer.wifi-direct",
+                label: { en: "Wi-Fi Direct for large files", fr: "Wi-Fi Direct pour les gros fichiers" },
+                description: {
+                    en: "Above the NFC threshold, the NFC touch starts a Wi-Fi Direct link that carries the same checked pieces, much faster.",
+                    fr: "Au-delà du seuil NFC, le toucher NFC lance un lien Wi-Fi Direct qui porte les mêmes segments vérifiés, bien plus vite.",
+                },
+                howItWorks: {
+                    en: "The receiver suggests Wi-Fi Direct for a file strictly above its own threshold when the "
+                        + "sender offers it and both phones can use it: Android 10 or later, Wi-Fi on, and on "
+                        + "Android 10 to 12 the location services on. The sender asks its permission before "
+                        + "arming a file above its own threshold; the receiver asks it on « Accept » (nearby devices "
+                        + "from Android 13, precise location before, « approximate » alone counting as refused), and "
+                        + "a refusal keeps the transfer on NFC. A file above the receiver's threshold that Wi-Fi "
+                        + "Direct cannot carry goes on over NFC with no question and no wait, and both screens say "
+                        + "why, and that it is slower: the receiver on Android 9 or earlier, without Wi-Fi Direct, "
+                        + "with its Wi-Fi off or its location services off on Android 10 to 12, the permission "
+                        + "refused, or a sender that offers no Wi-Fi Direct. The receiver sends that reason in its "
+                        + "acceptance, from a closed list the sender checks, so both phones name the same one. "
+                        + "Once accepted, the receiver asks the Wi-Fi credentials over NFC; the sender "
+                        + "creates a non-persistent group with a random name and passphrase and listens only on "
+                        + "the group owner's address (the app's one listening socket, for this transfer only), "
+                        + "and its answer is sealed with the session's key. The "
+                        + "receiver joins with no prompt on the sender's side, connects, and proves itself by a "
+                        + "first frame sealed with the session's key; any other connection is closed with nothing "
+                        + "sent. The same encrypted segments then flow 64 ahead of the last acknowledgment, each "
+                        + "checked as over NFC; a failed check asks that segment again. The phones may part. "
+                        + "When Wi-Fi Direct is refused, cannot start or breaks, the next NFC touch continues "
+                        + "where it stopped; an NFC touch while Wi-Fi Direct works only keeps the session alive. "
+                        + "The group is removed at the end, on failure, cancel or expiry.",
+                    fr: "Le récepteur propose le Wi-Fi Direct pour un fichier strictement au-delà de son propre "
+                        + "seuil quand l'émetteur l'offre et que les deux téléphones peuvent s'en servir : "
+                        + "Android 10 ou plus, Wi-Fi activé et, sur Android 10 à 12, la localisation activée. "
+                        + "L'émetteur demande sa permission avant d'activer l'envoi d'un fichier au-delà de son "
+                        + "propre seuil ; le récepteur la demande à « Accepter » (appareils à proximité dès "
+                        + "Android 13, localisation précise avant, « approximative » seule valant refus), et un "
+                        + "refus garde le transfert en NFC. Un fichier au-delà du seuil du récepteur que le Wi-Fi "
+                        + "Direct ne peut pas porter continue en NFC sans question ni attente, et les deux écrans "
+                        + "disent pourquoi, et que c'est plus lent : récepteur sous Android 9 ou moins, sans Wi-Fi "
+                        + "Direct, Wi-Fi coupé ou localisation coupée sur Android 10 à 12, permission refusée, ou "
+                        + "émetteur qui n'offre pas le Wi-Fi Direct. Le récepteur envoie cette raison dans son "
+                        + "acceptation, prise dans une liste fermée que l'émetteur vérifie, si bien que les deux "
+                        + "téléphones donnent la même. Une fois accepté, le récepteur demande les identifiants Wi-Fi par NFC ; l'émetteur crée un "
+                        + "groupe non persistant au nom et au mot de passe aléatoires, n'écoute que sur l'adresse "
+                        + "du propriétaire du groupe (la seule socket d'écoute de l'appli, pour ce transfert "
+                        + "seulement), et sa réponse est scellée avec la clé de la session. Le "
+                        + "récepteur s'y joint sans invite côté émetteur, se connecte et se prouve par une "
+                        + "première trame scellée avec la clé de la session ; toute autre connexion est fermée "
+                        + "sans rien recevoir. Les mêmes segments chiffrés passent alors jusqu'à 64 d'avance sur "
+                        + "le dernier accusé de réception, chacun vérifié comme en NFC ; un contrôle raté "
+                        + "redemande ce segment. Les téléphones peuvent s'éloigner. Quand le Wi-Fi Direct est "
+                        + "refusé, ne démarre pas ou se coupe, le toucher NFC suivant reprend là où il s'était "
+                        + "arrêté ; un toucher NFC pendant que le Wi-Fi Direct fonctionne ne fait que garder la "
+                        + "session en vie. Le groupe est retiré à la fin, en cas d'échec, d'annulation ou "
+                        + "d'expiration.",
+                },
+                permissions: ["wifi_direct", "location", "wifi_state"],
+                files: [
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/LinkChoice.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/WifiReason.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/WifiAccess.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/WifiPump.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/WifiHost.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/WifiClient.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/WifiGroup.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/TransferFailure.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/TransferSender.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/ReceiveSession.java",
+                    "android/app/src/main/java/ca/erplibre/home/nfctransfer/NfcTransferPlugin.java",
+                    "android/app/src/nfctransfer/java/ca/erplibre/home/nfctransfer/TransferRadio.java",
+                    "android/app/src/nonfctransfer/java/ca/erplibre/home/nfctransfer/TransferRadio.java",
+                    "src/components/nfc_transfer/receive/nfc_transfer_receive_component.ts",
+                    "src/components/nfc_transfer/send/nfc_transfer_send_component.ts",
+                    "src/services/nfcTransfer/wifiReasonText.ts",
+                ],
+                tests: [
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/LinkChoiceTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/TransferSenderTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/ReceiveSessionTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/WifiAccessTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/WifiPumpTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/NonceLedgerTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/TransferRadioStubTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/nfctransfer/TransferManifestTest.java",
+                    "android/app/src/test/java/ca/erplibre/home/SecurityMathTest.java",
+                    "src/__tests__/nfcTransferReceive.test.ts",
+                    "src/__tests__/nfcTransferSend.test.ts",
+                    "src/__tests__/permissionsAudit.test.ts",
+                ],
+            },
+            {
+                id: "nfc-transfer.received-root",
+                label: { en: "Received songs in the media library", fr: "Musiques reçues dans la bibliothèque média" },
+                description: {
+                    en: "A song received by NFC appears under the « Received » source of the media library.",
+                    fr: "Une musique reçue par NFC apparaît dans la source « Reçus » de la bibliothèque média.",
+                },
+                howItWorks: {
+                    en: "Once a received song is saved, the receive screen adds the « Received » source to the "
+                        + "media library, if it is not there yet, and rescans that source alone in the background. "
+                        + "That source reads only the songs of Music › ERPLibre › Reçus in Android's media index: "
+                        + "from Android 10 only the files the app saved there itself, since any app may add a song "
+                        + "to that folder, read with their tags and covers without the « All phone media » "
+                        + "permission; on Android 7 to 9, every file of the folder, with the storage permission the "
+                        + "reception already asks. There the media scanner lists a saved song a moment later, so "
+                        + "the source is rescanned up to three more times, two seconds apart, until the song shows. "
+                        + "While « All phone media » is on with its audio permission, that source already lists the "
+                        + "folder: no « Received » source is added, the phone source is rescanned instead. Its songs "
+                        + "play like those of any album. The media library's sources page shows it and can remove "
+                        + "it; that deletes no file, and the next song received adds it again. When the storage "
+                        + "permission is withdrawn, the page and the player say to tap Receive again or to allow "
+                        + "storage in Android's settings, and offer no folder to choose. Received pictures go to "
+                        + "Pictures › ERPLibre › Reçus and show in the phone's gallery.",
+                    fr: "Une fois une musique reçue enregistrée, l'écran de réception ajoute la source « Reçus » "
+                        + "à la bibliothèque média, si elle n'y est pas encore, et relance l'analyse de cette "
+                        + "seule source en arrière-plan. Cette source ne lit que les musiques de Musique › "
+                        + "ERPLibre › Reçus dans l'index des médias d'Android : dès Android 10, seulement les "
+                        + "fichiers que l'appli y a enregistrés elle-même, puisque toute appli peut ajouter une "
+                        + "musique à ce dossier, lus avec leurs étiquettes et leurs pochettes sans la permission "
+                        + "« Tous les médias du téléphone » ; sur Android 7 à 9, tous les fichiers du dossier, avec "
+                        + "la permission de stockage que la réception demande déjà. Là, l'analyseur de médias liste une musique "
+                        + "enregistrée un instant plus tard : la source est réanalysée jusqu'à trois fois de plus, "
+                        + "à deux secondes d'intervalle, jusqu'à ce que la musique paraisse. Tant que « Tous les "
+                        + "médias du téléphone » est activé avec sa permission audio, cette source liste déjà le "
+                        + "dossier : aucune source « Reçus » n'est ajoutée, la source du téléphone est réanalysée "
+                        + "à la place. Ses musiques se jouent comme celles de tout album. La page des sources de "
+                        + "la bibliothèque média l'affiche et peut la retirer ; cela ne supprime aucun fichier, et "
+                        + "la musique reçue suivante la rajoute. Quand la permission de stockage est retirée, la "
+                        + "page et le lecteur disent de toucher Recevoir de nouveau ou d'autoriser le stockage "
+                        + "dans les réglages d'Android, sans proposer de dossier à choisir. Les images reçues vont "
+                        + "dans Images › ERPLibre › Reçus et s'affichent dans la galerie du téléphone.",
+                },
+                files: [
+                    "src/services/nfcTransfer/receivedRoot.ts",
+                    "src/components/nfc_transfer/receive/nfc_transfer_receive_component.ts",
+                    "src/services/media/mediaLibraryStore.ts",
+                    "src/services/media/mediaLibraryService.ts",
+                    "src/plugins/mediaLibraryPlugin.ts",
+                    "android/app/src/main/java/ca/erplibre/home/media/MediaLibraryPlugin.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/MediaStoreQuery.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/MediaAccess.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/AlbumRef.java",
+                    "android/app/src/main/java/ca/erplibre/home/media/AlbumLoader.java",
+                    "src/components/media/roots/media_roots_component.ts",
+                    "src/components/media/player/media_player_component.ts",
+                ],
+                tests: [
+                    "src/__tests__/nfcTransferReceivedRoot.test.ts",
+                    "src/__tests__/nfcTransferReceive.test.ts",
+                    "src/__tests__/mediaRoots.test.ts",
+                    "src/__tests__/mediaPlayerScreen.test.ts",
+                    "android/app/src/test/java/ca/erplibre/home/media/MediaStoreReceivedTest.java",
+                ],
+            },
+            {
+                id: "nfc-transfer.open",
+                label: { en: "Open a received file", fr: "Ouvrir un fichier reçu" },
+                description: {
+                    en: "« Open » at the end of a receive shows the picture in the phone's viewer or plays the song in ERPLibre's player.",
+                    fr: "« Ouvrir » à la fin d'une réception montre l'image dans la visionneuse du téléphone ou joue la musique dans le lecteur d'ERPLibre.",
+                },
+                howItWorks: {
+                    en: "Once a received file is saved, the end of the receive offers « Open » beside the line "
+                        + "that says where it went. A picture goes to Android's « open with » chooser by its "
+                        + "content URI in Android's media index, handed over with a read permission for that file "
+                        + "alone. A song is looked for in the media library, under the « Received » source or the "
+                        + "phone source, by its row of the media index, then by its name: found, its album plays "
+                        + "from that song and the player opens; not listed yet, it goes to Android's chooser like "
+                        + "a picture. When no app can open the file, the screen says so.",
+                    fr: "Une fois un fichier reçu enregistré, la fin de la réception propose « Ouvrir » à côté de "
+                        + "la ligne qui dit où il est allé. Une image part vers le sélecteur « Ouvrir avec » "
+                        + "d'Android par son URI de contenu dans l'index des médias d'Android, transmise avec une "
+                        + "permission de lecture pour ce seul fichier. Une musique est cherchée dans la "
+                        + "bibliothèque média, dans la source « Reçus » ou celle du téléphone, par sa ligne de "
+                        + "l'index des médias, puis par son nom : trouvée, son album joue à partir d'elle et le "
+                        + "lecteur s'ouvre ; pas encore listée, elle part vers le sélecteur d'Android comme une "
+                        + "image. Quand aucune appli ne peut ouvrir le fichier, l'écran le dit.",
+                },
+                files: [
+                    "src/services/nfcTransfer/openReceived.ts",
+                    "src/components/nfc_transfer/receive/nfc_transfer_receive_component.ts",
+                    "src/plugins/noteFilePlugin.ts",
+                ],
+                tests: [
+                    "src/__tests__/nfcTransferOpen.test.ts",
+                    "src/__tests__/nfcTransferReceive.test.ts",
+                ],
+            },
+            {
+                id: "nfc-transfer.history",
+                label: { en: "Transfer history", fr: "Historique des transferts" },
+                description: {
+                    en: "The files received and sent by NFC, on the transfer hub, with « Open » and « Add to the ERPLibre gallery » for a received picture.",
+                    fr: "Les fichiers reçus et envoyés par NFC, sur l'accueil du transfert, avec « Ouvrir » et « Ajouter à la galerie ERPLibre » pour une image reçue.",
+                },
+                howItWorks: {
+                    en: "Each transfer that ends leaves one row in the app's database, written by one listener "
+                        + "of the transfer's events for the app's whole life, so a transfer that ends after its "
+                        + "screen was left (a receive finished over Wi-Fi Direct, a send cancelled by leaving) "
+                        + "has its row too: received or sent, the file's name (control characters removed, 96 characters "
+                        + "at most), type and size, the date, the link (NFC or Wi-Fi Direct) and how it ended: "
+                        + "done, refused, cancelled (by the other phone or not) or failed with its reason. The 200 "
+                        + "newest rows are kept, the oldest going first. The hub lists them every time it opens, "
+                        + "the app comes back or a row is written. A received file saved on the phone offers « Open »; a picture also "
+                        + "offers « Add to the ERPLibre gallery », which creates a note « Received by NFC — "
+                        + "name » holding a copy of the picture in the notes' folder, as a picked picture is "
+                        + "stored, so it shows in Applications › Gallery; the row then offers « In the gallery », "
+                        + "which opens that note, while it exists. A file deleted from the phone is said so. "
+                        + "« Delete » removes one row and « Clear all », once confirmed, every row; neither "
+                        + "deletes a file.",
+                    fr: "Chaque transfert qui se termine laisse une ligne dans la base de l'appli, écrite par une "
+                        + "seule écoute des événements du transfert pour toute la vie de l'appli, si bien qu'un "
+                        + "transfert fini après avoir quitté son écran (une réception finie en Wi-Fi Direct, un "
+                        + "envoi annulé en quittant) a aussi la sienne : reçu ou envoyé, le nom du fichier (sans caractères de contrôle, 96 "
+                        + "caractères au plus), son type et sa taille, la date, le lien (NFC ou Wi-Fi Direct) et "
+                        + "sa fin : terminé, refusé, annulé (par l'autre téléphone ou non) ou en échec avec sa "
+                        + "raison. Les 200 lignes les plus récentes sont gardées, les plus anciennes partant "
+                        + "d'abord. L'accueil les liste chaque fois qu'il s'ouvre, que l'appli revient ou qu'une "
+                        + "ligne est écrite. Un "
+                        + "fichier reçu enregistré sur le téléphone propose « Ouvrir » ; une image propose aussi "
+                        + "« Ajouter à la galerie ERPLibre », qui crée une note « Reçu par NFC — nom » contenant "
+                        + "une copie de l'image dans le dossier des notes, comme une image choisie est rangée, si "
+                        + "bien qu'elle paraît dans Applications › Galerie ; la ligne propose alors « Dans la "
+                        + "galerie », qui ouvre cette note, tant qu'elle existe. Un fichier supprimé du téléphone "
+                        + "est signalé. « Supprimer » retire une ligne et « Tout effacer », une fois confirmé, "
+                        + "toutes ; ni l'un ni l'autre ne supprime de fichier.",
+                },
+                demo: { kind: "route", url: "/nfc_transfer" },
+                files: [
+                    "src/services/nfcTransfer/transferHistory.ts",
+                    "src/services/nfcTransfer/transferJournal.ts",
+                    "src/services/nfcTransfer/receivedToGallery.ts",
+                    "src/services/migrations/addNfcTransferHistoryTable.ts",
+                    "src/services/databaseService.ts",
+                    "src/components/nfc_transfer/hub/nfc_transfer_hub_component.ts",
+                    "src/components/nfc_transfer/hub/nfc_transfer_hub_component.scss",
+                    "src/components/nfc_transfer/receive/nfc_transfer_receive_component.ts",
+                    "src/components/nfc_transfer/send/nfc_transfer_send_component.ts",
+                ],
+                tests: [
+                    "src/__tests__/nfcTransferHistory.test.ts",
+                    "src/__tests__/nfcTransferJournal.test.ts",
+                    "src/__tests__/nfcTransferHub.test.ts",
+                    "src/__tests__/nfcTransferReceive.test.ts",
+                    "src/__tests__/nfcTransferSend.test.ts",
+                    "src/__tests__/migrations.test.ts",
+                ],
             },
         ],
     },

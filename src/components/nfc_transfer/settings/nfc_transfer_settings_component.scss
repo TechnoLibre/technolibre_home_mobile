@@ -1,0 +1,49 @@
+// Transfer settings page: a label above each select and the name field,
+// a muted hint under it; the device check uses the shared .options-check row.
+#nfc-transfer-settings-component {
+	--text-secondary: var(--text-greyed-out);
+}
+
+.nfc-transfer-settings {
+	display: flex;
+	flex-direction: column;
+	gap: 0.4rem;
+	padding: 0 1rem 1rem;
+
+	&__label {
+		font-size: 0.9375rem;
+		font-weight: 600;
+		margin-top: 0.75rem;
+	}
+
+	&__select,
+	&__input {
+		background: var(--input-bg);
+		border: 1px solid var(--section-border-color);
+		border-radius: 0.25rem;
+		color: var(--text);
+		font-size: 0.95rem;
+		min-height: 3rem;
+		padding: 0.5rem 0.75rem;
+		width: 100%;
+
+		&:focus {
+			border-color: color-mix(in srgb, var(--accent-color) 40%, transparent);
+			outline: none;
+		}
+	}
+
+	&__hint {
+		color: var(--text-secondary, #6b6b6b);
+		font-size: 0.85rem;
+		margin: 0 0 0.25rem;
+	}
+}
+
+// The link that ends the NFC settings section and opens this page.
+.nfc__settings-link {
+	display: block;
+	margin-top: 1rem;
+	text-align: start;
+	width: 100%;
+}

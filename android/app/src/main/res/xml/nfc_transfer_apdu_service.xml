@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AID of TransferHceService, the card side of the file transfer by NFC:
+     the value of TransferProtocol.AID_HEX (proprietary F0, « ERPLIBRE »,
+     generation 01), in the « other » category so no payment setting
+     applies. Android answers it only while the phone is unlocked. -->
+<host-apdu-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/nfc_transfer_service"
+    android:requireDeviceUnlock="true">
+    <aid-group
+        android:description="@string/nfc_transfer_aid_group"
+        android:category="other">
+        <aid-filter android:name="F04552504C4942524501" />
+    </aid-group>
+</host-apdu-service>

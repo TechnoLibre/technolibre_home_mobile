@@ -209,6 +209,19 @@ describe("media roots page", () => {
         expect(host.querySelector("#media-roots-list")).toBeNull();
     });
 
+    it("offers no folder picker for a « Reçus » source whose storage access is lost", async () => {
+        const received = root("received", "Reçus", {
+            kind: "received", uri: "mediastore:received", writable: false, scanError: "denied",
+        });
+        const fake = fakeLibrary([received], [album("r1", "received")]);
+        await mountRoots(fake);
+        const r = rootItem("received")!;
+        expect(r.textContent).toContain(t("media.received_root.denied"));
+        expect(r.textContent).not.toContain(t("media.roots.error.denied"));
+        expect(r.querySelector(".media-roots__again")).toBeNull();
+        expect(r.querySelector(".media-roots__remove")).not.toBeNull();
+    });
+
     it("rescans at mount only when stale", async () => {
         const fake = fakeLibrary([A], []);
         await mountRoots(fake);

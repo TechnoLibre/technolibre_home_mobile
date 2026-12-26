@@ -1,0 +1,106 @@
+// Transfer hub: the ⚙ at the top end, notes in muted text, then the two
+// main buttons stacked full width.
+.nfc-transfer-hub {
+	display: flex;
+	flex-direction: column;
+	gap: 0.75rem;
+	padding: 0 1rem 1rem;
+
+	&__toolbar {
+		display: flex;
+		justify-content: flex-end;
+	}
+
+	&__icon-btn {
+		background: transparent;
+		border: none;
+		color: var(--text);
+		cursor: pointer;
+		font-size: 1.4rem;
+		min-height: 2.75rem;
+		min-width: 2.75rem;
+	}
+
+	&__note {
+		color: var(--text-greyed-out);
+		font-size: 0.95rem;
+		margin: 0;
+	}
+
+	&__actions {
+		display: flex;
+		gap: 0.5rem;
+
+		&--main {
+			flex-direction: column;
+		}
+	}
+
+	&__main {
+		font-size: 1.05rem;
+		min-height: 3.5rem;
+		width: 100%;
+	}
+}
+
+// Transfer history: a heading with « Tout effacer », then one card per
+// transfer, its actions wrapping under the name and the details.
+.nfc-transfer-hub__history {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+	margin-top: 0.5rem;
+}
+
+.nfc-transfer-hub__history-head {
+	align-items: center;
+	display: flex;
+	gap: 0.5rem;
+	justify-content: space-between;
+}
+
+.nfc-transfer-hub__history-title {
+	font-size: 1.05rem;
+	margin: 0;
+}
+
+.nfc-transfer-hub__rows {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.nfc-transfer-hub__row {
+	border: 1px solid var(--text-greyed-out);
+	border-radius: 0.5rem;
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+	padding: 0.5rem 0.75rem;
+}
+
+.nfc-transfer-hub__row-name {
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.nfc-transfer-hub__row-direction {
+	font-weight: 600;
+	margin-inline-end: 0.4rem;
+}
+
+.nfc-transfer-hub__row-meta,
+.nfc-transfer-hub__row-deleted {
+	color: var(--text-greyed-out);
+	font-size: 0.9rem;
+	margin: 0;
+}
+
+.nfc-transfer-hub__row-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+}

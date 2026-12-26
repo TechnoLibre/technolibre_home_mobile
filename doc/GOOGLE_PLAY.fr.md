@@ -118,6 +118,37 @@ ni l'utilisateur ; le service ne voit qu'eux et, comme pour toute requête
 https, l'adresse réseau du téléphone. Ni le mot de passe, ni son empreinte,
 ni la réponse ne sont gardés ou partagés.
 
+## Ce que `-PnoNfcTransfer` retire
+
+Le transfert de fichier par NFC envoie une image ou une musique d'un
+téléphone ERPLibre à un autre posé contre lui. Le téléphone qui envoie
+répond comme une carte : le manifeste principal déclare
+`TransferHceService`, un service d'émulation de carte (HCE) auquel seul le
+service NFC peut se lier (`BIND_NFC_SERVICE`), enregistré pour l'AID propre
+à ERPLibre dans la catégorie « other », jamais pour le paiement, et qui ne
+répond que quand le téléphone est déverrouillé. Sans fichier armé, il
+répond « n'envoie rien » et rien d'autre. `android.hardware.nfc.hce` est
+déclaré non requis : un téléphone sans HCE installe quand même l'app. Le
+manifeste principal déclare aussi `TransferShareActivity`, l'entrée de
+partage « ERPLibre — envoyer par NFC », exportée pour un `ACTION_SEND` de
+type `image/*` ou `audio/*` seulement : elle n'affiche rien et confie un
+flux que l'appli qui partage a autorisé à l'écran d'envoi, qui ne l'envoie
+qu'une fois armé par l'utilisateur. Un fichier au-delà du seuil NFC passe
+par le Wi-Fi Direct : `CHANGE_WIFI_STATE` crée ou rejoint le groupe, et la
+permission d'exécution demandée pour ce seul transfert est
+`NEARBY_WIFI_DEVICES` dès Android 13, déclarée `neverForLocation`, et la
+localisation précise (`ACCESS_FINE_LOCATION`, déjà déclarée) sur Android 10
+à 12.
+
+`-PnoNfcTransfer` empile le manifeste de `src/nonfctransfer`, qui retire le
+service, l'entrée de partage, `CHANGE_WIFI_STATE` et `NEARBY_WIFI_DEVICES`
+(`tools:node="remove"`), compile `src/nonfctransfer/java` au lieu de
+`src/nfctransfer/java`, dont le bouchon `TransferRadio` ne nomme aucune
+classe d'émulation de carte ni de Wi-Fi Direct, et met
+`BuildConfig.NFC_TRANSFER` à false. `NFC`, `ACCESS_FINE_LOCATION` et
+`ACCESS_WIFI_STATE` restent : l'outil des cartes NFC, la géolocalisation des
+notes et la page Ressources les déclarent.
+
 ## Si une construction Play garde les niveaux 1 et 2
 
 Ces deux justifications ne valent que pour une construction qui garde les
@@ -202,7 +233,9 @@ ajoutée à l'app ou à un plugin a sa place dans ce tableau.
 | `BLUETOOTH_CONNECT` | Android 12+ : les appareils connectés de la page Ressources ; demandée au premier choix d'une route Bluetooth d'un appel du clavardage (refusée, les autres routes marchent quand même) | gardée |
 | `CAMERA` | photos, code QR du lien ntfy (plugins) | gardée |
 | `ACCESS_COARSE_LOCATION` | géolocalisation des notes | gardée |
-| `ACCESS_FINE_LOCATION` | géolocalisation des notes | gardée |
+| `ACCESS_FINE_LOCATION` | géolocalisation des notes ; Wi-Fi Direct du transfert NFC sur Android 10 à 12, demandée pour un fichier au-delà du seuil | gardée |
+| `CHANGE_WIFI_STATE` | Wi-Fi Direct du transfert NFC (créer ou rejoindre le groupe) | gardée ; retirée par `-PnoNfcTransfer` |
+| `NEARBY_WIFI_DEVICES` | Wi-Fi Direct du transfert NFC, Android 13 et plus, `neverForLocation`, demandée pour un fichier au-delà du seuil | gardée ; retirée par `-PnoNfcTransfer` |
 | `READ_MEDIA_AUDIO` | bibliothèque média « Tous les médias du téléphone », Android 13 et plus, demandée à l'activation | à revoir |
 | `READ_MEDIA_VIDEO` | bibliothèque média « Tous les médias du téléphone », Android 13 et plus, demandée à l'activation | à revoir |
 | `READ_EXTERNAL_STORAGE` | bibliothèque média « Tous les médias du téléphone », Android 12 et avant (`maxSdkVersion` 32) | gardée |

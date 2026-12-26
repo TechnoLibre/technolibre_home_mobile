@@ -43,6 +43,8 @@ import { getNfcSettings } from "../services/nfc/nfcSettings";
 import { receiveLaunchTag } from "../services/nfc/received";
 import { syncCardAlias } from "../services/nfc/cardAlias";
 import { receiveSharedContact } from "../services/nfc/sharedContact";
+import { listenForTransferShares as listenForTransferSharesOf } from "../services/nfcTransfer/transferShare";
+import { startTransferJournal } from "../services/nfcTransfer/transferJournal";
 import { clearShareCache } from "../services/share/noteShareFiles";
 import { TagService } from "../services/tagService";
 import { ServerService } from "../services/serverService";
@@ -148,6 +150,26 @@ function listenForSharedContacts(): void {
 			navigate: (url) => eventBus.trigger(Events.ROUTER_NAVIGATION, { url }),
 		});
 	}).catch((e) => console.warn("[boot] NFC sharedContact listener failed:", e));
+}
+
+/**
+ * Opens the NFC send screen on a picture or a song shared to « ERPLibre —
+ * envoyer par NFC » (see listenForTransferShares of transferShare). Added
+ * after mount, like listenForSharedContacts: the plugin retains the event
+ * of a share made while the app was closed or still locked.
+ */
+function listenForTransferShares(): void {
+	listenForTransferSharesOf((url) => eventBus.trigger(Events.ROUTER_NAVIGATION, { url }))
+		.catch((e) => console.warn("[boot] NFC transfer share listener failed:", e));
+}
+
+/**
+ * Writes the NFC transfer history from the plugin's events for the app's
+ * whole life (see transferJournal): a transfer that ends once its screen
+ * is left keeps its row.
+ */
+function listenForTransferHistory(db: DatabaseService): void {
+	startTransferJournal(db).catch((e) => console.warn("[boot] NFC transfer history listener failed:", e));
 }
 
 function hideBootScreen() {
@@ -454,6 +476,8 @@ async function startApp() {
 	if (isNative) {
 		listenForReceivedCards();
 		listenForSharedContacts();
+		listenForTransferShares();
+		listenForTransferHistory(db);
 		void syncCardAlias(getNfcSettings().tool);
 	}
 	hideBootScreen();

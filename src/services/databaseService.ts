@@ -3737,6 +3737,19 @@ export class DatabaseService {
     await this.db.execute("CREATE INDEX IF NOT EXISTS media_tracks_root ON media_tracks (root_id)");
   }
 
+  // NFC transfer history
+
+  /**
+   * The history of the NFC transfers (see TransferHistoryStore): one row
+   * per transfer that ended, received or sent. CREATE … IF NOT EXISTS: a
+   * second run changes nothing and keeps the rows.
+   */
+  async createNfcTransferHistoryTable(): Promise<void> {
+    await this.db.execute(
+      "CREATE TABLE IF NOT EXISTS nfc_transfer_history (id TEXT PRIMARY KEY NOT NULL, at TEXT NOT NULL, direction TEXT NOT NULL, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, link TEXT NOT NULL, outcome TEXT NOT NULL, reason TEXT, uri TEXT, gallery_note_id TEXT)"
+    );
+  }
+
   // Tags
 
   async createTagsTable(): Promise<void> {

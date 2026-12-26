@@ -143,6 +143,46 @@
             </intent-filter>
         </activity>
 
+        <!-- File transfer by NFC, sender side: the phone answers as a card
+             the APDUs of the ERPLibre AID (res/xml/nfc_transfer_apdu_service.xml)
+             that a receiving ERPLibre phone sends in reader mode; with no
+             file armed, it answers SELECT « not sending ». Only the NFC
+             service may bind it. A -PnoNfcTransfer build removes it
+             (src/nonfctransfer/AndroidManifest.xml). -->
+        <service
+            android:name=".nfctransfer.TransferHceService"
+            android:exported="true"
+            android:permission="android.permission.BIND_NFC_SERVICE">
+            <intent-filter>
+                <action android:name="android.nfc.cardemulation.action.HOST_APDU_SERVICE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.nfc.cardemulation.host_apdu_service"
+                android:resource="@xml/nfc_transfer_apdu_service" />
+        </service>
+
+        <!-- File transfer by NFC, the share entry « ERPLibre — envoyer
+             par NFC » for one picture or one sound of another app; never a
+             video, which the transfer does not carry. It shows nothing and
+             forwards an accepted share to MainActivity under an action of
+             the app's own, which the send-intent plugin does not read. A
+             -PnoNfcTransfer build removes it. -->
+        <activity
+            android:name=".nfctransfer.TransferShareActivity"
+            android:label="@string/nfc_transfer_share_label"
+            android:exported="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity="">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="audio/*" />
+            </intent-filter>
+        </activity>
+
         <service
             android:name=".WhisperDownloadService"
             android:foregroundServiceType="dataSync"
@@ -523,6 +563,16 @@
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- File transfer by NFC: Wi-Fi Direct carries a file above the NFC
+         threshold, asked only for such a transfer. CHANGE_WIFI_STATE forms
+         or joins the group; NEARBY_WIFI_DEVICES is the permission asked
+         from Android 13 (never used to locate), and below Android 13 the
+         location permission declared above is the one asked. A
+         -PnoNfcTransfer build removes both (src/nonfctransfer/AndroidManifest.xml). -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES"
+        android:usesPermissionFlags="neverForLocation"
+        tools:targetApi="33" />
     <!-- App rankings of the Resources page and rarely used apps of the
          app audit: usage access, granted by the user in the system
          setting, never at runtime. Without it the network and screen-time
@@ -539,6 +589,8 @@
     <!-- NFC card tool: reader mode; phones without NFC can still install -->
     <uses-permission android:name="android.permission.NFC" />
     <uses-feature android:name="android.hardware.nfc" android:required="false" />
+    <!-- File transfer by NFC: the sender emulates a card; phones without HCE can still install and receive -->
+    <uses-feature android:name="android.hardware.nfc.hce" android:required="false" />
     <!-- NFC contact writer: asked only when the phone-contact button is
          tapped, to read the whole contact picked; refused, the picker
          still gives the name and one number. -->

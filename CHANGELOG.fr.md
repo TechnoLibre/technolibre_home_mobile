@@ -8,6 +8,46 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Non publié]
 
 ### Ajouté
+- **Transfert de fichier par NFC : réception** — Options › Transfert NFC ›
+  Recevoir : approchez le téléphone d'un autre téléphone ERPLibre ; l'image
+  ou la musique qu'il envoie s'affiche (nom, type, taille, appareil, code)
+  et n'arrive qu'une fois acceptée, vérifiée segment par segment et en
+  entier, puis enregistrée dans Images ou Musique › ERPLibre › Reçus. Des
+  téléphones éloignés reprennent où ils s'étaient arrêtés.
+- **Transfert de fichier par NFC : envoi** — Options › Transfert NFC ›
+  Envoyer un fichier : choisissez une image ou une musique et approchez le
+  téléphone de celui qui reçoit ; progression, débit et temps restant
+  s'affichent sur les deux, chacun peut annuler, et le même fichier peut
+  ensuite partir vers un autre téléphone.
+- **Envoyer par NFC depuis la bibliothèque et les notes** — chaque chanson
+  d'une page d'album et la vue plein écran de la photo d'une note proposent
+  « Envoyer à un téléphone ».
+- **Envoyer par NFC depuis toute appli** — « ERPLibre — envoyer par NFC »
+  dans le menu Partager d'Android, pour une image ou une musique.
+- **Réduire une photo avant de l'envoyer par NFC** — une photo au-dessus du
+  seuil NFC peut être réduite à 2048 px de côté (sa position et ses données
+  d'appareil photo partent) pour rester en NFC.
+- **Transfert de fichier par NFC : Wi-Fi Direct pour les gros fichiers** —
+  au-delà du seuil NFC (1 Mo par défaut), le toucher NFC lance un lien
+  Wi-Fi Direct (Android 10 et plus) qui porte les mêmes segments vérifiés
+  bien plus vite, les téléphones libres de s'éloigner ; refusé ou en échec,
+  le transfert continue en NFC là où il s'était arrêté. Quand il ne peut pas
+  démarrer (Android 9 ou moins, Wi-Fi ou localisation coupés, permission
+  refusée, émetteur qui ne le propose pas), le transfert passe par le NFC et
+  les deux téléphones disent pourquoi.
+- **Musiques reçues dans la bibliothèque média** — une musique reçue par NFC
+  apparaît dans la source « Reçus » de la bibliothèque média, sans la
+  permission « Tous les médias du téléphone ».
+- **Ouvrir un fichier reçu** — « Ouvrir » à la fin d'une réception montre
+  l'image dans la visionneuse du téléphone ou joue la musique dans le
+  lecteur d'ERPLibre.
+- **Historique du transfert NFC** — l'accueil du transfert liste les 200
+  derniers fichiers reçus et envoyés, avec leur lien et leur fin ; un
+  fichier reçu s'ouvre depuis sa ligne, et une image reçue va dans la
+  galerie ERPLibre en note « Reçu par NFC — nom ».
+- **Vérification UI du transfert NFC** — le scénario `nfc_transfer_ui` de
+  `test-uiautomator` ouvre le hub, l'écran de réception, les réglages et
+  l'écran d'envoi, et liste les essais à deux téléphones.
 - **Import d'un modèle depuis un fichier** — sans internet, Options ›
   Transcription et Options › Traduction offrent « Importer un fichier » à
   côté du téléchargement de chaque modèle : un `ggml-<modèle>.bin` pour

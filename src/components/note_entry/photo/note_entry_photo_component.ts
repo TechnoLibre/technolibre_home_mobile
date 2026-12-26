@@ -9,6 +9,8 @@ import { Events } from "../../../constants/events";
 import { noteFileAvailable } from "../../../plugins/noteFilePlugin";
 import type { FileInfo } from "../../../plugins/noteFilePlugin";
 import { isFileGone } from "../../../services/note/noteFileEntry";
+import { nfcTransferAvailable } from "../../../plugins/nfcTransferPlugin";
+import { nativeUri, putSendRequest } from "../../../services/nfcTransfer/sendRequest";
 
 import { NoteEntryMissingComponent } from "../missing/note_entry_missing_component";
 
@@ -106,6 +108,13 @@ export class NoteEntryPhotoComponent extends EnhancedComponent {
 			>
 				<img t-att-src="closeIcon" alt="" aria-hidden="true" />
 			</button>
+			<button
+				type="button"
+				class="note-entry__photo__overlay__send"
+				t-if="sendable"
+				t-on-click.stop.prevent="onClickSendPhoto"
+				t-esc="t('nfc_transfer.send_by_nfc')"
+			/>
 			<img
 				class="note-entry__photo__overlay__img"
 				t-att-alt="t('dialog.fullscreen_photo')"
@@ -205,6 +214,23 @@ export class NoteEntryPhotoComponent extends EnhancedComponent {
 
 	onClickClosePhoto() {
 		this.state.showPhoto = false;
+	}
+
+	/** The full-screen view offers « Send by NFC » where the transfer
+	 *  exists and the photo's path names a file the native side opens
+	 *  (nativeUri): a relative path has nothing to send. */
+	get sendable(): boolean {
+		return nfcTransferAvailable() && nativeUri(this.props.params.path ?? "") !== null;
+	}
+
+	/** Hands the photo to the NFC send screen, closes the view and opens
+	 *  the send screen, which prepares the file. */
+	onClickSendPhoto() {
+		const uri = nativeUri(this.props.params.path ?? "");
+		if (uri === null) return;
+		putSendRequest({ uri, origin: "note" });
+		this.state.showPhoto = false;
+		this.eventBus.trigger(Events.ROUTER_NAVIGATION, { url: "/nfc_transfer/send" });
 	}
 
 	get image(): string {

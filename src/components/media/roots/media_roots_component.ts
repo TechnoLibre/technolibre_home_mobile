@@ -15,7 +15,7 @@ interface RootRow {
     root: MediaRoot;
     /** The state line: the scan error, the album count, or "not scanned yet". */
     line: string;
-    /** Whether the line offers to pick the folder again (permission lost, folder moved). */
+    /** Whether the line offers to pick the folder again (a chosen folder whose permission is lost, or moved). */
     again: boolean;
 }
 
@@ -74,7 +74,7 @@ export function scanDoneText(albums: number): string {
 
 function rowLine(root: MediaRoot, albums: number): string {
     switch (root.scanError) {
-        case "denied": return t("media.roots.error.denied");
+        case "denied": return root.kind === "received" ? t("media.received_root.denied") : t("media.roots.error.denied");
         case "gone": return t("media.roots.error.gone");
         case "failed": return t("media.roots.error.failed");
         case null: break;
@@ -144,7 +144,9 @@ function warn(what: string, e: unknown): void {
  * picker decides which folder comes back. The same folder answers
  * `already`, its grant taken again and a run started; another folder is a
  * new root and the errored one stays listed until « Retirer ». Removing
- * asks first and says the files stay on the phone.
+ * asks first and says the files stay on the phone. The « Reçus » source
+ * (kind received) has no folder to pick: a lost storage access says where
+ * it is given back, and offers no « Choisir de nouveau ».
  *
  * « Tous les médias du téléphone » is a box, checked while the phone root
  * exists, which is listed there rather than among the folders. Turning it
@@ -330,7 +332,7 @@ export class MediaRootsComponent extends EnhancedComponent {
                 return {
                     root,
                     line: rowLine(root, counts.get(root.id) ?? 0),
-                    again: root.scanError === "denied" || root.scanError === "gone",
+                    again: root.kind === "saf" && (root.scanError === "denied" || root.scanError === "gone"),
                 };
             });
             if (ended && this.state.scan.phase === "idle") this.state.done = scanDoneText(albums.length);

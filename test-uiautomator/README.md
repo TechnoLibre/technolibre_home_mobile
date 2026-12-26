@@ -373,6 +373,77 @@ serait écrite.
 un modèle qu'elle n'a pas pu supprimer laisse une ligne `À LA MAIN :` qui le
 nomme. Rien vers un serveur.
 
+### `nfc_transfer_ui` — les écrans du transfert de fichier par NFC
+
+Téléphone seulement, comme `nfc_ui`. Ne vérifie que les écrans, sur la
+vraie WebView et le vrai plugin : aucun échange NFC n'est automatisé.
+Chaque vérification part de l'accueil :
+
+| Vérification | Ce qui est prouvé |
+|--------------|-------------------|
+| `options_ligne_et_hub` | Options, cherché sur « transfert », montre la ligne « Transfert NFC », qui ouvre le hub ; une fois son état lu, il montre « Recevoir » et « Envoyer un fichier » |
+| `recevoir_attend_puis_annuler` | « Recevoir » ouvre l'écran de réception, qui attend : « Approchez le dos de ce téléphone de celui qui envoie. », encore affiché deux secondes plus tard (l'écran montre ce texte avant que la réception ait démarré ; remplacé par un échec, la vérification échoue) ; le retour le quitte, ce qui coupe le mode lecteur |
+| `reglages_par_defaut` | le ⚙ du hub ouvre « Réglages du transfert », dont les deux tailles lisent « 1 Mo » et « 50 Mo » (lues, jamais changées) ; ignorée si une taille lit un autre choix (le réglage de ce téléphone) ou si le dump ne donne pas la valeur de la liste. Les valeurs par défaut elles-mêmes sont fixées par Vitest : cette vérification prouve que les deux listes affichent une taille |
+| `envoyer_sans_fichier` | « Envoyer un fichier » offre « Choisir une image ou une musique » ; touché, le sélecteur de documents d'Android s'ouvre devant l'app, puis le retour, pressé jusqu'à six fois (le sélecteur rouvre le dernier dossier et remonte d'un dossier par retour), le ferme sans rien choisir |
+
+Sans NFC, NFC désactivé, hors Android ou sur un APK `-PnoNfcTransfer`, le
+hub montre une note au lieu de ses boutons : les vérifications qui en ont
+besoin sont ignorées avec cette note, et le test n'active rien. Sur
+Android 7 à 9, l'écran de réception demande le stockage : la demande est
+fermée par retour et la vérification ignorée, aucune permission n'est
+accordée. Pendant `recevoir_attend_puis_annuler`, **aucun autre téléphone
+près de celui-ci** : un téléphone qui envoie, touché dans ces secondes,
+offrirait son fichier.
+
+Les échanges entre deux téléphones sortent en lignes `À LA MAIN :`, la
+liste des essais à faire à la main avec deux téléphones ERPLibre :
+
+- une photo JPEG d'environ 100 Ko envoyée et reçue, rangée dans
+  Images › ERPLibre › Reçus, les deux téléphones vibrent ; une musique MP3
+  d'environ 1 Mo, débit et temps restant plausibles ;
+- téléphones éloignés vers 50 % puis rapprochés : la reprise aboutit et le
+  fichier s'ouvre, même quand la reprise passe en petites trames ;
+  « Annuler » sur le récepteur pendant qu'ils sont éloignés : l'émetteur
+  le dit au contact suivant ; un autre téléphone ERPLibre qui n'envoie
+  rien, touché vers 50 % : la réception partielle est gardée ;
+- « Refuser » : rien n'est enregistré ; « Vérifier l'appareil » sur les
+  deux : mêmes codes, l'envoi attend « Code identique » ; un récepteur
+  limité à 10 Mo et un fichier de 25 Mo : seul « Refuser » ;
+- l'émetteur verrouillé, ou passé à l'accueil, n'envoie rien, et de
+  nouveau une fois déverrouillé ou revenu ; l'écran du récepteur éteint
+  pendant un transfert, puis rallumé et déverrouillé : reprise, et aucun
+  message de balise inconnue sur l'émetteur (Android 15 et plus) ; un
+  troisième téléphone pendant un transfert est dit occupé, l'émetteur
+  offre « Recommencer avec ce téléphone » ; le hub ne montre pas la note
+  sur un autre service NFC ; l'outil NFC lit encore une carte après ces
+  essais ;
+- Android 10 ou plus, une musique de 20 Mo : Wi-Fi Direct proposé, la
+  permission demandée une fois, le contact revient seul après le
+  dialogue, les téléphones peuvent s'éloigner et le transfert reste en
+  Wi-Fi Direct s'ils se touchent de nouveau ; permission refusée, Wi-Fi
+  coupé sur l'un ou l'autre ou localisation coupée (Android 10 à 12) :
+  NFC sans question ni attente, et les deux écrans disent la même raison
+  et que c'est plus lent ; Wi-Fi coupé en cours : un contact continue en
+  NFC ; un téléphone Android 9 demande le stockage avant tout contact,
+  reçoit 2 Mo en NFC, et un fichier de 5 Mo en NFC avec « Ce téléphone
+  (Android 9 ou moins) ne peut pas utiliser le Wi-Fi Direct » ;
+  facultatif : rien n'atteint le port du transfert depuis le Wi-Fi
+  habituel de l'émetteur ;
+- « Ouvrir » après une réception : la photo dans la visionneuse du
+  téléphone, la musique dans le lecteur d'ERPLibre, aussi sur un
+  récepteur Android 9 ; l'historique de l'accueil, reçus et envoyés,
+  gardé après l'arrêt de l'appli, y compris un transfert fini une fois
+  son écran quitté ;
+  « Ajouter à la galerie ERPLibre » d'une photo reçue : une note « Reçu
+  par NFC — <nom> » dans Applications › Galerie, puis « Dans la galerie » ;
+  une photo supprimée du téléphone dite supprimée ; « Supprimer » et
+  « Tout effacer » ne suppriment aucun fichier ;
+- un APK `-PnoNfcTransfer` : « Retiré de cette version », aucune entrée
+  « ERPLibre — envoyer par NFC » au partage, aucun service ERPLibre dans
+  les réglages NFC du système.
+
+N'écrit rien. Rien vers un serveur.
+
 ### `maps` — les écrans Cartes, leurs sources, zones, traces, profils et mesures
 
 Vérifie ce que Vitest et un navigateur sans écran ne voient pas : que la
@@ -1241,6 +1312,28 @@ Python standard library only, nothing installed on the phone.
   `uia-nfc-…` template survives a stop and start of the app, then is
   deleted; with a read in the history, its « Ajouter à une note » picker
   is saved as a PNG under `out/`, then closed. Nothing goes to a server.
+- `nfc_transfer_ui` (phone only, like `nfc_ui`; no NFC exchange is
+  automated): Options searched for « transfert », the row « Transfert
+  NFC » opens the hub with « Recevoir » and « Envoyer un fichier »;
+  « Recevoir » shows the receive screen waiting for a sender, still
+  waiting two seconds later (the text shows before receiving starts, and
+  a failure that replaces it fails the check), and back leaves it (keep
+  other phones away meanwhile); the hub's gear shows the settings at
+  « 1 Mo » and « 50 Mo », read, never changed (skipped when this phone's
+  setting is another choice or the dump does not give the select's
+  value; Vitest pins the defaults themselves); « Envoyer un fichier »
+  offers « Choisir une image ou une musique », whose document picker
+  opens and is closed by back, pressed up to six times since the picker
+  reopens its last folder and moves up one folder per press. With
+  no NFC, NFC off or a `-PnoNfcTransfer` APK, the checks that need the
+  hub's buttons are skipped with its note; Android 7 to 9's storage
+  request is dismissed by back and the check skipped. The two-phone tries
+  (sending, resume, refusal, code check, size limit, lock of either
+  phone, busy, Wi-Fi Direct and its fallbacks with the reason both
+  screens give for NFC, « Ouvrir » after a receive, the hub's history and
+  its « Ajouter à la galerie ERPLibre », the `-PnoNfcTransfer` APK) are
+  MANUAL lines.
+  Writes nothing.
 - `maps`: the Maps screens, the map read **drawn** on the screen's
   pixels (raw `screencap`, a 40 × 40 grid inside MapLibre's canvas, which
   both readers name « Map »): a frame missing or 0 px high, over 90 %

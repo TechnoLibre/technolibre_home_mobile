@@ -1181,3 +1181,162 @@ The methods that reach the service (all but `volume`, `adjustVolume`, `positions
   on a locked phone the activity shows the message itself, over the lock
   screen, for 3.5 s or until a tap. No permission is added: `NFC` and
   `FOREGROUND_SERVICE_MEDIA_PLAYBACK` are already there.
+
+
+## NfcTransferPlugin
+
+**Files:**
+- TS bridge: `src/plugins/nfcTransferPlugin.ts`
+- Java implementation: `android/app/src/main/java/ca/erplibre/home/nfctransfer/NfcTransferPlugin.java`
+- Reader side of a contact: `IsoDepLink.java`; preparing a file: `SendPrep.java` (pure, testable); the work folder: `TransferCache.java`; the end vibration: `TransferBuzz.java`, same folder
+- The protocol it drives, pure and testable: `TransferSender.java`, `ReceiveSession.java` and their neighbours, same folder; the card emulation service: `android/app/src/nfctransfer/java/ca/erplibre/home/nfctransfer/TransferHceService.java`
+- Wi-Fi Direct: `WifiPump.java`, `WifiHost.java`, `WifiClient.java`, `WifiAccess.java`, `LinkChoice.java` (pure, testable), same folder; the radio: `android/app/src/nfctransfer/java/ca/erplibre/home/nfctransfer/TransferRadio.java`
+
+**Registration name:** `NfcTransferPlugin`.
+
+Sends one picture or one song from one ERPLibre phone to another held
+against it, with no network. The sender's phone answers as a card (HCE)
+the APDUs of the ERPLibre AID; the receiver's reads it in reader mode.
+No byte of the file crosses the bridge: the screens pass a URI and get
+events.
+
+### API
+
+| Method | Description |
+|--------|-------------|
+| `getStatus()` | `{ removed, nfc, hce, hceRouted, wifiDirect, wifiLocationOff, deviceName }`: `nfc` is `unsupported`, `off` or `on`; `hce` whether the phone can emulate a card; `hceRouted` whether Android routes the AID to this app's service; `wifiDirect` whether it can use Wi-Fi Direct now (Android 10 or later, Wi-Fi on, location services on for Android 10 to 12), the permission aside; `wifiLocationOff` whether only those location services keep it from it; `deviceName` the phone's name (Android's device name, else the model). In a `-PnoNfcTransfer` build it resolves `removed: true` with no capability. |
+| `openNfcSettings()` | The system NFC settings, else the wireless settings; rejects `no_settings`. |
+| `prepareSend({ uri })` | Copies the file once into `out/` of the work folder, on its own thread, and resolves `{ sendId, name, mime, kind, size, reducible }`. `uri` is a `content://` URI, or a `file://` URI or absolute path under the app's files, cache or their external twins. `mime` and `kind` (`image` or `audio`) are read from the copy's bytes. Rejects `uri_not_allowed`, `read_failed`, `not_media`, `too_large` (above 512 MiB), `no_space` (the copy needs its size plus 8 MiB free). A new file prepared deletes the previous copy unless it is armed. A newer `prepareSend` or `cancelSend` cuts a copy still running, and so does a source that gives no byte for 30 s: that copy rejects `read_failed`, and a provider that never answers holds no later call. |
+| `armSend({ sendId, verifyDevice, deviceName, wifiDirect })` | Offers the prepared file to the next phone that touches this one, and asks Android to prefer this app's card service while the app is in front. An empty `deviceName` announces the phone's name. Arming the same file again keeps its session only with the same `verifyDevice`, name and `wifiDirect`; a change cancels that session and arms anew. `wifiDirect` offers Wi-Fi Direct to the receiver, kept only when the phone can use it and the permission is granted. Rejects `no_hce`, `unknown_send`. |
+| `confirmCode({ sessionId, same })` | With `verifyDevice`, the answer to the code shown for that session: `true` lets the data flow, `false` cancels it, tells its receiver at its next frame and keeps the copy for another arming. Another session's id changes nothing. |
+| `cancelSend()` | Ends the session and stops new ones; the receiver is told at its next frame. The copy is deleted once it has been told, or at once when no session was open; a copy prepared and never armed, or left by a sender already gone, is deleted at once. |
+| `restartSend()` | « Start over with this phone »: the live session ends without a word and the next phone's touch opens a new one. |
+| `startReceive({ maxBytes, thresholdBytes, deviceName, verifyDevice })` | Reader mode on while the app is in front. On Android 7 to 9 it first asks the storage permission, before any touch. Rejects `nfc_unsupported`, `nfc_off`, `storage_denied`. A session already under way (the screen left and mounted again) is kept; `verifyDevice` applies to its decisions still to come. |
+| `stopReceive()` | Reader mode off; a session under way waits for its next touch. |
+| `decide({ sessionId, accept, link, codeSame })` | The user's answer to that session's offer. Another session's id changes nothing. `codeSame` confirms that session's code first; with `verifyDevice`, an acceptance without it is ignored. `link` `wifi` without the Wi-Fi Direct permission goes out as `nfc`. |
+| `cancelReceive({ sessionId })` | Cancels that session: its files are deleted and the sender is told now or at the next touch. |
+| `replaceReceive({ sessionId })` | After `waiting other_sender`: drops that session and its files; the next touch opens a new one. |
+| `pickFile()` | Android's document picker for one picture or sound; resolves `{ uri }` with a read grant, or `{ cancelled: true }`. |
+| `wifiPermission()` | `{ state }`, `granted` or `denied`, for Wi-Fi Direct: `NEARBY_WIFI_DEVICES` from Android 13, the precise location on Android 10 to 12 (approximate alone is `denied`), always `denied` below Android 10. Nothing is asked. |
+| `requestWifiPermission()` | Asks that permission unless granted (the location alias lists precise and approximate together, as Android 12 requires) and resolves `{ state }` as `wifiPermission`. The dialog pauses the app. |
+| `getState()` | `{ send, receive }`, each `{ sessionId, state, reason, done, total, peerName, code, wifiReason }` (receive adds `offer` and `accepted`) or `null`; the receive role is `null` unless its session is live, so a refused, replaced or ended session never shows again; `state` is the type of the role's last event, `armed` or `waiting` before the first. |
+| Event `transfer` | `{ type, role, … }`: `connected` (`sessionId`, `peerName`, `code`, `resumed`), `offer` (the checked offer: `name`, `mime`, `family`, `size`, `peerName`, `code`, `tooLarge`, `wifiOffered`, `suggestedLink`, `wifiReason`), `waiting` (`reason`), `progress` (`done`, `total`, `link`, at most every 200 ms and at the last segment), `link` (`link`, `fallback`, `reason`: `wifi` once a Wi-Fi Direct link carries the segments, `nfc` with `fallback` true when NFC takes over, `nfc` with a `reason` when a file above the receiver's threshold goes over NFC from the start), `done` (`name`, `mime`, `uri`), `failed` (`reason`), `cancelled` (`byPeer`), `refused` (sender). Not retained: a screen that mounts or resumes calls `getState()`. |
+
+Every method but `getStatus` rejects `removed` in a build made with
+`-PnoNfcTransfer`. `failureOf(e)` reads a reject code as a
+`TransferFailure` (`no_activity`, `no_settings`, `no_picker` and
+`unknown_send` included), else `unknown`.
+
+### Sender
+
+- Arming lasts while the activity is resumed. A pause stops new sessions
+  and drops the AID preference; a transfer under way goes on (a phone
+  call does not destroy it), and the sender stays armed for the resume.
+  Two minutes after the user armed, new sessions stop as well, and so
+  they do once a session ends (sent, refused, cancelled, failed).
+- From Android 15 (API 35), while a sender is in its slot, the activity
+  resumed and the phone not receiving, the phone polls for no tag
+  (`setDiscoveryTechnology` with polling off, listening kept): a receiver
+  whose reader mode went off (screen locked, app in the background)
+  listens as a card, and a polling sender would read it as a tag, under
+  Android's unknown-tag dialog. Before Android 15 only reader mode stops
+  polling, and it stops card emulation too: polling stays as Android
+  sets it.
+- A resume is no arming: it lets new sessions in again only when the pause
+  stopped them, with the same two-minute deadline and the same count of
+  handshakes not accepted. An arming that ran out (`arm_expired`), hit
+  its cap (`too_many_attempts`) or whose session ended stays off until
+  `armSend`.
+- A cancel keeps the sender until its receiver has been answered
+  `CANCEL_S` or the session expired, then deletes the copy; a cancel by
+  a different code keeps the copy.
+- `armSend` over a sender of another file ends that sender with no event:
+  the screen sees only the events of the file it armed.
+
+### Receiver and reader mode
+
+- Reader mode reads NFC-A and NFC-B with no NDEF check, with a presence
+  check every second; it is on only while receiving and the activity is
+  resumed, never for a sender (it would stop card emulation on the same
+  phone).
+- Each tag connects on the NFC binder thread (`IsoDepLink`, 3 s timeout)
+  and runs one contact on a dedicated thread; a tag during a contact is
+  ignored. The contact selects the AID, then, when the phone supports
+  extended APDUs, probes 2048-byte frames; any failure of the probe
+  reconnects and goes on with 256-byte frames. A probe that loses the
+  tag ends the contact, and the next contacts of that session send no
+  probe and use 256-byte frames.
+- A session waiting for its user or for the next touch stays; an ended one
+  keeps its last frame until the sender has answered it.
+
+### Wi-Fi Direct
+
+- Android 10 (API 29) and later only: below, joining a group needs the
+  owner's user to accept an invitation on screen, and the transfer stays
+  on NFC. Android 10 to 12 also need the location services on.
+- The receiver suggests it for a file strictly above its own threshold,
+  when the sender's hello offers it (the sender armed with `wifiDirect`)
+  and this phone can join. Its acceptance carries the link; the receiver
+  then asks the credentials over NFC (`WAIT` while the group forms).
+- The sender owns a group with a random name (`DIRECT-EL-` and four
+  characters) and a random 16-character passphrase, not persistent, and a
+  server socket bound to the group owner's address only. The credentials
+  travel sealed with the session's key. The first frame of a connection
+  must be sealed with the session's key too, within 5 s; any other
+  connection is closed with nothing sent, and the sender waits 30 s for
+  the right one. A connection from an address of the sending phone
+  itself, where its other apps can reach the port, is closed unread at
+  once, so idle ones cannot hold the receiver's back until it gives
+  Wi-Fi Direct up.
+- The same sealed segments as over NFC, CRC32 included, go out at most 64
+  ahead of the receiver's last acknowledgment (one every 32 segments);
+  a failed check is answered with a negative acknowledgment and the sender
+  writes again from that segment. Reads time out after 10 s.
+- While Wi-Fi Direct carries the session, an NFC touch only keeps it
+  alive, and the phones may part with no « link lost ». A refusal, a group
+  that does not form, a join or a socket that fails gives Wi-Fi Direct up
+  for the session: a `link` event `nfc` with `fallback`, and the next NFC
+  touch asks the first missing segment. The group is removed on both
+  sides at the end, on failure, cancel, expiry and fallback.
+- A file above the receiver's threshold that Wi-Fi Direct cannot carry
+  goes over NFC with no question and no wait, and both screens say why:
+  the receiver runs Android 9 or earlier (`receiver_old`), has no Wi-Fi
+  Direct (`no_wifi_direct`), has its Wi-Fi off (`wifi_off`) or its
+  location services off on Android 10 to 12 (`location_off`), refused the
+  permission (`permission`), or the sender offered no Wi-Fi Direct
+  (`sender_cannot`). The receiver writes that reason as the second byte of
+  its `ACCEPT`, after the link; the sender refuses an `ACCEPT` whose byte
+  is outside that closed list, or that names a reason with Wi-Fi Direct.
+
+### What is stored where
+
+- The work folder is `getNoBackupFilesDir()/nfctransfer`: private, outside
+  backups, never emptied by Android under storage pressure. `out/` holds
+  the sender's copies (`<sendId>.bin`), `in/` the receiver's encrypted
+  segments and, during the final check, the decrypted file. Keys and the
+  list of received segments live in memory only.
+- At start, the plugin deletes every file of `out/` and `in/` whose
+  session no longer exists. A scheduler checks every 30 s and ends the
+  sessions idle for 10 minutes on either side, with no touch needed.
+- A verified file goes to the phone's pictures or music
+  (`Pictures/ERPLibre/Reçus/`, `Music/ERPLibre/Reçus/`); both phones
+  vibrate for 200 ms at the end.
+
+### Threat model
+
+- The encryption keeps the content from a passive listener and from
+  anyone who did not run the exchange.
+- With `verifyDevice` off, nothing authenticates the other phone: the few
+  centimetres of NFC range, the sender's unlocked screen in front and the
+  receiver's confirmation are the only protection, and a party in the
+  middle within range goes unnoticed.
+- With `verifyDevice` on, on either phone, a party in the middle that
+  runs its own exchange with each phone passes once in 10,000 attempts.
+  It can compute the sender's code from each answer to a new handshake,
+  so the sender, whatever its own setting, answers at most three
+  handshakes per arming that are not accepted (and, with its own
+  `verifyDevice`, confirmed): more attempts take a new arming by its
+  user.
+- A relay that forwards the frames unchanged is not detected by the code,
+  with or without `verifyDevice`, but it reads nothing: the keys stay
+  between the two phones.

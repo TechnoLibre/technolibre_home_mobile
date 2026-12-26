@@ -345,6 +345,16 @@ public class SecurityMathTest {
         java.util.regex.Pattern.compile("\\.registerService\\s*\\("),
     };
 
+    /**
+     * The one listening socket the app ships: the Wi-Fi Direct group of the
+     * file transfer by NFC, in src/nfctransfer, which a -PnoNfcTransfer build
+     * does not compile. It is bound to the group owner's address only, never
+     * to every interface, and lives for one accepted transfer.
+     */
+    private static final Path TRANSFER_RADIO =
+        Paths.get("src/nfctransfer/java/ca/erplibre/home/nfctransfer/TransferRadio.java");
+    private static final String TRANSFER_LISTENER = "new ServerSocket(0, 1, info.groupOwnerAddress)";
+
     /** A plugin project of the build: {@code project(':name').projectDir = new File('<dir>')}. */
     private static final java.util.regex.Pattern PLUGIN_PROJECT =
         java.util.regex.Pattern.compile("projectDir = new File\\('([^']+)'\\)");
@@ -402,13 +412,27 @@ public class SecurityMathTest {
                 if (source.toString().endsWith(".kt")) kotlin++;
                 String code = new String(Files.readAllBytes(source), StandardCharsets.UTF_8);
                 for (java.util.regex.Pattern form : LISTENING_FORMS) {
-                    if (form.matcher(code).find()) found.add(source + ": " + form.pattern());
+                    if (!form.matcher(code).find()) continue;
+                    if (source.equals(TRANSFER_RADIO) && form == LISTENING_FORMS[0]) continue;
+                    found.add(source + ": " + form.pattern());
                 }
             }
         }
         assertTrue("sources are read", files > 0);
         assertTrue("Kotlin sources are read", kotlin > 0);
         assertEquals(Collections.emptyList(), found);
+    }
+
+    @Test
+    public void transfer_listener_is_bound_to_the_group_only() throws IOException {
+        String radio = read(TRANSFER_RADIO.toString());
+        java.util.regex.Matcher m = LISTENING_FORMS[0].matcher(radio);
+        int calls = 0;
+        while (m.find()) calls++;
+        assertEquals("one ServerSocket in the transfer's radio", 1, calls);
+        assertTrue(radio.contains(TRANSFER_LISTENER));
+        assertFalse(read("src/nonfctransfer/java/ca/erplibre/home/nfctransfer/TransferRadio.java")
+            .contains("ServerSocket"));
     }
 
     @Test

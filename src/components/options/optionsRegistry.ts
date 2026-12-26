@@ -109,6 +109,7 @@ export const DEVELOPER_ROW_ID = "developer";
  */
 export const OPTIONS_ROWS: OptionsRow[] = [
 	{ id: "nfc", section: "tools", titleKey: "options.nfc", keywordsKey: kw("nfc"), icon: "nfc", kind: "route", url: "/options/nfc" },
+	{ id: "nfc-transfer", section: "tools", titleKey: "options.nfc_transfer", keywordsKey: kw("nfc-transfer"), icon: "transfer", kind: "route", url: "/nfc_transfer" },
 	{ id: "qr", section: "tools", titleKey: "options.qr", keywordsKey: kw("qr"), icon: "qr", kind: "route", url: "/options/qr" },
 	{ id: "transcription", section: "tools", titleKey: "options.transcription", keywordsKey: kw("transcription"), icon: "mic", kind: "route", url: "/options/transcription" },
 	{ id: "translation", section: "tools", titleKey: "options.translation", keywordsKey: kw("translation"), icon: "translate", kind: "route", url: "/options/translation" },

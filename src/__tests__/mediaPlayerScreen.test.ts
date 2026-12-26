@@ -449,6 +449,8 @@ describe("media player screen", () => {
         expect(errorText("denied", "mediastore")).toBe(t("media.player.error.denied_phone"));
         expect(errorText("uri_not_allowed", "saf")).toBe(t("media.player.error.denied"));
         expect(errorText("uri_not_allowed", "mediastore")).toBe(t("media.player.error.denied_phone"));
+        expect(errorText("denied", "received")).toBe(t("media.received_root.denied"));
+        expect(errorText("uri_not_allowed", "received")).toBe(t("media.received_root.denied"));
         expect(errorText("not_found", "mediastore")).toBe(t("media.player.error.not_found"));
         expect(errorText("empty", null)).toBe(t("media.player.error.empty"));
         expect(errorText("x", null)).toBe(t("media.player.error.failed"));

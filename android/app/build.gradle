@@ -61,6 +61,13 @@ def noQueryAllPackages = project.hasProperty('noQueryAllPackages')
 // BuildConfig.HIBP is false, so SecurityPlugin refuses the check
 // (`removed`) and Options › Sécurité says « Retiré de cette version ».
 def hibp = !project.hasProperty('noHibp')
+// `-PnoNfcTransfer` removes the file transfer by NFC: every variant
+// compiles src/nonfctransfer/java, whose TransferRadio emulates no card and
+// forms no Wi-Fi Direct group, instead of src/nfctransfer/java (the HCE
+// service and its radios), src/nonfctransfer/AndroidManifest.xml drops the
+// service's and the share entry's declarations and the Wi-Fi Direct
+// permissions, and BuildConfig.NFC_TRANSFER is false.
+def nfcTransfer = !project.hasProperty('noNfcTransfer')
 
 android {
     namespace = "ca.erplibre.home"
@@ -86,6 +93,7 @@ android {
         buildConfigField "boolean", "SCAN_SERVICE", "${scanService}"
         buildConfigField "boolean", "QUERY_ALL_PACKAGES", "${!noQueryAllPackages}"
         buildConfigField "boolean", "HIBP", "${hibp}"
+        buildConfigField "boolean", "NFC_TRANSFER", "${nfcTransfer}"
 
         // `-PlanCleartext` produit un APK de DEMONSTRATION qui tolere le HTTP
         // en clair, pour joindre un Odoo du reseau local en Wi-Fi.
@@ -335,6 +343,21 @@ androidComponents {
 }
 if (!hibp) {
     logger.lifecycle("noHibp : vérification Have I Been Pwned retirée de l'APK")
+}
+
+// One of the two TransferRadio classes joins every variant's sources, and a
+// -PnoNfcTransfer build stacks one more manifest, as the scan service's
+// removal does.
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        variant.sources.java.addStaticSourceDirectory(nfcTransfer ? 'src/nfctransfer/java' : 'src/nonfctransfer/java')
+        if (!nfcTransfer) {
+            variant.sources.manifests.addStaticManifestFile('src/nonfctransfer/AndroidManifest.xml')
+        }
+    }
+}
+if (!nfcTransfer) {
+    logger.lifecycle("noNfcTransfer : transfert de fichier par NFC retiré de l'APK (service HCE, partage, Wi-Fi Direct)")
 }
 
 repositories {
