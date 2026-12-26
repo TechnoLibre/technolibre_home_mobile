@@ -9,8 +9,31 @@
 ## Prerequisites
 
 - Node.js + npm
-- Android SDK + ADB
+- Android SDK + ADB, and the JDK the project compiles with
 - A connected Android device or a running emulator
+
+### Android SDK and JDK
+
+`./install-android.sh` installs them, on a host with apt, dnf, pacman or
+zypper; each run installs only what is missing, so it can be run again
+after a version change:
+
+- the JDK of `android/app/capacitor.build.gradle` (`VERSION_21`), cmake,
+  g++, unzip, wget and git, through `sudo` when one is missing;
+- the command-line tools, platform-tools, the platform and build-tools of
+  `compileSdkVersion` (`android/variables.gradle`) and the NDK AGP expects;
+- a block between `# >>> ERPLibre Android` markers in `~/.bashrc`, which
+  exports `JAVA_HOME`, `ANDROID_HOME`, `ANDROID_SDK_ROOT` and the `PATH`,
+  replaced in place at each run;
+- the native sources and the host tools (below).
+
+The SDK goes to `$ANDROID_HOME`, otherwise `$ANDROID_SDK_ROOT`, otherwise
+`~/android` when an earlier install left its tools there, otherwise
+`~/Android/Sdk`, the directory of Android Studio. `--print-sdk-root` and
+`--print-java-home` write the SDK and the JDK it picks, and `--check` each
+missing piece (JDK, SDK tools, platform, NDK, native sources), without
+installing anything; ERPLibre's build scripts read them from there. `--no-system`
+skips the system packages, `--no-bashrc` leaves `~/.bashrc` alone.
 
 ### On the phone
 
@@ -96,8 +119,32 @@ From the repository root:
 ## Prérequis
 
 - Node.js + npm
-- Android SDK + ADB
+- Android SDK + ADB, et le JDK avec lequel le projet compile
 - Appareil Android connecté ou émulateur actif
+
+### SDK Android et JDK
+
+`./install-android.sh` les installe, sur un hôte qui a apt, dnf, pacman ou
+zypper ; chaque passage n'installe que ce qui manque, si bien qu'il se
+relance après un changement de version :
+
+- le JDK de `android/app/capacitor.build.gradle` (`VERSION_21`), cmake,
+  g++, unzip, wget et git, par `sudo` quand l'un manque ;
+- les outils en ligne de commande, platform-tools, la plateforme et les
+  build-tools de `compileSdkVersion` (`android/variables.gradle`) et le NDK
+  qu'attend AGP ;
+- un bloc entre les marqueurs `# >>> ERPLibre Android` de `~/.bashrc`, qui
+  exporte `JAVA_HOME`, `ANDROID_HOME`, `ANDROID_SDK_ROOT` et le `PATH`,
+  remplacé sur place à chaque passage ;
+- les sources natives et les outils hôtes (ci-dessous).
+
+Le SDK va dans `$ANDROID_HOME`, sinon `$ANDROID_SDK_ROOT`, sinon `~/android`
+quand une installation précédente y a laissé ses outils, sinon
+`~/Android/Sdk`, le dossier d'Android Studio. `--print-sdk-root` et
+`--print-java-home` écrivent le SDK et le JDK retenus, et `--check` chaque
+pièce absente (JDK, outils du SDK, plateforme, NDK, sources natives), sans
+rien installer ; les scripts de compilation d'ERPLibre les y lisent. `--no-system` saute les
+paquets système, `--no-bashrc` laisse `~/.bashrc` tel quel.
 
 ### Sur le téléphone
 

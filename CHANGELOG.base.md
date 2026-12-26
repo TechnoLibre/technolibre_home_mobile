@@ -1374,6 +1374,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   lock screen, where Android hides a Toast
 
 ### Changed
+- **`install-android.sh` installs on apt, dnf, pacman and zypper, and runs
+  again** — it installs the JDK the project compiles with (21) and the
+  platform and build-tools of `compileSdkVersion` (36) instead of Java 17
+  and API 34, only when they are missing; the SDK goes to `~/Android/Sdk`
+  unless `ANDROID_HOME`, `ANDROID_SDK_ROOT` or an earlier `~/android` names
+  another; the `~/.bashrc` exports are one block, replaced at each run.
+  `--print-sdk-root` and `--print-java-home` name the SDK and the JDK, and
+  `--check` each missing piece, without installing anything; `--no-system`
+  and `--no-bashrc` skip a step
 - **Odoo session read once per run of calls** — the sync, the chat and
   each message sent read the stored Odoo session from the secure store
   once, then from memory until it is renewed, forgotten or refused by
@@ -3748,6 +3757,16 @@ Le format suit [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   verrouillage, où Android cache un Toast
 
 ### Modifié
+- **`install-android.sh` installe sur apt, dnf, pacman et zypper, et se
+  relance** — il installe le JDK avec lequel le projet compile (21) et la
+  plateforme et les build-tools de `compileSdkVersion` (36) au lieu de
+  Java 17 et de l'API 34, seulement quand ils manquent ; le SDK va dans
+  `~/Android/Sdk` à moins que `ANDROID_HOME`, `ANDROID_SDK_ROOT` ou un
+  `~/android` antérieur n'en désigne un autre ; les exports de `~/.bashrc`
+  forment un bloc, remplacé à chaque passage. `--print-sdk-root` et
+  `--print-java-home` désignent le SDK et le JDK, et `--check` chaque pièce
+  absente, sans rien installer ; `--no-system` et `--no-bashrc` sautent une
+  étape
 - **Session Odoo lue une fois par série d'appels** — la synchro, le
   clavardage et chaque message envoyé lisent la session Odoo du stockage
   sécurisé une fois, puis depuis la mémoire jusqu'à ce qu'elle soit
